@@ -958,6 +958,7 @@ function renderInline(
   prefix: string,
   onLinkPress?: MarkdownLinkHandler,
   search?: ActiveMarkdownSearch,
+  inActionLink = false,
 ): ReactNode[] {
   const output: ReactNode[] = []
   for (let index = 0; index < tokens.length; index += 1) {
@@ -968,7 +969,7 @@ function renderInline(
     else if (token.type === 'softbreak' || token.type === 'hardbreak') output.push('\n')
     else if (token.type === 'code_inline') {
       const isMention = token.content.startsWith('/') || token.content.startsWith('@')
-      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
+      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode, inActionLink && styles.actionLink]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
     }
     else if (token.type === 'image') {
       const alt = token.content || token.children?.map(child => child.content).join('') || '图片'
@@ -980,15 +981,19 @@ function renderInline(
       const closing = findClosingToken(tokens, index)
       if (closing < 0) continue
       const innerTokens = tokens.slice(index + 1, closing)
-      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
-      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
-      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
+      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search, inActionLink)}</Text>)
+      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search, inActionLink)}</Text>)
+      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search, inActionLink)}</Text>)
       else if (token.type === 'link_open') {
         const href = token.attrGet('href') ?? ''
         const rawText = innerTokens.map(t => t.content).join('')
         const linkInfo = classifyMarkdownLink(href, rawText)
         const iconKind = linkInfo.iconKind
-        const handlePress = !linkInfo.isBlocked && linkInfo.safeHref !== null
+        const fileLink = linkInfo.kind === 'workspace'
+        const actionable = !fileLink || onLinkPress !== undefined
+        const prominentLink = (fileLink && actionable) || linkInfo.kind === 'external'
+        const linkStyle = prominentLink ? styles.actionLink : actionable ? styles.link : styles.imageAlt
+        const handlePress = actionable && !linkInfo.isBlocked && linkInfo.safeHref !== null
           ? () => {
               if (onLinkPress !== undefined) {
                 onLinkPress(linkInfo.safeHref!)
@@ -1029,8 +1034,8 @@ function renderInline(
           output.push(
             <Text
               key={key}
-              style={styles.link}
-              accessibilityRole="link"
+              style={linkStyle}
+              accessibilityRole={handlePress ? 'link' : 'none'}
               accessibilityLabel={
                 linkInfo.kind === 'external'
                   ? `${rawText || linkInfo.displayText}, 外部链接${linkInfo.domain ? ` (${linkInfo.domain})` : ''}`
@@ -1046,13 +1051,13 @@ function renderInline(
                 <Text style={androidLinkGlyphStyle} accessibilityRole="none">{`\u2066${androidLinkGlyphs[iconKind]}\u2069`}</Text>
               ) : (
                 <View style={{ marginRight: 3, top: ['github', 'google', 'mdn', 'globe'].includes(iconKind) ? 2.5 : 1.8 }}>
-                  <DshLinkIcon kind={iconKind} size={14} color={styles.link.color} />
+                  <DshLinkIcon kind={iconKind} size={14} color={linkStyle.color} />
                 </View>
               ))}
               {iconKind ? (Platform.OS === 'android' ? '\u00a0' : ' ') : ''}
               {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
                 ? renderSearchHighlightedRuns(linkInfo.displayText, search, colors, `${key}:disp`)
-                : renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
+                : renderInline(innerTokens, styles, colors, key, onLinkPress, search, prominentLink)}
             </Text>
           )
         }

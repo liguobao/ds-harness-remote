@@ -447,7 +447,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   icon?: LucideIcon
   variant?: 'primary' | 'secondary' | 'tinted' | 'danger' | 'quiet' | 'inverse'
   loading?: boolean
-  /** Show this label with animated dots in place of the spinner. */
+  /** Show this label in place of the spinner. Keep iOS text fixed while progress updates. */
   loadingLabel?: string
   disabled?: boolean
 }) {
@@ -491,7 +491,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       {showLoadingLabel && (
         <View style={styles.loadingLabel}>
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.buttonText, { color: foregroundColor }]}>
-            <AnimatedEllipsisLabel label={loadingLabel} />
+            {Platform.OS === 'ios' ? loadingLabel : <AnimatedEllipsisLabel label={loadingLabel} />}
           </Text>
         </View>
       )}

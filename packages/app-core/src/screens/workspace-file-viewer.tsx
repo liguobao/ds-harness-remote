@@ -738,8 +738,9 @@ export function WorkspaceFileViewer({
               : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
         ) : showFileActions && copyNotice}
       </View>
-      {(activeDownload || (showFileActions && !ios)) && (
+      {(canDownloadToInbox || activeDownload || (showFileActions && !ios)) && (
         <Text
+          accessibilityElementsHidden={!activeDownload}
           importantForAccessibility={activeDownload ? 'auto' : 'no'}
           style={[styles.downloadHint, { color: colors.muted, opacity: activeDownload ? 1 : 0 }]}
         >
@@ -961,11 +962,11 @@ export function WorkspaceFileViewer({
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{t.tools.downloadTooLarge}</Text>
                 )}
                 {ios && (
-                  <IosFileActions image={kind === 'image'} busy={iosDestination} disabled={tooLargeToSave || sharing || downloading}
+                  <IosFileActions image={kind === 'image'} busy={iosDestination} downloading={downloading} disabled={tooLargeToSave || sharing || downloading}
                     onDownload={canDownloadToInbox ? () => void download() : undefined}
                     onExport={destination => void exportFile(destination)} />
                 )}
-                {downloading && (
+                {!ios && downloading && (
                   <Text style={[styles.unsupportedBody, { color: colors.ink }]}>
                     <AnimatedEllipsisLabel label={t.tools.downloading} />
                   </Text>
