@@ -5,6 +5,7 @@ import type { WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { spacing } from '../../ui/theme'
 import type { ThemeColors } from '../../ui/theme-context'
+import { nestedSessionIndent } from './styles'
 import type { DrawerStyles } from './types'
 
 export interface WorkspaceSectionHeaderProps {
@@ -108,7 +109,7 @@ export const WorkspaceSectionFooter = memo(function WorkspaceSectionFooter({
       onPress={() => onShowMore(countKey)}
       style={[
         styles.showMoreRow,
-        depth > 0 && { paddingLeft: spacing.lg + spacing.md + depth * 14 },
+        depth > 0 && { paddingLeft: styles.showMoreRow.paddingLeft + nestedSessionIndent(depth) },
       ]}
     >
       <Text style={styles.showMoreText}>{strings.sessions.showMoreSessions(remaining)}</Text>
