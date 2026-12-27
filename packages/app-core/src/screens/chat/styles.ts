@@ -244,21 +244,6 @@ export function createStyles(
     messageImage: { width: 132, height: 104, borderRadius: radius.md, backgroundColor: colors.surfaceStrong },
     messageImagePlaceholder: { width: 132, minHeight: 76, borderRadius: radius.md, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center', padding: spacing.sm, gap: spacing.xs },
     messageImageName: { ...t.caption, color: colors.ink, maxWidth: '100%' },
-    reasoningCard: {
-      alignSelf: 'stretch',
-      ...continuousRadius(12),
-      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderColor: 'transparent',
-      overflow: 'hidden',
-    },
-    reasoningCardActive: {
-      backgroundColor: toolSurface,
-      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-    },
-    reasoningCardExpanded: {
-      backgroundColor: toolSurface,
-      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-    },
     reasoningHeader: {
       minHeight: 34,
       paddingHorizontal: 10,
@@ -268,77 +253,33 @@ export function createStyles(
       gap: spacing.xs,
       borderRadius: radius.sm,
     },
-    reasoningHeaderPressed: { backgroundColor: rowPressFill },
+    processHeaderPressed: { backgroundColor: rowPressFill },
     reasoningLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.muted },
-    reasoningLabelActive: { color: colors.ink, fontWeight: '600' },
-    reasoningPreview: { fontSize: 11.5, lineHeight: 16, color: colors.subtle, flex: 1 },
-    activitySeparator: { ...toolInlineText, fontSize: 11.5, color: colors.subtle },
-    reasoningBody: {
-      paddingTop: 4,
-      paddingBottom: 10,
-      paddingRight: 10,
-      marginLeft: 17,
-      paddingLeft: 12,
-      borderLeftWidth: 1,
-      borderLeftColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-    },
-    activityReasoningRow: {
-      ...continuousRadius(8),
-      overflow: 'hidden',
-    },
-    activityReasoningHeader: {
-      minHeight: 36,
-      paddingHorizontal: 12,
-      paddingVertical: 4,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      borderRadius: radius.sm,
-    },
-    activityReasoningBody: {
-      paddingTop: 2,
-      paddingBottom: 6,
-      paddingRight: 8,
-      paddingLeft: 48,
-    },
-    processGroup: { alignSelf: 'stretch', marginHorizontal: 0, gap: 6 },
-    activityGroup: {
-      alignSelf: 'stretch',
-      ...continuousRadius(13),
-      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderColor: highContrastOutline ? colors.outline : colors.separator,
-      backgroundColor: highContrastOutline
-        ? hcFill(colors.ink, dark ? 0.2 : 0.12)
-        : hexToRgba(colors.ink, dark ? 0.035 : 0.024),
-      overflow: 'hidden',
-    },
-    activityGroupActive: {
-      backgroundColor: toolSurface,
-      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
-    },
+    reasoningPreview: { ...toolInlineText, fontSize: 12, color: highContrastOutline ? colors.ink : colors.muted, flexShrink: 1 },
+    activitySeparator: { ...toolInlineText, fontSize: 12, color: highContrastOutline ? colors.ink : colors.muted },
+    processGroup: { alignSelf: 'stretch', gap: 4 },
+    activityGroup: { alignSelf: 'stretch' },
     activityGroupPending: {
+      ...continuousRadius(13),
+      overflow: 'hidden',
       backgroundColor: toolSurface,
+      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: highContrastOutline
         ? colors.warningBorder ?? colors.warning
         : hexToRgba(colors.warning, dark ? 0.42 : 0.34),
     },
-    activityGroupExpanded: {
-      backgroundColor: toolSurface,
-      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-    },
     processHeader: {
-      minHeight: 40,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
+      minHeight: Platform.OS === 'android' ? 48 : 44,
+      paddingVertical: 4,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs,
+      gap: 6,
+      borderRadius: radius.sm,
     },
-    processHeaderCompact: {
-      minHeight: 36,
-      paddingVertical: 4,
-    },
+    processHeaderCompact: { minHeight: 44 },
     processHeaderPending: {
+      paddingHorizontal: 12,
+      borderRadius: 0,
       backgroundColor: highContrastOutline
         ? colors.warningSoft
         : hexToRgba(colors.warning, dark ? 0.08 : 0.05),
@@ -347,42 +288,25 @@ export function createStyles(
     processDetailSlot: { flex: 1, minWidth: 0, flexShrink: 2, flexDirection: 'row', alignItems: 'center' },
     processDetailText: { ...toolInlineText, fontSize: 12, color: colors.muted, flex: 1 },
     processDetailTextActive: { color: colors.ink },
-    processLabelWrap: { flex: 1, minWidth: 0 },
+    processLabelWrap: { flexShrink: 1, minWidth: 0 },
     processLabelMeasure: { opacity: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
-    processChevronSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     toolGlyphSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-    toolTile: {
-      width: 28,
-      height: 28,
-      ...continuousRadius(8),
-      backgroundColor: highContrastOutline ? hcFill(colors.ink, dark ? 0.24 : 0.14) : colors.surfaceStrong,
-      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderColor: highContrastOutline ? colors.outline : colors.separator,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
-    },
-    processLabel: { ...toolInlineText, fontSize: 12.5, fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
-    processLabelActive: { color: colors.ink, fontWeight: '600' },
+    processLabel: { ...toolInlineText, fontSize: 13, fontWeight: '500', color: highContrastOutline ? colors.ink : colors.muted },
+    processLabelActive: { color: colors.ink },
     processLabelPending: { color: colors.warning, fontWeight: '600' },
-    processCountPill: {
+    processCountPillFailed: {
       flexShrink: 0,
       paddingHorizontal: 6,
-      paddingVertical: 1.5,
+      paddingVertical: 2,
       borderRadius: radius.pill,
-      backgroundColor: highContrastOutline
-        ? hcFill(colors.ink, dark ? 0.24 : 0.15)
-        : hexToRgba(colors.ink, dark ? 0.09 : 0.06),
-    },
-    processCountPillFailed: {
       backgroundColor: colors.dangerSoft,
     },
     processCountText: {
-      fontSize: 10.5,
-      lineHeight: 14,
-      fontWeight: '600',
-      color: colors.muted,
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '500',
+      color: highContrastOutline ? colors.ink : colors.muted,
       fontVariant: ['tabular-nums'],
     },
     processCountTextFailed: {
@@ -390,32 +314,23 @@ export function createStyles(
     },
     turnProcessHeader: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     turnProcessLabel: { ...t.caption, color: highContrastOutline ? colors.ink : colors.subtle },
-    processScroll: {
-      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-      paddingHorizontal: 8,
-      paddingVertical: 6,
+    processScrollPending: { paddingHorizontal: 8, paddingVertical: 6 },
+    // Center the guide under the 16 dp glyph and align children with the label.
+    processTimeline: {
+      marginLeft: 7.5,
+      borderLeftWidth: 1,
+      borderLeftColor: highContrastOutline ? colors.outline : colors.separator,
+      paddingLeft: 13.5,
+      marginBottom: 4,
     },
-    processScrollActive: {
-      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
-    },
-    processTimelineWrap: { flexDirection: 'column' },
-    processBody: { gap: 3, paddingVertical: 1 },
     streamingCursor: { width: 7, height: 14, backgroundColor: colors.ink, borderRadius: 2, marginTop: 3 },
     toolCard: {
       ...continuousRadius(9),
       overflow: 'hidden',
-      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderColor: 'transparent',
-    },
-    toolCardRunning: {
-      backgroundColor: highContrastOutline
-        ? hcFill(colors.ink, dark ? 0.16 : 0.1)
-        : hexToRgba(colors.ink, dark ? 0.05 : 0.032),
-      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderColor: highContrastOutline ? colors.outline : colors.separator,
     },
     toolCardFailed: {
+      paddingHorizontal: 6,
+      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
       backgroundColor: highContrastOutline
         ? colors.dangerSoft
         : hexToRgba(colors.danger, dark ? 0.1 : 0.05),
@@ -423,15 +338,6 @@ export function createStyles(
         ? colors.dangerBorder ?? colors.danger
         : hexToRgba(colors.danger, dark ? 0.34 : 0.24),
     },
-    toolRow: {
-      minHeight: 40,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
-    toolRowPressed: { backgroundColor: rowPressFill },
     toolCopy: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
     toolSemanticRow: {
       flex: 1,
