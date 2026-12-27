@@ -340,3 +340,98 @@ it.each(['append', 'flush', 'close'] as const)('recovers the target ID after a f
     reconnect.close()
   }
 })
+
+it.each(['create', 'flush'] as const)('handles a directory removed during SessionData.%s', async phase => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dsh-session-transfer-'))
+  const remove = () => rm(cwd, { recursive: true, force: true })
+  const flush = vi.fn(async () => { if (phase === 'flush') await remove() })
+  const close = vi.fn(async () => {})
+  const attachSession = vi.fn(async () => {})
+  const create = vi.fn<NonNullable<TransferServices['sessionData']>['create']>(async header => {
+    if (phase === 'create') await remove()
+    return { header, flush, close }
+  })
+  const host = new SessionTransferHost(() => ({
+    workspaces: {
+      get: () => ({ defaultEnvironmentId: 'env', sessionIds: [], attachSession }),
+      environments: { mainDirectory: () => cwd },
+    },
+    persistence: { create: vi.fn() },
+    sessionData: { create },
+    sessions: { prepare: () => ({ header: create.mock.calls[0]![0] }) },
+  }))
+  const peer = host.peer('client')
+  const reconnect = host.peer('client')
+  try {
+    const commit = importMinimalSession(peer)
+    if (phase === 'create') {
+      await expect(commit).rejects.toMatchObject({ code: 'SESSION_TRANSFER_WORKSPACE_UNAVAILABLE' })
+      expect(flush).not.toHaveBeenCalled()
+    } else {
+      const committed = await commit
+      const result = { sessionId: create.mock.calls[0]![0].id, workspaceAttached: false }
+      expect(committed).toEqual(result)
+      await expect(reconnect.call('session.transfer.import.status', {
+        batchId: 'batch', requestId: 'commit',
+      })).resolves.toEqual({ status: 'completed', ...result })
+    }
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(attachSession).not.toHaveBeenCalled()
+  } finally {
+    peer.close()
+    reconnect.close()
+    await remove()
+  }
+})
+
+it.each([
+  [new Error('seed event at index 1 has an invalid event envelope'), 'SESSION_TRANSFER_INVALID_HISTORY'],
+  [new Error('session header version must be supported'), 'SESSION_TRANSFER_INVALID_HISTORY'],
+  [new Error('storage unavailable'), 'SESSION_TRANSFER_WRITE_FAILED'],
+  [Object.assign(new Error('storage closed'), { code: 'SESSION_STORAGE_CLOSED' }), 'SESSION_TRANSFER_WRITE_FAILED'],
+] as const)('classifies SessionData creation failure %s', async (error, code) => {
+  const create = vi.fn(async () => { throw error })
+  const prepare = vi.fn()
+  const legacyCreate = vi.fn()
+  const peer = new SessionTransferHost(() => ({
+    workspaces: { get: () => ({ path: tmpdir(), sessionIds: [], attachSession: vi.fn() }) },
+    persistence: { create: legacyCreate },
+    sessionData: { create },
+    sessions: { prepare },
+  })).peer('client')
+  try {
+    await expect(importMinimalSession(peer)).rejects.toMatchObject({ code })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(legacyCreate).not.toHaveBeenCalled()
+    expect(prepare).not.toHaveBeenCalled()
+  } finally {
+    peer.close()
+  }
+})
+
+it.each(['missing', 'unloaded'] as const)('refuses memory-only SessionData when persistence is %s', async phase => {
+  const create = vi.fn()
+  let available = phase === 'unloaded'
+  const peer = new SessionTransferHost(() => ({
+    workspaces: {
+      get: () => ({
+        get path() {
+          available = false
+          return tmpdir()
+        },
+        sessionIds: [], attachSession: vi.fn(),
+      }),
+    },
+    ...(available && { persistence: { create: vi.fn() } }),
+    sessionData: { create },
+    sessions: { prepare: vi.fn() },
+  })).peer('client')
+  try {
+    if (available) expect(peer.capabilities()).toContain('session.transfer.import.v1')
+    await expect(importMinimalSession(peer)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+    expect(peer.capabilities()).not.toContain('session.transfer.import.v1')
+    expect(create).not.toHaveBeenCalled()
+  } finally {
+    peer.close()
+  }
+})
