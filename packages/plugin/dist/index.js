@@ -142767,10 +142767,21 @@ var roomIdSchema = external_exports.string().min(1).max(64);
 var roomTextSchema = external_exports.string().trim().min(1).max(16384);
 var roomTitleSchema = external_exports.string().trim().min(1).max(512);
 var roomToSchema = external_exports.string().min(1).max(64);
+var roomMember = external_exports.object({
+  agent: roomAgent,
+  name: external_exports.string().min(1).max(64).optional(),
+  cwd: external_exports.string().min(1).max(4096).optional(),
+  mode: directMode.optional(),
+  model: external_exports.string().min(1).max(256).optional(),
+  effort: external_exports.string().min(1).max(64).optional(),
+  first: external_exports.boolean().optional(),
+  session: external_exports.string().min(1).max(1024).optional()
+}).strict();
 var roomRequests = [
   external_exports.object({
     op: external_exports.literal("room-open"),
-    agents: external_exports.array(roomAgent).min(1).max(maxRoomMembers),
+    agents: external_exports.array(roomAgent).min(1).max(maxRoomMembers).optional(),
+    members: external_exports.array(roomMember).min(1).max(maxRoomMembers).optional(),
     text: roomTextSchema,
     title: roomTitleSchema.optional(),
     cwd: external_exports.string().min(1).max(4096).optional(),
@@ -142778,7 +142789,7 @@ var roomRequests = [
     modes: external_exports.record(roomAgent, directMode).optional(),
     folders: external_exports.record(external_exports.string(), external_exports.string().min(1).max(4096)).optional(),
     first: external_exports.array(roomAgent).min(1).max(maxRoomMembers).optional()
-  }).strict(),
+  }).strict().refine((room) => room.agents !== void 0 !== (room.members !== void 0), { message: "provide agents or members" }),
   external_exports.object({ op: external_exports.literal("room-seat-mode"), room: roomIdSchema, seat: roomToSchema, mode: directMode }).strict(),
   external_exports.object({ op: external_exports.literal("room-say"), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   external_exports.object({ op: external_exports.literal("room-add"), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
@@ -142826,6 +142837,7 @@ var Room = class {
       const base = member.agent.id.replace(/^acp:/, "");
       let id7 = base;
       for (let n = 2; this.seats.has(id7) || this.guests.has(id7) || id7 === "you"; n++) id7 = base + "-" + n;
+      this.seatOrder.push(id7);
       const node2 = "host" in member ? member.host : feeds.id;
       if ("host" in member) {
         this.guests.set(id7, member);
@@ -142851,6 +142863,9 @@ var Room = class {
   paused = false;
   seats = /* @__PURE__ */ new Map();
   guests = /* @__PURE__ */ new Map();
+  // Seat ids in constructor order, so an opening can name seats when several
+  // seats share one backend address.
+  seatOrder = [];
   remoteTasks = /* @__PURE__ */ new Map();
   seen = /* @__PURE__ */ new Set();
   tasks = /* @__PURE__ */ new Map();
@@ -143039,11 +143054,12 @@ var Room = class {
       throw error62;
     }
   }
-  async say(text, to, start = false, first2) {
+  async say(text, to, start = false, first2, starters) {
     if (this.deleted) throw new Error("deleted");
     const locals = Array.from(this.seats.keys()).filter((id7) => !first2 || first2.includes(this.seats.get(id7).agent.id));
     const guests = Array.from(this.guests).filter(([, guest]) => !first2 || first2.includes(guest.agent.id + "@" + guest.host));
-    const ids = to ? [to] : start && !this.each && !first2 ? locals.slice(0, 1) : [...locals, ...guests.map(([id7]) => id7)];
+    const chosen = [...locals, ...guests.map(([id7]) => id7)];
+    const ids = to ? [to] : starters ? chosen.filter((id7) => starters.includes(id7)) : start && !this.each && !first2 ? locals.slice(0, 1) : chosen;
     if (!ids.length) throw new Error("no-recipients");
     const members2 = [];
     for (const id7 of ids) {
@@ -144110,27 +144126,42 @@ var HiveHost = class {
       return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment();
     }
     if (req.op === "room-open") {
-      if (req.agents[0].includes("@") || this.rooms.size >= 16) throw new Error("invalid-room");
-      for (const [id7, mode2] of Object.entries(req.modes ?? {})) {
-        if (!req.agents.includes(id7)) throw new ModeUnavailable();
-        if (id7.includes("@")) {
-          if (mode2 !== (id7.startsWith("codex@") ? "auto" : "default")) throw new ModeUnavailable();
-        } else if (!acceptsMode(this.agent(id7), mode2)) throw new ModeUnavailable();
+      const seats = req.members ? req.members.map((member) => ({
+        address: member.agent,
+        mode: member.mode ?? req.modes?.[member.agent],
+        cwd: member.cwd,
+        first: member.first ?? req.first?.includes(member.agent) ?? false
+      })) : req.agents.map((address2) => ({
+        address: address2,
+        mode: req.modes?.[address2],
+        cwd: void 0,
+        first: req.first?.includes(address2) ?? false
+      }));
+      const addresses = seats.map((seat) => seat.address);
+      if (addresses[0].includes("@") || this.rooms.size >= 16) throw new Error("invalid-room");
+      for (const id7 of Object.keys(req.modes ?? {})) {
+        if (!addresses.includes(id7)) throw new ModeUnavailable();
       }
-      if (req.first?.some((a) => !req.agents.includes(a))) throw new Error("unknown-seat");
-      const agents = req.agents.map((address2) => {
-        const [id7, host] = address2.split("@");
+      if (req.first?.some((a) => !addresses.includes(a))) throw new Error("unknown-seat");
+      for (const seat of seats) {
+        if (!seat.mode) continue;
+        if (seat.address.includes("@")) {
+          if (seat.mode !== (seat.address.startsWith("codex@") ? "auto" : "default")) throw new ModeUnavailable();
+        } else if (!acceptsMode(this.agent(seat.address), seat.mode)) throw new ModeUnavailable();
+      }
+      const agents = seats.map((seat) => {
+        const [id7, host] = seat.address.split("@");
         if (!host) return this.agent(id7);
         const remote = this.feeds.remoteAgent(host, id7);
-        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: req.folders?.[host] };
+        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: seat.cwd ?? req.folders?.[host] };
       });
       const occupied = this.occupied();
       if (occupied + agents.filter((a) => !("host" in a)).length > maxRoomMembers) throw new RoomLimit();
       const members2 = [];
       try {
-        for (const agent of agents) {
+        for (const [at, agent] of agents.entries()) {
           if ("host" in agent) members2.push(agent);
-          else members2.push(await this.open(agent, { kind: "create", cwd: req.cwd }, req.modes?.[agent.id], true));
+          else members2.push(await this.open(agent, { kind: "create", cwd: seats[at].cwd ?? req.cwd }, seats[at].mode, true));
         }
         for (const member of members2) {
           if ("host" in member) this.feeds.remoteAgent(member.host, member.agent.id);
@@ -144162,8 +144193,9 @@ var HiveHost = class {
       for (const member of members2) if (!("host" in member)) this.sessions.set(member.key, member);
       this.rooms.set(room.id, room);
       this.publish();
+      const starters = req.each ? [] : seats.flatMap((seat, at) => seat.first ? [room.seatOrder[at]] : []);
       try {
-        await room.say(req.text, void 0, true, req.each ? void 0 : req.first);
+        await room.say(req.text, void 0, true, void 0, starters.length ? starters : void 0);
       } catch (error62) {
         await this.deleteRoom(room);
         throw error62;

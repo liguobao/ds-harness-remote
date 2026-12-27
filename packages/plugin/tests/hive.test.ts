@@ -720,6 +720,37 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('opens rooms from structured members[] and keeps the legacy agents[] contract', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    let n = 0
+    acp.callHive.mockImplementation(async ({ method, params }) => {
+      if (method === 'session/new') return { sessionId: 's' + ++n }
+      if (method === 'dsh/sessionModes') return { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'plan' }] }
+      if (method === 'session/set_mode') return { currentModeId: params.modeId }
+      return { accepted: true }
+    })
+    // DSH Go sends members[] with per-seat cwd, mode and first. name, model,
+    // effort and session are accepted without being applied yet.
+    const opened = await send({ op: 'room-open', text: 'hello', cwd: '/project', members: [
+      { agent: 'claude', name: 'Planner', model: 'model-x', effort: 'high', session: 'claude/old' },
+      { agent: 'claude', cwd: '/second', mode: 'plan', first: true },
+    ] })
+    expect(opened).toMatchObject({ ok: true, result: { room: expect.any(String) } })
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/new').map(([r]) => r.params.cwd))
+      .toEqual(['/project', '/second'])
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/prompt').map(([r]) => r.params.sessionId))
+      .toEqual(['s2'])
+    expect(hive.settingsRooms()[0]!.members.map(m => [m.seat, m.mode])).toEqual([['claude', 'default'], ['claude-2', 'plan']])
+    // agents and members are exclusive, and a seat mode still follows the external-member limit.
+    expect((await send({ op: 'room-open', text: 'x', cwd: '/project', agents: ['claude'], members: [{ agent: 'claude' }] })).ok).toBe(false)
+    expect((await send({ op: 'room-open', text: 'x', cwd: '/project' })).ok).toBe(false)
+    expect((await send({ op: 'room-open', text: 'x', cwd: '/project',
+      members: [{ agent: 'claude' }, { agent: 'claude@guest', mode: 'bypassPermissions' }] })).ok).toBe(false)
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/new')).toHaveLength(2)
+    hive.close()
+  })
+
   it('limits local Hive management to the selected live roster and preserves other seats', async () => {
     const { hive, acp } = fixture()
     let n = 0

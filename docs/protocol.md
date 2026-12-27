@@ -846,9 +846,10 @@ Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionI
 本机 DSH 也支持 `bypassPermissions`。仅在蜂巢请求 ID 与本轮用户消息匹配且 `approval/asked` 与当前连接的 `approval/request` 对应同一工具及调用 ID 时，插件才通过 `$events/result` 单次答复 `allowed-once`。用户问答和其他调用者的请求保持原样。
 本机 Codex 支持 `auto` 和 `full-access`。建群时若明确选择完全访问，`thread/start` 必须同时确认关闭沙箱及免审批，否则不发送开场消息。席位切换也需要 Codex 确认。
 建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
+`room-open` 也可用 `members`（1 至 16 项，与 `agents` 二选一）逐席位声明 `{agent,mode?,cwd?,first?}`，并可按 DSH Go 的结构化成员字段携带 `name`、`model`、`effort`、`session`；本机按 `agent`、`mode`、`cwd`、`first` 建席，其余四个字段当前接受但不应用。`members[].mode` 优先于 `modes`，`members[].cwd` 优先于 `cwd`（外部成员优先于 `folders[host]`），`members[].first` 优先于 `first` 地址表。
 仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
 用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
-未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
+未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位；`members[].first` 按席位选中。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
 `room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
 `room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
 同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
