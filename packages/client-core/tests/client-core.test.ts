@@ -1694,6 +1694,26 @@ describe('HarnessAlphaClient', () => {
     await client.close()
   })
 
+  it('rejects events covered by a replacement follow without hiding new events after a rollback', async () => {
+    const core = new ScriptedCore()
+    const received: number[] = []
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, { sessionFormat: 3 }, frame => {
+      if (frame.payload.type === 'session/event') received.push((frame.payload.event as { seq: number }).seq)
+    })
+    const opening = client.sessionHistory('s')
+    await vi.waitFor(() => expect(core.streamIdFor('session/follow')).toBeTruthy())
+    const streamId = core.streamIdFor('session/follow')
+    const emit = (value: unknown) => core.emit({ event: 'harness.remote.frame', data: { streamId, hasValue: true, value } })
+    emit({ type: 'snapshot', cursor: 4, records: [], hasMore: false })
+    await opening
+    for (const seq of [3, 4, 5]) {
+      emit({ type: 'event', event: { type: 'user/message', seq, time: seq, data: { id: 'u' + seq } } })
+    }
+    await vi.waitFor(() => expect(received).toContain(5))
+    expect(received).toEqual([5])
+    await client.close()
+  })
+
   it('requests and projects v0.1.5 assistant stream frames', async () => {
     const core = new ScriptedCore()
     const frames: Array<{ rpcId: string; payload: Record<string, unknown> }> = []
@@ -2084,6 +2104,34 @@ describe('HarnessAlphaClient', () => {
     }
 
     await client.close()
+  })
+
+  it('clears a stale pagination cursor on cursorless reopen and close', async () => {
+    await runScenarios(['reopen', 'close'].map(name => ({
+      name, run: async () => {
+        const core = new ScriptedCore()
+        const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, () => undefined)
+        const first = client.sessionHistory('s')
+        await vi.waitFor(() => expect(core.streamIdFor('session/follow')).toBeTruthy())
+        const old = core.streamIdFor('session/follow')
+        core.emit({ event: 'harness.remote.frame', data: { streamId: old, hasValue: true,
+          value: { type: 'snapshot', cursor: 88, records: [], hasMore: true } } })
+        await first
+        if (name === 'close') await client.close()
+        else {
+          const next = client.sessionHistory('s')
+          const opens = () => core.rpcCalls.filter(call => call.method === 'harness.remote.stream.open')
+          await vi.waitFor(() => expect(opens()).toHaveLength(2))
+          const { streamId } = opens()[1]!.params as { streamId: string }
+          core.emit({ event: 'harness.remote.frame', data: { streamId, hasValue: true,
+            value: { type: 'snapshot', records: [], hasMore: true } } })
+          await next
+        }
+        vi.spyOn(core, 'rpc').mockResolvedValueOnce({ ok: true, value: { records: [], hasMore: false } })
+        expect((await client.sessionHistory('s', 12)).throughSeq).toBe(12)
+        await client.close()
+      },
+    })))
   })
 
   it('preserves the compact pagination boundary independently of the live follow cursor', async () => {

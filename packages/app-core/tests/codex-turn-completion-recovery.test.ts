@@ -101,7 +101,7 @@ vi.mock('../src/services/remote-runtime', () => {
 
 import { codexChildSessions, codexParentSession } from '../src/services/codex-subagents'
 import { browseKey, browseScope } from '../src/services/browse-memory'
-import { reconcileCodexSessionIfNeeded } from '../src/state/codex-reconcile'
+import { reconcileActiveCodexSession, reconcileCodexSessionIfNeeded } from '../src/state/codex-reconcile'
 import { createConnectionActions } from '../src/state/connection-actions'
 import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionActions } from '../src/state/session-actions'
@@ -623,6 +623,81 @@ describe('Codex turn completion recovery (#655)', () => {
     ]))
   })
 
+  it('keeps the Codex prefix while rolling back a paged reply and deleting the old tail', async () => {
+    const { store } = createHarness()
+    const target = codexSessionFixture(false)
+    const sessionId = target.sessionId
+    const cached = { kind: 'message' as const, role: 'assistant' as const, createdAt: 1, sessionId, text: 'cached' }
+    store.setState({
+      connection: { ...disconnected, phase: 'connected' }, sessions: [target],
+      messages: { [sessionId]: [
+        { ...cached, id: 'prefix', nativeSeq: 0 },
+        { ...cached, id: 'u-1', role: 'user', nativeSeq: 1 },
+        { ...cached, id: 'a-1', nativeSeq: 2, nativeRevisionSeq: 4 },
+        { ...cached, id: 'tail', nativeSeq: 5 },
+      ] },
+    })
+    mocks.codexRequest.mockImplementation(async method => {
+      if (method === 'thread/read') return {
+        thread: { id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200 },
+      }
+      if (method === 'dsh/sessionHistory') return { ...completedHistoryPage('restored'), hasMore: true }
+      return {}
+    })
+    expect(await store.getState().openSession(target, { fillCompletedTurn: false })).toBe(true)
+    expect(store.getState().messages[sessionId]).toMatchObject([
+      { id: 'prefix' }, { id: 'u-1' }, { id: 'a-1', text: 'restored', nativeRevisionSeq: 2 },
+    ])
+  })
+
+  it('accepts only the newest background read even when the older request finishes first', async () => {
+    const { store, runtime } = createHarness()
+    const target = codexSessionFixture(true, 200_000)
+    runtime.activeCodexStream = { streamId: 'stream', close: async () => undefined } as CodexStream
+    store.setState({ connection: { ...disconnected, phase: 'connected' }, selectedSession: target, sessions: [target] })
+    const read = () => reconcileActiveCodexSession({ get: store.getState, set: store.setState, runtime }, target, runtime.connectionGeneration)
+    const older = Promise.withResolvers<ReturnType<typeof completedHistoryPage>>()
+    const newer = Promise.withResolvers<ReturnType<typeof completedHistoryPage>>()
+    const historyReads = [older, newer]
+    mocks.codexRequest.mockImplementation(async method =>
+      method === 'dsh/sessionHistory' ? historyReads.shift()!.promise : {})
+    const first = read()
+    const second = read()
+    older.resolve(completedHistoryPage('outdated'))
+    await first
+    newer.resolve(completedHistoryPage('latest'))
+    await second
+    expect(store.getState().messages[target.sessionId]?.at(-1)).toMatchObject({ text: 'latest' })
+  })
+
+  it('isolates overlapping reads in two windows and preserves a confirmed interruption on recovery', async () => {
+    const target = codexSessionFixture(true, 200_000)
+    const windows = [createHarness(), createHarness()]
+    const reads = windows.map(() => Promise.withResolvers<ReturnType<typeof completedHistoryPage>>())
+    const historyReads = [...reads]
+    mocks.codexRequest.mockImplementation(async method =>
+      method === 'dsh/sessionHistory' ? historyReads.shift()!.promise : {})
+    const pending = windows.map(({ store, runtime }) => {
+      runtime.activeCodexStream = { streamId: 'stream', close: async () => undefined } as CodexStream
+      store.setState({
+        connection: { ...disconnected, phase: 'connected' }, selectedSession: target, sessions: [target],
+        messages: { [target.sessionId]: [{
+          id: 'a-1', sessionId: target.sessionId, kind: 'message', role: 'assistant', turn: '1',
+          createdAt: 1, nativeSeq: 2, text: 'partial', turnEnd: { time: 1_764_300_003_000, reason: 'stopped' },
+        }] },
+      })
+      return reconcileActiveCodexSession({ get: store.getState, set: store.setState, runtime }, target, runtime.connectionGeneration)
+    })
+    windows[0]!.runtime.connectionGeneration++
+    reads[1]!.resolve(completedHistoryPage('current'))
+    reads[0]!.resolve(completedHistoryPage('retired'))
+    await Promise.all(pending)
+    expect(windows[0]!.store.getState().messages[target.sessionId]).toMatchObject([{ text: 'partial' }])
+    expect(windows[1]!.store.getState().messages[target.sessionId]?.at(-1)).toMatchObject({
+      text: 'current', turnEnd: { reason: 'stopped' },
+    })
+  })
+
   it('reconciles read-only on resumeConnection without closing activeCodexStream, and aborts if a live frame arrives', async () => {
     const { store, runtime } = createHarness()
     const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
@@ -759,6 +834,34 @@ describe('Codex turn completion recovery (#655)', () => {
       expect(store.getState().selectedSession?.running).toBe(false)
       expect(store.getState().sessions.find(s => s.sessionId === 'codex:thread-1')?.running).toBe(false)
     })
+  })
+
+  it('rebases truncated replay on the second read and retains only subsequent deltas', async () => {
+    const { store } = createHarness()
+    const target = codexSessionFixture(true)
+    store.setState({ connection: { ...disconnected, phase: 'connected' }, sessions: [target] })
+    const refresh = Promise.withResolvers<ReturnType<typeof inProgressHistoryPage>>()
+    let reads = 0
+    mocks.codexRequest.mockImplementation(async method => {
+      if (method === 'thread/read') return {
+        thread: { id: 'thread-1', cwd: '/repo', status: { type: 'active', activeFlags: [] }, createdAt: 100, updatedAt: 200 },
+      }
+      if (method === 'dsh/sessionHistory') return ++reads === 1 ? completedHistoryPage('old') : refresh.promise
+      return {}
+    })
+    const delta = (itemId: string) => ({
+      method: 'item/agentMessage/delta', params: { threadId: 'thread-1', turnId: 'turn-1', itemId, delta: itemId },
+    })
+    mocks.codexSubscribe.mockImplementationOnce(async (_, onFrame) => {
+      onFrame(delta('replayed'))
+      return { streamId: 'stream', replayTruncated: true, close: async () => undefined }
+    })
+    const opening = store.getState().openSession(target)
+    await vi.waitFor(() => expect(reads).toBe(2))
+    mocks.codexSubscribe.mock.calls[0]![1](delta('live'))
+    refresh.resolve(inProgressHistoryPage())
+    expect(await opening).toBe(true)
+    expect(store.getState().messages[target.sessionId]).toMatchObject([{ id: 'u-1' }, { id: 'live', text: 'live' }])
   })
 
   it('settles stale pre-subscribe activeTurnId when openCodexSubscription sees replayTruncated=true', async () => {

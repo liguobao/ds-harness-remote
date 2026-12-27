@@ -3,6 +3,8 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { AgentAcpClient } from '@ds-harness-remote/client-core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, HistoryEntry, MuxStreamFrame, RemoteSession } from '../src/types'
+import { reconcileAcpStream } from '../src/state/acp-reconcile'
+import { SessionRuntime } from '../src/state/session-runtime'
 import { applyMuxFrame, foldHistory } from '../src/state/event-reducer'
 import { mergeAcpHistoryAndLive } from '../src/services/cursor'
 import { inboxQueuedItems, mergeHistoryAndLive, prependHistory, reconcileDeliveryStates } from '../src/state/message-helpers'
@@ -752,6 +754,102 @@ describe('ordered history recovery', () => {
     ])
   })
 
+  it('rebases a delayed follow on its stream prefix and respects abandoned attempts', async () => {
+    const chunk = (seq: number, text: string) => entry('assistant/chunk', seq, {
+      turn: 1, step: 1, chunk: { type: 'text-delta', text },
+    })
+    const prefix = chunk(3.5, 'A')
+    await runScenarios([
+      { name: 'delta', event: chunk(3.75, 'B'), expected: [{ text: 'AB' }] },
+      { name: 'abandoned', event: entry('assistant/attempt-abandoned', 3.75, { turn: 1, step: 1 }), expected: [] },
+      { name: 'final', event: entry('assistant/message', 4, {
+        turn: 1, step: 1, message: { id: 'final', content: [{ type: 'text', text: 'done' }] },
+      }), expected: [{ id: 'final', text: 'done' }] },
+    ].map(({ name, event, expected }) => ({
+      name, run: async () => {
+        const pending = Promise.withResolvers<ReturnType<typeof page>>()
+        proxy.sessionHistory.mockReturnValueOnce(pending.promise)
+        const opening = useAppStore.getState().openSession({ ...session, running: true })
+        await vi.waitFor(() => expect(proxy.sessionHistory).toHaveBeenCalled())
+        useAppStore.getState().handleMuxFrame(frame(event))
+        pending.resolve(page([entry('turn/start', 3, { turn: 1 }), prefix], 3))
+        expect(await opening).toBe(true)
+        expect(useAppStore.getState().messages.s1).toMatchObject(expected)
+      },
+    })), prepareScenario1)
+  })
+
+  it('keeps only older pages and new live results across a paged rollback', async () => {
+    const events = [entry('turn/start', 49, { turn: 1 }), call(50, 1, 'anchor'), call(52)]
+    const cached = foldHistory([call(2, 1, 'prefix'), ...events, call(51, 1, 'missing'), result(53), call(54, 1, 'tail')], 's1')
+    useAppStore.setState({ messages: { s1: cached } })
+    proxy.sessionHistory.mockResolvedValueOnce({ ...page(events, 52), hasMore: true })
+    expect(await useAppStore.getState().openSession(session)).toBe(true)
+    expect(useAppStore.getState().messages.s1).toMatchObject([
+      { id: 'prefix' }, { id: 'anchor' }, { id: 'c1', nativeSeq: 52, state: 'running' },
+    ])
+  })
+
+  it('rebases the lifecycle watermark on a new follow and orders subsequent frames', async () => {
+    const get = useAppStore.getState
+    await runScenarios(['snapshot', 'early start', 'early end', 'empty'].map(name => ({
+      name, run: async () => {
+        get().handleMuxFrame(frame(entry('turn/end', 10, { turn: 1, reason: 'completed' })))
+        proxy.sessionHistory.mockImplementationOnce(async () => {
+          if (name === 'early start') get().handleMuxFrame(frame(entry('turn/start', 5, { turn: 3 })))
+          if (name === 'early end') get().handleMuxFrame(frame(entry('turn/end', 5, { turn: 2, reason: 'aborted' })))
+          return page(name === 'empty' ? [] : [
+            entry('turn/start', 3, { turn: 2 }),
+            entry('assistant/message', 4, { turn: 2, message: { id: 'a', content: [{ type: 'text', text: 'a' }] } }),
+          ], 4)
+        })
+        expect(await get().openSession(session)).toBe(true)
+        if (name !== 'empty') {
+          expect(get().sessionLifecycles.s1).toMatchObject({
+            seq: name === 'snapshot' ? 3 : 5, running: name !== 'early end', turn: name === 'early start' ? '3' : '2',
+          })
+          if (name === 'early end') expect(get().messages.s1?.[0]?.turnEnd?.reason).toBe('stopped')
+        }
+        get().handleMuxFrame(frame(entry('turn/start', 6, { turn: 4 })))
+        expect(get().selectedSession?.running).toBe(true)
+        get().handleMuxFrame(frame(entry('turn/end', 7, { turn: 4 })))
+        get().handleMuxFrame(frame(entry('turn/start', 6, { turn: 4 })))
+        expect(get().sessionLifecycles.s1).toMatchObject({ seq: 7, running: false })
+      },
+    })), prepareScenario1)
+  })
+
+  it('does not treat a retired follow event during history configuration as a new delta', async () => {
+    proxy.sessionHistory.mockResolvedValueOnce(page([call()], 4))
+    const opening = useAppStore.getState().openSession(session)
+    useAppStore.getState().handleMuxFrame(frame(call(12, 1, 'old')))
+    expect(await opening).toBe(true)
+    expect(useAppStore.getState().messages.s1?.map(row => row.id)).toEqual(['c1'])
+  })
+
+  it('distinguishes an authoritative tail rollback from page omissions and newer live revisions', async () => {
+    const anchor = call(2)
+    const other = call(4, 1, 'other')
+    await runScenarios([
+      { name: 'rollback', events: [anchor], more: false, expected: [{ id: 'c1', nativeSeq: 2 }] },
+      { name: 'partial', events: [other], more: true, expected: [{ id: 'c1' }, { id: 'other' }] },
+      { name: 'live update without overlap', events: [call(5, 1, 'new')], more: false,
+        live: result(6), expected: [{ id: 'c1', nativeSeq: 6 }, { id: 'new' }] },
+    ].map(({ name, events, more, live, expected }) => ({
+      name, run: async () => {
+        useAppStore.setState({ messages: { s1: foldHistory([anchor, result(), other], 's1') } })
+        const pending = Promise.withResolvers<ReturnType<typeof page>>()
+        proxy.sessionHistory.mockReturnValueOnce(pending.promise)
+        const opening = useAppStore.getState().openSession(session, { fillCompletedTurn: false })
+        await vi.waitFor(() => expect(proxy.sessionHistory).toHaveBeenCalled())
+        if (live) useAppStore.getState().handleMuxFrame(frame(live))
+        pending.resolve({ ...page(events, events.at(-1)!.event.seq), hasMore: more })
+        expect(await opening).toBe(true)
+        expect(useAppStore.getState().messages.s1).toMatchObject(expected)
+      },
+    })), prepareScenario1)
+  })
+
   it('merges cached tool results using snapshot and live ordering', async () => {
     await runScenarios(
       [
@@ -1041,6 +1139,41 @@ describe('session restore state machine', () => {
       },
     )
   }, 15000)
+
+  it('discards pending history after disconnect even if the same session ID is selected again', async () => {
+    const pending = Promise.withResolvers<ReturnType<typeof page>>()
+    proxy.sessionHistory.mockReturnValueOnce(pending.promise)
+    const opening = useAppStore.getState().openSession(session)
+    await vi.waitFor(() => expect(proxy.sessionHistory).toHaveBeenCalled())
+    await useAppStore.getState().disconnect()
+    prepareScenario1()
+    pending.resolve(page([call()]))
+    expect(await opening).toBe(false)
+    expect(useAppStore.getState().messages.s1).toBeUndefined()
+  })
+
+  it('ignores an earlier ACP idle read when another recovery is already pending', async () => {
+    const access = { get: useAppStore.getState, set: useAppStore.setState }
+    const runtime = new SessionRuntime(access)
+    const target: RemoteSession = { ...session, backend: 'claude', sessionId: 'claude:s1', running: true }
+    useAppStore.setState({ selectedSession: target, sessions: [target] })
+    runtime.activeCursorStream = { streamId: 'active', close: async () => undefined }
+    const older = Promise.withResolvers<unknown>()
+    const newer = Promise.withResolvers<unknown>()
+    Object.assign(acp, { loadSessionDetails: vi.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise) })
+    try {
+      const first = reconcileAcpStream({ ...access, runtime }, target)
+      const second = reconcileAcpStream({ ...access, runtime }, target)
+      older.resolve({ running: false, events: [call()] })
+      await first
+      newer.resolve({ running: true, events: [] })
+      await second
+      expect(useAppStore.getState().selectedSession?.running).toBe(true)
+      expect(useAppStore.getState().messages[target.sessionId]).toBeUndefined()
+    } finally {
+      delete (acp as Record<string, unknown>).loadSessionDetails
+    }
+  })
 
   it('ignores an earlier session load completing after a later navigation', async () => {
     let finish!: (value: ReturnType<typeof page>) => void
