@@ -88765,7 +88765,8 @@ var AcpWorkspaceSessions = class {
     const trimmed = path.trim();
     if (trimmed.length === 0) throw new Error(`A ${this.ctx.backendLabel()} working directory is required.`);
     const existing = [...this.ctx.workspaceById.values()].find((item) => item.path === trimmed);
-    return this.activateWorkspace(existing ?? await this.buildNewWorkspace(trimmed, title));
+    if (existing !== void 0) return this.activateWorkspace(existing);
+    return this.activateWorkspace(await this.buildNewWorkspace(trimmed, title), true);
   }
   async buildNewWorkspace(trimmedPath, title) {
     let persisted;
@@ -88778,11 +88779,11 @@ var AcpWorkspaceSessions = class {
     }
     return createAcpWorkspaceView(persisted?.path ?? trimmedPath, this.ctx.backend, persisted?.title ?? title);
   }
-  async activateWorkspace(workspace2) {
+  async activateWorkspace(workspace2, createInitialSession = false) {
     this.rememberWorkspace(workspace2);
     this._selectedWorkspaceId = workspace2.workspaceId;
     await this.discoverAndAttachSessions(workspace2);
-    if (workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
+    if (createInitialSession && workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
     this.ctx.publishWorkspaceBaseline();
     return this.ctx.workspaceById.get(workspace2.workspaceId) ?? workspace2;
   }
@@ -89012,7 +89013,6 @@ var AcpWorkspaceSessions = class {
   async handleSessionList() {
     for (const workspace2 of this.ctx.workspaceById.values()) {
       await this.discoverAndAttachSessions(workspace2);
-      if (workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
     }
     return this.sessionSummaries();
   }
@@ -118877,8 +118877,10 @@ async function inspectWorkspacePath(path, options) {
     ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
   ].filter((value) => typeof value === "string" && value.trim().length > 0);
   const homeExact = /* @__PURE__ */ new Set();
-  for (const home of rawHomes) {
-    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
+  if (options?.existingUserHome !== path) {
+    for (const home of rawHomes) {
+      await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
+    }
   }
   const dshHomeSubtree = /* @__PURE__ */ new Set();
   for (const key of ["DSH_HOME", "DSH_REMOTE_STORAGE_HOME"]) {
@@ -129513,9 +129515,9 @@ var AcpRemoteGateway = class {
       };
     }
     if (call2.method === "session/new") {
-      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call2.params.cwd));
-      assertCurrent();
       const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
+      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call2.params.cwd), requestedBackend);
+      assertCurrent();
       const acp = this.requireAcp(requestedBackend);
       diagnosticScope.authorized = true;
       const result = await acp.call("session/new", {
@@ -131366,16 +131368,25 @@ var AcpRemoteGateway = class {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
     }
   }
-  async requireAllowedWorkspaceDirectory(path) {
+  async hasHomeWorkspace(backend, canonical) {
+    const { workspaces, deletedPaths } = await this.workspaceStore.listWorkspaces(backend);
+    if (deletedPaths.has(canonical)) return false;
+    if (workspaces.some((item) => item.path === canonical || item.path === homedir8())) return true;
+    if (this.isNativeCatalogBackend(backend)) {
+      return (await this.refreshCatalogSessionsCoalesced(backend)).some((item) => item.cwd === canonical);
+    }
+    return backend === "antigravity" && (await discoverAntigravityWorkspaces()).includes(canonical);
+  }
+  async requireAllowedWorkspaceDirectory(path, sessionBackend) {
     const canonical = await this.requireExistingDirectory(path);
-    await assertAllowedWorkspacePath(path, {
+    const allowExistingUserHome = sessionBackend !== void 0 && path === canonical && canonical === await realpath9(homedir8()).catch(() => void 0) && await this.hasHomeWorkspace(sessionBackend, canonical);
+    const options = {
       invalidCode: "CURSOR_PATH_NOT_ALLOWED",
-      deniedCode: "CURSOR_PATH_NOT_ALLOWED"
-    });
-    await assertAllowedWorkspacePath(canonical, {
-      invalidCode: "CURSOR_PATH_NOT_ALLOWED",
-      deniedCode: "CURSOR_PATH_NOT_ALLOWED"
-    });
+      deniedCode: "CURSOR_PATH_NOT_ALLOWED",
+      ...allowExistingUserHome ? { existingUserHome: canonical } : {}
+    };
+    await assertAllowedWorkspacePath(path, options);
+    if (canonical !== path) await assertAllowedWorkspacePath(canonical, options);
     return canonical;
   }
   async listDirectory(path) {

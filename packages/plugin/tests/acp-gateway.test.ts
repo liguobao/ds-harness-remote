@@ -49,6 +49,33 @@ function readyAcp(): CursorAcpLike {
 }
 
 describe('AcpRemoteGateway', () => {
+  it('allows new sessions only in a home workspace confirmed by the same Host backend', async () => {
+    const cwd = await realpath(homedir())
+    const store = new AcpWorkspaceStore()
+    await store.upsertWorkspace('cursor', cwd)
+    let catalogued = false
+    const adapter = readyAcp()
+    adapter.call = vi.fn(async method => method === 'session/list'
+      ? { sessions: catalogued ? [{ sessionId: 'saved', cwd }] : [] }
+      : { sessionId: randomUUID() })
+    const gateway = new AcpRemoteGateway({
+      enabled: true, backends: ['cursor', 'claude'].map(id => ({ id, enabled: true, command: 'fixture', args: [] })),
+    }, silentLogger(), () => adapter, undefined, undefined, undefined, store)
+    await gateway.start()
+    const start = (backend: string) => gateway.call('owner', { method: 'session/new', params: { backend, cwd } })
+    try {
+      await expect(start('claude')).rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+      await expect(start('cursor')).resolves.toMatchObject({ sessionId: expect.any(String) })
+      await expect(gateway.call('owner', { method: 'dsh/workspaceCreate', params: { backend: 'cursor', path: cwd } }))
+        .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+      await store.deleteWorkspace('cursor', cwd)
+      catalogued = true
+      await expect(start('cursor')).rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+      await expect(start('claude')).resolves.toMatchObject({ sessionId: expect.any(String) })
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/new')).toHaveLength(2)
+    } finally { await gateway.close() }
+  })
+
   it('passes Host-configured MCP servers only to Hive sessions through the authenticated ACP peer', async () => {
     const cwd = await realpath(process.cwd())
     const backend = 'claude'
