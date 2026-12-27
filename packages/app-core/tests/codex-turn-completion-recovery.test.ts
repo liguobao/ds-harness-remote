@@ -483,6 +483,47 @@ describe('Codex turn completion recovery (#655)', () => {
     expect(mocks.codexRequest.mock.calls.some(([method]) => method === 'turn/start' || method === 'turn/steer')).toBe(false)
   })
 
+  it('keeps the confirmed goal across catalog refreshes until an explicit clear', async () => {
+    await runScenarios(['paused', 'complete', 'failed-read', 'live-update', 'clear'].map(name => ({ name, run: async () => {
+      mocks.codexRequest.mockReset()
+      const { store, runtime } = createHarness()
+      expect(await store.getState().connectDevice({ deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never)).toBe(true)
+      const thread = { id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200 }
+      const goal = { threadId: thread.id, objective: 'Finish checks', status: name === 'complete' ? 'complete' : 'paused', tokensUsed: 0 }
+      let refreshing = false
+      let finish!: (value: unknown) => void
+      const pending = new Promise(resolve => { finish = resolve })
+      mocks.codexRequest.mockImplementation(async method => {
+        if (method === 'thread/read') return { thread }
+        if (method === 'thread/list') return { data: [thread], nextCursor: null }
+        if (method === 'project/list' || method === 'model/list') return { data: [] }
+        if (method === 'dsh/sessionHistory') return completedHistoryPage()
+        if (method === 'thread/goal/get') return refreshing ? pending : { goal }
+        throw Error(method)
+      })
+      const session = codexSessionFixture(false, 200_000)
+      store.setState({ sessions: [session] })
+      expect(await store.getState().openSession(session)).toBe(true)
+      const selectedGoal = () => store.getState().selectedSession?.projections?.values?.goal
+      await vi.waitFor(() => expect(selectedGoal()).toMatchObject({ goal: { phase: goal.status } }))
+      refreshing = true
+      await store.getState().refreshWorkspaces('codex')
+      expect(selectedGoal()).toMatchObject({ goal: { phase: goal.status } })
+      expect(store.getState().sessions[0]?.projections?.values?.goal).toEqual(selectedGoal())
+      if (name === 'live-update') store.getState().handleCodexFrame({
+        method: 'thread/goal/updated', params: { threadId: thread.id, goal: { ...goal, status: 'active' } },
+      })
+      finish(name === 'failed-read' ? {} : { goal: name === 'clear' ? null : goal })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      if (name === 'clear') expect(selectedGoal()).toBeNull()
+      else expect(selectedGoal()).toMatchObject({ goal: { phase: name === 'live-update' ? 'active' : goal.status } })
+      await store.getState().refreshWorkspaces('codex')
+      if (name === 'clear') expect(selectedGoal()).toBeNull()
+      else expect(selectedGoal()).toBeDefined()
+      await runtime.closeActiveCodexStream()
+    } })))
+  })
+
   it('refreshes external Goals while idle and fences failed or superseded reads', async () => {
     await runScenarios(['external', 'foreground', 'failed-initial', 'live-update', 'switch', 'failed-refresh', 'clear'].map(name => ({ name, run: async () => {
       mocks.codexRequest.mockReset()

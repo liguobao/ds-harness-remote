@@ -152,7 +152,15 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
               const latest = previous.get(item.sessionId)
               const incoming = latest?.title && latest.title !== titles.get(item.sessionId)
                 ? { ...item, title: latest.title } : item
-              return mergeCodexTitle(incoming, latest)
+              // thread/list omits goals. Only a goal read/frame can replace or
+              // explicitly clear the confirmed in-memory projection.
+              const goal = latest?.projections?.values?.goal
+              const merged = incoming.projections?.values?.goal === undefined && goal !== undefined
+                ? { ...incoming, projections: {
+                  ...incoming.projections,
+                  values: { ...incoming.projections?.values, goal },
+                } } : incoming
+              return mergeCodexTitle(merged, latest)
             })
             const current = get().selectedSession
             if (current?.backend === 'codex' && get().codexReadySessionId === current.sessionId) {
