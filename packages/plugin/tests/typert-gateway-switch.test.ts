@@ -511,6 +511,69 @@ describe('TypertGatewaySwitch', () => {
     await expect(values(await alwaysLocal.open('session/follow', { args: {} }, signal))).resolves.toEqual(['legacy-open'])
     expect(legacy).toHaveBeenCalledWith('session/follow', { args: {} }, signal)
   })
+
+  it('routes federated terminal attach through the same follow/write compatibility path', async () => {
+    const gateway = {
+      invoke: vi.fn(async () => 'local'),
+      dispatchRpc: vi.fn(async () => ({ ok: true as const, value: 'local' })),
+      openWireStream: function (_endpoint: string, _payload: unknown, _uplink: AsyncIterable<unknown>,
+        _peer: unknown, _signal: AbortSignal, _control: AbortController): Promise<AsyncIterable<unknown>> {
+        return Promise.resolve((async function* () {})())
+      },
+    }
+    const switching = new TypertGatewaySwitch(gateway)
+    switching.install()
+    const terminal = (async function* () { yield { type: 'attached' } })()
+    const openTerminal = vi.fn(async () => terminal)
+    const open = vi.fn(async () => (async function* () {})())
+    const federation = { active: true, openTerminal, open }
+    switching.setFederation(federation as never)
+    const scopedAgentId = 'remote~host-b~s1'
+    const control = new AbortController()
+    const uplink = (async function* () {
+      yield { type: 'write', sequence: 1, data: 'echo ok\r' }
+    })()
+    try {
+      const payload = { args: { agentId: scopedAgentId, id: 't1' } }
+      const stream = await gateway.openWireStream('terminal/attach', payload,
+        uplink, {}, control.signal, new AbortController())
+      expect(openTerminal).toHaveBeenCalledWith(payload, control.signal, uplink)
+      await expect(values(stream)).resolves.toEqual([{ type: 'attached' }])
+      expect(open).not.toHaveBeenCalled()
+    } finally {
+      control.abort()
+      switching.restore()
+    }
+  })
+
+  it('normalizes federated terminal environment and dispatch transport failures', async () => {
+    const local = {
+      invoke: vi.fn(async (_request: unknown) => 'local'),
+      dispatchRpc: vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({ ok: true as const, value: 'local' })),
+    }
+    const switching = new TypertGatewaySwitch(local)
+    switching.install()
+    const federation = {
+      active: true,
+      invoke: vi.fn(async () => ({ handled: true, value: { maxInputBytes: 65536, maxCols: 120, maxRows: 40 } })),
+      dispatch: vi.fn(async () => ({ ok: true, value: { maxInputBytes: 65536, maxCols: 120, maxRows: 40 } })),
+      open: vi.fn(async () => undefined),
+    }
+    switching.setFederation(federation as never)
+    const signal = new AbortController().signal
+    const expected = { maxInputBytes: 65536, maxCols: 120, maxRows: 40, maxBufferedBytes: 262144 }
+    try {
+      await expect(local.invoke({ namespace: 'terminal', method: 'environment', args: {}, signal })).resolves.toEqual(expected)
+      await expect(local.dispatchRpc('terminal/environment', { args: {} }, signal)).resolves.toEqual({ ok: true, value: expected })
+      federation.dispatch.mockRejectedValueOnce(Object.assign(new Error('Host offline'), { code: 'TRANSPORT_CLOSED' }))
+      await expect(local.dispatchRpc('workspaceFiles/list', { args: {} }, signal)).resolves.toEqual({
+        ok: false,
+        error: { code: 'TRANSPORT_CLOSED', message: 'Host offline', details: {} },
+      })
+    } finally {
+      switching.restore()
+    }
+  })
 })
 
 async function values(source: AsyncIterable<unknown>): Promise<unknown[]> {

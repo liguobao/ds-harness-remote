@@ -61,6 +61,7 @@ import {
   RemoteSessionHistoryCache,
 } from './session-history-cache.js'
 import { safeErrorCode } from './safe-error.js'
+import { FederatedSessions } from './federated-sessions.js'
 import { RemoteSessionTools, type SessionToolOperation } from './remote-session-tools.js'
 import type { AccountVerification, OAuthProvider } from './server-api.js'
 import { ClientServerApi } from './server-api.js'
@@ -141,6 +142,14 @@ function waitCancellable(promise: Promise<void>, signal?: AbortSignal): Promise<
 
 function isRemoteAlive(remote: ConnectedRemote): boolean {
   return remote.client.getStats?.().connected !== false
+}
+
+interface FederatedVirtualEntry {
+  readonly gateway: CodexVirtualHarness | AcpVirtualHarness
+  readonly remote: ConnectedRemote
+  readonly targetDeviceId: string
+  readonly backend: string
+  readonly workspaceId: string
 }
 
 export class ClientModeRuntime {
@@ -240,7 +249,13 @@ export class ClientModeRuntime {
   private readonly remoteHistoryCaches = new Map<string, RemoteSessionHistoryCache>()
   private readonly codexHistoryCaches = new Map<string, CodexSessionHistoryCache>()
   private readonly acpHistoryCaches = new Map<string, AcpSessionHistoryCache>()
+  /** Selected non-DSH Workspaces bridged into the local Session view. */
+  private readonly federatedVirtuals = new Map<string, FederatedVirtualEntry>()
+  private federationEpoch = 0
+  private federationAbort = new AbortController()
+  private federationMutationQueue: Promise<void> = Promise.resolve()
   private readonly gatewaySwitch: TypertGatewaySwitch
+  private readonly federation: FederatedSessions
   private readonly codexStreams = new Map<string, CodexLoopbackStream>()
   private connectionProgress?: ConnectionProgressState
   private connectionProgressRun = 0
@@ -584,6 +599,9 @@ export class ClientModeRuntime {
       get host() { return owner.host },
       setHostAuthorization: (...args) => owner.setHostAuthorization(...args),
       setMode: (...args) => owner.setMode(...args),
+      clearFederatedHosts: () => owner.clearFederatedHosts(),
+      removeFederatedWorkspace: (...args) => owner.removeFederatedWorkspace(...args),
+      applyFederatedSelection: (...args) => owner.applyFederatedSelection(...args),
     })
     this.codexStreamBridge = new ClientCodexStreams({
       activeRemote: (...args) => owner.activeRemote(...args),
@@ -593,6 +611,69 @@ export class ClientModeRuntime {
 
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway)
     this.attentionFollow = new ClientAttentionFollow(logger)
+    this.federation = new FederatedSessions({
+      invoke: async (deviceId, request) => {
+        const virtual = this.federatedVirtuals.get(deviceId)?.gateway
+        if (virtual !== undefined) return await virtual.invoke({ ...request, signal: request.signal ?? this.sessionLifetime.signal })
+        return await this.withToolRemote(
+          deviceId,
+          request.signal ?? this.sessionLifetime.signal,
+          async (remote, activeSignal) => await this.remoteTypertGateway(remote).invoke({ ...request, signal: activeSignal }),
+        )
+      },
+      dispatch: async (deviceId, endpoint, payload, signal) => {
+        const virtual = this.federatedVirtuals.get(deviceId)?.gateway
+        if (virtual !== undefined) return await virtual.dispatch(endpoint, payload, signal)
+        return await this.withToolRemote(
+          deviceId,
+          signal,
+          async (remote, activeSignal) => await this.remoteTypertGateway(remote).dispatch(endpoint, payload, activeSignal),
+        )
+      },
+      open: async (deviceId, endpoint, payload, signal) => await this.openFederatedStream(deviceId, endpoint, payload, signal),
+    }, {
+      onRemoteFailure: (operation, host, error) => {
+        this.logger.warn('federated Remote request failed', {
+          operation,
+          targetDeviceId: shortId(host.deviceId),
+          code: safeErrorCode(error),
+        })
+      },
+    })
+    this.gatewaySwitch.setFederation(this.federation)
+  }
+
+  private openFederatedStream(
+    deviceId: string,
+    endpoint: string,
+    payload: unknown,
+    signal: AbortSignal,
+  ): AsyncIterable<unknown> {
+    const self = this
+    return (async function* () {
+      const activeSignal = AbortSignal.any([signal, self.sessionLifetime.signal])
+      self.assertHostAuthorizationForDeviceDiscovery()
+      if (self.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
+      const virtual = self.federatedVirtuals.get(deviceId)?.gateway
+      if (virtual !== undefined) {
+        const stream = await virtual.open(endpoint, payload, activeSignal)
+        for await (const frame of stream) {
+          if (activeSignal.aborted) break
+          yield frame
+        }
+        return
+      }
+      const remote = await self.acquirePeerRemote(deviceId, activeSignal, { foreground: false, leaseKind: 'tool' })
+      try {
+        const stream = await self.remoteTypertGateway(remote).open(endpoint, payload, activeSignal)
+        for await (const frame of stream) {
+          if (activeSignal.aborted) break
+          yield frame
+        }
+      } finally {
+        self.releaseToolLease(remote)
+      }
+    })()
   }
 
   async start(): Promise<void> {
@@ -623,6 +704,221 @@ export class ClientModeRuntime {
 
   setHostControlEnabled(enabled: boolean): void {
     this.config.hostControl = { enabled }
+  }
+
+  clearFederatedHosts(): Record<string, unknown> {
+    this.invalidateFederationOperations()
+    this.federation.clear()
+    void this.closeFederatedVirtuals()
+    return this.status()
+  }
+
+  /** Invalidate in-flight federation mutations without disturbing other modes. */
+  private invalidateFederationOperations(): void {
+    this.federationEpoch += 1
+    this.federationAbort.abort(new ClientModeError('CANCELLED', 'The federated Workspace selection was superseded or closed.'))
+    this.federationAbort = new AbortController()
+  }
+
+  private enqueueFederationMutation<T>(mutation: () => Promise<T>): Promise<T> {
+    const run = this.federationMutationQueue.then(mutation, mutation)
+    this.federationMutationQueue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  private assertFederationCurrent(epoch: number, sourceAbort: AbortSignal): void {
+    if (epoch !== this.federationEpoch || sourceAbort.aborted) {
+      throw new ClientModeError('CANCELLED', 'The federated Workspace selection was superseded or closed.')
+    }
+  }
+
+  private federatedVirtualKey(deviceId: string, backend: string, workspaceId: string): string {
+    return `${deviceId}#virtual#${backend}#${workspaceId}`
+  }
+
+  private closeFederatedVirtuals(): Promise<void> {
+    const entries = [...this.federatedVirtuals.entries()]
+    this.federatedVirtuals.clear()
+    for (const [key] of entries) this.federation.remove(key)
+    return Promise.allSettled(entries.map(async ([, entry]) => {
+      try { await entry.gateway.close() } finally { this.releaseToolLease(entry.remote, true) }
+    })).then(() => undefined)
+  }
+
+  private discardFederatedVirtual(entry: FederatedVirtualEntry): Promise<void> {
+    return entry.gateway.close().catch(() => undefined).finally(() => this.releaseToolLease(entry.remote, true))
+  }
+
+  private async createFederatedVirtual(
+    targetDeviceId: string,
+    backend: string,
+    workspaceId: string,
+    activeSignal: AbortSignal,
+    createPath?: string,
+  ): Promise<{ entry: FederatedVirtualEntry; workspace?: unknown }> {
+    const remote = await this.acquirePeerRemote(targetDeviceId, activeSignal, { foreground: false, leaseKind: 'tool' })
+    let virtual: CodexVirtualHarness | AcpVirtualHarness | undefined
+    let resolvedWorkspaceId = workspaceId
+    let workspace: unknown
+    try {
+      await this.refreshRemoteFeatures(remote)
+      activeSignal.throwIfAborted()
+      this.assertLocalHarnessCarrierAvailable()
+      if (backend === 'codex') {
+        if (remote.features.codex !== true) {
+          throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
+        }
+        const codex = CodexVirtualHarness.remote(remote.client, {
+          deviceId: remote.target.deviceId, name: remote.target.name,
+        }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId))
+        virtual = codex
+        await codex.selectWorkspace(workspaceId, activeSignal)
+      } else {
+        if (!hasAcpFeature(remote.features, backend)) {
+          throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
+        }
+        const acp = AcpVirtualHarness.remote(remote.client, {
+          deviceId: remote.target.deviceId, name: remote.target.name,
+        }, backend, remoteAcpCapabilities(remote.features), this.remoteTypertGateway(remote), this.acpHistoryCache(remote.target.deviceId, backend))
+        virtual = acp
+        if (createPath === undefined) {
+          await acp.selectWorkspace(workspaceId)
+        } else {
+          workspace = await acp.selectOrCreateWorkspace(createPath)
+          resolvedWorkspaceId = (workspace as { workspaceId: string }).workspaceId
+        }
+      }
+      activeSignal.throwIfAborted()
+      return {
+        entry: {
+          gateway: virtual,
+          remote,
+          targetDeviceId: remote.target.deviceId,
+          backend,
+          workspaceId: resolvedWorkspaceId,
+        },
+        ...(workspace === undefined ? {} : { workspace }),
+      }
+    } catch (error) {
+      if (virtual !== undefined) await virtual.close().catch(() => undefined)
+      this.releaseToolLease(remote, true)
+      throw error
+    }
+  }
+
+  /**
+   * Add one selected Codex/ACP Workspace to the local composite Session view.
+   * The virtual Harness stays leased until the Host is disconnected.
+   */
+  async addFederatedWorkspace(targetDeviceId: string, backend: string, workspaceId: string, signal?: AbortSignal): Promise<void> {
+    const epoch = this.federationEpoch
+    const sourceAbort = this.federationAbort.signal
+    const callerSignal = signal ?? this.sessionLifetime.signal
+    await this.enqueueFederationMutation(async () => {
+      this.assertFederationCurrent(epoch, sourceAbort)
+      const key = this.federatedVirtualKey(targetDeviceId, backend, workspaceId)
+      if (this.federatedVirtuals.has(key)) return
+      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+      const { entry } = await this.createFederatedVirtual(targetDeviceId, backend, workspaceId, activeSignal)
+      try {
+        this.assertFederationCurrent(epoch, sourceAbort)
+        activeSignal.throwIfAborted()
+        // A virtual source only projects its selected backend Workspace. It
+        // does not implicitly select every native DSH Workspace of the Host.
+        this.federatedVirtuals.set(key, entry)
+        this.federation.add(key, entry.remote.target.name, [workspaceId], true)
+        this.logger.info('Remote Workspace added to the local Session view', { backend })
+      } catch (error) {
+        await this.discardFederatedVirtual(entry)
+        throw error
+      }
+    })
+  }
+
+  /** Apply one complete checked Workspace set for a Host in a single operation. */
+  async applyFederatedSelection(
+    targetDeviceId: string,
+    dshWorkspaceIds: readonly string[],
+    workspaces: ReadonlyArray<{ backend: string; workspaceId: string }>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const epoch = this.federationEpoch
+    const sourceAbort = this.federationAbort.signal
+    const callerSignal = signal ?? this.sessionLifetime.signal
+    await this.enqueueFederationMutation(async () => {
+      this.assertFederationCurrent(epoch, sourceAbort)
+      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+      const desired = new Map<string, { backend: string; workspaceId: string }>()
+      for (const workspace of workspaces) {
+        desired.set(`${workspace.backend}\u0000${workspace.workspaceId}`, workspace)
+      }
+      let hostName = ''
+      await this.withToolRemote(targetDeviceId, activeSignal, async (remote, callSignal) => {
+        this.assertRemoteCompatible(remote)
+        hostName = remote.target.name
+        callSignal.throwIfAborted()
+      })
+      this.assertFederationCurrent(epoch, sourceAbort)
+      activeSignal.throwIfAborted()
+      const staged: Array<{ key: string; entry: FederatedVirtualEntry }> = []
+      try {
+        for (const workspace of desired.values()) {
+          const key = this.federatedVirtualKey(targetDeviceId, workspace.backend, workspace.workspaceId)
+          if (this.federatedVirtuals.has(key)) continue
+          this.assertFederationCurrent(epoch, sourceAbort)
+          activeSignal.throwIfAborted()
+          staged.push({
+            key,
+            entry: (await this.createFederatedVirtual(targetDeviceId, workspace.backend, workspace.workspaceId, activeSignal)).entry,
+          })
+        }
+        this.assertFederationCurrent(epoch, sourceAbort)
+        activeSignal.throwIfAborted()
+      } catch (error) {
+        await Promise.allSettled(staged.map(item => this.discardFederatedVirtual(item.entry)))
+        throw error
+      }
+      // From here on every state change is synchronous. Only install the new
+      // selection after every requested virtual source has validated.
+      for (const item of staged) {
+        this.federatedVirtuals.set(item.key, item.entry)
+        this.federation.add(item.key, item.entry.remote.target.name, [item.entry.workspaceId], true)
+      }
+      for (const [key, entry] of [...this.federatedVirtuals.entries()]) {
+        if (entry.targetDeviceId === targetDeviceId
+          && !desired.has(`${entry.backend}\u0000${entry.workspaceId}`)) {
+          this.closeFederatedVirtual(key)
+        }
+      }
+      if (dshWorkspaceIds.length === 0 && desired.size === 0) {
+        this.federation.remove(targetDeviceId)
+      } else {
+        this.federation.add(targetDeviceId, hostName, dshWorkspaceIds)
+      }
+      this.logger.info('Federated Workspace selection applied', {
+        dshWorkspaceIds,
+        virtualWorkspaces: [...desired.values()].map(workspace => workspace.backend),
+      })
+    })
+  }
+
+  private closeFederatedVirtual(key: string): void {
+    const entry = this.federatedVirtuals.get(key)
+    if (entry === undefined) return
+    this.federatedVirtuals.delete(key)
+    this.federation.remove(key)
+    void entry.gateway.close().catch(() => undefined).finally(() => this.releaseToolLease(entry.remote, true))
+  }
+
+  removeFederatedWorkspace(targetDeviceId: string, backend: string, workspaceId: string): Record<string, unknown> {
+    const key = this.federatedVirtualKey(targetDeviceId, backend, workspaceId)
+    this.closeFederatedVirtual(key)
+    const selection = this.federation.workspaceSelection(targetDeviceId)
+    if (selection !== undefined && selection.length === 0
+      && ![...this.federatedVirtuals.values()].some(entry => entry.targetDeviceId === targetDeviceId)) {
+      this.federation.remove(targetDeviceId)
+    }
+    return this.status()
   }
 
   authorizeHostByDefault(): Promise<void> {
@@ -677,6 +973,18 @@ export class ClientModeRuntime {
       ...(this.clientAuthRequired && !this.connected && targetStatus.mode === 'remote' ? { clientAuthRequired: true } : {}),
       transport: this.connected?.client.getStats().mode ?? 'Disconnected',
       connectedTargetDeviceId: this.connected?.target.deviceId,
+      federatedHosts: this.federation.list(),
+      sessionAggregation: this.config.sessionAggregation?.enabled === true,
+      federatedWorkspaces: [...this.federatedVirtuals.values()].map(({ targetDeviceId, backend, workspaceId }) => ({
+        targetDeviceId, backend, workspaceId,
+      })),
+      federatedDshWorkspaces: Object.fromEntries(
+        [...new Set(this.federation.list()
+          .filter(host => !this.federatedVirtuals.has(host.deviceId))
+          .map(host => host.deviceId))]
+          .map(deviceId => [deviceId, this.federation.workspaceSelection(deviceId)] as const)
+          .filter((entry): entry is readonly [string, string[]] => entry[1] !== undefined),
+      ),
       preferredTransports: this.config.forceRelay ? ['relay'] : ['lan', 'p2p', 'turn', 'relay'],
       ...(this.connectionProgress === undefined ? {} : {
         connectionProgress: {
@@ -869,6 +1177,7 @@ export class ClientModeRuntime {
   async clearClientAuthorization(): Promise<void> {
     this.invalidateHostEnrollment()
     this.sessionTools.invalidate()
+    this.federation.clear()
     this.abortSessionLifetime()
     const cleanup = Promise.allSettled([this.leaveRemote(), this.closeAllPooledConnections()])
     this.codexOpenedSessions.clear()
@@ -938,12 +1247,17 @@ export class ClientModeRuntime {
 
   async setMode(mode: HarnessMode, targetDeviceId?: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (mode === 'local') {
+      this.federation.clear()
       await this.leaveRemote()
       this.logger.info('Harness target switched', { mode: 'local' })
       return this.status()
     }
     if (targetDeviceId === undefined || targetDeviceId.length === 0) {
       throw new ClientModeError('INVALID_MESSAGE', 'A targetDeviceId is required for remote mode.')
+    }
+    if (this.config.sessionAggregation?.enabled === true) {
+      await this.federateHost(targetDeviceId, signal)
+      return this.status()
     }
     signal = this.beginSelection(signal)
     const lifetime = this.remoteLifetime.signal
@@ -1086,6 +1400,10 @@ export class ClientModeRuntime {
 
   async openRemoteWorkspace(targetDeviceId: string, path: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (path.trim() === '') throw new ClientModeError('INVALID_MESSAGE', 'A remote working directory is required.')
+    if (this.config.sessionAggregation?.enabled === true) {
+      await this.federateHost(targetDeviceId, signal, path)
+      return this.status()
+    }
     const remote = await this.ensureConnected(targetDeviceId, signal)
     this.assertRemoteCompatible(remote)
     const workspace = await new RemoteTypertGateway(remote.client).invoke({
@@ -1119,6 +1437,10 @@ export class ClientModeRuntime {
     workspaceId: string,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
+    if (this.config.sessionAggregation?.enabled === true) {
+      await this.addFederatedWorkspace(targetDeviceId, 'codex', workspaceId, signal)
+      return this.status()
+    }
     const generation = ++this.codexOpenGeneration
     const remote = await this.ensureConnected(targetDeviceId, signal, () => this.codexOpenGeneration === generation)
     const assertCurrent = (): void => {
@@ -1217,6 +1539,10 @@ export class ClientModeRuntime {
     signal?: AbortSignal,
     backend = 'cursor',
   ): Promise<Record<string, unknown>> {
+    if (this.config.sessionAggregation?.enabled === true) {
+      await this.addFederatedWorkspace(targetDeviceId, backend, workspaceId, signal)
+      return this.status()
+    }
     const remote = await this.ensureConnected(targetDeviceId, signal)
     await this.refreshRemoteFeatures(remote)
     if (!hasAcpFeature(remote.features, backend)) {
@@ -1279,6 +1605,33 @@ export class ClientModeRuntime {
   ): Promise<Record<string, unknown>> {
     const trimmedPath = path.trim()
     if (trimmedPath === '') throw new ClientModeError('INVALID_MESSAGE', `A ${backend} project directory is required.`)
+    if (this.config.sessionAggregation?.enabled === true) {
+      const epoch = this.federationEpoch
+      const sourceAbort = this.federationAbort.signal
+      const callerSignal = signal ?? this.sessionLifetime.signal
+      return await this.enqueueFederationMutation(async () => {
+        this.assertFederationCurrent(epoch, sourceAbort)
+        const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+        const created = await this.createFederatedVirtual(targetDeviceId, backend, '', activeSignal, trimmedPath)
+        try {
+          this.assertFederationCurrent(epoch, sourceAbort)
+          activeSignal.throwIfAborted()
+          const { entry } = created
+          const key = this.federatedVirtualKey(targetDeviceId, backend, entry.workspaceId)
+          if (this.federatedVirtuals.has(key)) {
+            await this.discardFederatedVirtual(entry)
+          } else {
+            this.federatedVirtuals.set(key, entry)
+            this.federation.add(key, entry.remote.target.name, [entry.workspaceId], true)
+          }
+          this.logger.info(`${backend} virtual workspace created`, { targetDeviceId: shortId(entry.remote.target.deviceId) })
+          return { ...this.status(), workspace: created.workspace }
+        } catch (error) {
+          await this.discardFederatedVirtual(created.entry)
+          throw error
+        }
+      })
+    }
     const remote = await this.ensureConnected(targetDeviceId, signal)
     await this.refreshRemoteFeatures(remote)
     if (!hasAcpFeature(remote.features, backend)) {
@@ -1336,11 +1689,35 @@ export class ClientModeRuntime {
     return this.status()
   }
 
+  private async federateHost(targetDeviceId: string, signal?: AbortSignal, createWorkspacePath?: string): Promise<void> {
+    const epoch = this.federationEpoch
+    const sourceAbort = this.federationAbort.signal
+    const callerSignal = signal ?? this.sessionLifetime.signal
+    await this.enqueueFederationMutation(async () => {
+      this.assertFederationCurrent(epoch, sourceAbort)
+      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+      await this.withToolRemote(targetDeviceId, activeSignal, async (remote, callSignal) => {
+        this.assertRemoteCompatible(remote)
+        if (createWorkspacePath !== undefined) {
+          await this.remoteTypertGateway(remote).invoke({
+            namespace: 'workspace', method: 'create', args: { request: { path: createWorkspacePath } }, signal: callSignal,
+          })
+        }
+        callSignal.throwIfAborted()
+        this.assertFederationCurrent(epoch, sourceAbort)
+        this.federation.add(remote.target.deviceId, remote.target.name)
+        this.federation.setWorkspaceSelection(remote.target.deviceId, undefined)
+      })
+    })
+    this.logger.info('Remote Host added to the local Session view', { targetDeviceId: shortId(targetDeviceId) })
+  }
+
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
     this.started = false
     this.sessionTools.invalidate()
+    this.federation.clear()
     this.abortSessionLifetime()
     this.server.close?.()
     try {
@@ -1352,6 +1729,7 @@ export class ClientModeRuntime {
   }
 
   private async leaveRemote(): Promise<void> {
+    this.invalidateFederationOperations()
     this.clientAuthRequired = false
     this.beginSelection()
     this.remoteLifetime.abort(new ClientModeError('CANCELLED', 'The Remote connection was closed.'))
@@ -1369,6 +1747,7 @@ export class ClientModeRuntime {
     const results = await Promise.allSettled([
       this.closeCodexVirtual(),
       this.closeCursorVirtual(),
+      this.closeFederatedVirtuals(),
       this.closePreview(),
       this.codexStreamBridge.closeCodexStreams(previous?.client),
       previous === undefined ? undefined : this.unpinUiRemote(previous, true),
@@ -1746,6 +2125,7 @@ export class ClientModeRuntime {
   }
 
   private handleRemoteClose(remote: ConnectedRemote, error?: Error): void {
+    this.dropFederatedHost(remote.target.deviceId)
     if (this.connected !== remote) return
     const recover = this.recoverable === remote
     this.recoverable = undefined
@@ -1783,6 +2163,20 @@ export class ClientModeRuntime {
         release(!committed)
       }
     }, error)
+  }
+
+  /** Drop virtual/DSH projections for a Host whose transport just closed. */
+  private dropFederatedHost(targetDeviceId: string): void {
+    let hadState = this.federation.list().some(host => host.deviceId === targetDeviceId)
+    for (const [key, entry] of [...this.federatedVirtuals.entries()]) {
+      if (entry.targetDeviceId !== targetDeviceId) continue
+      hadState = true
+      this.closeFederatedVirtual(key)
+    }
+    if (hadState) {
+      this.federation.remove(targetDeviceId)
+      this.invalidateFederationOperations()
+    }
   }
 
   private getOrCreateSlot(targetDeviceId: string): PeerConnectionSlot {

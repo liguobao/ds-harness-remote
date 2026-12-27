@@ -33,6 +33,14 @@ export interface RemoteStatus {
   recoveryGeneration?: number
   clientAuthRequired?: boolean
   connectedTargetDeviceId?: string
+  /** Remote Hosts whose native Sessions are projected into this window. */
+  federatedHosts?: Array<{ deviceId: string; name: string; virtual?: boolean }>
+  /** Whether the local Gateway keeps native remote DSH Sessions in this window. */
+  sessionAggregation?: boolean
+  /** Non-DSH Workspaces whose virtual Harnesses are projected locally. */
+  federatedWorkspaces?: Array<{ targetDeviceId: string; backend: string; workspaceId: string }>
+  /** Explicit native DSH Workspace filters for aggregated Hosts; absent means all. */
+  federatedDshWorkspaces?: Record<string, string[]>
   transport?: 'LAN' | 'P2P' | 'TURN' | 'Relay' | 'Disconnected'
   preferredTransports?: RemoteTransportPreference[]
   connectionProgress?: {
@@ -217,6 +225,9 @@ export interface SessionsClientServiceLike {
 export interface UiWorkspaceClientServiceLike {
   connectWorkspace(workspaceId: string): Promise<string>
   openSession(sessionId: string): void
+  archiveSession?(sessionId: string): Promise<void>
+  pinSession?(sessionId: string): Promise<void>
+  unpinSession?(sessionId: string): Promise<void>
 }
 
 interface PluginSettings {

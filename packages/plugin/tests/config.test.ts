@@ -10,6 +10,7 @@ describe('plugin config', () => {
       terminal: { enabled: true },
       hive: { enabled: false },
       remoteTools: { enabled: true },
+      sessionAggregation: { enabled: false },
       sidebar: { entry: 'compact' },
       forceRelay: false,
       reconnect: { enabled: true, initialDelayMs: 4_000, maxDelayMs: 30_000, jitter: 0.2 },
@@ -18,6 +19,7 @@ describe('plugin config', () => {
     })
     expect(resolveConfig({}, { DSH_REMOTE_TERMINAL_ENABLED: 'false' }).terminal.enabled).toBe(false)
     expect(resolveConfig({ sidebar: { entry: 'standard' } }, {}).sidebar.entry).toBe('standard')
+    expect(resolveConfig({ sessionAggregation: { enabled: true } }, {}).sessionAggregation?.enabled).toBe(true)
   })
 
   it('uses the persisted Hive switch before the environment default', () => {

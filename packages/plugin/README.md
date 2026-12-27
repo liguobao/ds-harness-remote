@@ -8,6 +8,7 @@ Use **direct P2P connections** to continue using DeepSeek Harness on your work c
 
 - Open Harness workspaces and sessions remotely, send messages, switch models, interrupt tasks, and handle approvals.
 - **[Cross-device model sharing](https://github.com/liguobao/ds-harness-remote/blob/main/docs/model-sharing.md)** — Use models shared by a remote host over an end-to-end encrypted connection. Your Agent runs locally, and your conversation stays on your device. Share once, use everywhere.
+- **Local Session list aggregation (optional)** — Set `sessionAggregation.enabled: true` to keep the local Host selected while projecting checked remote DSH, Codex, Copilot or other ACP Workspaces into the local **Remote sessions** sidebar. See [Local Session list aggregation](https://github.com/liguobao/ds-harness-remote/blob/main/docs/session-aggregation.md) for details.
 - Open Codex workspaces via App Server and connect to Cursor, Google Antigravity, Pi, OpenCode, Claude Code, Harness Agent, and other tools via ACP.
 - Browse workspace files, preview content, and use the remote terminal when enabled.
 - Harness loads [Remote Tools](https://github.com/liguobao/ds-harness-remote/blob/main/docs/remote-tools.md) on demand so your Agent can discover hosts, manage sessions, and transfer authorized files.
