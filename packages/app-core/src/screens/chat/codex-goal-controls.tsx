@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Pencil, Play, Pause } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import { useAppStore } from '../../state/store'
-import { Button, Field, IconButton } from '../../ui/components'
+import { Button, Field } from '../../ui/components'
 import { spacing, type as typography, type ThemeColors } from '../../ui/theme'
+import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 
 /** Goal actions scoped to the current session and connection. */
@@ -15,6 +16,7 @@ export function CodexGoalControls({ sessionId, objective, status, onEdit, initia
   onEdit?: () => void
   initialEditing?: boolean
 }) {
+  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const copy = strings.sessionActivity
   const enabled = useAppStore(state => state.selectedSession?.sessionId === sessionId
@@ -49,10 +51,21 @@ export function CodexGoalControls({ sessionId, objective, status, onEdit, initia
     }
   }
   if (onEdit) return <View style={styles.inlineActions}>
-    <IconButton label={copy.editGoal} icon={Pencil} dense disabled={!enabled || pending} onPress={onEdit} />
-    <IconButton label={status === 'active' ? copy.pauseGoal : copy.resumeGoal}
-      icon={status === 'active' ? Pause : Play} dense disabled={!enabled || pending}
-      onPress={() => void submit({ status: status === 'active' ? 'paused' : 'active' })} />
+    <Pressable accessibilityRole="button"
+      accessibilityLabel={status === 'active' ? copy.pauseGoal : copy.resumeGoal}
+      accessibilityState={{ disabled: !enabled || pending, busy: pending }} disabled={!enabled || pending}
+      hitSlop={4} onPress={() => void submit({ status: status === 'active' ? 'paused' : 'active' })}
+      style={({ pressed }) => [styles.inlineAction, pressed && styles.pressed]}>
+      {status === 'active'
+        ? <Pause size={16} color={!enabled || pending ? colors.disabled : colors.muted} />
+        : <Play size={16} color={!enabled || pending ? colors.disabled : colors.muted} />}
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={copy.editGoal}
+      accessibilityState={{ disabled: !enabled || pending }} disabled={!enabled || pending}
+      hitSlop={4} onPress={onEdit}
+      style={({ pressed }) => [styles.inlineAction, pressed && styles.pressed]}>
+      <Pencil size={16} color={!enabled || pending ? colors.disabled : colors.muted} />
+    </Pressable>
   </View>
   return <View style={styles.controls}>
     {editing ? <>
@@ -78,7 +91,9 @@ export function CodexGoalControls({ sessionId, objective, status, onEdit, initia
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   controls: { gap: spacing.sm, marginTop: spacing.md },
-  inlineActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  inlineActions: { flexDirection: 'row', alignItems: 'center' },
+  inlineAction: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   input: { minHeight: 100, maxHeight: 180 },
   error: { ...typography.small, color: colors.danger },

@@ -223,7 +223,28 @@ export function SessionActivityDock({
       </ScrollView>
     </Disclosure>}
 
-    {effectiveMode === 'compact' && (timeline || hasTodos || hasGoal || hasJobs || hasSubagents || hasTeam) && (
+    {effectiveMode === 'compact' && session.backend === 'codex' && goal && (
+      <View style={styles.goalRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${copy.goal} · ${phase(goal.phase)} · ${String(goal.objective)}`}
+          onPress={() => setActiveModal('goal', true)}
+          style={({ pressed }) => [styles.goalLabel, pressed && styles.pressed]}
+          testID="activity-pill-goal"
+        >
+          <Flag size={16} color={colors.muted} />
+          <Text style={styles.goalStatus} numberOfLines={1} testID="activity-pill-goal-badge">
+            {phase(goal.phase)}
+          </Text>
+          <Text style={styles.goalSummary} numberOfLines={1}>{String(goal.objective)}</Text>
+        </Pressable>
+        <CodexGoalControls key={panelScopeKey} sessionId={session.sessionId}
+          objective={String(goal.objective)} status={String(goal.phase)}
+          onEdit={() => setActiveModal('goal', true)} />
+      </View>
+    )}
+
+    {effectiveMode === 'compact' && (timeline || hasTodos || (hasGoal && session.backend !== 'codex') || hasJobs || hasSubagents || hasTeam) && (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -259,7 +280,7 @@ export function SessionActivityDock({
           </Pressable>
         )}
 
-        {hasGoal && goal && (
+        {hasGoal && goal && session.backend !== 'codex' && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${copy.goal} · ${String(goal.objective)}`}
@@ -283,12 +304,6 @@ export function SessionActivityDock({
               {phase(goal.phase)}
             </Text>
           </Pressable>
-        )}
-
-        {hasGoal && goal && session.backend === 'codex' && (
-          <CodexGoalControls key={panelScopeKey} sessionId={session.sessionId}
-            objective={String(goal.objective)} status={String(goal.phase)}
-            onEdit={() => setActiveModal('goal', true)} />
         )}
 
         {hasJobs && (
@@ -551,6 +566,10 @@ function Disclosure({ title, icon, open, onPress, children, trailing }: { traili
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   dock: { gap: spacing.xxs, marginHorizontal: spacing.xs, marginBottom: spacing.xs },
+  goalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xs },
+  goalLabel: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  goalStatus: { ...typography.small, color: colors.ink, flexShrink: 1 },
+  goalSummary: { ...typography.small, color: colors.muted, flex: 1 },
   pillBarScroll: { flexGrow: 0, flexShrink: 0 },
   pillBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: 2 },
   pill: {
