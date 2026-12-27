@@ -315,12 +315,10 @@ export function createStyles(
     turnProcessHeader: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     turnProcessLabel: { ...t.caption, color: highContrastOutline ? colors.ink : colors.subtle },
     processScrollPending: { paddingHorizontal: 8, paddingVertical: 6 },
-    // Center the guide under the 16 dp glyph and align children with the label.
     processTimeline: {
-      marginLeft: 7.5,
       borderLeftWidth: 1,
       borderLeftColor: highContrastOutline ? colors.outline : colors.separator,
-      paddingLeft: 13.5,
+      paddingLeft: 12,
       marginBottom: 4,
     },
     streamingCursor: { width: 7, height: 14, backgroundColor: colors.ink, borderRadius: 2, marginTop: 3 },

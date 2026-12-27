@@ -1,7 +1,7 @@
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
 import { workspaceImageKey } from '../../services/chat-image-loader'
-import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, CornerDownRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, TextSelect, Wrench, User, X } from 'lucide-react-native'
+import { ArrowRightLeft, ArrowUp, Bot, Check, CornerDownRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Terminal, TextSelect, Wrench, User, X } from 'lucide-react-native'
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { matchTurnSummaryForSection } from '../../lib/turn-diff-matching'
@@ -26,7 +26,7 @@ import { copyText } from '../../ui/copy-text'
 import { triggerLightHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import {
-  ReasoningPulseIcon,
+  ToolActivityLabel,
   ToolDisclosureBody,
   ToolDisclosureChevron,
   ToolInteractivePressable,
@@ -1034,14 +1034,6 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   const commandPreview = focusSemantic?.archetype === 'terminal' || focusSemantic?.archetype === 'codeRun'
   const detail = focusTool !== undefined ? (commandPreview ? focusSemantic.primaryTarget : processDetail(focusTool))
     : runningReasoning && runningReasoning.kind === 'message' ? compactActivityText(runningReasoning.reasoning)?.slice(-160) : undefined
-  // Keep the latest tool icon between commands. Only a change of tool type replaces it.
-  const groupIcon = completedSummary ? (
-    <CircleCheck size={16} color={colors.success} strokeWidth={1.9} />
-  ) : focusSemantic !== undefined ? (
-    renderToolSemanticIcon(focusSemantic.archetype, colors.muted, 16)
-  ) : (
-    <Sparkles size={16} color={colors.muted} strokeWidth={1.8} />
-  )
   // Without a target or metadata the inline tool falls back to its action label.
   const repeatsLabel = focusSemantic?.actionLabel === label
     && !focusSemantic.primaryTarget && !focusSemantic.secondaryContext
@@ -1077,17 +1069,9 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         ]}
         pressedStyle={styles.processHeaderPressed}
       >
-        <View style={styles.toolGlyphSlot}>
-          {groupState === 'pending' || groupState === 'failed' ? (
-            <ToolLeadingGlyph
-              state={groupState}
-              colors={colors}
-              reduceMotion={reduceMotion}
-              size={16}
-              settledIcon={groupIcon}
-            />
-          ) : groupIcon}
-        </View>
+        {(groupState === 'pending' || groupState === 'failed') && (
+          <ToolLeadingGlyph state={groupState} colors={colors} reduceMotion={reduceMotion} size={16} settledIcon={null} />
+        )}
         <View
           accessibilityLiveRegion={showPreview ? 'polite' : undefined}
           style={showPreview ? styles.processHeaderCopy : styles.processLabelWrap}
@@ -1099,18 +1083,18 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
                 {retainedLabels.running}
               </Text>
             )}
-            <Text
+            <ToolActivityLabel
+              active={groupState === 'running'}
+              reduceMotion={reduceMotion || colors.outlineWidth > 0}
               style={[
                 styles.processLabel,
                 (groupState === 'running' || retainedLabels !== undefined) && styles.processLabelActive,
                 groupState === 'pending' && styles.processLabelPending,
                 retainedLabels && StyleSheet.absoluteFill,
               ]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
             >
               {label}
-            </Text>
+            </ToolActivityLabel>
           </View>
           {showPreview && <Text style={styles.activitySeparator}>·</Text>}
           {showPreview && (
@@ -1627,8 +1611,13 @@ function ReasoningDisclosure({ item }: { item: ChatMessage }) {
         style={styles.processHeader}
         pressedStyle={styles.processHeaderPressed}
       >
-        <ReasoningPulseIcon active={active} colors={colors} reduceMotion={reduceMotion} size={16} />
-        <Text numberOfLines={1} style={[styles.processLabel, active && styles.processLabelActive]}>{label}</Text>
+        <ToolActivityLabel
+          active={active}
+          reduceMotion={reduceMotion || colors.outlineWidth > 0}
+          style={[styles.processLabel, active && styles.processLabelActive]}
+        >
+          {label}
+        </ToolActivityLabel>
         {!expanded && preview.length > 0 && <Text style={styles.activitySeparator}>·</Text>}
         {!expanded && preview.length > 0 && <Text style={styles.reasoningPreview} numberOfLines={1}>{preview}</Text>}
         <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.outlineWidth > 0 ? colors.ink : colors.muted} />
