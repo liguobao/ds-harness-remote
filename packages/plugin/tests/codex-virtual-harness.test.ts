@@ -270,8 +270,14 @@ describe('CodexVirtualHarness', () => {
       expect((await target.workspaces()).map(item => item.workspaceId)).toEqual([repo, hidden, other])
       await expect(move(other!, repo)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [other, repo] } })
       await expect(feed.next()).resolves.toMatchObject({ value: { type: 'order', workspaceIds: [other, repo] } })
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+      try {
+        expect((await target.workspaces()).map(item => item.workspaceId)).toEqual([repo, hidden, other])
+      } finally { clock.mockRestore() }
+      await expect(move(other!, repo)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [other, repo] } })
       await expect(move(other!)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [repo, other] } })
       expect(client.request.mock.calls.filter(([method]) => method === 'project/move')).toEqual([
+        ['project/move', { projectId: 'other', beforeProjectId: 'repo' }, signal],
         ['project/move', { projectId: 'other', beforeProjectId: 'repo' }, signal],
         ['project/move', { projectId: 'other', beforeProjectId: 'repo' }, signal],
         ['project/move', { projectId: 'other', beforeProjectId: null }, signal],

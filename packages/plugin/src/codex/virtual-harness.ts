@@ -760,8 +760,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const latest = this.catalog ?? catalog
     const ordered = moveBefore(latest.workspaces.map(item => item.workspaceId), workspaceId, before)
     if (!ordered || this.closed) return failure('workspace/not-found', 'The workspace selection changed.', { workspaceId })
-    this.order.workspaceIds = ordered
-    this.order.apply(latest.workspaces)
+    this.order.workspaceIds = catalog.nativeProjects && this.projectManagement ? undefined : ordered
+    this.order.apply(latest.workspaces, ordered)
     const value = { workspaceIds: nativeVisibleWorkspaces(latest, this.selectedWorkspaceId).map(item => item.workspaceId) }
     for (const queue of this.workspaceStreams) queue.push({ type: 'order', ...value })
     return success(value)

@@ -5,9 +5,9 @@ export class CodexManualOrder {
   workspaceIds?: string[]
   readonly sessions = new Map<string, string[]>()
 
-  apply(items: CodexVirtualWorkspaceView[]): void {
-    if (this.workspaceIds) {
-      const ranks = new Map(this.workspaceIds.map((id, i) => [id, i]))
+  apply(items: CodexVirtualWorkspaceView[], workspaceIds = this.workspaceIds): void {
+    if (workspaceIds) {
+      const ranks = new Map(workspaceIds.map((id, i) => [id, i]))
       items.sort((a, b) => (ranks.get(a.workspaceId) ?? ranks.size) - (ranks.get(b.workspaceId) ?? ranks.size))
     }
     for (const workspace of items) {

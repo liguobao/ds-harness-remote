@@ -91973,9 +91973,9 @@ function remoteWorkspaceTitle(path) {
 var CodexManualOrder = class {
   workspaceIds;
   sessions = /* @__PURE__ */ new Map();
-  apply(items) {
-    if (this.workspaceIds) {
-      const ranks = new Map(this.workspaceIds.map((id7, i) => [id7, i]));
+  apply(items, workspaceIds = this.workspaceIds) {
+    if (workspaceIds) {
+      const ranks = new Map(workspaceIds.map((id7, i) => [id7, i]));
       items.sort((a, b) => (ranks.get(a.workspaceId) ?? ranks.size) - (ranks.get(b.workspaceId) ?? ranks.size));
     }
     for (const workspace2 of items) {
@@ -95347,8 +95347,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const latest = this.catalog ?? catalog;
     const ordered = moveBefore(latest.workspaces.map((item) => item.workspaceId), workspaceId, before);
     if (!ordered || this.closed) return failure3("workspace/not-found", "The workspace selection changed.", { workspaceId });
-    this.order.workspaceIds = ordered;
-    this.order.apply(latest.workspaces);
+    this.order.workspaceIds = catalog.nativeProjects && this.projectManagement ? void 0 : ordered;
+    this.order.apply(latest.workspaces, ordered);
     const value = { workspaceIds: nativeVisibleWorkspaces(latest, this.selectedWorkspaceId).map((item) => item.workspaceId) };
     for (const queue of this.workspaceStreams) queue.push({ type: "order", ...value });
     return success2(value);
@@ -129382,18 +129382,23 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     }
     return entry2;
   }
+  // Queue mutations before taking snapshots, so rollback finishes before the next writer.
+  write(operation) {
+    const next = this.writeChain.then(async () => {
+      await this.load();
+      return operation();
+    });
+    this.writeChain = next.then(() => void 0, () => void 0);
+    return next;
+  }
   async persist() {
     if (this.filePath === void 0) return;
     const filePath = this.filePath;
     const snapshot2 = JSON.stringify(this.data, null, 2);
-    const next = this.writeChain.catch(() => void 0).then(async () => {
-      await mkdir6(dirname9(filePath), { recursive: true });
-      const temp = `${filePath}.${process.pid}.tmp`;
-      await writeFile5(temp, snapshot2, "utf8");
-      await rename5(temp, filePath);
-    });
-    this.writeChain = next;
-    return next;
+    await mkdir6(dirname9(filePath), { recursive: true });
+    const temp = `${filePath}.${process.pid}.tmp`;
+    await writeFile5(temp, snapshot2, "utf8");
+    await rename5(temp, filePath);
   }
   async listWorkspaces(backend) {
     await this.load();
@@ -129405,110 +129410,115 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     };
   }
   async upsertWorkspace(backend, path, title) {
-    await this.load();
-    const entry2 = this.ensureBackend(backend);
-    entry2.deletedPaths = entry2.deletedPaths.filter((item) => item !== path);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const existing = entry2.workspaces.find((item) => item.path === path);
-    if (existing !== void 0) {
-      if (title !== void 0 && title.trim().length > 0) existing.title = title.trim();
-      existing.updatedAt = now;
+    return this.write(async () => {
+      const entry2 = this.ensureBackend(backend);
+      entry2.deletedPaths = entry2.deletedPaths.filter((item) => item !== path);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const existing = entry2.workspaces.find((item) => item.path === path);
+      if (existing !== void 0) {
+        if (title !== void 0 && title.trim().length > 0) existing.title = title.trim();
+        existing.updatedAt = now;
+        await this.persist();
+        return { ...existing };
+      }
+      const created = {
+        path,
+        ...title !== void 0 && title.trim().length > 0 ? { title: title.trim() } : {},
+        updatedAt: now
+      };
+      entry2.workspaces.push(created);
       await this.persist();
-      return { ...existing };
-    }
-    const created = {
-      path,
-      ...title !== void 0 && title.trim().length > 0 ? { title: title.trim() } : {},
-      updatedAt: now
-    };
-    entry2.workspaces.push(created);
-    await this.persist();
-    return { ...created };
+      return { ...created };
+    });
   }
   async renameWorkspace(backend, path, title) {
-    await this.load();
-    const trimmed = title.trim();
-    const entry2 = this.ensureBackend(backend);
-    entry2.deletedPaths = entry2.deletedPaths.filter((item) => item !== path);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const existing = entry2.workspaces.find((item) => item.path === path);
-    if (existing !== void 0) {
-      existing.title = trimmed;
-      existing.updatedAt = now;
+    return this.write(async () => {
+      const trimmed = title.trim();
+      const entry2 = this.ensureBackend(backend);
+      entry2.deletedPaths = entry2.deletedPaths.filter((item) => item !== path);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const existing = entry2.workspaces.find((item) => item.path === path);
+      if (existing !== void 0) {
+        existing.title = trimmed;
+        existing.updatedAt = now;
+        await this.persist();
+        return { ...existing };
+      }
+      const created = { path, title: trimmed, updatedAt: now };
+      entry2.workspaces.push(created);
       await this.persist();
-      return { ...existing };
-    }
-    const created = { path, title: trimmed, updatedAt: now };
-    entry2.workspaces.push(created);
-    await this.persist();
-    return { ...created };
+      return { ...created };
+    });
   }
   async deleteWorkspace(backend, path) {
-    await this.load();
-    const entry2 = this.ensureBackend(backend);
-    entry2.workspaces = entry2.workspaces.filter((item) => item.path !== path);
-    if (!entry2.deletedPaths.includes(path)) entry2.deletedPaths.push(path);
-    await this.persist();
+    return this.write(async () => {
+      const entry2 = this.ensureBackend(backend);
+      entry2.workspaces = entry2.workspaces.filter((item) => item.path !== path);
+      if (!entry2.deletedPaths.includes(path)) entry2.deletedPaths.push(path);
+      await this.persist();
+    });
   }
   async reorderWorkspaces(backend, orderedPaths) {
-    await this.load();
-    const entry2 = this.ensureBackend(backend);
-    const byPath = new Map(entry2.workspaces.map((item) => [item.path, item]));
-    const next = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const path of orderedPaths) {
-      if (seen.has(path)) continue;
-      seen.add(path);
-      const existing = byPath.get(path);
-      if (existing !== void 0) next.push(existing);
-      else if (!entry2.deletedPaths.includes(path)) {
-        next.push({ path, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    return this.write(async () => {
+      const entry2 = this.ensureBackend(backend);
+      const byPath = new Map(entry2.workspaces.map((item) => [item.path, item]));
+      const next = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const path of orderedPaths) {
+        if (seen.has(path)) continue;
+        seen.add(path);
+        const existing = byPath.get(path);
+        if (existing !== void 0) next.push(existing);
+        else if (!entry2.deletedPaths.includes(path)) {
+          next.push({ path, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+        }
       }
-    }
-    for (const item of entry2.workspaces) {
-      if (!seen.has(item.path)) next.push(item);
-    }
-    const previous = entry2.workspaces;
-    const wasManual = entry2.manualOrder;
-    entry2.workspaces = next;
-    entry2.manualOrder = true;
-    try {
-      await this.persist();
-    } catch (error62) {
-      if (entry2.workspaces === next) {
+      for (const item of entry2.workspaces) {
+        if (!seen.has(item.path)) next.push(item);
+      }
+      const previous = entry2.workspaces;
+      const wasManual = entry2.manualOrder;
+      entry2.workspaces = next;
+      entry2.manualOrder = true;
+      try {
+        await this.persist();
+      } catch (error62) {
         entry2.workspaces = previous;
         entry2.manualOrder = wasManual;
+        throw error62;
       }
-      throw error62;
-    }
-    return next.map((item) => item.path);
+      return next.map((item) => item.path);
+    });
   }
   async getSessionTitles(backend) {
     await this.load();
     return new Map(Object.entries(this.getBackend(backend)?.sessionTitles ?? {}));
   }
   async renameSession(backend, sessionId, title) {
-    await this.load();
-    this.ensureBackend(backend).sessionTitles[sessionId] = title;
-    await this.persist();
+    return this.write(async () => {
+      this.ensureBackend(backend).sessionTitles[sessionId] = title;
+      await this.persist();
+    });
   }
   async getPinnedSessions(backend) {
     await this.load();
     return [...this.getBackend(backend)?.pinnedSessionIds ?? []];
   }
   async pinSession(backend, sessionId) {
-    await this.load();
-    const entry2 = this.ensureBackend(backend);
-    entry2.pinnedSessionIds = [sessionId, ...entry2.pinnedSessionIds.filter((id7) => id7 !== sessionId)];
-    await this.persist();
-    return [...entry2.pinnedSessionIds];
+    return this.write(async () => {
+      const entry2 = this.ensureBackend(backend);
+      entry2.pinnedSessionIds = [sessionId, ...entry2.pinnedSessionIds.filter((id7) => id7 !== sessionId)];
+      await this.persist();
+      return [...entry2.pinnedSessionIds];
+    });
   }
   async unpinSession(backend, sessionId) {
-    await this.load();
-    const entry2 = this.ensureBackend(backend);
-    entry2.pinnedSessionIds = entry2.pinnedSessionIds.filter((id7) => id7 !== sessionId);
-    await this.persist();
-    return [...entry2.pinnedSessionIds];
+    return this.write(async () => {
+      const entry2 = this.ensureBackend(backend);
+      entry2.pinnedSessionIds = entry2.pinnedSessionIds.filter((id7) => id7 !== sessionId);
+      await this.persist();
+      return [...entry2.pinnedSessionIds];
+    });
   }
   async getSessionPermission(sessionId) {
     await this.load();
@@ -129516,12 +129526,13 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     return this.data.sessionPermissions[sessionId];
   }
   async setSessionPermission(sessionId, preset) {
-    await this.load();
-    if (PROTOTYPE_KEYS3.has(sessionId)) {
-      throw new Error(`Reserved ACP session key: ${sessionId}`);
-    }
-    this.data.sessionPermissions[sessionId] = preset;
-    await this.persist();
+    return this.write(async () => {
+      if (PROTOTYPE_KEYS3.has(sessionId)) {
+        throw new Error(`Reserved ACP session key: ${sessionId}`);
+      }
+      this.data.sessionPermissions[sessionId] = preset;
+      await this.persist();
+    });
   }
   async getAllSessionPermissions() {
     await this.load();
