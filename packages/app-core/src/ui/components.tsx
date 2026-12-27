@@ -212,6 +212,7 @@ export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip
 export function TopBar({
   title,
   subtitle,
+  reserveSubtitle = false,
   subtitleLabel,
   subtitleAccessory,
   onSubtitlePress,
@@ -231,6 +232,7 @@ export function TopBar({
   titleAlign?: 'center' | 'left' | 'between'
   centered?: boolean | number
   subtitle?: string
+  reserveSubtitle?: boolean
   subtitleLabel?: string
   subtitleAccessory?: ReactNode
   onSubtitlePress?: () => void
@@ -250,7 +252,7 @@ export function TopBar({
   const blurTarget = useContext(HeaderBlurTargetContext)
   const blurSuspended = useContext(HeaderBlurSuspendedContext)
   const styles = useThemedStyles(createStyles)
-  const hasSubtitle = subtitle !== undefined && subtitle.length > 0
+  const hasSubtitle = reserveSubtitle || (subtitle !== undefined && subtitle.length > 0)
   const leftAligned = titleAlign === 'left'
   const betweenAligned = titleAlign === 'between'
   const compactHeader = leftAligned || betweenAligned
@@ -345,7 +347,12 @@ export function TopBar({
           )}
         {hasSubtitle && (
           onSubtitlePress === undefined && subtitleAccessory === undefined
-            ? <Text style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>
+            ? <Text
+                accessible={!!subtitle}
+                style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >{subtitle || '\u00a0'}</Text>
             : (
               <Pressable
                 disabled={onSubtitlePress === undefined}

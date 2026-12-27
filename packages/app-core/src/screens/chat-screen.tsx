@@ -2785,6 +2785,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
+          reserveSubtitle
           subtitle={statusLabel ?? (sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined)}
           subtitleLabel={statusLabel ?? strings.chat.selectModel}
           subtitleAccessory={!showCenterLoader && (statusLabel !== undefined || (modelSelecting && !loadingSession))
