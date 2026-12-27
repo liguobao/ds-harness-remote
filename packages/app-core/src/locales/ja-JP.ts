@@ -1159,6 +1159,11 @@ const jaJP = {
     feature: "タスクツリー、進捗、定期レポート、議論を確認できます。既定では Todo が置き換わり、レポート生成に追加トークンを消費する場合があります。",
   },
   sessionActivity: {
+    editGoal: "目標を編集",
+    saveGoal: "目標を保存",
+    resumeGoal: "目標を再開",
+    pauseGoal: "目標を一時停止",
+    goalUpdateFailed: "操作が完了しませんでした。接続と現在の目標の状態を確認してから再試行してください。",
     relatedFiles: "関連ファイル",
     todos: "やること",
     taskChecklist: "タスク進捗チェックリスト",

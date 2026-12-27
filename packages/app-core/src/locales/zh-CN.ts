@@ -1169,6 +1169,11 @@ const zhCN = {
     feature: "查看任务树、进度、定时报告和讨论。启用后默认替代待办，生成报告可能额外消耗 Token。",
   },
   sessionActivity: {
+    editGoal: "编辑目标",
+    saveGoal: "保存目标",
+    resumeGoal: "继续目标",
+    pauseGoal: "暂停目标",
+    goalUpdateFailed: "目标操作未完成，请检查连接和当前目标状态后再试。",
     relatedFiles: "相关文件",
     todos: "待办",
     taskChecklist: "任务进度清单",

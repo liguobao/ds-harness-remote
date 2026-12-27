@@ -112,6 +112,8 @@ History 优先使用 Host 分页 `dsh/sessionHistory`，旧 App Server 才回退
 
 ## 操作与权限
 
+Android 和 iOS 的目标面板支持编辑、暂停与继续目标。操作通过现有 `thread/goal/set` 提交，以上游确认的状态为准；断线或会话尚未就绪时禁用。受阻目标可以手动尝试继续，权限、用量或预算限制仍由 Codex 决定。操作失败不自动重试，也不作为普通 Prompt 发送。
+
 Project create、Thread create、rename、archive、restore、prompt、interrupt 和 approval 操作都必须路由回 Codex App Server
 的固定白名单方法。Remote 不能通过反射、任意 method name、process/config 入口或通用文件系统协议
 扩权。

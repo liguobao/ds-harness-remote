@@ -72,8 +72,9 @@ export function validateSendPreconditions(
 async function executeCodexGoalRequest(
   client: ReturnType<SessionAccess['runtime']['connection']['requireCodex']>,
   threadId: string,
-  argument: string | undefined,
+  argument: string | { objective: string } | undefined,
 ) {
+  if (typeof argument === 'object') return client.setGoal(threadId, argument)
   switch (argument) {
     case 'clear':
       await client.clearGoal(threadId)
@@ -88,10 +89,29 @@ async function executeCodexGoalRequest(
   }
 }
 
+/** Explicit panel actions do not reinterpret objective text as slash commands. */
+export async function updateCodexGoal(
+  access: SessionAccess,
+  sessionId: string,
+  update: { objective: string } | { status: 'active' | 'paused' },
+): Promise<boolean> {
+  const state = access.get()
+  const session = state.selectedSession
+  if (session?.sessionId !== sessionId || session.backend !== 'codex'
+    || state.connection.phase !== 'connected' || state.busyAction !== undefined
+    || !isCodexSessionReady(access, session)) return false
+  if ('objective' in update) {
+    const objective = update.objective.trim()
+    if (!objective || objective.length > 64 * 1024) return false
+    return await dispatchCodexGoalCommand(access, session, { objective }, [], []) === 'sent'
+  }
+  return await dispatchCodexGoalCommand(access, session, update.status === 'active' ? 'resume' : 'pause', [], []) === 'sent'
+}
+
 async function dispatchCodexGoalCommand(
   { get, set, runtime }: SessionAccess,
   session: RemoteSession,
-  argument: string | undefined,
+  argument: string | { objective: string } | undefined,
   images: PromptImage[],
   files: ChatFile[],
 ): Promise<SendMessageResult> {
@@ -99,7 +119,10 @@ async function dispatchCodexGoalCommand(
   const threadId = codexThreadId(session)
   const stream = runtime.activeCodexStream
   const generation = runtime.sessionLoadGeneration
-  const isCurrent = () => runtime.activeCodexStream === stream
+  const connectionGeneration = runtime.connectionGeneration
+  const isCurrent = () => runtime.sessionLoadGeneration === generation
+    && runtime.connectionGeneration === connectionGeneration
+    && runtime.activeCodexStream === stream
     && get().selectedSession?.sessionId === session.sessionId
     && get().connection.phase === 'connected'
   runtime.flushPendingCodexFrames()

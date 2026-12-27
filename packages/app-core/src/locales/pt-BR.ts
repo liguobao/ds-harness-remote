@@ -1171,6 +1171,11 @@ const ptBR = {
     feature: "Ver árvores de tarefas, progresso, relatórios agendados e discussões. Substitui Todo por padrão. Os relatórios podem usar tokens adicionais.",
   },
   sessionActivity: {
+    editGoal: "Editar meta",
+    saveGoal: "Salvar meta",
+    resumeGoal: "Retomar meta",
+    pauseGoal: "Pausar meta",
+    goalUpdateFailed: "A ação não foi concluída. Verifique a conexão e o estado atual da meta antes de tentar novamente.",
     relatedFiles: "Arquivos relacionados",
     todos: "Tarefas",
     taskChecklist: "Lista de verificação de andamento da tarefa",

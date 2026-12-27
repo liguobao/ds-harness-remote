@@ -1159,6 +1159,11 @@ const esES = {
     feature: "Consulta tareas, progreso, informes periódicos y debates. Sustituye a Todo por defecto. Los informes pueden consumir tokens adicionales.",
   },
   sessionActivity: {
+    editGoal: "Editar objetivo",
+    saveGoal: "Guardar objetivo",
+    resumeGoal: "Continuar objetivo",
+    pauseGoal: "Pausar objetivo",
+    goalUpdateFailed: "La acción no se completó. Revisa la conexión y el estado actual del objetivo antes de volver a intentarlo.",
     relatedFiles: "Archivos relacionados",
     todos: "Tareas",
     taskChecklist: "Lista de progreso de tareas",

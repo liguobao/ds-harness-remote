@@ -534,6 +534,63 @@ describe('Codex turn completion recovery (#655)', () => {
     } })))
   })
 
+  it('routes explicit goal controls once and fences offline, busy and superseded actions', async () => {
+    await runScenarios(['edit', 'resume', 'pause', 'offline', 'not-ready', 'busy', 'wrong-session', 'empty', 'failure', 'switch', 'live'].map(name => ({ name, run: async () => {
+      mocks.codexRequest.mockReset()
+      const { store, runtime } = createHarness()
+      const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+      expect(await store.getState().connectDevice(device)).toBe(true)
+      const goal = { threadId: 'thread-1', objective: 'Original', status: 'blocked', tokensUsed: 0 }
+      let finish!: (value: unknown) => void
+      const pending = new Promise(resolve => { finish = resolve })
+      mocks.codexRequest.mockImplementation(async (method, params) => {
+        if (method === 'thread/read') return { thread: {
+          id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+        } }
+        if (method === 'dsh/sessionHistory') return completedHistoryPage()
+        if (method === 'model/list') return { data: [] }
+        if (method === 'thread/goal/get') return { goal }
+        if (method === 'thread/goal/set') {
+          if (name === 'failure') throw Error('Unconfirmed')
+          if (name === 'switch' || name === 'live') return pending
+          return { goal: { ...goal, ...params as object } }
+        }
+        throw Error(method)
+      })
+      const session = codexSessionFixture(false, 200_000)
+      store.setState({ sessions: [session] })
+      expect(await store.getState().openSession(session)).toBe(true)
+      await vi.waitFor(() => expect(runtime.activeCodexTimeline?.session.goal).toEqual(goal))
+      if (name === 'offline') store.setState({ connection: disconnected })
+      if (name === 'not-ready') store.setState({ codexReadySessionId: undefined })
+      if (name === 'busy') store.setState({ busyAction: 'command' })
+      const update = name === 'edit' ? { objective: 'resume' }
+        : name === 'empty' ? { objective: '   ' } : { status: name === 'pause' ? 'paused' as const : 'active' as const }
+      const action = store.getState().updateCodexGoal(name === 'wrong-session' ? 'codex:other' : session.sessionId, update)
+      if (name === 'switch' || name === 'live') {
+        expect(await store.getState().updateCodexGoal(session.sessionId, { status: 'active' })).toBe(false)
+        if (name === 'switch') {
+          runtime.sessionLoadGeneration++
+          // Even returning to the same thread must not accept the old response.
+        } else store.getState().handleCodexFrame({
+          method: 'thread/goal/updated', params: { threadId: 'thread-1', goal: { ...goal, status: 'complete' } },
+        })
+        finish({ goal: { ...goal, status: 'active' } })
+      }
+      const result = await action
+      const rejected = ['offline', 'not-ready', 'busy', 'wrong-session', 'empty'].includes(name)
+      expect(mocks.codexRequest.mock.calls.filter(([method]) => method === 'thread/goal/set')).toHaveLength(rejected ? 0 : 1)
+      if (rejected || name === 'failure') expect(result).toBe(false)
+      if (name === 'edit') {
+        expect(mocks.codexRequest).toHaveBeenCalledWith('thread/goal/set', { threadId: 'thread-1', objective: 'resume', origin: 'user' })
+        expect(runtime.activeCodexTimeline?.session.goal?.objective).toBe('resume')
+      } else expect(runtime.activeCodexTimeline?.session.goal?.status).toBe(name === 'live' ? 'complete'
+        : rejected || name === 'failure' || name === 'switch' ? 'blocked' : name === 'pause' ? 'paused' : 'active')
+      expect(mocks.codexRequest.mock.calls.some(([method]) => ['turn/start', 'turn/steer', 'thread/goal/clear'].includes(method))).toBe(false)
+      await runtime.closeActiveCodexStream()
+    } })))
+  })
+
   it('automatically reopens a session selected while disconnected/connecting once connectDevice finishes', async () => {
     const { store, runtime } = createHarness()
     const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
