@@ -30,6 +30,7 @@ import {
   resolveSwipeStartX,
   shouldCommitDrawerOpen,
   shouldStartSwipeRightToOpen,
+  shouldTranslateOverlayChat,
 } from '../lib/gesture-swipe-rules'
 import { isAndroidModalVisible, useAndroidModalBack } from '../ui/android-modal-back'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
@@ -846,7 +847,8 @@ export function ChatScreen({
               style={[
                 styles.splitRoot,
                 splitNav && styles.splitRootWide,
-                !splitNav && { transform: [{ translateX: chatTranslateX }] },
+                shouldTranslateOverlayChat(splitNav, sessionsOpen, drawerDraggingOpen)
+                  && { transform: [{ translateX: chatTranslateX }] },
               ]}
               pointerEvents={sessionsOpen && !splitNav ? 'none' : 'auto'}
               accessibilityElementsHidden={sessionsOpen && !splitNav}

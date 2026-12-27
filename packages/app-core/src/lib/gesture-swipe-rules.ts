@@ -141,3 +141,16 @@ export function clampDrawerTranslate(value: number, drawerWidth: number): number
   if (value < -drawerWidth) return -drawerWidth
   return value
 }
+
+/**
+ * The overlay chat only shares the drawer's slide while that drawer is
+ * visible or being dragged. Leaving the native translateX attached after it
+ * closes makes Android hit testing miss presses inside the chat pane.
+ */
+export function shouldTranslateOverlayChat(
+  splitNav: boolean,
+  sessionsOpen: boolean,
+  draggingOpen: boolean,
+): boolean {
+  return !splitNav && (sessionsOpen || draggingOpen)
+}
