@@ -50,23 +50,34 @@ export interface TransferPersistence {
 }
 
 interface TransferWorkspace {
-  path: string
+  path?: string
+  defaultEnvironmentId?: string
   sessionIds: readonly string[]
   attachSession(id: string): Promise<void>
 }
 
-export interface TransferServices {
+type ImportSeed = { seed: History['events'], inheritedEventCount: number }
+type ImportMeta = Pick<TargetHeader, 'cwd' | 'createdAt' | 'isSeeded'>
+type ImportWriter = Pick<Awaited<ReturnType<TransferPersistence['create']>>, 'flush' | 'close'>
+
+export interface LegacyTransferSessions {
+  prepare(id: string, options: ImportSeed & { meta: ImportMeta }): { header: TargetHeader }
+}
+
+type TransferSessionStore = {
+  sessionData?: undefined
+  sessions?: LegacyTransferSessions
+} | {
+  sessionData: { create(header: TargetHeader, options: ImportSeed): Promise<ImportWriter> }
+  sessions?: { prepare(data: ImportWriter, options: { mode: 'create' }): { header: TargetHeader } }
+}
+
+export type TransferServices = TransferSessionStore & {
   query?: TransferQuery
   persistence?: TransferPersistence
-  sessions?: {
-    prepare(id: string, options: {
-      seed: History['events']
-      inheritedEventCount: number
-      meta: Pick<TargetHeader, 'cwd' | 'createdAt' | 'isSeeded'>
-    }): { header: TargetHeader }
-  }
   workspaces?: {
     get(id: string): TransferWorkspace | undefined
+    environments?: { mainDirectory(id: string): string }
     archivedSessionIds?: readonly string[]
   }
 }
@@ -89,6 +100,16 @@ type ImportState = {
 
 function fail(code: string, message: string): never {
   throw new RpcError(code, message)
+}
+
+function prepareImport(id: string, version: number, prepare: () => { header: TargetHeader }): TargetHeader {
+  try {
+    const { header } = prepare()
+    if (header.id !== id || header.version !== version) throw new Error()
+    return header
+  } catch {
+    return fail('SESSION_TRANSFER_INVALID_HISTORY', 'Harness rejected the imported history.')
+  }
 }
 
 export class SessionTransferHost {
@@ -154,6 +175,21 @@ export class SessionTransferPeer {
   private workspace(workspaceId: string): TransferWorkspace {
     return this.services().workspaces?.get(workspaceId)
       ?? fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The workspace is unavailable.')
+  }
+
+  private importTarget(workspaceId: string) {
+    const { workspaces } = this.services()
+    const workspace = workspaces?.get(workspaceId)
+      ?? fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The workspace is unavailable.')
+    try {
+      const cwd = workspace.defaultEnvironmentId === undefined
+        ? workspace.path
+        : workspaces?.environments?.mainDirectory(workspace.defaultEnvironmentId)
+      if (typeof cwd === 'string' && cwd) return { workspace, cwd }
+    } catch {
+      // 环境已失效时，不能回退到工作区的旧目录。
+    }
+    return fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
   }
 
   private async snapshot(sessionId: string) {
@@ -318,7 +354,7 @@ export class SessionTransferPeer {
   }
 
   private async write(workspaceId: string, data: Buffer): Promise<CommitResult> {
-    const { persistence, sessions } = this.services()
+    const { persistence, sessions, sessionData } = this.services()
     if (!persistence || !sessions) fail('FEATURE_NOT_SUPPORTED', 'Session import is unavailable.')
     let source: History
     try {
@@ -331,8 +367,8 @@ export class SessionTransferPeer {
     } catch {
       return fail('SESSION_TRANSFER_INVALID_HISTORY', 'The session history is invalid or unsupported.')
     }
-    const cwd = this.workspace(workspaceId).path
-    if (!(await stat(cwd).catch(() => undefined))?.isDirectory() || this.workspace(workspaceId).path !== cwd) {
+    const { cwd } = this.importTarget(workspaceId)
+    if (!(await stat(cwd).catch(() => undefined))?.isDirectory() || this.importTarget(workspaceId).cwd !== cwd) {
       fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
     }
     const sessionId = `session-${randomUUID()}`
@@ -346,36 +382,52 @@ export class SessionTransferPeer {
       }
       return item
     })
-    let header: TargetHeader
-    try {
-      header = sessions.prepare(sessionId, {
-        seed: events, inheritedEventCount,
-        meta: { createdAt: source.createdAt, cwd, isSeeded: inheritedEventCount > 0 },
-      }).header
-      if (header.id !== sessionId || header.version !== source.version) throw new Error()
-    } catch {
-      return fail('SESSION_TRANSFER_INVALID_HISTORY', 'Harness rejected the imported history.')
-    }
-    let handle: Awaited<ReturnType<TransferPersistence['create']>>
-    try {
-      handle = await persistence.create(header, { inheritedEventCount })
-    } catch {
-      return fail('SESSION_TRANSFER_WRITE_FAILED', 'The target could not create the session.')
+    const meta = { createdAt: source.createdAt, cwd, isSeeded: inheritedEventCount > 0 }
+    const seed = { seed: events, inheritedEventCount }
+    let writer: ImportWriter
+    if (sessionData) {
+      // 新宿主由 SessionData 校验并持有种子和写句柄，不能再通过 persistence 追加一次。
+      try {
+        writer = await sessionData.create({ id: sessionId, version: source.version, ...meta }, seed)
+      } catch (error) {
+        if (error instanceof Error && 'code' in error) {
+          return fail('SESSION_TRANSFER_WRITE_FAILED', 'The target could not create the session.')
+        }
+        return fail('SESSION_TRANSFER_INVALID_HISTORY', 'Harness rejected the imported history.')
+      }
+    } else {
+      const header = prepareImport(sessionId, source.version, () => sessions.prepare(sessionId, { ...seed, meta }))
+      try {
+        const handle = await persistence.create(header, { inheritedEventCount })
+        writer = {
+          flush: async () => {
+            await handle.append(events)
+            await handle.flush()
+          },
+          close: () => handle.close(),
+        }
+      } catch {
+        return fail('SESSION_TRANSFER_WRITE_FAILED', 'The target could not create the session.')
+      }
     }
     try {
       try {
-        await handle.append(events)
-        await handle.flush()
+        if (sessionData) prepareImport(sessionId, source.version, () => sessions.prepare(writer, { mode: 'create' }))
+        if (this.importTarget(workspaceId).cwd !== cwd) {
+          fail('SESSION_TRANSFER_WORKSPACE_UNAVAILABLE', 'The target workspace directory is unavailable.')
+        }
+        await writer.flush()
       } finally {
-        await handle.close()
+        await writer.close()
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof RpcError) throw error
       throw new RpcError('SESSION_TRANSFER_WRITE_FAILED', 'The target could not confirm the session write.', { sessionId })
     }
     this.notifySessionImported()
     try {
-      const workspace = this.workspace(workspaceId)
-      if (workspace.path !== cwd) return { sessionId, workspaceAttached: false }
+      const { workspace, cwd: current } = this.importTarget(workspaceId)
+      if (current !== cwd) return { sessionId, workspaceAttached: false }
       await workspace.attachSession(sessionId)
       return { sessionId, workspaceAttached: true }
     } catch {
