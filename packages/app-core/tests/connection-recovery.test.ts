@@ -155,11 +155,34 @@ describe('foreground carrier recovery', () => {
       recovery.setNetworkAvailable(false)
       await vi.advanceTimersByTimeAsync(60_000)
       recovery.setNetworkAvailable(true)
-      await vi.advanceTimersByTimeAsync(first - 1)
+      const restored = Math.round(500 + 1_000 * draw)
+      await vi.advanceTimersByTimeAsync(restored - 1)
       recovery.setNetworkAvailable(true)
       expect(reconnect).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(1)
       expect(reconnect).toHaveBeenCalledTimes(3)
+    } })), prepare)
+  })
+
+  it('keeps cold connections and explicit Host outages on their original backoff after a network return', async () => {
+    await runScenarios(['cold', 'HOST_OFFLINE', 'DEVICE_OFFLINE'].map(mode => ({ name: mode, run: async () => {
+      if (mode === 'cold') {
+        state.connection.phase = 'disconnected'
+        recovery.update()
+      }
+      recovery.setNetworkAvailable(false)
+      state.connection = {
+        phase: 'offline', stats: { mode: 'Disconnected' },
+        errorCode: mode === 'cold' ? 'CONNECTION_FAILED' : mode,
+      }
+      recovery.update()
+      recovery.setNetworkAvailable(true)
+      const delay = mode === 'cold' ? 5_000 : 2_250
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(reconnect).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledOnce()
+      expect(reconnect).toHaveBeenLastCalledWith(mode === 'cold' ? { forceRelay: true } : {})
     } })), prepare)
   })
 

@@ -436,6 +436,7 @@ export class RemoteServerApi {
     const request = ['auth', 'devices', 'device-directory', 'account', 'turn', 'routing'].includes(requestGroup ?? '') ? requestGroup : 'other'
     const startedAt = Date.now()
     let response: Response
+    let text: string
     try {
       response = await this.fetchImplementation(`${origin}${path}`, {
         ...init,
@@ -447,6 +448,9 @@ export class RemoteServerApi {
           ...init.headers,
         },
       })
+      // Fetch can resolve at headers; retain the deadline and caller's abort
+      // until the body finishes so a stalled read cannot block recovery.
+      text = await response.text()
     } catch (error) {
       if (init.signal?.aborted) throw error
       const timedOut = error instanceof Error && error.name === 'AbortError'
@@ -470,10 +474,6 @@ export class RemoteServerApi {
       if (request === 'devices' && method === 'GET' && response.ok && !code && durationMs < 1_000) return
       connectionLog('http', { request, lane: gatewayLane(this.baseUrl, origin), method, status: response.status, durationMs, code, retryable })
     }
-    const text = await response.text().catch(error => {
-      report('CONNECTION_FAILED')
-      throw error
-    })
     let body: unknown = undefined
     if (text.length > 0) {
       try {
