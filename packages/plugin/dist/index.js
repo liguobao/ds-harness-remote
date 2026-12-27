@@ -123732,23 +123732,93 @@ var IsolatedAcpClient = class {
 import { homedir as homedir5 } from "node:os";
 import { isAbsolute as isAbsolute8, parse as parsePath, posix as posix5, relative as relative3, sep as pathSeparator, win32 as win326 } from "node:path";
 var WSL_UNC_ROOT = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/iu;
-function ordinaryUserFile(path) {
-  const parts = path.split(pathSeparator);
-  if (parts.some((part) => part.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(part))) return false;
-  const name2 = parts.at(-1) ?? "";
+var WIN_DRIVE_PATH = /^[a-z]:[/\\][^:]*$/iu;
+var WIN_PROTECTED_NON_HOME_TOP_DIRS = /^(?:windows|program files|program files \(x86\)|programdata|users|system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
+var WIN_PROTECTED_SYSTEM_TOP_DIRS = /^(?:system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
+var WIN_PROTECTED_ROOT_FILES = /^(?:pagefile\.sys|hiberfil\.sys|swapfile\.sys|dumpstack\.log\.tmp)$/iu;
+function readWinEnv(env, name2) {
+  const direct = env[name2];
+  if (typeof direct === "string" && direct.length > 0) return direct;
+  const lower = name2.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && typeof value === "string" && value.length > 0) return value;
+  }
+  return void 0;
+}
+function windowsDriveRoot(rawPath) {
+  if (typeof rawPath !== "string") return void 0;
+  const match = /^([a-z]):(?:[/\\]|$)/iu.exec(rawPath.trim());
+  return match ? `${match[1].toUpperCase()}:\\` : void 0;
+}
+function readHome(options) {
+  try {
+    const value = (options?.homedir ?? homedir5)();
+    return typeof value === "string" && value.length > 0 ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function windowsProtectedDriveRoots(home, env) {
+  const roots = /* @__PURE__ */ new Set();
+  const systemDrive = windowsDriveRoot(readWinEnv(env, "SystemDrive")) ?? windowsDriveRoot(readWinEnv(env, "SystemRoot")) ?? windowsDriveRoot(readWinEnv(env, "WINDIR")) ?? "C:\\";
+  roots.add(systemDrive);
+  for (const candidate of [
+    home,
+    readWinEnv(env, "USERPROFILE"),
+    readWinEnv(env, "HOMEDRIVE"),
+    readWinEnv(env, "SystemRoot"),
+    readWinEnv(env, "WINDIR")
+  ]) {
+    const drive = windowsDriveRoot(candidate);
+    if (drive !== void 0) roots.add(drive);
+  }
+  return roots;
+}
+function ordinaryUserFile(path, options) {
+  const platform3 = options?.platform ?? process.platform;
+  const isWin = platform3 === "win32";
+  const parts = isWin ? path.split(/[\\/]/u).filter(Boolean) : path.split(pathSeparator);
+  const cleanPart = (part) => isWin ? part.replace(/[. ]+$/u, "") : part;
+  if (parts.some((part) => {
+    const clean4 = cleanPart(part);
+    return clean4.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(clean4);
+  })) return false;
+  if (isWin && parts.length >= 2 && /^[a-z]:$/iu.test(parts[0])) {
+    const top = cleanPart(parts[1]);
+    if (top.startsWith("$") || WIN_PROTECTED_ROOT_FILES.test(top) || WIN_PROTECTED_SYSTEM_TOP_DIRS.test(top)) {
+      return false;
+    }
+    const driveRoot = `${parts[0][0].toUpperCase()}:\\`;
+    const env = options?.env ?? process.env;
+    const protectedDrives = windowsProtectedDriveRoots(readHome(options), env);
+    if (!protectedDrives.has(driveRoot) && WIN_PROTECTED_NON_HOME_TOP_DIRS.test(top)) {
+      return false;
+    }
+  }
+  const name2 = cleanPart(parts.at(-1) ?? "");
   return !/^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials(?:\.json)?|auth\.json)$/iu.test(name2) && !/\.(?:key|pem|p12|pfx|kdbx|keychain-db)$/iu.test(name2);
 }
-function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
-  if (!isAbsolute8(path) || path.includes("\0") || path.split(/[\\/]/u).includes("..")) return;
-  if (process.platform === "win32" && !/^[a-z]:[/\\][^:]*$/iu.test(path)) return;
+function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot, options) {
+  const platform3 = options?.platform ?? process.platform;
+  const isWin = platform3 === "win32";
+  const pathApi = isWin ? win326 : options?.platform === void 0 ? { isAbsolute: isAbsolute8, parse: parsePath, relative: relative3, sep: pathSeparator } : posix5;
+  if (!pathApi.isAbsolute(path) || path.includes("\0") || path.split(/[\\/]/u).includes("..")) return;
+  if (isWin && !WIN_DRIVE_PATH.test(path)) return;
   const outside = (root2) => {
-    const rel = relative3(root2, path);
-    return rel === ".." || rel.startsWith(`..${pathSeparator}`) || isAbsolute8(rel);
+    const rel = pathApi.relative(root2, path);
+    return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
   };
   if (!outside(workspaceRoot) || !outside(cwd2)) return;
-  if (process.platform !== "win32" && !outside("/mnt/data")) return "/mnt/data";
-  const home = homedir5();
-  if (isAbsolute8(home) && home !== parsePath(home).root) return home;
+  if (!isWin && !outside("/mnt/data")) return "/mnt/data";
+  const home = readHome(options);
+  if (isWin) {
+    const targetDrive = windowsDriveRoot(path);
+    const protectedDrives = windowsProtectedDriveRoots(home, options?.env ?? process.env);
+    if (targetDrive !== void 0 && !protectedDrives.has(targetDrive)) {
+      return targetDrive;
+    }
+  }
+  if (home !== void 0 && pathApi.isAbsolute(home) && home !== pathApi.parse(home).root) return home;
 }
 function wslWorkspacePathAlias(path, workspaceRoot) {
   if (!/^\/(?!\/)/u.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;

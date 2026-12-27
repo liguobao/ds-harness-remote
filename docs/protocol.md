@@ -1521,9 +1521,9 @@ Harness `0.1.6-alpha.2` 原生侧栏通过现有 `harness.remote.*` carrier 传�
 Remote Host 对所有原生 Harness 版本的 `workspaceFiles/list` / `workspaceFiles/changes` 统一以物理工作区为边界，仅转发解析到工作区内的规范路径（包括 Harness 0.2.3-alpha.3 起上游目录树可跟随外部链接的场景，以及旧版 Host 忽略非目录目标边界的场景）。原生 `workspaceFiles/read*`（含 `readRelated`）、`stat`
 与非消息附件的 `officeKit/render` / `officeToPdf/render` 可读取会话工作区中的普通文件。POSIX Host 还允许按绝对路径读取 `/tmp` 中的文件（macOS 也接受 `/private/tmp`）。
 原生 Harness、ACP 和 Codex 的文件只读权限独立于执行预设。Web 和 App 使用当前会话请求预览或下载，由 Host 校验授权。
-已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。POSIX Host 也允许按绝对路径读取 `/mnt/data/` 下的普通文件。
-工作区外的读取范围限于该主目录、上述 POSIX 临时目录和 `/mnt/data/`，
-拒绝隐藏路径、系统和应用数据目录、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
+已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。POSIX Host 也允许按绝对路径读取 `/mnt/data/` 下的普通文件；Windows Host 还允许按绝对路径读取非系统/非主目录数据盘（如 `D:\`、`E:\`）中的普通文件（系统盘与主目录所在盘仍限于用户主目录）。
+工作区外的读取范围限于该主目录、上述 POSIX 临时目录、`/mnt/data/` 及 Windows 非系统数据盘，
+拒绝隐藏路径、系统和应用数据目录（含 Windows 数据盘顶层系统/程序/回收站目录）、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
 Host 在每次文件读取和原文件下载分块时重新校验会话、工作区和路径。各入口沿用原有大小限制。
 路径包含性以 `realpath` 后的规范根目录计算。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
 `rpc.error.details.reason` 中携带稳定的安全分类（`scope-missing`、`authority-unavailable`、`root-invalid`、
@@ -2375,7 +2375,7 @@ resolved by the Host; they are never looked up as Harness agents. The Host obtai
 the current CodeX thread `cwd`, creates an independent workspace-file scope and
 terminal context per thread, and applies the same path normalization, realpath,
 symlink, size, terminal ownership, and Remote settings checks as Harness sessions.
-CodeX directory and terminal scopes stay within the thread workspace. Authorized sessions can also read ordinary files by absolute path under the Host user’s home and POSIX temporary directory, subject to the protected path checks, independently of execution permissions. Invalid, ended, or
+CodeX directory and terminal scopes stay within the thread workspace. Authorized sessions can also read ordinary files by absolute path under the Host user’s home, POSIX temporary directory, `/mnt/data/`, or non-system Windows data drives, subject to the protected path checks, independently of execution permissions. Invalid, ended, or
 cwd-less threads return stable `CODEX_SESSION_INVALID`, `CODEX_THREAD_UNAVAILABLE`,
 or `CODEX_WORKSPACE_UNAVAILABLE` errors. Server transport only forwards encrypted
 RPC and does not perform this mapping or authorization.
