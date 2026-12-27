@@ -75,7 +75,7 @@ export function CodexGoalControls({ sessionId, objective, status, onEdit, initia
       <Field label={copy.editGoal} value={draft} onChangeText={setDraft} multiline autoFocus={initialEditing}
         maxLength={64 * 1024} editable={enabled && !pending} textAlignVertical="top"
         style={styles.input} />
-      <View style={styles.actions}>
+      <View style={[styles.actions, styles.editorActions]}>
         <Button label={copy.saveGoal} loading={pending} disabled={!enabled || !draft.trim()}
           onPress={() => void submit({ objective: draft })} />
         <Button label={strings.common.cancel} variant="quiet" disabled={pending}
@@ -101,6 +101,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   inlineAction: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  editorActions: { justifyContent: 'flex-end' },
   input: { minHeight: 100, maxHeight: 180 },
   error: { ...typography.small, color: colors.danger },
 })
