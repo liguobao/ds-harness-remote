@@ -856,18 +856,20 @@ function InlineSelectionActions({
   return (
     <>
       <View style={inlineSelectionActionStyles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={zhCN.messageActions.selectText}
-          hitSlop={hitSlop}
-          onPress={openSelect}
-          style={({ pressed }) => [
-            inlineSelectionActionStyles.button,
-            pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.65 },
-          ]}
-        >
-          <TextSelect size={13} color={colors.muted} />
-        </Pressable>
+        {Platform.OS !== 'android' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={zhCN.messageActions.selectText}
+            hitSlop={hitSlop}
+            onPress={openSelect}
+            style={({ pressed }) => [
+              inlineSelectionActionStyles.button,
+              pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.65 },
+            ]}
+          >
+            <TextSelect size={13} color={colors.muted} />
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copied ? zhCN.messageActions.copied : zhCN.messageActions.copy}

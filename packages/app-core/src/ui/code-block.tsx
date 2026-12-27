@@ -357,7 +357,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
             {label}
           </Text>
           <View style={styles.headerActions}>
-            {cleanCode.length > 0 && (
+            {Platform.OS !== 'android' && cleanCode.length > 0 && (
               <Pressable
                 onPress={() => setSelectionSnapshot(cleanCode)}
                 accessibilityRole="button"
