@@ -182,7 +182,9 @@ export class TypertGatewaySwitch {
         if (this.federation?.active === true && !isLocalOnlyEndpoint(endpoint)) {
           let routed: TypertRpcResult | undefined
           try {
-            routed = await this.federation.dispatch(endpoint, payload, signal, async () => await this.localDispatch!(...args))
+            routed = await this.federation.dispatch(
+              remoteUnaryEndpoint(endpoint), payload, signal, async () => await this.localDispatch!(...args),
+            )
           } catch (error) {
             return { ok: false, error: this.failure(error) }
           }
@@ -296,7 +298,12 @@ export class TypertGatewaySwitch {
     }
     if (request.namespace !== 'commands' || !isRemoteCommandMethod(request.method) || this.remoteInvoke === undefined) {
       if (this.federation?.active === true) {
-        return this.federation.invoke(request, this.localInvoke).then(async routed => {
+        const remoteEndpoint = remoteUnaryEndpoint(endpoint)
+        const [namespace, method] = remoteEndpoint.split('/')
+        const federatedRequest = remoteEndpoint === endpoint
+          ? request
+          : { ...request, namespace: namespace!, method: method! }
+        return this.federation.invoke(federatedRequest, this.localInvoke).then(async routed => {
           if (routed.handled) return normalizeTerminalEnvironment(endpoint, routed.value)
           return await this.commandAwareLocalInvoke(request)
         })

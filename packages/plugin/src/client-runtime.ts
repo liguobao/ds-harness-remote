@@ -253,6 +253,9 @@ export class ClientModeRuntime {
   private readonly federatedVirtuals = new Map<string, FederatedVirtualEntry>()
   private federationEpoch = 0
   private federationAbort = new AbortController()
+  /** Per-Host invalidation keeps a transport loss from cancelling another Host's selection. */
+  private readonly federationTargetEpochs = new Map<string, number>()
+  private readonly federationTargetAborts = new Map<string, AbortController>()
   private federationMutationQueue: Promise<void> = Promise.resolve()
   private readonly gatewaySwitch: TypertGatewaySwitch
   private readonly federation: FederatedSessions
@@ -715,9 +718,33 @@ export class ClientModeRuntime {
 
   /** Invalidate in-flight federation mutations without disturbing other modes. */
   private invalidateFederationOperations(): void {
+    const reason = new ClientModeError('CANCELLED', 'The federated Workspace selection was superseded or closed.')
     this.federationEpoch += 1
-    this.federationAbort.abort(new ClientModeError('CANCELLED', 'The federated Workspace selection was superseded or closed.'))
+    this.federationAbort.abort(reason)
     this.federationAbort = new AbortController()
+    for (const abort of this.federationTargetAborts.values()) abort.abort(reason)
+    this.federationTargetAborts.clear()
+    this.federationTargetEpochs.clear()
+  }
+
+  private federationTargetSignal(targetDeviceId: string): AbortSignal {
+    let abort = this.federationTargetAborts.get(targetDeviceId)
+    if (abort === undefined) {
+      abort = new AbortController()
+      this.federationTargetAborts.set(targetDeviceId, abort)
+    }
+    return abort.signal
+  }
+
+  private federationTargetEpoch(targetDeviceId: string): number {
+    return this.federationTargetEpochs.get(targetDeviceId) ?? 0
+  }
+
+  private invalidateFederationTarget(targetDeviceId: string): void {
+    this.federationTargetEpochs.set(targetDeviceId, this.federationTargetEpoch(targetDeviceId) + 1)
+    const abort = this.federationTargetAborts.get(targetDeviceId)
+    this.federationTargetAborts.delete(targetDeviceId)
+    abort?.abort(new ClientModeError('CANCELLED', 'The federated Workspace selection was superseded or disconnected.'))
   }
 
   private enqueueFederationMutation<T>(mutation: () => Promise<T>): Promise<T> {
@@ -726,8 +753,14 @@ export class ClientModeRuntime {
     return run
   }
 
-  private assertFederationCurrent(epoch: number, sourceAbort: AbortSignal): void {
-    if (epoch !== this.federationEpoch || sourceAbort.aborted) {
+  private assertFederationCurrent(
+    epoch: number,
+    sourceAbort: AbortSignal,
+    targetDeviceId: string,
+    targetEpoch: number,
+  ): void {
+    if (epoch !== this.federationEpoch || sourceAbort.aborted
+      || targetEpoch !== this.federationTargetEpoch(targetDeviceId)) {
       throw new ClientModeError('CANCELLED', 'The federated Workspace selection was superseded or closed.')
     }
   }
@@ -813,15 +846,17 @@ export class ClientModeRuntime {
   async addFederatedWorkspace(targetDeviceId: string, backend: string, workspaceId: string, signal?: AbortSignal): Promise<void> {
     const epoch = this.federationEpoch
     const sourceAbort = this.federationAbort.signal
+    const targetEpoch = this.federationTargetEpoch(targetDeviceId)
+    const targetSignal = this.federationTargetSignal(targetDeviceId)
     const callerSignal = signal ?? this.sessionLifetime.signal
     await this.enqueueFederationMutation(async () => {
-      this.assertFederationCurrent(epoch, sourceAbort)
+      this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
       const key = this.federatedVirtualKey(targetDeviceId, backend, workspaceId)
       if (this.federatedVirtuals.has(key)) return
-      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal])
       const { entry } = await this.createFederatedVirtual(targetDeviceId, backend, workspaceId, activeSignal)
       try {
-        this.assertFederationCurrent(epoch, sourceAbort)
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
         activeSignal.throwIfAborted()
         // A virtual source only projects its selected backend Workspace. It
         // does not implicitly select every native DSH Workspace of the Host.
@@ -844,10 +879,12 @@ export class ClientModeRuntime {
   ): Promise<void> {
     const epoch = this.federationEpoch
     const sourceAbort = this.federationAbort.signal
+    const targetEpoch = this.federationTargetEpoch(targetDeviceId)
+    const targetSignal = this.federationTargetSignal(targetDeviceId)
     const callerSignal = signal ?? this.sessionLifetime.signal
     await this.enqueueFederationMutation(async () => {
-      this.assertFederationCurrent(epoch, sourceAbort)
-      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+      this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
+      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal])
       const desired = new Map<string, { backend: string; workspaceId: string }>()
       for (const workspace of workspaces) {
         desired.set(`${workspace.backend}\u0000${workspace.workspaceId}`, workspace)
@@ -858,21 +895,21 @@ export class ClientModeRuntime {
         hostName = remote.target.name
         callSignal.throwIfAborted()
       })
-      this.assertFederationCurrent(epoch, sourceAbort)
+      this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
       activeSignal.throwIfAborted()
       const staged: Array<{ key: string; entry: FederatedVirtualEntry }> = []
       try {
         for (const workspace of desired.values()) {
           const key = this.federatedVirtualKey(targetDeviceId, workspace.backend, workspace.workspaceId)
           if (this.federatedVirtuals.has(key)) continue
-          this.assertFederationCurrent(epoch, sourceAbort)
+          this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
           activeSignal.throwIfAborted()
           staged.push({
             key,
             entry: (await this.createFederatedVirtual(targetDeviceId, workspace.backend, workspace.workspaceId, activeSignal)).entry,
           })
         }
-        this.assertFederationCurrent(epoch, sourceAbort)
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
         activeSignal.throwIfAborted()
       } catch (error) {
         await Promise.allSettled(staged.map(item => this.discardFederatedVirtual(item.entry)))
@@ -1608,13 +1645,15 @@ export class ClientModeRuntime {
     if (this.config.sessionAggregation?.enabled === true) {
       const epoch = this.federationEpoch
       const sourceAbort = this.federationAbort.signal
+      const targetEpoch = this.federationTargetEpoch(targetDeviceId)
+      const targetSignal = this.federationTargetSignal(targetDeviceId)
       const callerSignal = signal ?? this.sessionLifetime.signal
       return await this.enqueueFederationMutation(async () => {
-        this.assertFederationCurrent(epoch, sourceAbort)
-        const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
+        const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal])
         const created = await this.createFederatedVirtual(targetDeviceId, backend, '', activeSignal, trimmedPath)
         try {
-          this.assertFederationCurrent(epoch, sourceAbort)
+          this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
           activeSignal.throwIfAborted()
           const { entry } = created
           const key = this.federatedVirtualKey(targetDeviceId, backend, entry.workspaceId)
@@ -1692,10 +1731,12 @@ export class ClientModeRuntime {
   private async federateHost(targetDeviceId: string, signal?: AbortSignal, createWorkspacePath?: string): Promise<void> {
     const epoch = this.federationEpoch
     const sourceAbort = this.federationAbort.signal
+    const targetEpoch = this.federationTargetEpoch(targetDeviceId)
+    const targetSignal = this.federationTargetSignal(targetDeviceId)
     const callerSignal = signal ?? this.sessionLifetime.signal
     await this.enqueueFederationMutation(async () => {
-      this.assertFederationCurrent(epoch, sourceAbort)
-      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, this.sessionLifetime.signal])
+      this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
+      const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal])
       await this.withToolRemote(targetDeviceId, activeSignal, async (remote, callSignal) => {
         this.assertRemoteCompatible(remote)
         if (createWorkspacePath !== undefined) {
@@ -1704,7 +1745,7 @@ export class ClientModeRuntime {
           })
         }
         callSignal.throwIfAborted()
-        this.assertFederationCurrent(epoch, sourceAbort)
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
         this.federation.add(remote.target.deviceId, remote.target.name)
         this.federation.setWorkspaceSelection(remote.target.deviceId, undefined)
       })
@@ -2125,7 +2166,7 @@ export class ClientModeRuntime {
   }
 
   private handleRemoteClose(remote: ConnectedRemote, error?: Error): void {
-    this.dropFederatedHost(remote.target.deviceId)
+    this.dropFederatedVirtualsForRemote(remote)
     if (this.connected !== remote) return
     const recover = this.recoverable === remote
     this.recoverable = undefined
@@ -2165,18 +2206,19 @@ export class ClientModeRuntime {
     }, error)
   }
 
-  /** Drop virtual/DSH projections for a Host whose transport just closed. */
-  private dropFederatedHost(targetDeviceId: string): void {
-    let hadState = this.federation.list().some(host => host.deviceId === targetDeviceId)
+  /**
+   * Drop only virtual sources bound to this exact transport. A pooled connection
+   * may be closed for idle cleanup or after its last virtual lease is released;
+   * that must not remove the Host's native DSH filter or another Host's work.
+   */
+  private dropFederatedVirtualsForRemote(remote: ConnectedRemote): void {
+    let dropped = false
     for (const [key, entry] of [...this.federatedVirtuals.entries()]) {
-      if (entry.targetDeviceId !== targetDeviceId) continue
-      hadState = true
+      if (entry.remote !== remote) continue
+      dropped = true
       this.closeFederatedVirtual(key)
     }
-    if (hadState) {
-      this.federation.remove(targetDeviceId)
-      this.invalidateFederationOperations()
-    }
+    if (dropped) this.invalidateFederationTarget(remote.target.deviceId)
   }
 
   private getOrCreateSlot(targetDeviceId: string): PeerConnectionSlot {

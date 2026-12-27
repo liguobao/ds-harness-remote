@@ -284,7 +284,8 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
       () => props.workspaces.list.getSnapshot() as unknown as WorkspacesSnapshotLike,
     )
     const hosts = status?.federatedHosts ?? []
-    const sectionReady = portal !== undefined && anchor !== null && hosts.length > 0
+    const hasFederatedHosts = portal !== undefined && hosts.length > 0
+    const sectionReady = hasFederatedHosts && anchor !== null
 
     React.useEffect(() => {
       if (typeof document === 'undefined' || !sectionReady) return
@@ -294,13 +295,14 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
     }, [sectionReady])
 
     React.useEffect(() => {
-      if (typeof document === 'undefined') return
+      if (typeof document === 'undefined' || !hasFederatedHosts) return
       let host: HTMLDivElement | undefined
       let observer: MutationObserver | undefined
       let resize: ResizeObserver | undefined
       let observedRegion: HTMLElement | undefined
       let attempts = 0
       let timer: number | undefined
+      let frame: number | undefined
 
       const hideWhenRail = (layout: HTMLElement): void => {
         if (host === undefined) return
@@ -308,10 +310,10 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
         // `display: contents`, so it measures as zero. Measure the layout
         // region instead, or the whole section would always be hidden.
         host.style.display = layout.clientWidth < 150 ? 'none' : ''
+        observedRegion = layout
         if (resize === undefined && typeof ResizeObserver === 'function') {
           resize = new ResizeObserver(() => { if (host !== undefined) host.style.display = layout.clientWidth < 150 ? 'none' : '' })
           resize.observe(layout)
-          observedRegion = layout
         }
       }
 
@@ -349,21 +351,39 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
         if (!host.isConnected || host.parentElement !== region.parentElement || host.nextElementSibling !== region) {
           region.parentElement?.insertBefore(host, region)
         }
-        hideWhenRail(scroll)
-        if (resize !== undefined && observedRegion !== scroll) { resize.disconnect(); resize = undefined; hideWhenRail(scroll) }
+        // Measure once when attached to this scroll region. Later size changes
+        // belong to the ResizeObserver, so unrelated DOM mutations stay cheap.
+        if (observedRegion !== scroll) {
+          resize?.disconnect()
+          resize = undefined
+          hideWhenRail(scroll)
+        }
         setAnchor(current => current === host ? current : host ?? null)
       }
 
+      const scheduleSync = (): void => {
+        if (frame !== undefined) return
+        if (typeof window.requestAnimationFrame !== 'function') {
+          sync()
+          return
+        }
+        frame = window.requestAnimationFrame(() => {
+          frame = undefined
+          sync()
+        })
+      }
+
       sync()
-      observer = new MutationObserver(() => sync())
+      observer = new MutationObserver(scheduleSync)
       observer.observe(document.body, { childList: true, subtree: true })
       return () => {
         if (timer !== undefined) window.clearTimeout(timer)
+        if (frame !== undefined) window.cancelAnimationFrame(frame)
         observer?.disconnect()
         resize?.disconnect()
         host?.remove()
       }
-    }, [])
+    }, [hasFederatedHosts])
 
     if (portal === undefined || anchor === null) return null
     if (hosts.length === 0) return null

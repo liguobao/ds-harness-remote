@@ -367,6 +367,119 @@ describe('federated native Sessions in ClientModeRuntime', () => {
     }
   })
 
+  it('keeps native DSH Workspaces when unchecking the last virtual source closes the pooled transport', async () => {
+    const { runtime, remote } = await setup(true)
+    remote.features.codex = true
+    const probe = (runtime as unknown as { featureProbePromises: Map<object, Promise<unknown>> }).featureProbePromises
+    probe.set(remote.client, Promise.resolve(remote.features))
+    let closeListener: ((error?: Error) => void) | undefined
+    const client = remote.client as unknown as {
+      onClose: (listener: (error?: Error) => void) => () => void
+      close: () => Promise<void>
+    }
+    const originalClose = client.close
+    client.onClose = listener => {
+      closeListener = listener
+      return () => { if (closeListener === listener) closeListener = undefined }
+    }
+    client.close = vi.fn(async () => {
+      await originalClose()
+      const listener = closeListener
+      closeListener = undefined
+      listener?.()
+    })
+    const fake = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => ({ workspaceId, title: 'Workspace' })),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const factory = vi.spyOn(CodexVirtualHarness, 'remote').mockReturnValue(fake as never)
+    try {
+      await runtime.applyFederatedSelection('host-b', ['ws-remote'], [
+        { backend: 'codex', workspaceId: 'codex-ws' },
+      ], new AbortController().signal)
+      await runtime.applyFederatedSelection('host-b', ['ws-remote'], [], new AbortController().signal)
+      await vi.waitFor(() => expect(client.close).toHaveBeenCalled())
+      expect(runtime.status().federatedWorkspaces).toEqual([])
+      expect(runtime.status().federatedDshWorkspaces).toEqual({ 'host-b': ['ws-remote'] })
+      expect(runtime.status().federatedHosts).toEqual([{ deviceId: 'host-b', name: 'Office PC' }])
+    } finally {
+      factory.mockRestore()
+    }
+  })
+
+  it('keeps the native DSH federation across an idle disconnect and reconnects on demand', async () => {
+    const { runtime, remote, gateway, connect } = await setup(true)
+    await runtime.applyFederatedSelection('host-b', ['ws-remote'], [], new AbortController().signal)
+    const callsBeforeReconnect = connect.mock.calls.length
+    ;(runtime as unknown as { handlePoolRemoteClose: (remote: unknown, error?: Error) => void })
+      .handlePoolRemoteClose(remote, new Error('pool idle timeout'))
+    expect(runtime.status().federatedDshWorkspaces).toEqual({ 'host-b': ['ws-remote'] })
+    expect(runtime.status().federatedHosts).toEqual([{ deviceId: 'host-b', name: 'Office PC' }])
+    await gateway.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    })
+    expect(connect.mock.calls.length).toBeGreaterThan(callsBeforeReconnect)
+  })
+
+  it('invalidates only the Host whose transport closed, not another pending selection', async () => {
+    const { runtime, remote, connect } = await setup(true)
+    remote.features.codex = true
+    const remoteC = {
+      ...remote,
+      target: { ...remote.target, deviceId: 'host-c', name: 'Office C' },
+      client: { ...remote.client },
+      features: { ...remote.features, codex: true },
+    }
+    ;(connect as unknown as { mockImplementation: (implementation: (deviceId: string) => Promise<unknown>) => void })
+      .mockImplementation(async (deviceId: string) => deviceId === 'host-c' ? remoteC : remote)
+    const probe = (runtime as unknown as { featureProbePromises: Map<object, Promise<unknown>> }).featureProbePromises
+    probe.set(remote.client, Promise.resolve(remote.features))
+    probe.set(remoteC.client, Promise.resolve(remoteC.features))
+    let releaseC!: () => void
+    const gateC = new Promise<void>(resolve => { releaseC = resolve })
+    const fakeB = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => ({ workspaceId, title: 'Workspace B' })),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const fakeC = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => {
+        await gateC
+        return { workspaceId, title: 'Workspace C' }
+      }),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const factory = vi.spyOn(CodexVirtualHarness, 'remote').mockImplementation((_client, target) =>
+      (target.deviceId === 'host-c' ? fakeC : fakeB) as never)
+    try {
+      await runtime.addFederatedWorkspace('host-b', 'codex', 'ws-b')
+      const applyingC = runtime.applyFederatedSelection('host-c', [], [
+        { backend: 'codex', workspaceId: 'ws-c' },
+      ], new AbortController().signal)
+      await vi.waitFor(() => expect(fakeC.selectWorkspace).toHaveBeenCalledOnce())
+      ;(runtime as unknown as { handlePoolRemoteClose: (remote: unknown, error?: Error) => void })
+        .handlePoolRemoteClose(remote, new Error('transport lost'))
+      expect(runtime.status().federatedWorkspaces).toEqual([])
+      releaseC()
+      await expect(applyingC).resolves.toBeUndefined()
+      expect(runtime.status().federatedWorkspaces).toEqual([
+        { targetDeviceId: 'host-c', backend: 'codex', workspaceId: 'ws-c' },
+      ])
+      expect(fakeC.close).not.toHaveBeenCalled()
+    } finally {
+      releaseC()
+      factory.mockRestore()
+    }
+  })
+
   it('keeps ACP workspace creation in the aggregated view instead of switching the whole window', async () => {
     const { runtime, remote } = await setup(true)
     remote.features.cursor = true

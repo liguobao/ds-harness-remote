@@ -574,6 +574,55 @@ describe('TypertGatewaySwitch', () => {
       switching.restore()
     }
   })
+
+  it('uses legacy remote wire names for federated unary calls and keeps local fallbacks local', async () => {
+    const local = {
+      invoke: vi.fn(async (_request: unknown) => 'local-invoke'),
+      dispatchRpc: vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({ ok: true as const, value: 'local-dispatch' })),
+    }
+    const localInvoke = local.invoke
+    const localDispatch = local.dispatchRpc
+    const switching = new TypertGatewaySwitch(local)
+    switching.install()
+    const federation = {
+      active: true,
+      invoke: vi.fn(async (request: { namespace: string; method: string; args?: { request?: { sessionId?: string } } }) => {
+        if (request.namespace === 'session' && request.method === 'page'
+          && request.args?.request?.sessionId === 'remote~host-b~s1') return { handled: true, value: 'remote-events' }
+        return { handled: false }
+      }),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: 'remote-dispatch' })),
+      open: vi.fn(async () => undefined),
+    }
+    switching.setFederation(federation as never)
+    const signal = new AbortController().signal
+    const payload = { args: { request: { sessionId: 'remote~host-b~s1' } } }
+    try {
+      await expect(local.invoke({
+        namespace: 'session', method: 'events', args: payload.args, signal,
+      })).resolves.toBe('remote-events')
+      expect(federation.invoke).toHaveBeenLastCalledWith(
+        expect.objectContaining({ namespace: 'session', method: 'page', args: payload.args }),
+        expect.any(Function),
+      )
+
+      await expect(local.invoke({
+        namespace: 'session', method: 'events', args: { request: { sessionId: 'local-session' } }, signal,
+      })).resolves.toBe('local-invoke')
+      expect(localInvoke).toHaveBeenLastCalledWith({
+        namespace: 'session', method: 'events', args: { request: { sessionId: 'local-session' } }, signal,
+      })
+
+      await expect(local.dispatchRpc('session/events', payload, signal)).resolves.toEqual({ ok: true, value: 'remote-dispatch' })
+      expect(federation.dispatch).toHaveBeenLastCalledWith('session/page', payload, signal, expect.any(Function))
+
+      federation.dispatch.mockResolvedValueOnce(undefined as never)
+      await expect(local.dispatchRpc('desktopFiles/canOpen', payload, signal)).resolves.toEqual({ ok: true, value: 'local-dispatch' })
+      expect(localDispatch).toHaveBeenLastCalledWith('desktopFiles/canOpen', payload, signal)
+    } finally {
+      switching.restore()
+    }
+  })
 })
 
 async function values(source: AsyncIterable<unknown>): Promise<unknown[]> {

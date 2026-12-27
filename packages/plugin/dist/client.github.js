@@ -11188,17 +11188,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ), workspaces = React.useSyncExternalStore(
         (listener) => props.workspaces.list.subscribe(listener),
         () => props.workspaces.list.getSnapshot()
-      ), hosts = status?.federatedHosts ?? [], sectionReady = portal !== void 0 && anchor !== null && hosts.length > 0;
+      ), hosts = status?.federatedHosts ?? [], hasFederatedHosts = portal !== void 0 && hosts.length > 0, sectionReady = hasFederatedHosts && anchor !== null;
       if (React.useEffect(() => {
         if (typeof pageDocument > "u" || !sectionReady) return;
         let root = pageDocument.documentElement;
         return root.setAttribute("data-dsh-remote-federated-section", "true"), () => root.removeAttribute("data-dsh-remote-federated-section");
       }, [sectionReady]), React.useEffect(() => {
-        if (typeof pageDocument > "u") return;
-        let host, observer, resize, observedRegion, attempts = 0, timer, hideWhenRail = (layout) => {
-          host !== void 0 && (host.style.display = layout.clientWidth < 150 ? "none" : "", resize === void 0 && typeof ResizeObserver == "function" && (resize = new ResizeObserver(() => {
+        if (typeof pageDocument > "u" || !hasFederatedHosts) return;
+        let host, observer, resize, observedRegion, attempts = 0, timer, frame, hideWhenRail = (layout) => {
+          host !== void 0 && (host.style.display = layout.clientWidth < 150 ? "none" : "", observedRegion = layout, resize === void 0 && typeof ResizeObserver == "function" && (resize = new ResizeObserver(() => {
             host !== void 0 && (host.style.display = layout.clientWidth < 150 ? "none" : "");
-          }), resize.observe(layout), observedRegion = layout));
+          }), resize.observe(layout)));
         }, detach = () => {
           host?.remove(), resize?.disconnect(), resize = void 0, observedRegion = void 0, setAnchor((current) => current === null ? current : null);
         }, sync = () => {
@@ -11208,12 +11208,22 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             detach(), attempts < 80 && (attempts += 1, timer = page.setTimeout(sync, 100));
             return;
           }
-          attempts = 0, host === void 0 && (host = pageDocument.createElement("div"), host.className = "dshRemoteFederatedSessionsHost", host.setAttribute("data-dsh-remote-session-section", "")), (!host.isConnected || host.parentElement !== region.parentElement || host.nextElementSibling !== region) && region.parentElement?.insertBefore(host, region), hideWhenRail(scroll), resize !== void 0 && observedRegion !== scroll && (resize.disconnect(), resize = void 0, hideWhenRail(scroll)), setAnchor((current) => current === host ? current : host ?? null);
+          attempts = 0, host === void 0 && (host = pageDocument.createElement("div"), host.className = "dshRemoteFederatedSessionsHost", host.setAttribute("data-dsh-remote-session-section", "")), (!host.isConnected || host.parentElement !== region.parentElement || host.nextElementSibling !== region) && region.parentElement?.insertBefore(host, region), observedRegion !== scroll && (resize?.disconnect(), resize = void 0, hideWhenRail(scroll)), setAnchor((current) => current === host ? current : host ?? null);
+        }, scheduleSync = () => {
+          if (frame === void 0) {
+            if (typeof page.requestAnimationFrame != "function") {
+              sync();
+              return;
+            }
+            frame = page.requestAnimationFrame(() => {
+              frame = void 0, sync();
+            });
+          }
         };
-        return sync(), observer = new MutationObserver(() => sync()), observer.observe(pageDocument.body, { childList: !0, subtree: !0 }), () => {
-          timer !== void 0 && page.clearTimeout(timer), observer?.disconnect(), resize?.disconnect(), host?.remove();
+        return sync(), observer = new MutationObserver(scheduleSync), observer.observe(pageDocument.body, { childList: !0, subtree: !0 }), () => {
+          timer !== void 0 && page.clearTimeout(timer), frame !== void 0 && page.cancelAnimationFrame(frame), observer?.disconnect(), resize?.disconnect(), host?.remove();
         };
-      }, []), portal === void 0 || anchor === null || hosts.length === 0) return null;
+      }, [hasFederatedHosts]), portal === void 0 || anchor === null || hosts.length === 0) return null;
       let rows = selectFederatedSessionRows(sessions, workspaces, hosts), groups = groupFederatedSessionRows(rows), pinned = new Set(workspaces.pinnedSessionIds ?? []), locale = typeof pageDocument < "u" && pageDocument.documentElement.lang || "en", t = props.t, open = (row) => {
         setHovered(void 0), props.openSession(row.sessionId);
       }, toggleGroup = (key) => {
