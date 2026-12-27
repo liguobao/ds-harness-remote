@@ -617,6 +617,7 @@ const frFR = {
   },
   tools: {
     download: "Enregistrer sur le téléphone",
+    backgroundDownloadHint: 'Téléchargement en arrière-plan. Touchez la cloche pour voir la progression.',
     downloading: "Enregistrement…",
     openDownload: 'Ouvrir le fichier',
     removeDownloadRecord: 'Retirer de l’historique des téléchargements',

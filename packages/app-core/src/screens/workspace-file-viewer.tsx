@@ -699,12 +699,22 @@ export function WorkspaceFileViewer({
   )
   // Keep the centered file card still when progress appears or the byte count changes width.
   const progress = (
-    <View style={[styles.progressSlot, { minHeight: PROGRESS_TRACK_HEIGHT + spacing.xs + Math.ceil(type.small.lineHeight * fontScale) }]}>
-      {transferProgress ? (
-        <FileTransferProgress {...transferProgress}
-          label={opening === 'video' ? t.tools.playVideo : opening === 'external' ? t.tools.openExternal
-            : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
-      ) : showFileActions && copyNotice}
+    <View style={styles.progressSlot}>
+      <View style={[styles.progressSlot, { minHeight: PROGRESS_TRACK_HEIGHT + spacing.xs + Math.ceil(type.small.lineHeight * fontScale) }]}>
+        {transferProgress ? (
+          <FileTransferProgress {...transferProgress}
+            label={opening === 'video' ? t.tools.playVideo : opening === 'external' ? t.tools.openExternal
+              : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
+        ) : showFileActions && copyNotice}
+      </View>
+      {(activeDownload || (showFileActions && !ios)) && (
+        <Text
+          importantForAccessibility={activeDownload ? 'auto' : 'no'}
+          style={[styles.downloadHint, { color: colors.muted, opacity: activeDownload ? 1 : 0 }]}
+        >
+          {t.tools.backgroundDownloadHint}
+        </Text>
+      )}
     </View>
   )
   const headerBar = (
@@ -1224,6 +1234,7 @@ const styles = StyleSheet.create({
   },
   progressFooter: { gap: spacing.sm, alignItems: 'center', padding: spacing.md },
   progressOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  downloadHint: { ...type.small, textAlign: 'center', marginTop: spacing.sm },
   progressSlot: { width: '100%', maxWidth: 320, alignItems: 'center', justifyContent: 'center' },
   progress: { width: '100%', gap: spacing.xs },
   progressTrack: { height: PROGRESS_TRACK_HEIGHT, borderRadius: PROGRESS_TRACK_HEIGHT / 2, overflow: 'hidden' },

@@ -625,6 +625,7 @@ const ruRU = {
   },
   tools: {
     download: 'Сохранить на телефон',
+    backgroundDownloadHint: 'Файл загружается в фоне. Нажмите на колокольчик, чтобы увидеть ход загрузки.',
     downloading: 'Сохранение…',
     openDownload: 'Открыть файл',
     removeDownloadRecord: 'Убрать из истории загрузок',

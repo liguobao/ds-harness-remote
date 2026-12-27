@@ -617,6 +617,7 @@ const enUS = {
   },
   tools: {
     download: 'Save to phone',
+    backgroundDownloadHint: 'Downloading in the background. Tap the bell to check progress.',
     downloading: 'Saving…',
     openDownload: 'Open file',
     removeDownloadRecord: 'Remove download record',

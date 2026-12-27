@@ -617,6 +617,7 @@ const esES = {
   },
   tools: {
     download: "guardar en el teléfono",
+    backgroundDownloadHint: 'Descargando en segundo plano. Toca la campana para ver el progreso.',
     downloading: "Guardando…",
     openDownload: 'Abrir archivo',
     removeDownloadRecord: 'Quitar del historial de descargas',

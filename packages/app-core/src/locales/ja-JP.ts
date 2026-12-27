@@ -617,6 +617,7 @@ const jaJP = {
   },
   tools: {
     download: "携帯電話に保存",
+    backgroundDownloadHint: 'バックグラウンドでダウンロード中です。ベルをタップすると進捗を確認できます。',
     downloading: "保存中…",
     openDownload: 'ファイルを開く',
     removeDownloadRecord: 'ダウンロード履歴から削除',

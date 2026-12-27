@@ -615,6 +615,7 @@ const zhTW = {
   },
   tools: {
     download: '儲存到手機',
+    backgroundDownloadHint: '正在背景下載，可點選通知鈴鐺查看進度。',
     downloading: '儲存中…',
     openDownload: '開啟檔案',
     removeDownloadRecord: '移除下載記錄',
