@@ -1,5 +1,5 @@
 import { useAttentionStore } from '../state/attention-store'
-import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, Shield, Sparkles, X } from 'lucide-react-native'
+import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import {
   AccessibilityInfo,
@@ -2686,56 +2686,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
     sessionBackend,
   ])].filter(id => !agentsOnly || id !== 'harness')
   const newSessionBackendWorkspaces = workspaces.filter(w => (w.backend ?? 'harness') === sessionBackend)
-  const newSessionLeadingAccessories = isNewSessionCanvas ? (
-    <>
-      {sessionModels !== undefined && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${strings.chat.selectModel} · ${currentModelLabel ?? ''}`}
-          disabled={composerDisabled}
-          onPress={() => {
-            Keyboard.dismiss()
-            setMentionType(null)
-            setModelPickerOpen(true)
-          }}
-          style={({ pressed }) => [
-            styles.composerModelPill,
-            pressed && styles.plusPressed,
-            composerDisabled && styles.plusDisabled,
-          ]}
-        >
-          {modelSelecting ? (
-            <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} />
-          ) : (
-            <Sparkles size={14} color={colors.primary} strokeWidth={2} />
-          )}
-          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.composerModelPillText}>
-            {currentModelLabel || strings.chat.selectModel}
-          </Text>
-        </Pressable>
-      )}
-      {permissions !== undefined && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={strings.chat.approvalMode}
-          disabled={permissionSelecting || composerDisabled}
-          onPress={() => {
-            Keyboard.dismiss()
-            setMentionType(null)
-            setPermissionPickerOpen(true)
-          }}
-          hitSlop={4}
-          style={({ pressed }) => [
-            styles.composerShieldBtn,
-            pressed && styles.plusPressed,
-            (permissionSelecting || composerDisabled) && styles.plusDisabled,
-          ]}
-        >
-          <Shield size={17} color={colors.ink} strokeWidth={1.9} />
-        </Pressable>
-      )}
-    </>
-  ) : undefined
   const showBackArrow = trajectory || codexChild
   const canPinCurrentSession = !isSubagentSession(session)
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
@@ -2956,13 +2906,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onTitlePress={handoffBadge !== undefined
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
-          reserveSubtitle={!isNewSessionCanvas}
-          subtitle={statusLabel ?? (isNewSessionCanvas ? undefined : (sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined))}
+          reserveSubtitle
+          subtitle={statusLabel ?? (sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined)}
           subtitleLabel={statusLabel ?? strings.chat.selectModel}
-          subtitleAccessory={!showCenterLoader && (statusLabel !== undefined || (!isNewSessionCanvas && modelSelecting && !loadingSession))
+          subtitleAccessory={!showCenterLoader && (statusLabel !== undefined || (modelSelecting && !loadingSession))
             ? <View style={{ width: 13, height: 13, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.65 }] }} /></View>
             : undefined}
-          onSubtitlePress={!isNewSessionCanvas && canOpenModelPicker ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
+          onSubtitlePress={canOpenModelPicker ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
           titleLines={1}
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
@@ -3200,15 +3150,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
               backend={session.backend} draft={draft} input={mentionInput}
               quotes={quotes} onRemoveQuote={uploadingFiles ? undefined : removeQuote}
               headerSlot={composerHeaderSlot}
-              alwaysStacked={isNewSessionCanvas}
-              leadingAccessories={newSessionLeadingAccessories}
               replyActive={replyActive && !acpReadOnly} stopping={stopping} commandRunning={commandRunning}
               hasComposerContent={hasComposerContent} connected={connected} editable={inputEditable}
               composerDisabled={composerDisabled} sendDisabled={sendDisabled} sending={sendGraceActive}
               compactComposer={compactComposer} composerInputMaxHeight={composerInputMaxHeight}
               onOpenExpand={() => { closeMentionRef.current?.(); setComposerExpanded(true) }}
               onOpenActions={openPlusMenu}
-              onOpenPrompts={isNewSessionCanvas ? undefined : openPromptsPicker}
+              onOpenPrompts={openPromptsPicker}
               onSubmit={() => void submit()} onStop={() => void stopSession()}
             />
           </ComposerFocusGate>
