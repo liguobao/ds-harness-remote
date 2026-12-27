@@ -66,13 +66,14 @@ export async function checkExport(
   return exported
 }
 
-export async function saveAndroidDownload(
+export async function saveWorkspaceDownload(
   request: DownloadRequest,
   source?: (signal: AbortSignal) => Promise<{ local?: LocalDownload }>,
   office?: OfficeCopy,
 ) {
   const { ref, sessionId, path, filename } = request
-  if (Platform.OS !== 'android' || !downloads?.supported || ref.scope !== downloadScope(useAppStore.getState())) return
+  const ios = Platform.OS === 'ios'
+  if ((!ios && !downloads?.supported) || ref.scope !== downloadScope(useAppStore.getState())) return
   const job = beginDownload(request)
   if (!job) return
   const { signal } = job
@@ -83,7 +84,7 @@ export async function saveAndroidDownload(
     if (signal.aborted) return
     let verified = local?.stat
     const currentStat = async () => verified ??= await tools.statFile(sessionId, path, signal)
-    const exported = await checkExport(ref, currentStat, filename, signal, true)
+    const exported = ios ? undefined : await checkExport(ref, currentStat, filename, signal, true)
     if (signal.aborted) return
     if (exported === false) return job.cancel()
     if (exported) {
@@ -109,6 +110,20 @@ export async function saveAndroidDownload(
       return write(tools)
     }) : await write(tools)
     if (signal.aborted) return
+    const cacheStaging = async () => {
+      const input = staging.open(FileMode.ReadOnly)
+      try {
+        return await cacheDownload(ref, stat, (_, length) => input.readBytes(length), signal, office)
+      } finally {
+        input.close()
+      }
+    }
+    if (ios) {
+      if (!cached && !await cacheStaging()) throw new DownloadUnavailable()
+      job.complete(undefined, stat)
+      return
+    }
+    if (!downloads) throw new DownloadUnavailable()
     const uri = await downloads.prepare(staging.uri, filename)
     job.publishing()
     await downloads.finish(uri, !signal.aborted)
@@ -116,14 +131,7 @@ export async function saveAndroidDownload(
     job.complete(uri, stat)
     ToastAndroid.show(t.tools.savedToDownloads, ToastAndroid.SHORT)
     if (!cached) {
-      try {
-        const input = staging.open(FileMode.ReadOnly)
-        try {
-          cached = await cacheDownload(ref, stat, (_, length) => input.readBytes(length), signal, office)
-        } finally {
-          input.close()
-        }
-      } catch { cached = false }
+      cached = await cacheStaging().catch(() => false)
       if (!cached && !signal.aborted) ToastAndroid.show(t.tools.savedWithoutCache, ToastAndroid.SHORT)
     }
     await recordAndroidExport(ref, stat, uri, staging.uri, signal)
@@ -131,7 +139,7 @@ export async function saveAndroidDownload(
     if (!signal.aborted) {
       const message = sessionToolsError(error, 'file')
       job.fail(message)
-      ToastAndroid.show(message, ToastAndroid.SHORT)
+      if (!ios) ToastAndroid.show(message, ToastAndroid.SHORT)
     }
   } finally {
     try { if (temporary?.exists) temporary.delete() } catch { /* Best effort cache cleanup. */ }
