@@ -18,6 +18,7 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
   }
 
   const context: ClientControlContext = {
+    setCodexCommandLocale: vi.fn(),
     activeBackend: () => 'harness',
     detailedStatus: vi.fn(async () => ({ mode: 'local' })),
     devices: vi.fn(async () => []),
@@ -73,6 +74,17 @@ describe('ClientControl', () => {
     expect(context.openRemoteWorkspace).not.toHaveBeenCalled()
     await control.handleControl('workspace.open', { targetDeviceId: 'h1', path: '/srv/new' }, signal)
     expect(context.openRemoteWorkspace).toHaveBeenCalledWith('h1', '/srv/new', signal, undefined)
+  })
+
+  it('keeps the command locale on the local client and rejects malformed control payloads', async () => {
+    const { context, host } = createMockContext()
+    const control = new ClientControl(context)
+    const set = (locale: unknown) => control.handleControl('codex.commands.locale', { locale }, new AbortController().signal)
+    await expect(set('pt-BR')).resolves.toEqual({ ok: true, value: {} })
+    await expect(set({})).resolves.toMatchObject({ ok: false, error: { code: 'internal', details: { remoteCode: 'INVALID_MESSAGE' } } })
+    expect(context.setCodexCommandLocale).toHaveBeenCalledTimes(1)
+    expect(context.setCodexCommandLocale).toHaveBeenCalledWith('pt-BR')
+    expect(host.codexCall).not.toHaveBeenCalled()
   })
 
   it('preserves exact-route precedence for codex.* and acp.* over dynamic backend routes', async () => {

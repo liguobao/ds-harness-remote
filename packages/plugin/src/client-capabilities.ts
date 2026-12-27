@@ -1,4 +1,4 @@
-import { ACP_FORK_MESSAGE_CAPABILITY, ATTENTION_INBOX_CAPABILITY, LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, parseWorkspaceUploadRelayMaxBytes } from '@ds-harness-remote/protocol'
+import { WORKSPACE_GIT_CAPABILITY, ACP_FORK_MESSAGE_CAPABILITY, ATTENTION_INBOX_CAPABILITY, LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, parseWorkspaceUploadRelayMaxBytes } from '@ds-harness-remote/protocol'
 import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@ds-harness-remote/client-core'
 import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@ds-harness-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
@@ -77,6 +77,8 @@ export async function probeRemoteHostFeatures(
     remoteGateway,
     ...(sessionFormat === undefined ? {} : { sessionFormat }),
     codex,
+    ...(codex && capabilities.has('codex.commands.v1') ? { codexCommands: true } : {}),
+    ...(codex && capabilities.has(WORKSPACE_GIT_CAPABILITY) ? { workspaceGit: true } : {}),
     cursor,
     antigravity,
     ...(pi ? { pi: true } : {}),

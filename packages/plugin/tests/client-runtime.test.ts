@@ -568,6 +568,12 @@ describe('ClientModeRuntime Host account control', () => {
             })
 
             alphaClient.rpc.mockResolvedValueOnce({
+              capabilities: ['codex.appserver.v1', 'codex.commands.v1', 'workspace.git.read.v1'],
+            })
+            await expect(probeRemoteHostFeatures(alphaClient as never)).resolves.toMatchObject({
+              codex: true, codexCommands: true, workspaceGit: true,
+            })
+            alphaClient.rpc.mockResolvedValueOnce({
               capabilities: ['transport.relay', 'harness.remote.v3', 'harness.remote.transfer.v1'],
             })
             await expect(probeRemoteHostFeatures(alphaClient as never, '0.4.11')).resolves.toEqual({

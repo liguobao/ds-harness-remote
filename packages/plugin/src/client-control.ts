@@ -32,6 +32,7 @@ export interface ClientControlContext {
   preview: LoopbackPreview | undefined
   readonly listRemoteDirectory: (targetDeviceId: string, path?: string, signal?: AbortSignal) => Promise<RemoteDirectoryListing>
   readonly listRemoteWorkspaces: (targetDeviceId: string, signal?: AbortSignal) => Promise<RemoteWorkspaceView[]>
+  readonly setCodexCommandLocale: (locale: string) => void
   readonly listCodexWorkspaces: (targetDeviceId: string, signal?: AbortSignal) => Promise<CodexVirtualWorkspaceView[]>
   readonly openRemoteWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, existingWorkspaceId?: string) => Promise<Record<string, unknown>>
   readonly openCodexWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
@@ -188,6 +189,14 @@ function buildWorkspaceHandlers(context: ClientControlContext): readonly Control
 
 function buildCodexHandlers(context: ClientControlContext): readonly ControlEndpointEntry[] {
   return [
+    ['codex.commands.locale', payload => {
+      const { locale } = record(payload)
+      if (typeof locale !== 'string' || !/^[a-zA-Z]{2,8}(?:[-_][a-zA-Z0-9]{1,8}){0,4}$/u.test(locale)) {
+        throw new ClientModeError('INVALID_MESSAGE', 'Invalid locale.')
+      }
+      context.setCodexCommandLocale(locale)
+      return {}
+    }],
     ['codex.workspaces.list', (payload, signal) => {
       const value = record(payload)
       if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')

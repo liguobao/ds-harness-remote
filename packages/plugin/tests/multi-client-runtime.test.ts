@@ -182,6 +182,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
                       'codex.appserver.v1',
                       'codex.appserver.transfer.v1',
                       'codex.project.manage.v1',
+                      'codex.commands.v1',
                       'remote.history.compact.v1', 'remote.history.filter-tools.v1',
                       'remote.compaction.async.v1',
                       'workspace.upload.binary.v1',
