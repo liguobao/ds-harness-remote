@@ -108,7 +108,8 @@ export class AcpWorkspaceSessions {
     const trimmed = path.trim()
     if (trimmed.length === 0) throw new Error(`A ${this.ctx.backendLabel()} working directory is required.`)
     const existing = [...this.ctx.workspaceById.values()].find(item => item.path === trimmed)
-    return this.activateWorkspace(existing ?? await this.buildNewWorkspace(trimmed, title))
+    if (existing !== undefined) return this.activateWorkspace(existing)
+    return this.activateWorkspace(await this.buildNewWorkspace(trimmed, title), true)
   }
 
   private async buildNewWorkspace(trimmedPath: string, title?: string): Promise<AcpVirtualWorkspaceView> {
@@ -120,11 +121,11 @@ export class AcpWorkspaceSessions {
     return createAcpWorkspaceView(persisted?.path ?? trimmedPath, this.ctx.backend, persisted?.title ?? title)
   }
 
-  private async activateWorkspace(workspace: AcpVirtualWorkspaceView): Promise<AcpVirtualWorkspaceView> {
+  private async activateWorkspace(workspace: AcpVirtualWorkspaceView, createInitialSession = false): Promise<AcpVirtualWorkspaceView> {
     this.rememberWorkspace(workspace)
     this._selectedWorkspaceId = workspace.workspaceId
     await this.discoverAndAttachSessions(workspace)
-    if (workspace.sessionIds.length === 0) await this.ensureInitialSession(workspace)
+    if (createInitialSession && workspace.sessionIds.length === 0) await this.ensureInitialSession(workspace)
     this.ctx.publishWorkspaceBaseline()
     return this.ctx.workspaceById.get(workspace.workspaceId) ?? workspace
   }
@@ -364,7 +365,6 @@ export class AcpWorkspaceSessions {
   async handleSessionList(): Promise<unknown[]> {
     for (const workspace of this.ctx.workspaceById.values()) {
       await this.discoverAndAttachSessions(workspace)
-      if (workspace.sessionIds.length === 0) await this.ensureInitialSession(workspace)
     }
     return this.sessionSummaries()
   }

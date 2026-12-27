@@ -23,7 +23,8 @@ Android 会话界面：
 - 不增加独立 Codex 页面、本地模式入口或第二套 Thread 导航。
 
 虚拟 Workspace 和 Session 只存在于内存展示层。退出 Codex 模式、切换 Host 或断开连接时，对应
-展示状态、订阅和审批状态都必须销毁。
+展示状态、订阅和审批状态都必须销毁。工作区首帧同时提供对应的内存 Environment，
+后续更新先同步 Environment 再同步 Workspace，以保持原生侧栏的工作区分组。
 
 ## 与 Codex 桌面端、CLI 切换同一对话
 

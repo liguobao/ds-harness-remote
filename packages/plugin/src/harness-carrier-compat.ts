@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { workspaceFrames, workspaceResult } from './workspace-carrier-compat.js'
 import type { LocalTypertGateway, RemoteTypertGatewayTarget, TypertRpcResult } from './typert-gateway-contract.js'
 import { carrierArgs, isRecord, record } from './virtual-harness-core.js'
 
@@ -102,7 +103,7 @@ export function legacyDesktopTarget(target: RemoteTypertGatewayTarget): RemoteTy
   }
   return {
     async invoke(request) {
-      if (request.namespace !== 'workspaceFiles') return target.invoke(request)
+      if (request.namespace !== 'workspaceFiles') return workspaceResult(`${request.namespace}/${request.method}`, await target.invoke(request))
       const args = await adapt('workspaceFiles/' + request.method, request.args, request.signal ?? new AbortController().signal)
       return target.invoke({ ...request, args })
     },
@@ -110,9 +111,11 @@ export function legacyDesktopTarget(target: RemoteTypertGatewayTarget): RemoteTy
       if (endpoint.startsWith('workspaceFiles/') && isRecord(payload) && isRecord(payload.args)) {
         return target.dispatch(endpoint, { ...payload, args: await adapt(endpoint, payload.args, signal) }, signal)
       }
-      return target.dispatch(endpoint, payload, signal)
+      const result = await target.dispatch(endpoint, payload, signal)
+      return result.ok ? { ...result, value: workspaceResult(endpoint, result.value) } : result
     },
     async open(endpoint, payload, signal) {
+      if (endpoint === 'workspace/follow') return workspaceFrames(await target.open(endpoint, payload, signal))
       if (endpoint === 'session/searchStream') return streamLegacySearch(target, payload, signal)
       if (endpoint === 'workspaceFiles/changes' && isRecord(payload) && isRecord(payload.args)) {
         return target.open(endpoint, { ...payload, args: localFileArgs(endpoint, payload.args) }, signal)

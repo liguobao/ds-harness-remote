@@ -419,6 +419,7 @@ export class HarnessAlphaClient {
   async close(notifyRemote = true): Promise<void> {
     this.invalidateSessionListInFlight()
     ++this.followGeneration
+    this.followCursors.clear()
     this.questions.close(notifyRemote)
     const follow = this.sessionFollow
     const events = this.events
@@ -997,6 +998,7 @@ export class HarnessAlphaClient {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid history boundary.')
     }
     if (cursor !== undefined) this.followCursors.set(sessionId, cursor)
+    else this.followCursors.delete(sessionId)
     handle.durableCursor = cursor ?? -1
     handle.transientInGap = 0
     if (this.host.sessionFormat === 3) {
@@ -1477,6 +1479,9 @@ export class HarnessAlphaClient {
     handle: SessionFollowHandle,
     iterator: AsyncIterator<unknown>,
   ): Promise<void> {
+    // This follow owns its own cut. A re-open after rollback can have a lower
+    // cursor; a replay from within the snapshot must not restore removed rows.
+    const snapshotCursor = handle.durableCursor
     while (this.sessionFollow === handle) {
       const next = await iterator.next()
       if (this.sessionFollow !== handle || handle.controller.signal.aborted) return
@@ -1485,7 +1490,7 @@ export class HarnessAlphaClient {
         this.reportStreamEnd('follow', 'completed', undefined, handle)
         return
       }
-      for (const entry of this.entriesFromSessionFollow(handle, next.value)) {
+      for (const entry of this.entriesFromSessionFollow(handle, next.value, snapshotCursor)) {
         this.emitFrame({
           rpcId: '',
           payload: {
@@ -1499,9 +1504,9 @@ export class HarnessAlphaClient {
     }
   }
 
-  private entriesFromSessionFollow(handle: SessionFollowHandle, value: unknown): HarnessHistoryEntry[] {
+  private entriesFromSessionFollow(handle: SessionFollowHandle, value: unknown, snapshotCursor: number): HarnessHistoryEntry[] {
     if (this.host.sessionFormat !== 3 || !isRecord(value) || value.type !== 'assistant-stream') {
-      const entries = entriesFromFollowValue(value)
+      const entries = entriesFromFollowValue(value).filter(entry => entry.event.seq > snapshotCursor)
       for (const entry of entries) {
         const attempt = handle.assistant
         if (attempt && entry.event.type === 'assistant/message'

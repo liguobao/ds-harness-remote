@@ -1,3 +1,4 @@
+import { HISTORY_PAGE_SIZE } from '../lib/history-page-size'
 import { compactPageBoundary } from '@ds-harness-remote/protocol'
 import {
   CODEX_THREAD_LIST_SOURCE_KINDS,
@@ -124,14 +125,11 @@ export async function readCodexSession(
   return { thread, session }
 }
 
-export const CODEX_INITIAL_HISTORY_SIZE = 32
-export const CODEX_HISTORY_PAGE_SIZE = 120
-
 export async function readCodexHistoryPage(
   client: CodexRemoteClient,
   threadId: string,
   beforeSeq?: number,
-  maxMessages = CODEX_HISTORY_PAGE_SIZE,
+  maxMessages = HISTORY_PAGE_SIZE,
   signal?: AbortSignal,
 ): Promise<SessionHistoryPage & { permissionPreset?: CodexPermissionPreset; lastConfirmedPermissionPreset?: CodexPermissionPreset; goalActive?: boolean }> {
   const params = {

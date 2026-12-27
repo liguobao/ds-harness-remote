@@ -149,6 +149,15 @@ describe('federated native Sessions in ClientModeRuntime', () => {
       .resolves.toEqual({ items: [expect.objectContaining({ sessionId: 's-remote' })] })
   })
 
+  it('opens an existing DSH Workspace by id in aggregation mode without recreating its directory', async () => {
+    const { runtime, rpc } = await setup(true)
+    const opened = await runtime.openRemoteWorkspace('host-b', '/stale/client/path', undefined, 'ws-remote')
+    expect(opened.mode).toBe('local')
+    expect(opened.federatedHosts).toEqual([{ deviceId: 'host-b', name: 'Office PC' }])
+    expect(vi.mocked(rpc).mock.calls.some(([method, request]) =>
+      method === 'harness.remote.call' && (request as { endpoint?: string } | undefined)?.endpoint === 'workspace/create')).toBe(false)
+  })
+
   it('registers a checked Codex Workspace as a leased virtual source and removes it independently', async () => {
     const { runtime, remote } = await setup(true)
     remote.features.codex = true

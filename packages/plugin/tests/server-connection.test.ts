@@ -49,7 +49,7 @@ class FakeWebSocket {
 }
 
 describe('HostServerConnection', () => {
-  it('limits only the cached reconnect upgrade and keeps the full jitter before rediscovery', async () => {
+  it('limits only the cached reconnect upgrade and keeps bounded exponential jitter before rediscovery', async () => {
     vi.useFakeTimers()
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const sockets: FakeWebSocket[] = []
@@ -64,7 +64,7 @@ describe('HostServerConnection', () => {
       authenticate: async () => ({ accessToken: 'token' }),
     }
     const server = new HostServerConnection(
-      { ...config(), reconnect: { enabled: true, initialDelayMs: 1, maxDelayMs: 30_000, jitter: 0 } },
+      { ...config(), reconnect: { enabled: true, initialDelayMs: 4_000, maxDelayMs: 30_000, jitter: 0 } },
       { schemaVersion: 1, deviceId: 'host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
       {} as IdentityStore, api as unknown as HostServerApi,
       { close: async () => {} } as unknown as ConnectionController, logger(),
@@ -78,7 +78,7 @@ describe('HostServerConnection', () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(server.isOnline()).toBe(true)
       sockets[0]!.close(1006)
-      await vi.advanceTimersByTimeAsync(14_999)
+      await vi.advanceTimersByTimeAsync(2_999)
       expect(sockets).toHaveLength(1)
       await vi.advanceTimersByTimeAsync(1)
       expect(sockets).toHaveLength(2)
@@ -87,7 +87,7 @@ describe('HostServerConnection', () => {
       await vi.advanceTimersByTimeAsync(1)
       expect(api.forgetHostGateway).toHaveBeenCalledOnce()
       expect(sockets[1]!.readyState).toBe(3)
-      await vi.advanceTimersByTimeAsync(14_999)
+      await vi.advanceTimersByTimeAsync(5_999)
       expect(api.discoverHostGateway).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(1)
       expect(sockets).toHaveLength(3)
@@ -1774,20 +1774,19 @@ describe('HostServerConnection', () => {
     } })))
   })
 
-  it('backs off the first reconnect after every close into the maxDelayMs window', async () => {
+  it('backs off the first reconnect after every close into the initial jitter window', async () => {
     await runScenarios([
       { name: '4001/server shutdown', code: 4001, reason: 'server shutdown' },
       { name: '4009/server shutdown', code: 4009, reason: 'server shutdown' },
       { name: '4009/heartbeat timeout', code: 4009, reason: 'heartbeat timeout' },
       { name: '1006/network drop', code: 1006, reason: '' },
     ].map(row => ({ name: row.name, run: async () => {
+      vi.useFakeTimers()
       try {
         const sockets: FakeWebSocket[] = []
         const cfg = config()
         const server = new HostServerConnection(
-          // Host reconnect config here is initial 100ms / max 400ms; every
-          // close now draws from the full [0, maxDelayMs] window, so the same
-          // 0.9 draw waits 360ms regardless of the close reason.
+          // First retry uses the configured initial window for every retryable close.
           { ...cfg, forceRelay: false, reconnect: { ...cfg.reconnect, enabled: true, initialDelayMs: 100, maxDelayMs: 400, jitter: 0 } },
           { schemaVersion: 1, deviceId: 'host-shutdown', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
           { trustedPeer: vi.fn() } as unknown as IdentityStore,
@@ -1799,20 +1798,23 @@ describe('HostServerConnection', () => {
         random.mockReturnValue(0.9)
         try {
           server.start()
-          await flush()
-          sockets[0]!.open()
-          sockets[0]!.receive(createControlFrame('hello.ack', helloAck('control-shutdown')))
-          await vi.waitFor(() => expect(server.isOnline()).toBe(true))
-          sockets[0]!.close(row.code, row.reason)
-          // The close handler runs on a later turn; wait for the backoff draw,
-          // then assert no socket was created ahead of its timer.
-          await vi.waitFor(() => expect(random).toHaveBeenCalled())
-          expect(sockets).toHaveLength(1)
-          await new Promise(resolve => setTimeout(resolve, 200))
-          // 0.9 x 400ms = 360ms: still waiting at 200ms, connected by ~400ms.
-          expect(sockets).toHaveLength(1)
-          await vi.waitFor(() => expect(sockets).toHaveLength(2), { timeout: 2_000 })
-          expect(server.isOnline()).toBe(false)
+          await vi.advanceTimersByTimeAsync(0)
+          for (let round = 0; round < 3; round++) {
+            sockets[round]!.open()
+            sockets[round]!.receive(createControlFrame('hello.ack', helloAck('control-shutdown')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+            // A short flap keeps the growing window; a stable connection resets it.
+            if (round === 2) await vi.advanceTimersByTimeAsync(5_000)
+            sockets[round]!.close(row.code, row.reason)
+            await vi.advanceTimersByTimeAsync(0)
+            const delay = round === 1 ? 190 : 95
+            await vi.advanceTimersByTimeAsync(delay - 1)
+            expect(sockets).toHaveLength(round + 1)
+            await vi.advanceTimersByTimeAsync(1)
+            expect(sockets).toHaveLength(round + 2)
+            expect(server.isOnline()).toBe(false)
+          }
         } finally { await server.stop() }
       } finally {
         vi.useRealTimers()
@@ -1852,7 +1854,7 @@ describe('HostServerConnection', () => {
       internals.tunnels.set('connection-rtc', { connectionId: 'connection-rtc', transport: 'p2p', rtc, channel, lease })
       sockets[0]!.close(1012, 'Server restart')
       // Exercise the maximum jitter delay without racing a wall-clock timeout.
-      await vi.advanceTimersByTimeAsync(cfg.reconnect.maxDelayMs - 1)
+      await vi.advanceTimersByTimeAsync(cfg.reconnect.initialDelayMs - 1)
       expect(sockets).toHaveLength(1)
       await vi.advanceTimersByTimeAsync(1)
       expect(sockets).toHaveLength(2)

@@ -473,7 +473,12 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         const running = sessionRunningForMuxFrame(frame)
         const seq = frame.payload.event?.seq
-        const previousLifecycle = sessionId === undefined ? undefined : state.sessionLifecycles[sessionId]
+        // A new follow may start below the previous cursor after a rollback.
+        // Enforce ordering within this read without clearing UI state on a failed read.
+        const pending = runtime.pendingFollow
+        const follow = pending && pending.sessionId === sessionId && pending.current() ? pending : undefined
+        const previousLifecycle = sessionId === undefined || (follow && !follow.hasLifecycle)
+          ? undefined : state.sessionLifecycles[sessionId]
         if (running !== undefined && seq !== undefined && previousLifecycle !== undefined && seq < previousLifecycle.seq) return {}
         // A live retry can arrive before the initial history read resolves.
         const event = frame.payload.type === 'session/event' ? frame.payload.event : undefined
@@ -481,6 +486,11 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           && state.selectedSession?.running ? { running: true, seq: -1 } : undefined)
         const retryLifecycle = retryBase !== undefined && running === undefined && event !== undefined
           ? withModelRetry(retryBase, event) : retryBase
+        if (follow && event) {
+          if (running !== undefined || retryLifecycle !== retryBase) follow.hasLifecycle = true
+          if (event.type === 'assistant/chunk' || event.type === 'assistant/attempt-abandoned'
+            || event.type === 'assistant/message' || event.type === 'turn/end') follow.deltas.push({ event })
+        }
         const releasePrompt = state.busyAction === 'send-message'
           && sessionId !== undefined
           && state.selectedSession?.sessionId === sessionId

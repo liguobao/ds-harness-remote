@@ -1293,6 +1293,8 @@ describe('ClientModeRuntime Host account control', () => {
     )
     await runtime.start()
     let eventHandler: ((event: { event: string; data: unknown }) => void) | undefined
+    let failBaseline = false
+    const additionalWorkspaces: Array<{ workspaceId: string; path: string; title: string }> = []
     const rpc = vi.fn(async (method: string, params: unknown) => {
       if (method === 'harness.remote.call') {
         const request = params as { endpoint: string; payload: unknown }
@@ -1316,6 +1318,7 @@ describe('ClientModeRuntime Host account control', () => {
         }
       }
       if (method === 'harness.remote.stream.open') {
+        if (failBaseline) throw new Error('Host catalog unavailable')
         const streamId = (params as { streamId: string }).streamId
         queueMicrotask(() => {
           eventHandler?.({
@@ -1326,6 +1329,7 @@ describe('ClientModeRuntime Host account control', () => {
               value: {
                 type: 'baseline',
                 value: { items: [
+                  ...additionalWorkspaces,
                   { workspaceId: 'other', path: '/srv/other', title: 'other', updatedAt: '2026-12-02T00:00:00Z' },
                   { workspaceId: 'workspace-alpha-1', path: '/srv/project', title: 'project', sessionIds: ['active', 'old'] },
                 ] },
@@ -1374,6 +1378,24 @@ describe('ClientModeRuntime Host account control', () => {
       endpoint: 'workspace/create',
       payload: { args: { request: { path: '/srv/project' } } },
     }, expect.any(AbortSignal))
+    additionalWorkspaces.push(
+      { workspaceId: 'home-1', path: '/home/remote', title: 'Home' },
+      { workspaceId: 'home-2', path: '/home/remote', title: 'Another workspace at home' },
+    )
+    rpc.mockClear()
+    await runScenarios(['home-1', 'home-2'].map(workspaceId => ({ name: workspaceId, run: async () => {
+      await expect(runtime.openRemoteWorkspace('host-device-1', '/stale/client/path', undefined, workspaceId))
+        .resolves.toMatchObject({ mode: 'remote', workspace: {
+          created: false, workspace: { workspaceId, path: '/home/remote' },
+        }, workspaceSelection: { targetDeviceId: 'host-device-1', workspaceId } })
+    } })))
+    await expect(runtime.openRemoteWorkspace('host-device-1', '/home/remote', undefined, 'deleted-workspace'))
+      .rejects.toMatchObject({ code: 'WORKSPACE_NOT_FOUND' })
+    failBaseline = true
+    await expect(runtime.openRemoteWorkspace('host-device-1', '/home/remote', undefined, 'home-1'))
+      .rejects.toThrow('Host catalog unavailable')
+    expect(runtime.status()).toMatchObject({ workspaceSelection: { workspaceId: 'home-2' } })
+    expect(rpc.mock.calls.filter(([method]) => method === 'harness.remote.call')).toEqual([])
     await runtime.close()
   })
 

@@ -1,7 +1,7 @@
 import type { Translate } from '../client-locale.js'
 import { renderConnectionDetails } from './connection-details.js'
 import type { RemoteStatus } from './types.js'
-import { messageOf } from './presentation.js'
+import { connectionErrorMessage, messageOf } from './presentation.js'
 import { renderBodyPortal } from './portal.js'
 import type { ClientReact, PortalRenderer } from './types.js'
 
@@ -30,6 +30,7 @@ export interface ModelShareView {
       models?: Array<{ id: string; name: string }>
       outcome: 'registered' | 'disabled' | 'host-disabled' | 'no-models' | 'failed'
       error?: string
+      errorCode?: string
     }>
   }
   writable: boolean
@@ -207,7 +208,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         case 'no-models':
           return { cls: ' isFailed', text: t('modelShareBorrowStatusPeerEmpty') }
         case 'failed':
-          return { cls: ' isFailed', text: t('modelShareBorrowStatusFailed', { reason: entry.error ?? '' }) }
+          return { cls: ' isFailed', text: connectionErrorMessage(entry.errorCode ?? '', t) }
         default:
           return undefined
       }
@@ -416,7 +417,8 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         const status = borrowStatus(device.deviceId, source)
         const connection = connections[device.deviceId]
         const connected = source?.enabled === true && connection?.connected === true
-        const presenceLabel = connected ? t('connected') : device.online ? t('modelShareOnline') : t('modelShareOffline')
+        const failure = status?.cls === ' isFailed' ? status : undefined
+        const presenceLabel = failure?.text ?? (connected ? t('connected') : device.online ? t('modelShareOnline') : t('modelShareOffline'))
         const detailsOpen = detailHostId === device.deviceId
         const models = source?.enabled === true
           ? view.borrowerDiagnostics.sources.find(entry => entry.hostId === device.deviceId)?.models ?? []
@@ -430,7 +432,8 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
               React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
               connected ? React.createElement('button', {
                 type: 'button',
-                className: 'dshRemoteBorrowPresence isOnline dshRemoteBorrowStatusLink',
+                className: `dshRemoteBorrowPresence${failure ? ' isFailed' : ' isOnline'} dshRemoteBorrowStatusLink`,
+                title: presenceLabel,
                 'aria-label': `${t('connectionRouteTitle')} · ${device.name} · ${presenceLabel}`,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': detailsOpen,
@@ -440,8 +443,10 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                 },
               }, React.createElement('i', { 'aria-hidden': true }), React.createElement('span', null, presenceLabel))
                 : React.createElement('span', {
-                className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : ' isOffline'}`,
-              }, React.createElement('i', { 'aria-hidden': true }), presenceLabel),
+                className: `dshRemoteBorrowPresence${failure ? ' isFailed' : device.online ? ' isOnline' : ' isOffline'}`,
+                title: presenceLabel,
+                role: failure ? 'status' : undefined,
+              }, React.createElement('i', { 'aria-hidden': true }), React.createElement('span', null, presenceLabel)),
               models.length > 0
                 ? React.createElement('ul', {
                   className: 'dshRemoteModelShareLabels',
@@ -482,7 +487,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
               }),
             ),
           ),
-          status !== undefined && (status.cls !== '' || models.length === 0)
+          status !== undefined && failure === undefined && models.length === 0
             ? React.createElement('p', {
               className: `dshRemoteAcpDiag${status.cls}`,
               role: status.cls === '' ? 'status' : 'alert',

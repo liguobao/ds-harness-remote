@@ -6595,18 +6595,18 @@ import {
   generateKeyPair as generateKeyPair2,
   X509Certificate
 } from "node:crypto";
-import { promisify as promisify2 } from "node:util";
+import { promisify as promisify3 } from "node:util";
 import { randomBytes as randomBytes32, sign } from "node:crypto";
 import { randomBytes as randomBytes42 } from "crypto";
 import { createHash as createHash22, randomUUID as randomUUID22 } from "crypto";
-import { isIPv4 } from "net";
+import { isIPv4 as isIPv42 } from "net";
 import * as timers from "node:timers/promises";
 import { randomBytes as randomBytes72 } from "crypto";
 import { isIPv4 as isIPv44 } from "net";
 import { randomBytes as randomBytes52 } from "crypto";
 import { randomUUID as randomUUID32 } from "crypto";
 import { createHmac as createHmac4, randomBytes as randomBytes62 } from "crypto";
-import { isIPv4 as isIPv42, isIPv6 } from "node:net";
+import { isIPv4 as isIPv422, isIPv6 } from "node:net";
 import { isIPv4 as isIPv43 } from "node:net";
 import { promises as dns } from "node:dns";
 import { isIP as isIP2, SocketAddress } from "node:net";
@@ -8486,7 +8486,7 @@ function isStunMessage(data2) {
   return data2.length === HEADER_LENGTH + length;
 }
 function ipAddressToBuffer(address2) {
-  if (isIPv42(address2)) {
+  if (isIPv422(address2)) {
     const buf = Buffer.allocUnsafe(4);
     const parts = address2.split(".");
     for (let i = 0; i < 4; i++) {
@@ -8500,7 +8500,7 @@ function ipAddressToBuffer(address2) {
   const sections = address2.split(":", 8);
   for (let i = 0; i < sections.length; i++) {
     let v4Buffer;
-    if (isIPv42(sections[i])) {
+    if (isIPv422(sections[i])) {
       v4Buffer = ipAddressToBuffer(sections[i]);
       sections[i] = v4Buffer.subarray(0, 2).toString("hex");
     }
@@ -8547,7 +8547,7 @@ function bufferToIpAddress(buf) {
   return result;
 }
 function isIpV4Address(address2) {
-  return isIPv42(address2);
+  return isIPv422(address2);
 }
 function packAddress(value) {
   const [address2] = value;
@@ -17340,7 +17340,7 @@ var init_lib = __esm({
       CN: "2.5.4.3"
     };
     ({ encode: encode17, types: types17 } = binaryData_exports);
-    generateKeyPairAsync = promisify2(generateKeyPair2);
+    generateKeyPairAsync = promisify3(generateKeyPair2);
     CipherContext = class {
       constructor(sessionType, certPem, keyPem, signatureHashAlgorithm) {
         this.sessionType = sessionType;
@@ -18482,8 +18482,8 @@ var init_lib = __esm({
         );
       }
       canPairWith(other) {
-        const a = isIPv4(this.host);
-        const b = isIPv4(other.host);
+        const a = isIPv42(this.host);
+        const b = isIPv42(other.host);
         return this.component === other.component && this.transport.toLowerCase() === other.transport.toLowerCase() && canPairTcpCandidates(this, other) && a === b;
       }
       toSdp() {
@@ -85028,6 +85028,154 @@ var AcpSessionHistoryCache = class {
   }
 };
 
+// packages/plugin/src/virtual-harness-core.ts
+function virtualWorkspaceEnvironment(workspace2) {
+  return {
+    environmentId: `${workspace2.workspaceId}:environment`,
+    resources: [{ kind: "dir", path: workspace2.path }],
+    createdAt: workspace2.createdAt,
+    updatedAt: workspace2.updatedAt
+  };
+}
+function isRecord6(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function record5(value) {
+  return isRecord6(value) ? value : {};
+}
+function array2(value) {
+  return Array.isArray(value) ? value : [];
+}
+function string4(value) {
+  return typeof value === "string" ? value : void 0;
+}
+function integer2(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : void 0;
+}
+function optionalInteger(value, invalidMessage = "The History cursor is invalid.") {
+  if (value === void 0) return void 0;
+  const parsed = integer2(value);
+  if (parsed === void 0) throw new Error(invalidMessage);
+  return parsed;
+}
+function optionalPositiveInteger(value, invalidMessage = "The History page size is invalid.") {
+  const parsed = optionalInteger(value, invalidMessage);
+  if (parsed !== void 0 && parsed <= 0) throw new Error(invalidMessage);
+  return parsed;
+}
+function requiredString(value, field, prefix = "") {
+  if (typeof value !== "string" || value.length === 0) throw new Error(`The ${prefix}${field} is required.`);
+  return value;
+}
+function carrierArgs(payload) {
+  return record5(record5(payload).args);
+}
+function requestArg(args) {
+  return record5(args.request ?? args._request ?? args);
+}
+function success2(value) {
+  return { ok: true, value };
+}
+function failure3(code, message, details2 = {}) {
+  return { ok: false, error: { code, message, details: details2 } };
+}
+function business(value, defaultErrorMessage = "The virtual Harness request failed.") {
+  if (isRecord6(value) && value.ok === false) {
+    const err5 = record5(value.error);
+    return {
+      ok: false,
+      error: {
+        code: string4(err5.code) ?? "internal",
+        message: string4(err5.message) ?? defaultErrorMessage,
+        details: isRecord6(err5.details) ? err5.details : {}
+      }
+    };
+  }
+  if (isRecord6(value) && value.ok === true) {
+    return value.value === void 0 ? { ok: true } : { ok: true, value: value.value };
+  }
+  return value === void 0 ? { ok: true } : { ok: true, value };
+}
+function fail2(code, message, details2 = {}) {
+  return { ok: false, error: { code, message, details: details2 } };
+}
+var AsyncValueQueue = class {
+  constructor(signal) {
+    this.signal = signal;
+    this.onAbort = () => this.close();
+    signal.addEventListener("abort", this.onAbort, { once: true });
+    if (signal.aborted) this.close();
+  }
+  values = [];
+  waiters = [];
+  closed = false;
+  onAbort;
+  push(value) {
+    if (this.closed) return;
+    const waiter = this.waiters.shift();
+    if (waiter === void 0) this.values.push(value);
+    else waiter({ done: false, value });
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.signal.removeEventListener("abort", this.onAbort);
+    for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: void 0 });
+  }
+  iterate(dispose) {
+    const queue = this;
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          yield* queue;
+        } finally {
+          dispose();
+          queue.close();
+        }
+      }
+    };
+  }
+  async *[Symbol.asyncIterator]() {
+    while (true) {
+      if (this.values.length > 0) {
+        yield this.values.shift();
+        continue;
+      }
+      if (this.closed) return;
+      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      if (next.done) return;
+      yield next.value;
+    }
+  }
+};
+function emptyVirtualJobStream(endpoint, signal) {
+  const queue = new AsyncValueQueue(signal);
+  if (endpoint === "job/list") queue.push({ type: "rows", jobs: [] });
+  return queue.iterate(() => queue.close());
+}
+function emitVirtualRemoteEvent(eventStreams, event2, args) {
+  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
+  for (const queue of queues) queue.push({ type: "emit", event: event2, args });
+}
+function emitVirtualApproval(eventStreams, input4) {
+  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
+  for (const queue of queues) {
+    queue.push({
+      type: "waterfall",
+      event: "approval/request",
+      eventId: input4.eventId,
+      agentId: input4.agentId,
+      request: input4.request
+    });
+  }
+}
+function openVirtualControlStream(controlStreams, baselineValue, signal) {
+  const queue = new AsyncValueQueue(signal);
+  controlStreams.add(queue);
+  queue.push({ type: "baseline", value: baselineValue });
+  return queue.iterate(() => controlStreams.delete(queue));
+}
+
 // packages/plugin/src/acp/virtual-catalog.ts
 var CURSOR_WORKSPACE_PREFIX = "cursor:cwd:";
 var AGY_WORKSPACE_PREFIX = "antigravity:cwd:";
@@ -85125,6 +85273,7 @@ function recreateWorkspaceFromId(workspaceId, backend) {
 function nativeWorkspace(view) {
   return {
     workspaceId: view.workspaceId,
+    defaultEnvironmentId: virtualWorkspaceEnvironment(view).environmentId,
     path: view.path,
     title: view.title,
     sessionIds: view.sessionIds,
@@ -85608,146 +85757,6 @@ function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// packages/plugin/src/virtual-harness-core.ts
-function isRecord6(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function record5(value) {
-  return isRecord6(value) ? value : {};
-}
-function array2(value) {
-  return Array.isArray(value) ? value : [];
-}
-function string4(value) {
-  return typeof value === "string" ? value : void 0;
-}
-function integer2(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : void 0;
-}
-function optionalInteger(value, invalidMessage = "The History cursor is invalid.") {
-  if (value === void 0) return void 0;
-  const parsed = integer2(value);
-  if (parsed === void 0) throw new Error(invalidMessage);
-  return parsed;
-}
-function optionalPositiveInteger(value, invalidMessage = "The History page size is invalid.") {
-  const parsed = optionalInteger(value, invalidMessage);
-  if (parsed !== void 0 && parsed <= 0) throw new Error(invalidMessage);
-  return parsed;
-}
-function requiredString(value, field, prefix = "") {
-  if (typeof value !== "string" || value.length === 0) throw new Error(`The ${prefix}${field} is required.`);
-  return value;
-}
-function carrierArgs(payload) {
-  return record5(record5(payload).args);
-}
-function requestArg(args) {
-  return record5(args.request ?? args._request ?? args);
-}
-function success2(value) {
-  return { ok: true, value };
-}
-function failure3(code, message, details2 = {}) {
-  return { ok: false, error: { code, message, details: details2 } };
-}
-function business(value, defaultErrorMessage = "The virtual Harness request failed.") {
-  if (isRecord6(value) && value.ok === false) {
-    const err5 = record5(value.error);
-    return {
-      ok: false,
-      error: {
-        code: string4(err5.code) ?? "internal",
-        message: string4(err5.message) ?? defaultErrorMessage,
-        details: isRecord6(err5.details) ? err5.details : {}
-      }
-    };
-  }
-  if (isRecord6(value) && value.ok === true) {
-    return value.value === void 0 ? { ok: true } : { ok: true, value: value.value };
-  }
-  return value === void 0 ? { ok: true } : { ok: true, value };
-}
-function fail2(code, message, details2 = {}) {
-  return { ok: false, error: { code, message, details: details2 } };
-}
-var AsyncValueQueue = class {
-  constructor(signal) {
-    this.signal = signal;
-    this.onAbort = () => this.close();
-    signal.addEventListener("abort", this.onAbort, { once: true });
-    if (signal.aborted) this.close();
-  }
-  values = [];
-  waiters = [];
-  closed = false;
-  onAbort;
-  push(value) {
-    if (this.closed) return;
-    const waiter = this.waiters.shift();
-    if (waiter === void 0) this.values.push(value);
-    else waiter({ done: false, value });
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.signal.removeEventListener("abort", this.onAbort);
-    for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: void 0 });
-  }
-  iterate(dispose) {
-    const queue = this;
-    return {
-      async *[Symbol.asyncIterator]() {
-        try {
-          yield* queue;
-        } finally {
-          dispose();
-          queue.close();
-        }
-      }
-    };
-  }
-  async *[Symbol.asyncIterator]() {
-    while (true) {
-      if (this.values.length > 0) {
-        yield this.values.shift();
-        continue;
-      }
-      if (this.closed) return;
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
-      if (next.done) return;
-      yield next.value;
-    }
-  }
-};
-function emptyVirtualJobStream(endpoint, signal) {
-  const queue = new AsyncValueQueue(signal);
-  if (endpoint === "job/list") queue.push({ type: "rows", jobs: [] });
-  return queue.iterate(() => queue.close());
-}
-function emitVirtualRemoteEvent(eventStreams, event2, args) {
-  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
-  for (const queue of queues) queue.push({ type: "emit", event: event2, args });
-}
-function emitVirtualApproval(eventStreams, input4) {
-  const queues = eventStreams instanceof Map ? eventStreams.values() : eventStreams;
-  for (const queue of queues) {
-    queue.push({
-      type: "waterfall",
-      event: "approval/request",
-      eventId: input4.eventId,
-      agentId: input4.agentId,
-      request: input4.request
-    });
-  }
-}
-function openVirtualControlStream(controlStreams, baselineValue, signal) {
-  const queue = new AsyncValueQueue(signal);
-  controlStreams.add(queue);
-  queue.push({ type: "baseline", value: baselineValue });
-  return queue.iterate(() => controlStreams.delete(queue));
-}
-
 // packages/plugin/src/acp/virtual-contract.ts
 var CURSOR_SESSION_PREFIX = "cursor:";
 var ACP_SESSION_PREFIX = "acp:";
@@ -85880,6 +85889,7 @@ var AcpEventCarrier = class {
       type: "baseline",
       value: {
         items: this.context.visibleWorkspaces().map(nativeWorkspace),
+        environments: this.context.visibleWorkspaces().map(virtualWorkspaceEnvironment),
         archivedSessionIds: [...this.context.archivedSessionIds],
         pinnedSessionIds: [...this.context.pinnedSessionIds]
       }
@@ -88536,6 +88546,7 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   // Workspace management
   "workspace/list": (ctx) => success2({
     items: ctx.workspaceSessions.visibleWorkspaces().map(nativeWorkspace),
+    environments: ctx.workspaceSessions.visibleWorkspaces().map(virtualWorkspaceEnvironment),
     archivedSessionIds: [...ctx.archivedSessionIds],
     pinnedSessionIds: [...ctx.pinnedSessionIds]
   }),
@@ -88757,7 +88768,8 @@ var AcpWorkspaceSessions = class {
     const trimmed = path.trim();
     if (trimmed.length === 0) throw new Error(`A ${this.ctx.backendLabel()} working directory is required.`);
     const existing = [...this.ctx.workspaceById.values()].find((item) => item.path === trimmed);
-    return this.activateWorkspace(existing ?? await this.buildNewWorkspace(trimmed, title));
+    if (existing !== void 0) return this.activateWorkspace(existing);
+    return this.activateWorkspace(await this.buildNewWorkspace(trimmed, title), true);
   }
   async buildNewWorkspace(trimmedPath, title) {
     let persisted;
@@ -88770,11 +88782,11 @@ var AcpWorkspaceSessions = class {
     }
     return createAcpWorkspaceView(persisted?.path ?? trimmedPath, this.ctx.backend, persisted?.title ?? title);
   }
-  async activateWorkspace(workspace2) {
+  async activateWorkspace(workspace2, createInitialSession = false) {
     this.rememberWorkspace(workspace2);
     this._selectedWorkspaceId = workspace2.workspaceId;
     await this.discoverAndAttachSessions(workspace2);
-    if (workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
+    if (createInitialSession && workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
     this.ctx.publishWorkspaceBaseline();
     return this.ctx.workspaceById.get(workspace2.workspaceId) ?? workspace2;
   }
@@ -89004,7 +89016,6 @@ var AcpWorkspaceSessions = class {
   async handleSessionList() {
     for (const workspace2 of this.ctx.workspaceById.values()) {
       await this.discoverAndAttachSessions(workspace2);
-      if (workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
     }
     return this.sessionSummaries();
   }
@@ -89327,6 +89338,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   publishWorkspaceBaseline() {
     for (const queue of this.workspaceStreams) {
       for (const workspace2 of this.workspaceSessions.visibleWorkspaces()) {
+        queue.push({ type: "environment", environment: virtualWorkspaceEnvironment(workspace2) });
         queue.push({ type: "upsert", workspace: nativeWorkspace(workspace2) });
       }
       queue.push({ type: "archived", archivedSessionIds: [...this.archivedSessionIds] });
@@ -90171,6 +90183,12 @@ var ClientConnection = class {
   }
 };
 
+// packages/plugin/src/reconnect-delay.ts
+function reconnectDelay(config2, attempt) {
+  const cap = Math.min(config2.maxDelayMs, config2.initialDelayMs * 2 ** Math.min(attempt, 30));
+  return Math.max(1, Math.round(cap * (0.5 + Math.random() * 0.5)));
+}
+
 // packages/plugin/src/client-reconnect.ts
 var ClientReconnect = class {
   constructor(config2) {
@@ -90191,8 +90209,10 @@ var ClientReconnect = class {
     });
   }
   async run(connect4, pending) {
+    let attempt = 0;
     while (!pending.signal.aborted) {
-      const delay2 = Math.random() * this.config.maxDelayMs;
+      const delay2 = reconnectDelay(this.config, attempt);
+      attempt = Math.min(attempt + 1, 30);
       await new Promise((resolve13) => {
         const finish = () => {
           clearTimeout(timer2);
@@ -91581,10 +91601,10 @@ function buildWorkspaceHandlers(context) {
     }],
     ["workspace.open", (payload, signal) => {
       const value = record4(payload);
-      if (typeof value.targetDeviceId !== "string" || typeof value.path !== "string") {
-        throw new ClientModeError("INVALID_MESSAGE", "A Host and working directory are required.");
+      if (typeof value.targetDeviceId !== "string" || value.workspaceId !== void 0 && (typeof value.workspaceId !== "string" || value.workspaceId.trim() === "") || value.workspaceId === void 0 && typeof value.path !== "string") {
+        throw new ClientModeError("INVALID_MESSAGE", "A Host and Workspace or working directory are required.");
       }
-      return context.openRemoteWorkspace(value.targetDeviceId, value.path, signal);
+      return context.openRemoteWorkspace(value.targetDeviceId, typeof value.path === "string" ? value.path : "", signal, value.workspaceId);
     }],
     ["acp.workspaces.list", (payload, signal) => {
       const value = record4(payload);
@@ -92145,7 +92165,7 @@ async function loadModelDirectory(client, signal) {
 }
 function nativeWorkspace2(view) {
   const { sessionCount: _sessionCount, ...workspace2 } = view;
-  return workspace2;
+  return { ...workspace2, defaultEnvironmentId: virtualWorkspaceEnvironment(view).environmentId };
 }
 function nativeVisibleWorkspaces(catalog, selectedWorkspaceId) {
   return catalog.workspaces.filter((workspace2) => workspace2.sessionIds.length > 0 || workspace2.workspaceId === selectedWorkspaceId);
@@ -92614,6 +92634,7 @@ var CodexEventCarrier = class {
       type: "baseline",
       value: {
         items: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(nativeWorkspace2),
+        environments: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(virtualWorkspaceEnvironment),
         archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
         pinnedSessionIds: []
       }
@@ -94067,6 +94088,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           const catalog = await this.refreshCatalog(signal);
           return business2(success2({
             items: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(nativeWorkspace2),
+            environments: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(virtualWorkspaceEnvironment),
             archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
             pinnedSessionIds: []
           }));
@@ -94851,6 +94873,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   publishWorkspaceBaseline(catalog) {
     for (const queue of this.workspaceStreams) {
       for (const workspace2 of nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId)) {
+        queue.push({ type: "environment", environment: virtualWorkspaceEnvironment(workspace2) });
         queue.push({ type: "upsert", workspace: nativeWorkspace2(workspace2) });
       }
       queue.push({ type: "archived", archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id) });
@@ -95050,6 +95073,70 @@ function writeText(res, status2, body) {
   res.end(body);
 }
 
+// packages/plugin/src/workspace-carrier-compat.ts
+var legacyWorkspace = external_exports.object({
+  workspaceId: external_exports.string().min(1),
+  path: external_exports.string().min(1),
+  title: external_exports.string(),
+  sessionIds: external_exports.array(external_exports.string()),
+  createdAt: external_exports.string(),
+  updatedAt: external_exports.string()
+}).passthrough();
+function projectWorkspace2(value) {
+  if (!isRecord6(value) || Object.hasOwn(value, "defaultEnvironmentId")) return void 0;
+  const workspace2 = legacyWorkspace.parse(value);
+  const environment = virtualWorkspaceEnvironment(workspace2);
+  return { workspace: { ...workspace2, defaultEnvironmentId: environment.environmentId }, environment };
+}
+function workspaceResult(endpoint, value) {
+  if (!endpoint.startsWith("workspace/") || !isRecord6(value)) return value;
+  if (endpoint === "workspace/list") return workspaceBaseline(value);
+  if (!Object.hasOwn(value, "workspace")) return value;
+  const projected = projectWorkspace2(value.workspace);
+  return projected ? { ...value, workspace: projected.workspace } : value;
+}
+function workspaceBaseline(value) {
+  if (Object.hasOwn(value, "environments") || !Array.isArray(value.items)) return value;
+  const projected = value.items.map(projectWorkspace2);
+  if (projected.some((item) => item === void 0)) return value;
+  return {
+    ...value,
+    items: projected.map((item) => item.workspace),
+    environments: projected.map((item) => item.environment)
+  };
+}
+async function* workspaceFrames(source) {
+  const projectedIds = /* @__PURE__ */ new Set();
+  for await (const frame of source) {
+    if (!isRecord6(frame)) {
+      yield frame;
+      continue;
+    }
+    if ((frame.type === "baseline" || frame.type === "replace") && isRecord6(frame.value)) {
+      const value = workspaceBaseline(frame.value);
+      projectedIds.clear();
+      if (value !== frame.value && Array.isArray(value.items)) {
+        for (const item of value.items) projectedIds.add(item.workspaceId);
+      }
+      yield { ...frame, value };
+      continue;
+    }
+    if (frame.type === "upsert") {
+      const projected = projectWorkspace2(frame.workspace);
+      if (projected) {
+        projectedIds.add(projected.workspace.workspaceId);
+        yield { type: "environment", environment: projected.environment };
+        yield { ...frame, workspace: projected.workspace };
+        continue;
+      }
+    }
+    yield frame;
+    if (frame.type === "remove" && typeof frame.workspaceId === "string" && projectedIds.delete(frame.workspaceId)) {
+      yield { type: "environmentRemoved", environmentId: `${frame.workspaceId}:environment` };
+    }
+  }
+}
+
 // packages/plugin/src/harness-carrier-compat.ts
 var localLocation = external_exports.object({ path: external_exports.string().min(1), hostId: external_exports.undefined().optional() }).strict();
 function localFileArgs(endpoint, args) {
@@ -95134,7 +95221,7 @@ function legacyDesktopTarget(target3) {
   }
   return {
     async invoke(request2) {
-      if (request2.namespace !== "workspaceFiles") return target3.invoke(request2);
+      if (request2.namespace !== "workspaceFiles") return workspaceResult(`${request2.namespace}/${request2.method}`, await target3.invoke(request2));
       const args = await adapt("workspaceFiles/" + request2.method, request2.args, request2.signal ?? new AbortController().signal);
       return target3.invoke({ ...request2, args });
     },
@@ -95142,9 +95229,11 @@ function legacyDesktopTarget(target3) {
       if (endpoint.startsWith("workspaceFiles/") && isRecord6(payload) && isRecord6(payload.args)) {
         return target3.dispatch(endpoint, { ...payload, args: await adapt(endpoint, payload.args, signal) }, signal);
       }
-      return target3.dispatch(endpoint, payload, signal);
+      const result = await target3.dispatch(endpoint, payload, signal);
+      return result.ok ? { ...result, value: workspaceResult(endpoint, result.value) } : result;
     },
     async open(endpoint, payload, signal) {
+      if (endpoint === "workspace/follow") return workspaceFrames(await target3.open(endpoint, payload, signal));
       if (endpoint === "session/searchStream") return streamLegacySearch(target3, payload, signal);
       if (endpoint === "workspaceFiles/changes" && isRecord6(payload) && isRecord6(payload.args)) {
         return target3.open(endpoint, { ...payload, args: localFileArgs(endpoint, payload.args) }, signal);
@@ -99257,6 +99346,70 @@ process.stdin.on('end', () => {
 })
 `;
 
+// packages/plugin/src/windows-gateway-routes.ts
+import { execFile as execFile2 } from "node:child_process";
+import { isIPv4 } from "node:net";
+import { promisify as promisify2 } from "node:util";
+var execFileAsync = promisify2(execFile2);
+function parseWindowsIpv4DefaultGatewayInterfaces(output2) {
+  const routes = /* @__PURE__ */ new Map();
+  let seenActiveRouteRow = false;
+  for (const rawLine of output2.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0) continue;
+    if (/^={5,}$/.test(line)) {
+      if (seenActiveRouteRow) break;
+      continue;
+    }
+    const parts = line.split(/\s+/);
+    if (parts.length >= 4 && isIPv4(parts[0]) && isIPv4(parts[1])) {
+      seenActiveRouteRow = true;
+    }
+    if (parts.length !== 5 || parts[0] !== "0.0.0.0" || parts[1] !== "0.0.0.0") continue;
+    const gateway = parts[2];
+    const iface = parts[3];
+    const metricText = parts[4];
+    if (!/^\d+$/.test(metricText)) continue;
+    if (!isUsableRouteIpv4(gateway) || !isUsableRouteIpv4(iface) || isCgnatIpv4(iface) || gateway === iface) continue;
+    const metric = Number(metricText);
+    if (!Number.isSafeInteger(metric)) continue;
+    const existing = routes.get(iface);
+    if (existing === void 0 || metric < existing) routes.set(iface, metric);
+  }
+  return [...routes.entries()].sort((left, right) => left[1] - right[1] || left[0].localeCompare(right[0], "en", { numeric: true })).map(([ip]) => ip);
+}
+async function probeWindowsGatewayHostIpv4Candidates(timeoutMs = 500) {
+  if (process.platform !== "win32") return { candidates: [], ok: true };
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+  const routeBinary = `${systemRoot.replace(/[\\/]+$/, "")}\\System32\\route.exe`;
+  try {
+    const { stdout } = await execFileAsync(routeBinary, ["print", "-4"], {
+      timeout: timeoutMs,
+      maxBuffer: 65536,
+      windowsHide: true
+    });
+    return { candidates: parseWindowsIpv4DefaultGatewayInterfaces(stdout), ok: true };
+  } catch {
+    return { candidates: [], ok: false };
+  }
+}
+function parseIpv4Octets(ip) {
+  if (!isIPv4(ip)) return void 0;
+  return ip.split(".").map(Number);
+}
+function isUsableRouteIpv4(ip) {
+  const parts = parseIpv4Octets(ip);
+  if (parts === void 0) return false;
+  if (parts[0] === 0 || parts[0] === 127 || parts[0] >= 224) return false;
+  if (parts[0] === 169 && parts[1] === 254) return false;
+  if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return false;
+  return true;
+}
+function isCgnatIpv4(ip) {
+  const parts = parseIpv4Octets(ip);
+  return parts !== void 0 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+}
+
 // packages/plugin/src/werift-rtc.ts
 var cachedFactory;
 var cachedWerift;
@@ -99266,13 +99419,13 @@ async function loadNodeRtcFactory(options = {}) {
   const inProcess = backend === "native-inprocess" && !isElectronRuntime2();
   const useWerift = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion());
   const nativeFactory = useWerift ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
-  if (options.preferredHostIpv4Candidates === void 0 && options.routeTargets?.length && (process.platform === "win32" || options.interfaces !== void 0) && Object.keys(options.interfaces ?? networkInterfaces2()).some((name2) => HYPERV_SWITCH.test(name2))) {
-    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
-    options = { ...options, preferredHostIpv4Candidates };
+  const routeCache = createHyperVRouteCache(options);
+  if (routeCache !== void 0 && hasHyperVSwitch(readInterfaces(options))) {
+    await routeCache.refresh(readInterfaces(options));
   }
-  const factory = nativeFactory === void 0 ? await loadWeriftFactory(options) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options);
+  const factory = nativeFactory === void 0 ? await loadWeriftFactoryInternal(options, routeCache) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options, () => loadWeriftFactoryInternal(options, routeCache));
   if (!useWerift && !inProcess && nativeFactory === void 0 && factory !== void 0) warnNativeFallback(options.logger);
-  return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
+  return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options, routeCache);
 }
 var warnedFallback = /* @__PURE__ */ new WeakSet();
 function warnNativeFallback(logger2) {
@@ -99306,13 +99459,31 @@ function linuxGlibcVersion() {
   }
 }
 async function loadWeriftFactory(options = {}) {
-  const cacheable = isCacheableFactoryOptions(options);
+  return loadWeriftFactoryInternal(options);
+}
+async function loadWeriftFactoryInternal(options = {}, sharedRouteCache) {
+  const cacheable = sharedRouteCache === void 0 && isCacheableFactoryOptions(options);
   if (cacheable && cachedFactory !== void 0) return cachedFactory;
   try {
     const werift = cachedWerift ?? await Promise.resolve().then(() => (init_lib(), lib_exports));
     cachedWerift = werift;
-    const routeCandidates = options.preferredHostIpv4Candidates ?? await detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs);
-    const factory = buildWeriftFactory(werift, { ...options, preferredHostIpv4Candidates: routeCandidates });
+    let routeCache = sharedRouteCache;
+    let factoryOptions = options;
+    const currentInterfaces = readInterfaces(options);
+    const hasHyperV = hasHyperVSwitch(currentInterfaces);
+    if (routeCache !== void 0) {
+      if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces);
+    } else if (options.preferredHostIpv4Candidates === void 0) {
+      routeCache = createHyperVRouteCache(options);
+      if (routeCache !== void 0 && hasHyperV) {
+        await routeCache.refresh(currentInterfaces);
+      }
+    }
+    if (!hasHyperV && options.preferredHostIpv4Candidates === void 0 && (options.routeTargets?.length ?? 0) > 0) {
+      const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
+      factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates };
+    }
+    const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache);
     if (cacheable) cachedFactory = factory;
     return factory;
   } catch {
@@ -99631,18 +99802,34 @@ var DEFAULT_STUN_PROBE_TIMEOUT_MS = 500;
 var STUN_BINDING_REQUEST = 1;
 var STUN_BINDING_SUCCESS_RESPONSE = 257;
 var STUN_MAGIC_COOKIE = 554869826;
-function buildWeriftFactory(werift, options = {}) {
+function buildWeriftFactoryInternal(werift, options = {}, routeCache) {
   return {
     create(configuration) {
       const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []));
-      return buildWeriftPeerConnection(werift, servers, configuration, options);
+      const interfaces = readInterfaces(options);
+      if (routeCache?.needsRefresh(interfaces)) {
+        return new DeferredFallbackPeerConnection(
+          routeCache.refresh(interfaces).then(
+            (preferred) => buildWeriftPeerConnection(werift, servers, configuration, {
+              ...options,
+              interfaces,
+              preferredHostIpv4Candidates: preferred
+            })
+          )
+        );
+      }
+      return buildWeriftPeerConnection(werift, servers, configuration, {
+        ...options,
+        interfaces,
+        preferredHostIpv4Candidates: routeCache !== void 0 && hasHyperVSwitch(interfaces) ? routeCache.current() : options.preferredHostIpv4Candidates
+      });
     }
   };
 }
 function buildWeriftPeerConnection(werift, orderedIceServers, configuration, options) {
-  const interfaces = options.interfaces ?? networkInterfaces2();
+  const interfaces = readInterfaces(options);
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates);
-  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces);
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates);
   const allowedHostAddresses = /* @__PURE__ */ new Set([...hostIpv4Candidates, ...hostIpv6Candidates]);
   const raw = new werift.RTCPeerConnection({
     iceServers: [...orderedIceServers],
@@ -100102,10 +100289,11 @@ async function detectRouteHostIpv4Candidates(targets, timeoutMs = 500) {
   }));
   return [...new Set(detected.filter((ip) => ip !== void 0 && isUsableIpv4(ip)))];
 }
-function detectHostIpv6Candidates(interfaces) {
+function detectHostIpv6Candidates(interfaces, preferredHostIpv4Candidates = []) {
+  const routedIpv4s = new Set(preferredHostIpv4Candidates);
   const candidates = [];
   for (const [name2, addresses = []] of Object.entries(interfaces)) {
-    if (physicalInterfaceScore(name2) === void 0) continue;
+    if (physicalInterfaceScore(name2, interfaceHasRoutedIpv4(addresses, routedIpv4s)) === void 0) continue;
     for (const { address: address2, internal } of addresses) {
       if (internal) continue;
       if (/^[23][0-9a-f]{3}:/i.test(address2) && !address2.includes("%") && isIPv63(address2)) {
@@ -100133,13 +100321,27 @@ function shouldUseLocalCandidate(candidate, allowedHostAddresses) {
   }
   return true;
 }
-function wrapLocalCandidateFilterFactory(factory, options = {}) {
+function wrapLocalCandidateFilterFactory(factory, options = {}, routeCache) {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(
-        options.interfaces ?? networkInterfaces2(),
-        options.preferredHostIpv4Candidates
+      let currentPreferred = routeCache !== void 0 && hasHyperVSwitch(readInterfaces(options)) ? routeCache.current() : options.preferredHostIpv4Candidates;
+      let blockedHostAddresses = detectBlockedHostAddresses(
+        readInterfaces(options),
+        currentPreferred
       );
+      const refreshBlockedAddresses = async () => {
+        const currentInterfaces = readInterfaces(options);
+        if (routeCache !== void 0) {
+          currentPreferred = hasHyperVSwitch(currentInterfaces) ? await routeCache.ensureFresh(currentInterfaces) : options.preferredHostIpv4Candidates;
+          blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
+          return;
+        }
+        if (options.refreshPreferredHostIpv4Candidates === void 0) return;
+        const refreshed = await options.refreshPreferredHostIpv4Candidates().catch(() => void 0);
+        if (refreshed === void 0) return;
+        currentPreferred = refreshed;
+        blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred);
+      };
       const raw = factory.create(configuration);
       let onIceCandidate = null;
       const shouldAllow = (candidate) => {
@@ -100227,12 +100429,15 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
           return raw.createDataChannel(label, init);
         },
         async createOffer() {
+          await refreshBlockedAddresses();
           return filterDescription(await raw.createOffer(), true);
         },
         async createAnswer() {
+          await refreshBlockedAddresses();
           return filterDescription(await raw.createAnswer(), true);
         },
-        setLocalDescription(description) {
+        async setLocalDescription(description) {
+          await refreshBlockedAddresses();
           return raw.setLocalDescription(description === void 0 ? void 0 : filterDescription(description, false));
         },
         setRemoteDescription(description) {
@@ -100256,9 +100461,11 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
 function detectBlockedHostAddresses(interfaces, preferredHostIpv4Candidates = []) {
   const allowed = /* @__PURE__ */ new Set();
   const blocked = /* @__PURE__ */ new Set();
+  const routedIpv4s = new Set(preferredHostIpv4Candidates);
   for (const [name2, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name2, addresses);
-    for (const { address: address2, internal } of addresses) {
+    const interfaceRouted = interfaceHasRoutedIpv4(addresses, routedIpv4s);
+    for (const { address: address2, family, internal } of addresses) {
       if (internal) continue;
       const normalized = normalizeHostAddress(address2);
       if (normalized.length === 0) continue;
@@ -100270,7 +100477,8 @@ function detectBlockedHostAddresses(interfaces, preferredHostIpv4Candidates = []
         }
         continue;
       }
-      if (physicalInterfaceScore(name2, preferredHostIpv4Candidates.includes(address2)) !== void 0) {
+      const routed = isIpv4Family(family) ? routedIpv4s.has(address2) : interfaceRouted;
+      if (physicalInterfaceScore(name2, routed) !== void 0) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized);
         continue;
       }
@@ -100361,8 +100569,125 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
     socket.close();
   }
 }
+var DEFAULT_ROUTE_CACHE_TTL_MS = 3e4;
+var DEFAULT_ROUTE_FAILURE_RETRY_MS = 2e3;
 function isCacheableFactoryOptions(options) {
-  return options.interfaces === void 0 && options.preferredHostIpv4Candidates === void 0 && options.routeTargets === void 0;
+  return options.interfaces === void 0 && options.readInterfaces === void 0 && options.preferredHostIpv4Candidates === void 0 && options.routeTargets === void 0 && options.routeCacheTtlMs === void 0 && options.routeFailureRetryMs === void 0 && options.now === void 0 && options.detectGatewayHostIpv4Candidates === void 0;
+}
+function readInterfaces(options) {
+  return options.readInterfaces?.() ?? options.interfaces ?? networkInterfaces2();
+}
+function createHyperVRouteCache(options) {
+  if (options.preferredHostIpv4Candidates !== void 0) return void 0;
+  const canProbeGateways = process.platform === "win32" || options.detectGatewayHostIpv4Candidates !== void 0;
+  const hasRouteTargets = (options.routeTargets?.length ?? 0) > 0;
+  if (!canProbeGateways && !hasRouteTargets) return void 0;
+  if (!canProbeGateways && options.interfaces === void 0 && options.readInterfaces === void 0) return void 0;
+  const ttlMs = options.routeCacheTtlMs ?? DEFAULT_ROUTE_CACHE_TTL_MS;
+  const failureRetryMs = options.routeFailureRetryMs ?? DEFAULT_ROUTE_FAILURE_RETRY_MS;
+  const now = options.now ?? Date.now;
+  const gatewayProbe = options.detectGatewayHostIpv4Candidates !== void 0 ? async (timeoutMs) => {
+    try {
+      return { candidates: await options.detectGatewayHostIpv4Candidates(timeoutMs), ok: true };
+    } catch {
+      return { candidates: [], ok: false };
+    }
+  } : process.platform === "win32" ? probeWindowsGatewayHostIpv4Candidates : async () => ({ candidates: [], ok: true });
+  let cachedPreferred = [];
+  let lastSignature = "";
+  let lastResolvedAt;
+  let lastRetryDelayMs = ttlMs;
+  let probeGeneration = 0;
+  let inFlight;
+  const needsRefresh = (interfaces) => {
+    if (!hasHyperVSwitch(interfaces)) {
+      if (lastSignature !== "" || lastResolvedAt !== void 0) {
+        probeGeneration += 1;
+        inFlight = void 0;
+        lastSignature = "";
+        lastResolvedAt = void 0;
+        cachedPreferred = [];
+      }
+      return false;
+    }
+    const nextSignature = hyperVInterfaceSignature(interfaces);
+    if (lastResolvedAt === void 0 || nextSignature !== lastSignature) return true;
+    const elapsed = now() - lastResolvedAt;
+    return elapsed < 0 || elapsed >= lastRetryDelayMs;
+  };
+  const refresh = async (interfaces) => {
+    if (!hasHyperVSwitch(interfaces)) {
+      probeGeneration += 1;
+      inFlight = void 0;
+      lastSignature = "";
+      lastResolvedAt = void 0;
+      cachedPreferred = [];
+      return cachedPreferred;
+    }
+    const probeSignature = hyperVInterfaceSignature(interfaces);
+    if (inFlight !== void 0 && inFlight.signature === probeSignature) {
+      return await inFlight.promise;
+    }
+    const generation = ++probeGeneration;
+    const promise2 = detectHyperVRouteHostIpv4Candidates(
+      options.routeTargets ?? [],
+      options.routeProbeTimeoutMs,
+      gatewayProbe
+    ).then(({ candidates, ok: ok4 }) => {
+      if (generation === probeGeneration) {
+        cachedPreferred = candidates;
+        lastSignature = probeSignature;
+        lastResolvedAt = now();
+        const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0;
+        lastRetryDelayMs = !ok4 || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs;
+      }
+      return candidates;
+    }).finally(() => {
+      if (inFlight?.generation === generation) inFlight = void 0;
+    });
+    inFlight = { signature: probeSignature, generation, promise: promise2 };
+    return await promise2;
+  };
+  return {
+    current: () => cachedPreferred,
+    needsRefresh,
+    refresh,
+    ensureFresh: (interfaces) => needsRefresh(interfaces) ? refresh(interfaces) : Promise.resolve(cachedPreferred)
+  };
+}
+async function detectHyperVRouteHostIpv4Candidates(routeTargets, timeoutMs, probeGateways = probeWindowsGatewayHostIpv4Candidates) {
+  const effectiveTimeout = timeoutMs ?? 500;
+  const [probeCandidates, gatewayResult] = await Promise.all([
+    routeTargets.length > 0 ? detectRouteHostIpv4Candidates(routeTargets, effectiveTimeout) : Promise.resolve([]),
+    probeGateways(effectiveTimeout).catch(() => ({ candidates: [], ok: false }))
+  ]);
+  return {
+    candidates: [.../* @__PURE__ */ new Set([
+      ...probeCandidates,
+      ...gatewayResult.candidates.filter((ip) => isUsableIpv4(ip) && !isCgnat(ip))
+    ])],
+    ok: gatewayResult.ok
+  };
+}
+function hasHyperVSwitch(interfaces) {
+  return Object.keys(interfaces).some((name2) => HYPERV_SWITCH.test(name2));
+}
+function hyperVInterfaceSignature(interfaces) {
+  const entries = [];
+  for (const [name2, addresses = []] of Object.entries(interfaces)) {
+    const switchName = HYPERV_SWITCH.exec(name2)?.[1]?.trim();
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) continue;
+    for (const address2 of addresses) {
+      if (address2.internal || !isIpv4Family(address2.family) || !isUsableIpv4(address2.address)) continue;
+      entries.push(`${name2}=${address2.address}`);
+    }
+  }
+  entries.sort();
+  return entries.join("|");
+}
+function interfaceHasRoutedIpv4(addresses, routedIpv4s) {
+  if (routedIpv4s.size === 0) return false;
+  return addresses.some((entry2) => !entry2.internal && isIpv4Family(entry2.family) && routedIpv4s.has(entry2.address));
 }
 function parseIceCandidate(candidate) {
   const value = candidate.candidate?.trim();
@@ -107257,6 +107582,9 @@ function sameStringList(left, right) {
 function sameSharedModel(left, right) {
   return left !== void 0 && left.id === right.id && left.name === right.name && left.contextWindow === right.contextWindow && left.maxTokens === right.maxTokens && sameStringList(left.reasoningEfforts, right.reasoningEfforts) && sameStringList(left.inputModalities, right.inputModalities);
 }
+function syncErrorCode(error62) {
+  return typeof error62 === "object" && error62 !== null && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+}
 var BorrowerRuntime = class {
   constructor(llm, store, logger2) {
     this.llm = llm;
@@ -107332,7 +107660,7 @@ var BorrowerRuntime = class {
         hostId,
         reason: "unavailable"
       });
-      this.states.set(hostId, { outcome: "failed", error: error62 instanceof Error ? error62.message : String(error62) });
+      this.states.set(hostId, { outcome: "failed", error: error62 instanceof Error ? error62.message : String(error62), errorCode: syncErrorCode(error62) });
       dropTransport();
       return;
     }
@@ -107539,7 +107867,8 @@ var BorrowerRuntime = class {
       });
       this.states.set(hostId, {
         outcome: "failed",
-        error: error62 instanceof Error ? error62.message : String(error62)
+        error: error62 instanceof Error ? error62.message : String(error62),
+        errorCode: syncErrorCode(error62)
       });
     }
   }
@@ -107627,7 +107956,8 @@ var BorrowerRuntime = class {
         modelCount: existing?.models.length ?? 0,
         models: existing?.models.map(({ id: id7, name: name2 }) => ({ id: id7, name: name2 })) ?? [],
         outcome,
-        ...state2?.error === void 0 ? {} : { error: state2.error }
+        ...state2?.error === void 0 ? {} : { error: state2.error },
+        ...state2?.errorCode === void 0 ? {} : { errorCode: state2.errorCode }
       };
     });
   }
@@ -109075,20 +109405,29 @@ var ClientModeRuntime = class {
       this.releaseToolLease(remote);
     }
   }
-  async openRemoteWorkspace(targetDeviceId, path, signal) {
-    if (path.trim() === "") throw new ClientModeError("INVALID_MESSAGE", "A remote working directory is required.");
+  async openRemoteWorkspace(targetDeviceId, path, signal, existingWorkspaceId) {
+    if (existingWorkspaceId === void 0 && path.trim() === "") throw new ClientModeError("INVALID_MESSAGE", "A remote working directory is required.");
     if (this.config.sessionAggregation?.enabled === true) {
-      await this.federateHost(targetDeviceId, signal, path);
+      await this.federateHost(targetDeviceId, signal, existingWorkspaceId === void 0 ? path : void 0);
       return this.status();
     }
     const remote = await this.ensureConnected(targetDeviceId, signal);
     this.assertRemoteCompatible(remote);
-    const workspace2 = await new RemoteTypertGateway2(remote.client).invoke({
-      namespace: "workspace",
-      method: "create",
-      args: { request: { path } },
-      ...signal === void 0 ? {} : { signal }
-    });
+    const gateway = new RemoteTypertGateway2(remote.client);
+    let workspace2;
+    if (existingWorkspaceId !== void 0) {
+      const rows = await readRemoteWorkspaceBaseline(gateway, signal);
+      const existing = rows.find((row) => row.workspaceId === existingWorkspaceId);
+      if (existing === void 0) throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected remote Workspace is no longer available.");
+      workspace2 = { workspace: existing, created: false };
+    } else {
+      workspace2 = await gateway.invoke({
+        namespace: "workspace",
+        method: "create",
+        args: { request: { path } },
+        ...signal === void 0 ? {} : { signal }
+      });
+    }
     this.assertRemoteCurrent(remote, signal);
     await this.closeCodexVirtual();
     this.assertRemoteCurrent(remote, signal);
@@ -110722,24 +111061,24 @@ function isRecord14(value) {
 }
 
 // packages/plugin/src/acp/backend-installer.ts
-import { execFile as execFile3, execFileSync as execFileSync2 } from "node:child_process";
+import { execFile as execFile4, execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync, constants as constants2, accessSync, statSync as statSync2 } from "node:fs";
 import { access, stat as stat5 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname7, join as join9, posix as posix2, win32 as win323 } from "node:path";
-import { promisify as promisify4 } from "node:util";
+import { promisify as promisify5 } from "node:util";
 
 // packages/plugin/src/acp/windows-spawn.ts
 import {
   ChildProcess,
-  execFile as execFile2,
+  execFile as execFile3,
   execFileSync,
   spawn as spawn2
 } from "node:child_process";
 import { readFile as readFile7, stat as stat4 } from "node:fs/promises";
 import { win32 as win322 } from "node:path";
-import { promisify as promisify3 } from "node:util";
-var execFileAsync = promisify3(execFile2);
+import { promisify as promisify4 } from "node:util";
+var execFileAsync2 = promisify4(execFile3);
 var WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
 var EXTENSION_PRIORITY = Object.freeze({
   ".exe": 0,
@@ -110787,7 +111126,7 @@ async function selectWindowsExecutableAsync(lines, checkExecutable = defaultIsFi
 async function lookupWindowsPathExecutableAsync(command2, checkExecutable = defaultIsFileAsync, signal) {
   signal?.throwIfAborted();
   try {
-    const { stdout } = await execFileAsync("where", [command2], {
+    const { stdout } = await execFileAsync2("where", [command2], {
       encoding: "utf8",
       timeout: 5e3,
       windowsHide: true,
@@ -110912,7 +111251,7 @@ async function execFileCommand(command2, args, options = {}) {
     options.signal ? { signal: options.signal } : {}
   );
   options.signal?.throwIfAborted();
-  const result = await execFileAsync(target3.file, target3.args, target3.options);
+  const result = await execFileAsync2(target3.file, target3.args, target3.options);
   return {
     stdout: String(result.stdout ?? ""),
     stderr: String(result.stderr ?? "")
@@ -110978,7 +111317,7 @@ async function defaultIsFileAsync(candidate) {
 }
 
 // packages/plugin/src/acp/backend-installer.ts
-var execFileAsync2 = promisify4(execFile3);
+var execFileAsync3 = promisify5(execFile4);
 var BUILTIN_ACP_SPECS = Object.freeze({
   codex: Object.freeze({
     id: "codex",
@@ -111068,7 +111407,7 @@ function discoverSystemNpmPrefixAsync(_platform = process.platform) {
       return void 0;
     }
     try {
-      const { stdout } = await execFileAsync2(process.execPath, [npmCli, "config", "get", "prefix"], {
+      const { stdout } = await execFileAsync3(process.execPath, [npmCli, "config", "get", "prefix"], {
         encoding: "utf8",
         timeout: 3e3,
         windowsHide: true,
@@ -111283,7 +111622,7 @@ var DEFAULT_BACKEND_COMMANDS = {
 async function lookupSystemPathAsync(command2, platform3 = process.platform, checkExecutable = (candidate) => defaultCheckExecutableAsync(candidate, platform3)) {
   try {
     const probe = platform3 === "win32" ? "where" : "which";
-    const { stdout } = await execFileAsync2(probe, [command2], {
+    const { stdout } = await execFileAsync3(probe, [command2], {
       encoding: "utf8",
       timeout: 5e3,
       windowsHide: true
@@ -111388,7 +111727,7 @@ async function installOrConfigureBackend(backendId2, options = {}) {
   const fileToExec = npmCli ? process.execPath : "npm";
   const argsToExec = npmCli ? [npmCli, "install", "-g", spec.npmPackage, "--no-fund", "--no-audit"] : ["install", "-g", spec.npmPackage, "--no-fund", "--no-audit"];
   const runner = options.execFileImpl ?? (async (file2, cmdArgs, opts) => {
-    return execFileAsync2(file2, cmdArgs, opts);
+    return execFileAsync3(file2, cmdArgs, opts);
   });
   try {
     await runner(fileToExec, argsToExec, {
@@ -119769,8 +120108,10 @@ async function inspectWorkspacePath(path, options) {
     ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
   ].filter((value) => typeof value === "string" && value.trim().length > 0);
   const homeExact = /* @__PURE__ */ new Set();
-  for (const home of rawHomes) {
-    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
+  if (options?.existingUserHome !== path) {
+    for (const home of rawHomes) {
+      await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
+    }
   }
   const dshHomeSubtree = /* @__PURE__ */ new Set();
   for (const key of ["DSH_HOME", "DSH_REMOTE_STORAGE_HOME"]) {
@@ -123833,7 +124174,7 @@ var import_headless = __toESM(require_xterm_headless(), 1);
 var import_addon_serialize = __toESM(require_addon_serialize(), 1);
 
 // packages/plugin/src/remote-terminal-provider.ts
-import { execFile as execFile4, spawn as spawn4 } from "node:child_process";
+import { execFile as execFile5, spawn as spawn4 } from "node:child_process";
 import { access as access4 } from "node:fs/promises";
 import { constants as constants6 } from "node:fs";
 import { userInfo } from "node:os";
@@ -123932,7 +124273,7 @@ function terminatePosixTree(child, force) {
 function pipeTerminalSpawner(hooks) {
   const platform3 = hooks?.platform ?? process.platform;
   const runSpawn = hooks?.spawn ?? spawn4;
-  const runExecFile = hooks?.execFile ?? execFile4;
+  const runExecFile = hooks?.execFile ?? execFile5;
   return Object.assign(async (spec) => {
     spec.signal.throwIfAborted();
     const child = runSpawn(spec.argv[0], spec.argv.slice(1), {
@@ -126171,9 +126512,9 @@ function agyReply(content, images) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/models.ts
-import { execFile as execFile5 } from "node:child_process";
-import { promisify as promisify5 } from "node:util";
-var exec2 = promisify5(execFile5);
+import { execFile as execFile6 } from "node:child_process";
+import { promisify as promisify6 } from "node:util";
+var exec2 = promisify6(execFile6);
 function cachedAgyModels(load) {
   let catalog;
   let pending;
@@ -128774,15 +129115,15 @@ async function querySqliteJson(dbPath, sql, params = []) {
   } catch {
   }
   try {
-    const { execFile: execFile7 } = await import("node:child_process");
-    const { promisify: promisify8 } = await import("node:util");
-    const execFileAsync3 = promisify8(execFile7);
+    const { execFile: execFile8 } = await import("node:child_process");
+    const { promisify: promisify9 } = await import("node:util");
+    const execFileAsync4 = promisify9(execFile8);
     let formattedSql = sql;
     for (const p of params) {
       const val = typeof p === "number" ? String(p) : `'${String(p).replace(/'/g, "''")}'`;
       formattedSql = formattedSql.replace("?", val);
     }
-    const { stdout } = await execFileAsync3("sqlite3", [dbPath, "-json", formattedSql], { windowsHide: true });
+    const { stdout } = await execFileAsync4("sqlite3", [dbPath, "-json", formattedSql], { windowsHide: true });
     return JSON.parse(stdout || "[]");
   } catch {
     return [];
@@ -130405,9 +130746,9 @@ var AcpRemoteGateway = class {
       };
     }
     if (call2.method === "session/new") {
-      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call2.params.cwd));
-      assertCurrent();
       const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
+      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call2.params.cwd), requestedBackend);
+      assertCurrent();
       const acp = this.requireAcp(requestedBackend);
       diagnosticScope.authorized = true;
       const result = await acp.call("session/new", {
@@ -132258,16 +132599,25 @@ var AcpRemoteGateway = class {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
     }
   }
-  async requireAllowedWorkspaceDirectory(path) {
+  async hasHomeWorkspace(backend, canonical) {
+    const { workspaces, deletedPaths } = await this.workspaceStore.listWorkspaces(backend);
+    if (deletedPaths.has(canonical)) return false;
+    if (workspaces.some((item) => item.path === canonical || item.path === homedir8())) return true;
+    if (this.isNativeCatalogBackend(backend)) {
+      return (await this.refreshCatalogSessionsCoalesced(backend)).some((item) => item.cwd === canonical);
+    }
+    return backend === "antigravity" && (await discoverAntigravityWorkspaces()).includes(canonical);
+  }
+  async requireAllowedWorkspaceDirectory(path, sessionBackend) {
     const canonical = await this.requireExistingDirectory(path);
-    await assertAllowedWorkspacePath(path, {
+    const allowExistingUserHome = sessionBackend !== void 0 && path === canonical && canonical === await realpath9(homedir8()).catch(() => void 0) && await this.hasHomeWorkspace(sessionBackend, canonical);
+    const options = {
       invalidCode: "CURSOR_PATH_NOT_ALLOWED",
-      deniedCode: "CURSOR_PATH_NOT_ALLOWED"
-    });
-    await assertAllowedWorkspacePath(canonical, {
-      invalidCode: "CURSOR_PATH_NOT_ALLOWED",
-      deniedCode: "CURSOR_PATH_NOT_ALLOWED"
-    });
+      deniedCode: "CURSOR_PATH_NOT_ALLOWED",
+      ...allowExistingUserHome ? { existingUserHome: canonical } : {}
+    };
+    await assertAllowedWorkspacePath(path, options);
+    if (canonical !== path) await assertAllowedWorkspacePath(canonical, options);
     return canonical;
   }
   async listDirectory(path) {
@@ -134609,10 +134959,10 @@ var DshWebLanPeer = class {
 // packages/plugin/src/session-transfer.ts
 import { createHash as createHash9, randomUUID as randomUUID23 } from "node:crypto";
 import { stat as stat12 } from "node:fs/promises";
-import { promisify as promisify6 } from "node:util";
+import { promisify as promisify7 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-var pack = promisify6(gzip);
-var unpack = promisify6(gunzip);
+var pack = promisify7(gzip);
+var unpack = promisify7(gunzip);
 var transferVersion = 1;
 var maxBytes = 8 * 1024 * 1024;
 var chunkBytes = 256 * 1024;
@@ -134635,6 +134985,18 @@ var history = external_exports.strictObject({
 });
 function fail5(code, message) {
   throw new RpcError(code, message);
+}
+function invalidImportHistory(error62) {
+  return error62 instanceof Error && error62.name === "Error" && !("code" in error62) && /^(?:session header |seed |(?:un)?seeded session |session inherited event count )/.test(error62.message);
+}
+function prepareImport(id7, version3, prepare) {
+  try {
+    const { header } = prepare();
+    if (header.id !== id7 || header.version !== version3) throw new Error();
+    return header;
+  } catch {
+    return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
+  }
 }
 var SessionTransferHost = class {
   constructor(services, onSessionImported) {
@@ -134689,6 +135051,24 @@ var SessionTransferPeer = class {
   }
   workspace(workspaceId) {
     return this.services().workspaces?.get(workspaceId) ?? fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The workspace is unavailable.");
+  }
+  importTarget(workspaceId) {
+    const { workspaces } = this.services();
+    const workspace2 = workspaces?.get(workspaceId) ?? fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The workspace is unavailable.");
+    try {
+      const cwd2 = workspace2.defaultEnvironmentId === void 0 ? workspace2.path : workspaces?.environments?.mainDirectory(workspace2.defaultEnvironmentId);
+      if (typeof cwd2 === "string" && cwd2) return { workspace: workspace2, cwd: cwd2 };
+    } catch {
+    }
+    return fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
+  }
+  async checkedWorkspace(workspaceId, cwd2) {
+    const directory = await stat12(cwd2).catch(() => void 0);
+    const target3 = this.importTarget(workspaceId);
+    if (!directory?.isDirectory() || target3.cwd !== cwd2) {
+      fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
+    }
+    return target3.workspace;
   }
   async snapshot(sessionId) {
     const query = this.services().query ?? fail5("FEATURE_NOT_SUPPORTED", "Session export is unavailable.");
@@ -134857,8 +135237,6 @@ var SessionTransferPeer = class {
     return JSON.stringify([this.deviceId, batchId, request2]);
   }
   async write(workspaceId, data2) {
-    const { persistence, sessions } = this.services();
-    if (!persistence || !sessions) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
     let source;
     try {
       const raw = await unpack(data2, { maxOutputLength: maxBytes });
@@ -134867,10 +135245,8 @@ var SessionTransferPeer = class {
     } catch {
       return fail5("SESSION_TRANSFER_INVALID_HISTORY", "The session history is invalid or unsupported.");
     }
-    const cwd2 = this.workspace(workspaceId).path;
-    if (!(await stat12(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
-      fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
-    }
+    const { cwd: cwd2 } = this.importTarget(workspaceId);
+    await this.checkedWorkspace(workspaceId, cwd2);
     const sessionId = `session-${randomUUID23()}`;
     const { inheritedEventCount } = source;
     const events = source.events.map((item) => {
@@ -134880,37 +135256,50 @@ var SessionTransferPeer = class {
       }
       return item;
     });
-    let header;
-    try {
-      header = sessions.prepare(sessionId, {
-        seed: events,
-        inheritedEventCount,
-        meta: { createdAt: source.createdAt, cwd: cwd2, isSeeded: inheritedEventCount > 0 }
-      }).header;
-      if (header.id !== sessionId || header.version !== source.version) throw new Error();
-    } catch {
-      return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
-    }
-    let handle;
-    try {
-      handle = await persistence.create(header, { inheritedEventCount });
-    } catch {
-      return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+    const meta3 = { createdAt: source.createdAt, cwd: cwd2, isSeeded: inheritedEventCount > 0 };
+    const seed = { seed: events, inheritedEventCount };
+    const { persistence, sessions, sessionData } = this.services();
+    if (!persistence || !sessions) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
+    let writer;
+    if (sessionData) {
+      try {
+        writer = await sessionData.create({ id: sessionId, version: source.version, ...meta3 }, seed);
+      } catch (error62) {
+        if (invalidImportHistory(error62)) {
+          return fail5("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
+        }
+        return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+      }
+    } else {
+      const header = prepareImport(sessionId, source.version, () => sessions.prepare(sessionId, { ...seed, meta: meta3 }));
+      try {
+        const handle = await persistence.create(header, { inheritedEventCount });
+        writer = {
+          flush: async () => {
+            await handle.append(events);
+            await handle.flush();
+          },
+          close: () => handle.close()
+        };
+      } catch {
+        return fail5("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+      }
     }
     try {
       try {
-        await handle.append(events);
-        await handle.flush();
+        if (sessionData) prepareImport(sessionId, source.version, () => sessions.prepare(writer, { mode: "create" }));
+        await this.checkedWorkspace(workspaceId, cwd2);
+        await writer.flush();
       } finally {
-        await handle.close();
+        await writer.close();
       }
-    } catch {
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
       throw new RpcError("SESSION_TRANSFER_WRITE_FAILED", "The target could not confirm the session write.", { sessionId });
     }
     this.notifySessionImported();
     try {
-      const workspace2 = this.workspace(workspaceId);
-      if (workspace2.path !== cwd2) return { sessionId, workspaceAttached: false };
+      const workspace2 = await this.checkedWorkspace(workspaceId, cwd2);
       await workspace2.attachSession(sessionId);
       return { sessionId, workspaceAttached: true };
     } catch {
@@ -136749,11 +137138,11 @@ function createNodeWebSocket(url2) {
 }
 
 // packages/plugin/src/ipv6-on-link.ts
-import { execFile as execFile6 } from "node:child_process";
+import { execFile as execFile7 } from "node:child_process";
 import { isIP as isIP4 } from "node:net";
 import { networkInterfaces as networkInterfaces5 } from "node:os";
-import { promisify as promisify7 } from "node:util";
-var run = promisify7(execFile6);
+import { promisify as promisify8 } from "node:util";
+var run = promisify8(execFile7);
 var reachableNeighborStates = /* @__PURE__ */ new Set(["REACHABLE", "STALE", "DELAY", "PROBE"]);
 async function isIpv6OnLink(local, remote) {
   if (process.platform !== "linux" || isIP4(local) !== 6 || isIP4(remote) !== 6) return false;
@@ -136806,6 +137195,8 @@ var HostServerConnection = class {
   running;
   stopped = true;
   online = false;
+  onlineSince;
+  retryAttempt = 0;
   retryWake;
   tunnels = /* @__PURE__ */ new Map();
   terminalError;
@@ -137018,6 +137409,8 @@ var HostServerConnection = class {
         if (helloTimer !== void 0) clearTimeout(helloTimer);
         if (refreshTimer !== void 0) clearTimeout(refreshTimer);
         clearLiveness();
+        if (this.onlineSince !== void 0 && Date.now() - this.onlineSince >= 5e3) this.retryAttempt = 0;
+        this.onlineSince = void 0;
         this.online = false;
         socket.onopen = socket.readyState === 0 ? () => {
           socket.onopen = null;
@@ -137293,6 +137686,7 @@ var HostServerConnection = class {
               const required2 = tunnel.transport === "relay" ? RELAY_RESUME_CAPABILITY : WEBRTC_RESUME_CAPABILITY;
               if (tunnel.lease && !this.negotiatedCapabilities.includes(required2)) await this.dropTunnel(tunnel.connectionId);
             }
+            this.onlineSince = Date.now();
             this.online = true;
             this.terminalError = void 0;
             this.logger.info("server control connection online", {
@@ -138467,7 +138861,8 @@ var HostServerConnection = class {
     }
   }
   waitBeforeRetry() {
-    const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
+    const delay2 = reconnectDelay(this.config.reconnect, this.retryAttempt);
+    this.retryAttempt = Math.min(this.retryAttempt + 1, 30);
     this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
     return new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
@@ -146779,6 +147174,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         () => ({
           query: ctx.get("sessionQuery", false),
           sessions: ctx.get("sessions", false),
+          sessionData: ctx.get("sessionData", false),
           persistence: ctx.get("sessionPersistence", false),
           workspaces: ctx.get("workspaceRegistry", false)
         }),

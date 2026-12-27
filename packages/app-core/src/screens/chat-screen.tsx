@@ -30,6 +30,7 @@ import {
   resolveSwipeStartX,
   shouldCommitDrawerOpen,
   shouldStartSwipeRightToOpen,
+  shouldTranslateOverlayChat,
 } from '../lib/gesture-swipe-rules'
 import { isAndroidModalVisible, useAndroidModalBack } from '../ui/android-modal-back'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
@@ -846,7 +847,8 @@ export function ChatScreen({
               style={[
                 styles.splitRoot,
                 splitNav && styles.splitRootWide,
-                !splitNav && { transform: [{ translateX: chatTranslateX }] },
+                shouldTranslateOverlayChat(splitNav, sessionsOpen, drawerDraggingOpen)
+                  && { transform: [{ translateX: chatTranslateX }] },
               ]}
               pointerEvents={sessionsOpen && !splitNav ? 'none' : 'auto'}
               accessibilityElementsHidden={sessionsOpen && !splitNav}
@@ -1347,6 +1349,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const searchInputRef = useRef<TextInput>(null)
   const prevSearchQueryRef = useRef('')
   const [toolPickerOpen, setToolPickerOpen] = useState(false)
+  const toolPickerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
+  useEffect(() => () => toolPickerActions.cancel(), [toolPickerActions])
   const [toolsMode, setToolsMode] = useState<SessionToolsMode>()
   const [filesInitialPath, setFilesInitialPath] = useState<string>()
   const [changesInitialTurnId, setChangesInitialTurnId] = useState<string>()
@@ -2400,10 +2404,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }
 
   const pickToolMode = (mode: SessionToolsMode) => {
-    setToolPickerOpen(false)
-    setFilesInitialPath(undefined)
-    setChangesInitialTurnId(undefined)
-    setToolsMode(mode)
+    const generation = sessionGenerationRef.current
+    toolPickerActions.run(() => setToolPickerOpen(false), () => {
+      if (sessionGenerationRef.current !== generation) return
+      setFilesInitialPath(undefined)
+      setChangesInitialTurnId(undefined)
+      setToolsMode(mode)
+    })
   }
 
   const quoteChangeToComposer = (reference: string) => {
@@ -3193,7 +3200,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <LazySheetHost
         visible={toolPickerOpen}
         render={() => (
-          <ToolAccessPicker visible={toolPickerOpen} supportsChanges={hostWorkspaceGit} onClose={() => setToolPickerOpen(false)} onPick={pickToolMode} />
+          <ToolAccessPicker visible={toolPickerOpen} supportsChanges={hostWorkspaceGit} onClose={() => setToolPickerOpen(false)} onDismiss={toolPickerActions.onDismiss} onPick={pickToolMode} />
         )}
       />
       <LazySheetHost

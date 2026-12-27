@@ -59,7 +59,7 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteEntryStyleChoices{box-sizing:border-box;height:30px;flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3)}.dshRemoteEntryStyleChoices>button{box-sizing:border-box;height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:0 10px;border-radius:6px;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteEntryStyleChoices>button:hover:not(:disabled):not(.isSelected){color:var(--dsw-alias-label-primary)}.dshRemoteEntryStyleChoices>button.isSelected{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}.dshRemoteEntryStyleChoices>button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.dshRemoteEntryStyleChoices>button:disabled{opacity:.45;cursor:default}',
     // Keep Exit in flow: an absolute action and reserved padding can overlap
     // the icon or adjacent plugins when the host shrinks this flex item.
-    '.dshRemoteSidebarEntry.isWide.isActive{display:flex;align-items:center}.dshRemoteSidebarEntry.isWide.isActive .dshRemoteModeButton{flex:1 1 auto;width:auto;overflow:hidden;padding:0}.dshRemoteSidebarEntry.isWide.isActive .dshRemoteComputerIcon{margin-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px))}.dshRemoteSidebarEntry.isAccountRow{margin:0}.dshRemoteExitLink{margin-inline-start:auto;flex:0 0 36px;min-width:36px;height:42px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-secondary);padding:0;font:inherit;font-size:12px;line-height:22px;white-space:nowrap;cursor:pointer}.dshRemoteExitLink:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteExitLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.dshRemoteExitLink:disabled{opacity:.45;cursor:default}',
+    '.dshRemoteSidebarEntry.isWide.isActive{display:flex;align-items:center}.dshRemoteSidebarEntry.isWide.isActive .dshRemoteModeButton{flex:1 1 auto;width:auto;overflow:hidden;justify-content:flex-end;padding:0;padding-inline-end:8px}.dshRemoteSidebarEntry.isWide.isActive .dshRemoteComputerIcon{margin-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px))}.dshRemoteSidebarEntry.isAccountRow{margin:0}.dshRemoteExitLink{margin-inline-start:auto;flex:0 0 36px;min-width:36px;height:42px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-secondary);padding:0;font:inherit;font-size:12px;line-height:22px;white-space:nowrap;cursor:pointer}.dshRemoteExitLink:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteExitLink:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.dshRemoteExitLink:disabled{opacity:.45;cursor:default}',
     // The strip sits inside the 40px Windows caption row, which the shell declares as the
     // window drag region. Without an explicit opt-out every press starts a window drag and
     // never reaches these buttons; the shell's own caption controls (sidebar toggle, new
@@ -274,7 +274,7 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteBorrowRow .dshRemoteAcpActionBtn.isPlaceholder { visibility: hidden; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 240px minmax(64px, max-content) minmax(0, 1fr);
+      grid-template-columns: 240px minmax(64px, 1fr) minmax(0, 1fr);
       gap: 12px;
     }
     .dshRemoteBorrowRow + .dshRemoteBorrowRow,
@@ -283,6 +283,9 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; }
     .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
+    .dshRemoteBorrowRow .dshRemoteBorrowPresence { min-width: 0; }
+    .dshRemoteBorrowPresence>span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dshRemoteBorrowRow .dshRemoteBorrowPresence.isFailed { color: var(--dsw-alias-label-secondary); }
     .dshRemoteBorrowPresence>i { box-sizing: border-box; width: 8px; height: 8px; flex: 0 0 8px; border: 1.5px solid currentColor; border-radius: 50%; }
     .dshRemoteBorrowPresence.isOnline { color: var(--dsw-alias-state-success-primary); }
     .dshRemoteBorrowPresence.isOnline>i { background: currentColor; }
@@ -641,7 +644,6 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteWorkspaceIcon { grid-row:1/3; align-self:center; width:22px; height:22px; object-fit:contain; border-radius:6px }
     .dshRemoteWorkspaceIcon.isBrand { border-radius:0; color:var(--dsw-alias-label-primary) }
     .dshRemoteWorkspaceIcon.isHarness { color:#7188ff }
-    .dshRemoteWorkspaceIcon.isCodex { color:#a391ed }
     .dshRemoteDirectoryList>button>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500 }
     .dshRemoteDirectoryList>button>small { display:flex; gap:4px; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:13px }
     .dshRemotePathTail { overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left }

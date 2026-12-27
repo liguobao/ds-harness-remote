@@ -1,6 +1,7 @@
+import { HISTORY_PAGE_SIZE } from '../lib/history-page-size'
 import type { CodexTimelineState } from '@ds-harness-remote/client-core'
 import { browseKey, browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
-import { CODEX_INITIAL_HISTORY_SIZE, codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
+import { codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
 import type { ChatItem, HistoryEntry, RemoteSession } from '../types'
 import { foldHistory, settleTurnItems } from './event-reducer'
 import { isTerminalLocalMessage, mergeHistoryAndLive, oldestSeq, reuseUnchangedChatItems } from './message-helpers'
@@ -144,6 +145,7 @@ export async function reconcileActiveCodexSession(
   runtime.flushPendingCodexFrames()
   const stream = runtime.activeCodexStream
   if (stream === undefined) return
+  const requestGeneration = ++runtime.codexReconcileGeneration
   void reconcileCodexGoal({ get, set, runtime }, target, expectedGeneration)
   const timelineAtRead = runtime.activeCodexTimeline
   const sessionGeneration = runtime.sessionLoadGeneration
@@ -151,13 +153,14 @@ export async function reconcileActiveCodexSession(
   const threadId = codexThreadId(target)
   let history: Awaited<ReturnType<typeof readCodexHistoryPage>>
   try {
-    history = await readCodexHistoryPage(runtime.connection.requireCodex(), threadId, undefined, CODEX_INITIAL_HISTORY_SIZE)
+    history = await readCodexHistoryPage(runtime.connection.requireCodex(), threadId, undefined, HISTORY_PAGE_SIZE)
   } catch {
     return
   }
   runtime.flushPendingCodexFrames()
   if (
-    expectedGeneration !== runtime.connectionGeneration
+    requestGeneration !== runtime.codexReconcileGeneration
+    || expectedGeneration !== runtime.connectionGeneration
     || sessionGeneration !== runtime.sessionLoadGeneration
     || stream !== runtime.activeCodexStream
     || timelineAtRead !== runtime.activeCodexTimeline
@@ -219,12 +222,13 @@ export async function reconcileActiveCodexSession(
       const foldedSeqs = new Map(folded.map(item => [item.id, item.nativeSeq]))
       const firstOverlapIdx = existing.findIndex(item =>
         item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq)
-      const olderPrefix = firstOverlapIdx > 0
-        ? existing.slice(0, firstOverlapIdx).filter(item => !(item.kind === 'message' && item.streaming))
+      const olderPrefix = history.hasMore && firstOverlapIdx > 0
+        ? existing.slice(0, firstOverlapIdx).filter(item => !isTerminalLocalMessage(item) && !(item.kind === 'message' && item.streaming))
         : []
       retainedOlderPrefix = olderPrefix.length > 0
-      const tailExisting = firstOverlapIdx >= 0 ? existing.slice(firstOverlapIdx) : existing
-      const preserved = tailExisting.filter(item => isTerminalLocalMessage(item))
+      const preserved = existing.filter(item => isTerminalLocalMessage(item)
+        || (item.kind === 'message' && item.role === 'assistant' && item.turnEnd !== undefined
+          && item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq))
       nextCandidate = settleTurnItems([...olderPrefix, ...mergeHistoryAndLive(folded, preserved)])
     } else {
       nextCandidate = settleTurnItems(existing.map(item =>

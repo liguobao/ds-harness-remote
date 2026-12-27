@@ -31,6 +31,7 @@ import {
   modelSelectionProjection,
   nativeVisibleWorkspaces,
   nativeWorkspace,
+  nativeEnvironment,
 } from './virtual-catalog.js'
 import type { CodexImageAttachmentEntry, FollowState, PendingApproval } from './virtual-contract.js'
 import {
@@ -290,6 +291,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
           const catalog = await this.refreshCatalog(signal)
           return business(success({
             items: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(nativeWorkspace),
+            environments: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(nativeEnvironment),
             archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id),
             pinnedSessionIds: [],
           }))
@@ -1142,6 +1144,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private publishWorkspaceBaseline(catalog: CatalogState): void {
     for (const queue of this.workspaceStreams) {
       for (const workspace of nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId)) {
+        queue.push({ type: 'environment', environment: nativeEnvironment(workspace) })
         queue.push({ type: 'upsert', workspace: nativeWorkspace(workspace) })
       }
       queue.push({ type: 'archived', archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id) })

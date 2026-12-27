@@ -14,6 +14,9 @@ import {
 import type { ThemeColors } from '../../ui/theme-context'
 import { continuousRadius, monoFontFamily } from '../../ui/platform-style'
 
+// Align mixed-size labels and monospace previews to the same line box.
+const toolInlineText = { lineHeight: 17, includeFontPadding: false, textAlignVertical: 'center' } as const
+
 export function createStyles(
   colors: ThemeColors,
   appearance: ChatAppearance = DEFAULT_CHAT_APPEARANCE,
@@ -268,7 +271,7 @@ export function createStyles(
     reasoningLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.muted },
     reasoningLabelActive: { color: colors.ink, fontWeight: '600' },
     reasoningPreview: { fontSize: 11.5, lineHeight: 16, color: colors.subtle, flex: 1 },
-    activitySeparator: { fontSize: 11.5, lineHeight: 16, color: colors.subtle },
+    activitySeparator: { ...toolInlineText, fontSize: 11.5, color: colors.subtle },
     reasoningBody: {
       paddingTop: 4,
       paddingBottom: 10,
@@ -340,10 +343,11 @@ export function createStyles(
         : hexToRgba(colors.warning, dark ? 0.08 : 0.05),
     },
     processHeaderCopy: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    processDetailSlot: { flex: 1, minWidth: 0, flexShrink: 2 },
-    processDetailText: { fontSize: 12, lineHeight: 17, color: colors.muted, flex: 1 },
+    processDetailSlot: { flex: 1, minWidth: 0, flexShrink: 2, flexDirection: 'row', alignItems: 'center' },
+    processDetailText: { ...toolInlineText, fontSize: 12, color: colors.muted, flex: 1 },
     processDetailTextActive: { color: colors.ink },
     processLabelWrap: { flex: 1, minWidth: 0 },
+    processLabelMeasure: { opacity: 0 },
     processLabelCapped: { maxWidth: '45%', flexShrink: 1, minWidth: 0 },
     processChevronSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     toolGlyphSlot: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
@@ -358,7 +362,7 @@ export function createStyles(
       justifyContent: 'center',
       flexShrink: 0,
     },
-    processLabel: { fontSize: 12.5, lineHeight: 17, includeFontPadding: false, textAlignVertical: 'center', fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
+    processLabel: { ...toolInlineText, fontSize: 12.5, fontWeight: '500', color: colors.muted, letterSpacing: -0.1 },
     processLabelActive: { color: colors.ink, fontWeight: '600' },
     processLabelPending: { color: colors.warning, fontWeight: '600' },
     processCountPill: {
@@ -437,7 +441,7 @@ export function createStyles(
     },
     toolSemanticPrimary: {
       fontSize: 12.5,
-      lineHeight: 17,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.ink,
       flexShrink: 1,
@@ -448,7 +452,7 @@ export function createStyles(
     },
     toolSemanticSecondary: {
       fontSize: 11.5,
-      lineHeight: 16,
+      ...toolInlineText,
       color: colors.subtle,
       flexShrink: 2,
     },
@@ -462,28 +466,28 @@ export function createStyles(
     toolCommandPrompt: {
       fontFamily: monoFontFamily,
       fontSize: 12,
-      lineHeight: 17,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.subtle,
     },
     toolCommandText: {
       fontFamily: monoFontFamily,
       fontSize: 12,
-      lineHeight: 17,
+      ...toolInlineText,
       color: colors.ink,
       flex: 1,
     },
     toolQueryInline: {
       fontFamily: monoFontFamily,
       fontSize: 11,
-      lineHeight: 15,
+      ...toolInlineText,
       color: colors.ink,
       flexShrink: 1,
     },
     toolMetaInline: {
       fontFamily: monoFontFamily,
       fontSize: 10.5,
-      lineHeight: 14,
+      ...toolInlineText,
       fontWeight: '500',
       color: colors.subtle,
       fontVariant: ['tabular-nums'],
@@ -491,7 +495,7 @@ export function createStyles(
     },
     toolRoleInline: {
       fontSize: 11,
-      lineHeight: 15,
+      ...toolInlineText,
       fontWeight: '500',
       color: colors.muted,
       flexShrink: 0,
@@ -505,7 +509,7 @@ export function createStyles(
     toolDiffAdded: {
       fontFamily: monoFontFamily,
       fontSize: 10.5,
-      lineHeight: 14,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.success,
       fontVariant: ['tabular-nums'],
@@ -513,7 +517,7 @@ export function createStyles(
     toolDiffRemoved: {
       fontFamily: monoFontFamily,
       fontSize: 10.5,
-      lineHeight: 14,
+      ...toolInlineText,
       fontWeight: '600',
       color: colors.danger,
       fontVariant: ['tabular-nums'],

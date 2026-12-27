@@ -70,6 +70,10 @@ Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，
 Client 先调用 `harness.transport.describe`；Host 向 `session/list` 发 `{ args: { __remoteCapabilityProbe: true } }` 并**仅认 `gateway/arguments-invalid`**（零调用、5s 预算，禁换合法空请求扫库；余错或意外成功均 fail-closed）。缺少能力发现或仅提供 ApiProxy 的 Host 被拒绝；按 capability、版本 profile 和现有事件/history 归一化选择 carrier。不支持的组合在 mutation 或 UI target 切换前拒绝，不进行任意 wire format 翻译。
 退出 Remote 才回到本地；断线结束旧流但保留所选 Host 的 authority，离线请求失败，不回落 Local。Harness 自动恢复时重新认证并通知官方 Connection 重开订阅；CodeX/ACP 虚拟工作区仍需手动重开，不重放 mutation。
 
+打开 Host 已登记的 Harness 工作区时，Client 按 Host 当前列表中的 `workspaceId` 选择，
+不重新调用 `workspace/create`，也不把 Host 的 home 工作区当成 Client 新建目录拦截。
+同一路径上的多个工作区按 ID 区分；条目消失或列表读取失败时明确报错，不回退为创建。
+
 ## 4. 原生文件与终端
 
 Harness 复用官方 `workspaceFiles` / `officeKit`（兼容旧 `officeToPdf`）固定 allowlist。
