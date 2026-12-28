@@ -83,7 +83,13 @@ function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: Saf
   } else if (field === 'mode' || field === 'modes' || memberKey === 'mode') {
     const key = issue.path[3]
     const index = field === 'modes'
-      ? (Array.isArray(request.agents) ? request.agents.indexOf(key) : array(request.members).findIndex(seat => record(seat).agent === key))
+      ? (Array.isArray(request.agents)
+          ? request.agents.indexOf(key)
+          // A seat with its own members[].mode ignores modes[agent], so name one that uses the modes entry.
+          : array(request.members).findIndex(seat => {
+              const entry = record(seat)
+              return entry.agent === key && entry.mode === undefined
+            }))
       : member
     hint = (index >= 0 ? `Member #${index + 1}: ` : '') + 'Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.'
   } else if ((field === 'agents' || field === 'members' || field === 'first') && reason === 'too_big' && member < 0) {

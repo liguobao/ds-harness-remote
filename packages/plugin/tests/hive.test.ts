@@ -773,6 +773,15 @@ describe('DSH Go Hive', () => {
     ] })).toBe("Shorten Member #2's cwd to 4096 characters or fewer. [room-open.members/too_big]")
     expect(await message({ op: 'room-open', text: 'x', members: [{ agent: 'claude' }, { agent: 'claude' }], modes: { claude: 'nope' } }))
       .toBe('Member #1: Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex. [room-open.modes/invalid_union]')
+    // A seat whose own members[].mode overrides modes[agent] is not the one the modes entry affects.
+    expect(await message({ op: 'room-open', text: 'x', members: [
+      { agent: 'claude', mode: 'plan' }, { agent: 'claude' },
+    ], modes: { claude: 'nope' } }))
+      .toBe('Member #2: Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex. [room-open.modes/invalid_union]')
+    expect(await message({ op: 'room-open', text: 'x', members: [
+      { agent: 'claude', mode: 'plan' },
+    ], modes: { claude: 'nope' } }))
+      .toBe('Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex. [room-open.modes/invalid_union]')
     expect(await message({ op: 'room-open', text: 'x', agents: ['claude'], members: [{ agent: 'claude' }] }))
       .toBe('Use agents or members for the seats of a new room. [room-open.request/custom]')
     expect(await message({ op: 'room-open', text: 'x' }))

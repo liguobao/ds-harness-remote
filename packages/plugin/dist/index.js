@@ -143384,7 +143384,10 @@ function rejectedRequest(payload, issue2, logger2) {
     hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
   } else if (field === "mode" || field === "modes" || memberKey === "mode") {
     const key = issue2.path[3];
-    const index = field === "modes" ? Array.isArray(request2.agents) ? request2.agents.indexOf(key) : array2(request2.members).findIndex((seat) => record5(seat).agent === key) : member;
+    const index = field === "modes" ? Array.isArray(request2.agents) ? request2.agents.indexOf(key) : array2(request2.members).findIndex((seat) => {
+      const entry2 = record5(seat);
+      return entry2.agent === key && entry2.mode === void 0;
+    }) : member;
     hint = (index >= 0 ? `Member #${index + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
   } else if ((field === "agents" || field === "members" || field === "first") && reason === "too_big" && member < 0) {
     hint = `Select at most ${issue2.maximum} members.`;
