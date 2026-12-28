@@ -25,10 +25,16 @@ export class WorkspaceUploadBudget {
     },
   ) {}
 
-  reserve(root: string, dev: number, sessionId: string, bytes: number) {
+  reserve(
+    root: string,
+    dev: number,
+    sessionId: string,
+    bytes: number,
+    freeBytes: (root: string) => Promise<number> = this.freeBytes,
+  ) {
     // Serialize disk checks and reservations across all peer upload hosts.
     const next = this.queue.then(async () => {
-      const free = await this.freeBytes(root)
+      const free = await freeBytes(root)
       const active = [...this.active]
       const reserved = active.reduce((sum, entry) => sum + entry.total, 0)
       const onDisk = active.filter(entry => entry.dev === dev).reduce((sum, entry) => sum + entry.remaining, 0)
@@ -42,7 +48,12 @@ export class WorkspaceUploadBudget {
       let done = false
       return {
         checkDisk: async () => {
-          const current = await this.freeBytes(root)
+          const current = await freeBytes(root)
+          const other = [...this.active].filter(item => item.dev === dev).reduce((sum, item) => sum + item.remaining, 0)
+          if (!Number.isFinite(current) || current - other < this.limits.diskFreeBytes)
+            throw new RpcError('UPLOAD_LIMIT', 'The workspace upload could not be completed.')
+        },
+        checkDiskFree: (current: number) => {
           const other = [...this.active].filter(item => item.dev === dev).reduce((sum, item) => sum + item.remaining, 0)
           if (!Number.isFinite(current) || current - other < this.limits.diskFreeBytes)
             throw new RpcError('UPLOAD_LIMIT', 'The workspace upload could not be completed.')

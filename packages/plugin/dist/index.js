@@ -2214,7 +2214,7 @@ var require_extension = __commonJS({
       if (dest[name2] === void 0) dest[name2] = [elem];
       else dest[name2].push(elem);
     }
-    function parse7(header) {
+    function parse6(header) {
       const offers = /* @__PURE__ */ Object.create(null);
       let params = /* @__PURE__ */ Object.create(null);
       let mustUnescape = false;
@@ -2354,7 +2354,7 @@ var require_extension = __commonJS({
         }).join(", ");
       }).join(", ");
     }
-    module.exports = { format, parse: parse7 };
+    module.exports = { format, parse: parse6 };
   }
 });
 
@@ -2389,7 +2389,7 @@ var require_websocket = __commonJS({
     var {
       EventTarget: { addEventListener, removeEventListener }
     } = require_event_target();
-    var { format, parse: parse7 } = require_extension();
+    var { format, parse: parse6 } = require_extension();
     var { toBuffer } = require_buffer_util();
     var kAborted = Symbol("kAborted");
     var protocolVersions = [8, 13];
@@ -3105,7 +3105,7 @@ var require_websocket = __commonJS({
           }
           let extensions;
           try {
-            extensions = parse7(secWebSocketExtensions);
+            extensions = parse6(secWebSocketExtensions);
           } catch (err5) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
@@ -3413,7 +3413,7 @@ var require_subprotocol = __commonJS({
   "node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
-    function parse7(header) {
+    function parse6(header) {
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
@@ -3449,7 +3449,7 @@ var require_subprotocol = __commonJS({
       protocols.add(protocol);
       return protocols;
     }
-    module.exports = { parse: parse7 };
+    module.exports = { parse: parse6 };
   }
 });
 
@@ -7489,15 +7489,15 @@ function createCipher2(cipher) {
   }
   return null;
 }
-function createAEADCipher(id7, name2, block, kx, constants9, hash22 = "sha256") {
+function createAEADCipher(id7, name2, block, kx, constants10, hash22 = "sha256") {
   const cipher = new AEADCipher();
   cipher.id = id7;
   cipher.name = name2;
   cipher.blockAlgorithm = block;
   cipher.kx = kx;
   cipher.hashAlgorithm = hash22;
-  cipher.keyLength = constants9.K_LEN;
-  cipher.nonceLength = constants9.N_MAX;
+  cipher.keyLength = constants10.K_LEN;
+  cipher.nonceLength = constants10.N_MAX;
   cipher.nonceImplicitLength = 4;
   cipher.nonceExplicitLength = 8;
   cipher.ivLength = cipher.nonceImplicitLength;
@@ -8300,9 +8300,9 @@ function assertAuthenticatedPacketLength(condition, message) {
     throw new SrtpAuthenticationError(message);
   }
 }
-function wrapAuthenticationError(parse7, message) {
+function wrapAuthenticationError(parse6, message) {
   try {
-    return parse7();
+    return parse6();
   } catch {
     throw new SrtpAuthenticationError(message);
   }
@@ -8924,14 +8924,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve13, reject) => {
+  return await new Promise((resolve12, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve13();
+      resolve12();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -10262,18 +10262,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve12) => {
     if (done(current()) || event2.ended) {
-      resolve13(current());
+      resolve12(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve13(state2);
+        resolve12(state2);
       },
-      () => resolve13(current())
+      () => resolve12(current())
     );
   });
 }
@@ -10788,7 +10788,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve13, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve12, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10797,22 +10797,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve13(args);
+            resolve12(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve13, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve12, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve13(args);
+            resolve12(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve13([]);
+            resolve12([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -11114,7 +11114,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve13, reject) => {
+        await new Promise((resolve12, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11122,7 +11122,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve13();
+            error62 ? reject(error62) : resolve12();
           };
           const onListening = () => {
             this.listening = true;
@@ -11320,7 +11320,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve13, reject) => {
+        this.connecting = new Promise((resolve12, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11329,7 +11329,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve13();
+            error62 ? reject(error62) : resolve12();
           };
           const onConnect = () => {
             settle2();
@@ -11376,13 +11376,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve13, reject) => {
+        await new Promise((resolve12, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve13();
+            resolve12();
           });
         });
       };
@@ -18633,10 +18633,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve13;
+      let resolve12;
       let reject;
       const p = new Promise((r, f) => {
-        resolve13 = r;
+        resolve12 = r;
         reject = f;
       });
       p.then(() => {
@@ -18647,9 +18647,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve13, reject, onCancel).catch(() => {
+      ex(resolve12, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve13, reject };
+      return { awaitable: p, resolve: resolve12, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -19142,21 +19142,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve13 = this.waitResolve;
+        const resolve12 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve13?.();
+        resolve12?.();
       }
       wait(ms) {
-        return new Promise((resolve13) => {
+        return new Promise((resolve12) => {
           if (this.ended || this.signal?.aborted) {
-            resolve13();
+            resolve12();
             return;
           }
-          this.waitResolve = resolve13;
+          this.waitResolve = resolve12;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve13();
+            resolve12();
           }, ms);
         });
       }
@@ -19437,13 +19437,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry2 = await this.getSocket(addr);
         try {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve12, reject) => {
             entry2.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve13();
+              resolve12();
             });
           });
         } catch (error62) {
@@ -19526,7 +19526,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve13, reject) => {
+        const connecting = new Promise((resolve12, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19539,7 +19539,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve13(entry2);
+            resolve12(entry2);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19588,8 +19588,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve13) => {
-          this.server.close(() => resolve13());
+        await new Promise((resolve12) => {
+          this.server.close(() => resolve12());
         });
       }
     };
@@ -20243,8 +20243,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve13) => {
-          this.signalClosed = resolve13;
+        this.closedSignal = new Promise((resolve12) => {
+          this.signalClosed = resolve12;
         });
         this.options = {
           ...defaultOptions,
@@ -21210,8 +21210,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve13) => {
-                timer2 = setTimeout(() => resolve13(void 0), timeout * 1e3);
+              new Promise((resolve12) => {
+                timer2 = setTimeout(() => resolve12(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21477,14 +21477,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve13, reject) => {
+        return new Promise((resolve12, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve13();
+            resolve12();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23511,8 +23511,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId2] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve13 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve12) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve12 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -29487,9 +29487,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve13, reject) {
+      enqueuePendingRtp(rtp, resolve12, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve13, reject });
+        this.pendingRtp.push({ packet, resolve: resolve12, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29692,8 +29692,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve13, reject) => {
-          this.enqueuePendingRtp(rtp, resolve13, reject);
+        await new Promise((resolve12, reject) => {
+          this.enqueuePendingRtp(rtp, resolve12, reject);
           void this.drainPendingRtp();
         });
       }
@@ -32003,7 +32003,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve13) => setImmediate(resolve13));
+          await new Promise((resolve12) => setImmediate(resolve12));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33970,11 +33970,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve13) => {
-          releaseDone = resolve13;
+        const done = new Promise((resolve12) => {
+          releaseDone = resolve12;
         });
-        const applied = new Promise((resolve13) => {
-          releaseApplied = resolve13;
+        const applied = new Promise((resolve12) => {
+          releaseApplied = resolve12;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34546,7 +34546,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve13) => setImmediate(resolve13));
+            await new Promise((resolve12) => setImmediate(resolve12));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -42621,7 +42621,7 @@ var require_crc = __commonJS({
 var require_parser = __commonJS({
   "node_modules/pngjs/lib/parser.js"(exports, module) {
     "use strict";
-    var constants9 = require_constants2();
+    var constants10 = require_constants2();
     var CrcCalculator = require_crc();
     var Parser = module.exports = function(options, dependencies) {
       this._options = options;
@@ -42632,12 +42632,12 @@ var require_parser = __commonJS({
       this._palette = [];
       this._colorType = 0;
       this._chunks = {};
-      this._chunks[constants9.TYPE_IHDR] = this._handleIHDR.bind(this);
-      this._chunks[constants9.TYPE_IEND] = this._handleIEND.bind(this);
-      this._chunks[constants9.TYPE_IDAT] = this._handleIDAT.bind(this);
-      this._chunks[constants9.TYPE_PLTE] = this._handlePLTE.bind(this);
-      this._chunks[constants9.TYPE_tRNS] = this._handleTRNS.bind(this);
-      this._chunks[constants9.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this._chunks[constants10.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants10.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants10.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants10.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants10.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants10.TYPE_gAMA] = this._handleGAMA.bind(this);
       this.read = dependencies.read;
       this.error = dependencies.error;
       this.metadata = dependencies.metadata;
@@ -42652,10 +42652,10 @@ var require_parser = __commonJS({
       };
     };
     Parser.prototype.start = function() {
-      this.read(constants9.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+      this.read(constants10.PNG_SIGNATURE.length, this._parseSignature.bind(this));
     };
     Parser.prototype._parseSignature = function(data2) {
-      let signature = constants9.PNG_SIGNATURE;
+      let signature = constants10.PNG_SIGNATURE;
       for (let i = 0; i < signature.length; i++) {
         if (data2[i] !== signature[i]) {
           this.error(new Error("Invalid file signature"));
@@ -42672,7 +42672,7 @@ var require_parser = __commonJS({
         name2 += String.fromCharCode(data2[i]);
       }
       let ancillary = Boolean(data2[4] & 32);
-      if (!this._hasIHDR && type !== constants9.TYPE_IHDR) {
+      if (!this._hasIHDR && type !== constants10.TYPE_IHDR) {
         this.error(new Error("Expected IHDR on beggining"));
         return;
       }
@@ -42720,7 +42720,7 @@ var require_parser = __commonJS({
         this.error(new Error("Unsupported bit depth " + depth));
         return;
       }
-      if (!(colorType in constants9.COLORTYPE_TO_BPP_MAP)) {
+      if (!(colorType in constants10.COLORTYPE_TO_BPP_MAP)) {
         this.error(new Error("Unsupported color type"));
         return;
       }
@@ -42737,16 +42737,16 @@ var require_parser = __commonJS({
         return;
       }
       this._colorType = colorType;
-      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._colorType];
+      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._colorType];
       this._hasIHDR = true;
       this.metadata({
         width,
         height,
         depth,
         interlace: Boolean(interlace),
-        palette: Boolean(colorType & constants9.COLORTYPE_PALETTE),
-        color: Boolean(colorType & constants9.COLORTYPE_COLOR),
-        alpha: Boolean(colorType & constants9.COLORTYPE_ALPHA),
+        palette: Boolean(colorType & constants10.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants10.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants10.COLORTYPE_ALPHA),
         bpp,
         colorType
       });
@@ -42770,7 +42770,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseTRNS = function(data2) {
       this._crc.write(data2);
-      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR) {
+      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR) {
         if (this._palette.length === 0) {
           this.error(new Error("Transparency chunk must be after palette"));
           return;
@@ -42784,10 +42784,10 @@ var require_parser = __commonJS({
         }
         this.palette(this._palette);
       }
-      if (this._colorType === constants9.COLORTYPE_GRAYSCALE) {
+      if (this._colorType === constants10.COLORTYPE_GRAYSCALE) {
         this.transColor([data2.readUInt16BE(0)]);
       }
-      if (this._colorType === constants9.COLORTYPE_COLOR) {
+      if (this._colorType === constants10.COLORTYPE_COLOR) {
         this.transColor([
           data2.readUInt16BE(0),
           data2.readUInt16BE(2),
@@ -42801,7 +42801,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseGAMA = function(data2) {
       this._crc.write(data2);
-      this.gamma(data2.readUInt32BE(0) / constants9.GAMMA_DIVISION);
+      this.gamma(data2.readUInt32BE(0) / constants10.GAMMA_DIVISION);
       this._handleChunkEnd();
     };
     Parser.prototype._handleIDAT = function(length) {
@@ -42813,7 +42813,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseIDAT = function(length, data2) {
       this._crc.write(data2);
-      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
         throw new Error("Expected palette not found");
       }
       this.inflateData(data2);
@@ -43297,9 +43297,9 @@ var require_parser_async = __commonJS({
 var require_bitpacker = __commonJS({
   "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
     "use strict";
-    var constants9 = require_constants2();
+    var constants10 = require_constants2();
     module.exports = function(dataIn, width, height, options) {
-      let outHasAlpha = [constants9.COLORTYPE_COLOR_ALPHA, constants9.COLORTYPE_ALPHA].indexOf(
+      let outHasAlpha = [constants10.COLORTYPE_COLOR_ALPHA, constants10.COLORTYPE_ALPHA].indexOf(
         options.colorType
       ) !== -1;
       if (options.colorType === options.inputColorType) {
@@ -43319,11 +43319,11 @@ var require_bitpacker = __commonJS({
       }
       let data2 = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
       let maxValue = 255;
-      let inBpp = constants9.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      let inBpp = constants10.COLORTYPE_TO_BPP_MAP[options.inputColorType];
       if (inBpp === 4 && !options.inputHasAlpha) {
         inBpp = 3;
       }
-      let outBpp = constants9.COLORTYPE_TO_BPP_MAP[options.colorType];
+      let outBpp = constants10.COLORTYPE_TO_BPP_MAP[options.colorType];
       if (options.bitDepth === 16) {
         maxValue = 65535;
         outBpp *= 2;
@@ -43347,24 +43347,24 @@ var require_bitpacker = __commonJS({
         let blue;
         let alpha = maxValue;
         switch (options.inputColorType) {
-          case constants9.COLORTYPE_COLOR_ALPHA:
+          case constants10.COLORTYPE_COLOR_ALPHA:
             alpha = data2[inIndex + 3];
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants9.COLORTYPE_COLOR:
+          case constants10.COLORTYPE_COLOR:
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants9.COLORTYPE_ALPHA:
+          case constants10.COLORTYPE_ALPHA:
             alpha = data2[inIndex + 1];
             red = data2[inIndex];
             green = red;
             blue = red;
             break;
-          case constants9.COLORTYPE_GRAYSCALE:
+          case constants10.COLORTYPE_GRAYSCALE:
             red = data2[inIndex];
             green = red;
             blue = red;
@@ -43397,8 +43397,8 @@ var require_bitpacker = __commonJS({
         for (let x = 0; x < width; x++) {
           let rgba = getRGBA(data2, inIndex);
           switch (options.colorType) {
-            case constants9.COLORTYPE_COLOR_ALPHA:
-            case constants9.COLORTYPE_COLOR:
+            case constants10.COLORTYPE_COLOR_ALPHA:
+            case constants10.COLORTYPE_COLOR:
               if (options.bitDepth === 8) {
                 outData[outIndex] = rgba.red;
                 outData[outIndex + 1] = rgba.green;
@@ -43415,8 +43415,8 @@ var require_bitpacker = __commonJS({
                 }
               }
               break;
-            case constants9.COLORTYPE_ALPHA:
-            case constants9.COLORTYPE_GRAYSCALE: {
+            case constants10.COLORTYPE_ALPHA:
+            case constants10.COLORTYPE_GRAYSCALE: {
               let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
               if (options.bitDepth === 8) {
                 outData[outIndex] = grayscale;
@@ -43589,7 +43589,7 @@ var require_filter_pack = __commonJS({
 var require_packer = __commonJS({
   "node_modules/pngjs/lib/packer.js"(exports, module) {
     "use strict";
-    var constants9 = require_constants2();
+    var constants10 = require_constants2();
     var CrcStream = require_crc();
     var bitPacker = require_bitpacker();
     var filter = require_filter_pack();
@@ -43602,23 +43602,23 @@ var require_packer = __commonJS({
       options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
       options.deflateFactory = options.deflateFactory || zlib.createDeflate;
       options.bitDepth = options.bitDepth || 8;
-      options.colorType = typeof options.colorType === "number" ? options.colorType : constants9.COLORTYPE_COLOR_ALPHA;
-      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants9.COLORTYPE_COLOR_ALPHA;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants10.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants10.COLORTYPE_COLOR_ALPHA;
       if ([
-        constants9.COLORTYPE_GRAYSCALE,
-        constants9.COLORTYPE_COLOR,
-        constants9.COLORTYPE_COLOR_ALPHA,
-        constants9.COLORTYPE_ALPHA
+        constants10.COLORTYPE_GRAYSCALE,
+        constants10.COLORTYPE_COLOR,
+        constants10.COLORTYPE_COLOR_ALPHA,
+        constants10.COLORTYPE_ALPHA
       ].indexOf(options.colorType) === -1) {
         throw new Error(
           "option color type:" + options.colorType + " is not supported at present"
         );
       }
       if ([
-        constants9.COLORTYPE_GRAYSCALE,
-        constants9.COLORTYPE_COLOR,
-        constants9.COLORTYPE_COLOR_ALPHA,
-        constants9.COLORTYPE_ALPHA
+        constants10.COLORTYPE_GRAYSCALE,
+        constants10.COLORTYPE_COLOR,
+        constants10.COLORTYPE_COLOR_ALPHA,
+        constants10.COLORTYPE_ALPHA
       ].indexOf(options.inputColorType) === -1) {
         throw new Error(
           "option input color type:" + options.inputColorType + " is not supported at present"
@@ -43642,7 +43642,7 @@ var require_packer = __commonJS({
     };
     Packer.prototype.filterData = function(data2, width, height) {
       let packedData = bitPacker(data2, width, height, this._options);
-      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._options.colorType];
       let filteredData = filter(packedData, width, height, this._options, bpp);
       return filteredData;
     };
@@ -43662,8 +43662,8 @@ var require_packer = __commonJS({
     };
     Packer.prototype.packGAMA = function(gamma) {
       let buf = Buffer.alloc(4);
-      buf.writeUInt32BE(Math.floor(gamma * constants9.GAMMA_DIVISION), 0);
-      return this._packChunk(constants9.TYPE_gAMA, buf);
+      buf.writeUInt32BE(Math.floor(gamma * constants10.GAMMA_DIVISION), 0);
+      return this._packChunk(constants10.TYPE_gAMA, buf);
     };
     Packer.prototype.packIHDR = function(width, height) {
       let buf = Buffer.alloc(13);
@@ -43674,13 +43674,13 @@ var require_packer = __commonJS({
       buf[10] = 0;
       buf[11] = 0;
       buf[12] = 0;
-      return this._packChunk(constants9.TYPE_IHDR, buf);
+      return this._packChunk(constants10.TYPE_IHDR, buf);
     };
     Packer.prototype.packIDAT = function(data2) {
-      return this._packChunk(constants9.TYPE_IDAT, data2);
+      return this._packChunk(constants10.TYPE_IDAT, data2);
     };
     Packer.prototype.packIEND = function() {
-      return this._packChunk(constants9.TYPE_IEND, null);
+      return this._packChunk(constants10.TYPE_IEND, null);
     };
   }
 });
@@ -43691,7 +43691,7 @@ var require_packer_async = __commonJS({
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
-    var constants9 = require_constants2();
+    var constants10 = require_constants2();
     var Packer = require_packer();
     var PackerAsync = module.exports = function(opt) {
       Stream.call(this);
@@ -43702,7 +43702,7 @@ var require_packer_async = __commonJS({
     };
     util.inherits(PackerAsync, Stream);
     PackerAsync.prototype.pack = function(data2, width, height, gamma) {
-      this.emit("data", Buffer.from(constants9.PNG_SIGNATURE));
+      this.emit("data", Buffer.from(constants10.PNG_SIGNATURE));
       this.emit("data", this._packer.packIHDR(width, height));
       if (gamma) {
         this.emit("data", this._packer.packGAMA(gamma));
@@ -44026,7 +44026,7 @@ var require_packer_sync = __commonJS({
     if (!zlib.deflateSync) {
       hasSyncZlib = false;
     }
-    var constants9 = require_constants2();
+    var constants10 = require_constants2();
     var Packer = require_packer();
     module.exports = function(metaData, opt) {
       if (!hasSyncZlib) {
@@ -44037,7 +44037,7 @@ var require_packer_sync = __commonJS({
       let options = opt || {};
       let packer = new Packer(options);
       let chunks = [];
-      chunks.push(Buffer.from(constants9.PNG_SIGNATURE));
+      chunks.push(Buffer.from(constants10.PNG_SIGNATURE));
       chunks.push(packer.packIHDR(metaData.width, metaData.height));
       if (metaData.gamma) {
         chunks.push(packer.packGAMA(metaData.gamma));
@@ -44066,10 +44066,10 @@ var require_packer_sync = __commonJS({
 var require_png_sync = __commonJS({
   "node_modules/pngjs/lib/png-sync.js"(exports) {
     "use strict";
-    var parse7 = require_parser_sync();
+    var parse6 = require_parser_sync();
     var pack2 = require_packer_sync();
     exports.read = function(buffer3, options) {
-      return parse7(buffer3, options || {});
+      return parse6(buffer3, options || {});
     };
     exports.write = function(png, options) {
       return pack2(png, options);
@@ -44698,10 +44698,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve13, reject) {
+        return new Promise(function(resolve12, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve13(renderFunc(data2, canvas, opts));
+            resolve12(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44782,11 +44782,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve13, reject) {
+        return new Promise(function(resolve12, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve13(data3);
+              return err5 ? reject(err5) : resolve12(data3);
             });
           } catch (e) {
             reject(e);
@@ -46712,18 +46712,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse7 = _parse(_Err);
+  const parse6 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse7(schema, value, ctx, finalizeParams(fn, _params));
+    return parse6(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse7 = _parse(_Err);
+  const parse6 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse7(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse6(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -48218,7 +48218,7 @@ function capSize(inst, size2) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse7 = inst._zod.parse;
+  const parse6 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size2(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -48232,7 +48232,7 @@ function capSize(inst, size2) {
         }
       }
     }
-    return parse7(payload, ctx);
+    return parse6(payload, ctx);
   };
 }
 var arraySize = (input4) => Array.isArray(input4) ? input4.length : -1;
@@ -49921,7 +49921,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve13) {
+function isRecursive(inst, stack, resolve12) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49931,7 +49931,7 @@ function isRecursive(inst, stack, resolve13) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve13);
+      const answer = isRecursive(child, stack, resolve12);
       if (answer > result)
         result = answer;
     }
@@ -49942,7 +49942,7 @@ function isRecursive(inst, stack, resolve13) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve13) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -50006,7 +50006,7 @@ function isRecursive(inst, stack, resolve13) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve13 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -67039,8 +67039,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve13) => {
-              this.wakeSender = resolve13;
+            await new Promise((resolve12) => {
+              this.wakeSender = resolve12;
             });
           }
           if (this.finished) {
@@ -67246,7 +67246,7 @@ var Connection = class _Connection {
   pongTimeout;
   closing = false;
   static open(options, signal) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -67269,7 +67269,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve13(new _Connection(socket, options));
+        resolve12(new _Connection(socket, options));
       });
     });
   }
@@ -67277,8 +67277,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve13) => {
-      resolveClosed = resolve13;
+    this.closed = new Promise((resolve12) => {
+      resolveClosed = resolve12;
     });
     socket.on("message", (data2, isBinary2) => {
       if (this.closing || this.socket.readyState !== import_websocket.default.OPEN) {
@@ -72068,8 +72068,8 @@ function edwards2(params, extraOpts = {}) {
     multiply(scalar) {
       if (!Fn2.isValidNot0(scalar))
         throw new RangeError("invalid scalar: expected 1 <= sc < curve.n");
-      const { p, f } = wnaf.mulSecret(this, scalar, cofactor, normalize2);
-      return normalize2([p, f])[0];
+      const { p, f } = wnaf.mulSecret(this, scalar, cofactor, normalize);
+      return normalize([p, f])[0];
     }
     // Non-constant-time multiplication. Uses double-and-add algorithm.
     // It's faster, but should only be used when you don't care about
@@ -72083,7 +72083,7 @@ function edwards2(params, extraOpts = {}) {
         return Point.ZERO;
       if (this.is0() || scalar === _1n10)
         return this;
-      return wnaf.mulUnsafe(this, scalar, normalize2);
+      return wnaf.mulUnsafe(this, scalar, normalize);
     }
     // Checks if point is of small order.
     // If you add something to small order point, you will have "dirty"
@@ -72141,7 +72141,7 @@ function edwards2(params, extraOpts = {}) {
       return `<Point ${this.is0() ? "ZERO" : this.toHex()}>`;
     }
   }
-  const normalize2 = (points) => normalizeZ2(Point, points);
+  const normalize = (points) => normalizeZ2(Point, points);
   const wnaf = new ScalarMultiplier(Point, randomBytes19);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
@@ -75058,7 +75058,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry2) => entry2.id !== id7 && (entry2.ticket === void 0 || entry2.ticket < ticket || entry2.ticket === ticket && entry2.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve13) => setTimeout(resolve13, 50));
+      await new Promise((resolve12) => setTimeout(resolve12, 50));
     }
     return await operation();
   } finally {
@@ -75099,7 +75099,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve13) => setTimeout(resolve13, 50));
+      await new Promise((resolve12) => setTimeout(resolve12, 50));
     }
   }
 }
@@ -75781,8 +75781,8 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve13) {
-  resolvers[type] = resolve13;
+Schema.extend = function extend2(type, resolve12) {
+  resolvers[type] = resolve12;
 };
 Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
@@ -76631,11 +76631,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve12, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -78429,8 +78429,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve13) => {
-      onAbort = () => resolve13(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve12) => {
+      onAbort = () => resolve12(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -78477,8 +78477,8 @@ var Channel = class {
       frame.accept();
       return Promise.resolve(frame.bytes);
     }
-    return new Promise((resolve13) => {
-      this.reader = resolve13;
+    return new Promise((resolve12) => {
+      this.reader = resolve12;
     });
   }
   async receive(frame) {
@@ -78569,14 +78569,14 @@ var PluginStreamPeer = class {
     const revalidate = () => {
       if (!check2()) channel.close();
     };
-    const channel = new Channel(id7, (frame) => new Promise((resolve13, reject) => {
+    const channel = new Channel(id7, (frame) => new Promise((resolve12, reject) => {
       if (!check2()) return reject(failure2());
       const timer2 = setTimeout(() => channel.close(), 3e4);
       pending = {
         seq: frame.seq,
         resolve: () => {
           clearTimeout(timer2);
-          resolve13();
+          resolve12();
         },
         reject: () => {
           clearTimeout(timer2);
@@ -78663,7 +78663,7 @@ async function waitForRelayCapacity(socket, options = {}) {
   const maxWaitMs = options.maxWaitMs ?? DEFAULT_RELAY_MAX_WAIT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_RELAY_POLL_INTERVAL_MS;
   const now = options.now ?? Date.now;
-  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve13) => setTimeout(resolve13, ms)));
+  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve12) => setTimeout(resolve12, ms)));
   const started = now();
   let lastProgressAt = started;
   let lowestBuffered = socket.bufferedAmount ?? 0;
@@ -78734,7 +78734,7 @@ var RelaySendPacer = class {
       if (this.customSleep !== void 0) {
         await this.customSleep(waitMs);
       } else {
-        await new Promise((resolve13) => {
+        await new Promise((resolve12) => {
           let settled = false;
           const finish = () => {
             if (settled)
@@ -78742,7 +78742,7 @@ var RelaySendPacer = class {
             settled = true;
             clearTimeout(timer2);
             this.waiters.delete(finish);
-            resolve13();
+            resolve12();
           };
           const timer2 = setTimeout(finish, waitMs);
           timer2.unref?.();
@@ -78764,7 +78764,7 @@ async function* paceRelayFragments(frames, isRelay) {
     if (index + 1 < frames.length && isRelay()) {
       const delay2 = frame.byteLength / bytesPerMs - (performance.now() - started);
       if (delay2 > 0)
-        await new Promise((resolve13) => setTimeout(resolve13, Math.ceil(delay2)));
+        await new Promise((resolve12) => setTimeout(resolve12, Math.ceil(delay2)));
     }
   }
 }
@@ -79268,8 +79268,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve13, reject) => {
-      this.openResolve = resolve13;
+    this.connectPromise = new Promise((resolve12, reject) => {
+      this.openResolve = resolve12;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -79561,10 +79561,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve13 = this.openResolve;
+        const resolve12 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve13?.();
+        resolve12?.();
       });
     };
     channel.onopen = markChannelOpen;
@@ -79677,7 +79677,7 @@ var RtcDataChannelTransport = class {
       return Promise.reject(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
     if (this.closed)
       return Promise.reject(new Error("WebRTC data channel is not open."));
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const onAbort = () => {
         const index = this.sendWaiters.indexOf(waiter);
         if (index >= 0)
@@ -79686,7 +79686,7 @@ var RtcDataChannelTransport = class {
         reject(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
       };
       const waiter = {
-        resolve: resolve13,
+        resolve: resolve12,
         reject,
         cleanup: () => signal?.removeEventListener("abort", onAbort)
       };
@@ -79711,7 +79711,7 @@ var RtcDataChannelTransport = class {
     }
   }
   waitForSendCapacity(channel, signal) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const startedAt = Date.now();
       let lastProgressAt = startedAt;
       let lowestBuffered = bufferedBytes(channel);
@@ -79735,7 +79735,7 @@ var RtcDataChannelTransport = class {
         if (error62 !== void 0)
           reject(error62);
         else
-          resolve13();
+          resolve12();
       };
       const onAbort = () => {
         finish(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
@@ -79820,9 +79820,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve13, reject) => {
+    const stats = [...await new Promise((resolve12, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve13, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve12, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -80137,7 +80137,7 @@ function bufferedBytes(channel) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 function sleep2(ms) {
-  return new Promise((resolve13) => setTimeout(resolve13, ms));
+  return new Promise((resolve12) => setTimeout(resolve12, ms));
 }
 
 // packages/p2p/dist/direct-preferred-race.js
@@ -80160,8 +80160,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve13, reject) => {
-      this.resolve = resolve13;
+    this.result = new Promise((resolve12, reject) => {
+      this.resolve = resolve12;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -80543,8 +80543,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve13, reject) => {
-      this.readyResolve = resolve13;
+    await new Promise((resolve12, reject) => {
+      this.readyResolve = resolve12;
       this.readyReject = reject;
       const onAbort = () => this.endConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -80898,12 +80898,12 @@ var AdaptiveTransport = class extends BaseTransport {
       } catch (error62) {
         throwIfAborted(signal);
         if (this.fastLan) {
-          const resolve13 = this.readyResolve;
+          const resolve12 = this.readyResolve;
           const reject = this.readyReject;
           this.readyReject = void 0;
           this.probeResult = "miss";
           this.endConnection(new Error("LAN probe missed"), void 0, true);
-          void this.dial(false).then(resolve13, reject);
+          void this.dial(false).then(resolve12, reject);
           return;
         }
         const reason = error62 instanceof Error ? error62 : new Error("WebRTC negotiation failed.");
@@ -81156,7 +81156,7 @@ var AdaptiveTransport = class extends BaseTransport {
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -81168,7 +81168,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve13(servers);
+          resolve12(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -81220,7 +81220,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve12, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -81260,7 +81260,7 @@ var AdaptiveTransport = class extends BaseTransport {
             clearTimer();
             this.timings.relayAttachMs = Math.round(performance.now() - attachStarted);
             this.dataReady = true;
-            resolve13();
+            resolve12();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -81519,8 +81519,8 @@ var SerialSend = class {
     }
     this.bytes += safeBytes;
     this.count += 1;
-    return await new Promise((resolve13, reject) => {
-      const item = { bytes: safeBytes, send, resolve: resolve13, reject };
+    return await new Promise((resolve12, reject) => {
+      const item = { bytes: safeBytes, send, resolve: resolve12, reject };
       if (priority === "high")
         this.highQueue.push(item);
       else
@@ -81731,7 +81731,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve12, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -81745,7 +81745,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve13();
+      resolve12();
     }
     stream.wake = () => {
       previousWake();
@@ -81866,8 +81866,8 @@ var WorkspaceDownloadPeer = class {
     download.pending += 1;
     const previous = download.tail;
     let finish;
-    download.tail = new Promise((resolve13) => {
-      finish = resolve13;
+    download.tail = new Promise((resolve12) => {
+      finish = resolve12;
     });
     try {
       await previous;
@@ -82197,11 +82197,11 @@ async function uploadLocalMentions(payload, remote, signal, platform3 = process.
     if (workspace2) {
       workspace2.assertCurrent();
       cwd2 ??= await workspace2.resolveRoot(sessionId, signal);
-      const relative9 = paths.relative(cwd2, path);
-      if (paths.isAbsolute(cwd2) && !paths.isAbsolute(relative9) && relative9 !== ".." && !relative9.startsWith(".." + paths.sep)) {
+      const relative8 = paths.relative(cwd2, path);
+      if (paths.isAbsolute(cwd2) && !paths.isAbsolute(relative8) && relative8 !== ".." && !relative8.startsWith(".." + paths.sep)) {
         const stat17 = await remote.dispatch("workspaceFiles/stat", { args: {
           workspaceFileScopeId: sessionId,
-          path: relative9
+          path: relative8
         } }, signal);
         if (stat17.ok && isMentionRecord(stat17.value) && typeof stat17.value.absolutePath === "string") return void 0;
       }
@@ -84068,13 +84068,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve12, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve13,
+        resolve: resolve12,
         reject,
         timer: timer2
       };
@@ -84479,7 +84479,7 @@ function attachSharedInFlight(entry2, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry2.waiters += 1;
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -84497,7 +84497,7 @@ function attachSharedInFlight(entry2, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve13(cloneStructured(value));
+        resolve12(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -85181,7 +85181,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
       if (next.done) return;
       yield next.value;
     }
@@ -85544,7 +85544,7 @@ function redactDiagnosticText(raw) {
     }
     return "[path]";
   });
-  text = text.replace(AUTH_HEADER_RE, (_match, key, sep6) => sep6 === ":" ? `${key}: [redacted]` : `${key}=[redacted]`).replace(BEARER_BASIC_RE, "$1 [redacted]").replace(API_KEY_PREFIX_RE, "[redacted]").replace(JWT_RE, "[redacted]").replace(CREDENTIAL_KV_RE, "$1$2[redacted]");
+  text = text.replace(AUTH_HEADER_RE, (_match, key, sep5) => sep5 === ":" ? `${key}: [redacted]` : `${key}=[redacted]`).replace(BEARER_BASIC_RE, "$1 [redacted]").replace(API_KEY_PREFIX_RE, "[redacted]").replace(JWT_RE, "[redacted]").replace(CREDENTIAL_KV_RE, "$1$2[redacted]");
   return text.replace(/\n{3,}/g, "\n\n").trim();
 }
 function sanitizeUrlToken(token) {
@@ -88751,11 +88751,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve12) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve13();
+      resolve12();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -89932,7 +89932,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve12, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -89947,7 +89947,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve13();
+      if (error62 === void 0) resolve12();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -90328,11 +90328,11 @@ var ClientReconnect = class {
     while (!pending.signal.aborted) {
       const delay2 = reconnectDelay(this.config, attempt);
       attempt = Math.min(attempt + 1, 30);
-      await new Promise((resolve13) => {
+      await new Promise((resolve12) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve13();
+          resolve12();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -90633,7 +90633,7 @@ var LoopbackHost = class {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve12, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -90643,7 +90643,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve13() : reject(error62);
+              error62 === void 0 ? resolve12() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -90674,22 +90674,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve13, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve13()));
+        await new Promise((resolve12, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve12()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve13) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve12) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve13();
+              resolve12();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve13();
+              resolve12();
             };
           });
           let bytes = 0;
@@ -90736,7 +90736,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -90755,7 +90755,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve13({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve12({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -90771,7 +90771,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -90781,7 +90781,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve13({ protocol: socket.protocol }));
+      socket.once("open", () => resolve12({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -90850,7 +90850,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve13) => running.server.close(() => resolve13()));
+      await new Promise((resolve12) => running.server.close(() => resolve12()));
     }
     this.servers.clear();
   }
@@ -90937,12 +90937,12 @@ var LoopbackPreview = class {
         releaseIfUnattached();
       });
     });
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve12, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
         server.on("error", () => void 0);
-        resolve13();
+        resolve12();
       });
     });
     const address2 = server.address();
@@ -91008,10 +91008,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve12, reject) => {
             const ready = () => {
               cleanup();
-              resolve13();
+              resolve12();
             };
             const closed = () => {
               cleanup();
@@ -91071,7 +91071,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve13, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve13()));
+            await new Promise((resolve12, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve12()));
           }
           if (result.closed) break;
         }
@@ -95810,13 +95810,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve12(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -96899,7 +96899,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord10(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+        await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
         return;
       }
       throw error62;
@@ -96913,7 +96913,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+      await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
     }
   }
   async *iterate(streamId2, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -96967,7 +96967,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord10(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+    await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
   }
   async getWorkspaceFeatures(signal) {
     if (!this.workspaceFeatures) {
@@ -97120,7 +97120,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -98205,8 +98205,8 @@ var Queue = class {
         this.bytes -= entry2.bytes;
         yield entry2.value;
       } else if (this.closed) break;
-      else await new Promise((resolve13) => {
-        this.wake = resolve13;
+      else await new Promise((resolve12) => {
+        this.wake = resolve12;
       });
     }
     if (this.error) throw this.error;
@@ -98279,8 +98279,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry2.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve13, reject) => {
-        entry2.pending.set(sequence2, { resolve: resolve13, reject });
+      await new Promise((resolve12, reject) => {
+        entry2.pending.set(sequence2, { resolve: resolve12, reject });
         try {
           entry2.queue.push(value);
         } catch (error62) {
@@ -98317,8 +98317,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve13) => {
-    startInput = resolve13;
+  const ready = new Promise((resolve12) => {
+    startInput = resolve12;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -98936,8 +98936,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve13, reject) => {
-      this.pending.set(id7, { resolve: resolve13, reject });
+    const promise2 = new Promise((resolve12, reject) => {
+      this.pending.set(id7, { resolve: resolve12, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -100164,7 +100164,7 @@ function firstReachableStunUrl(parseMessage2, urls, timeoutMs, signal) {
   if (signal?.aborted) return Promise.resolve(void 0);
   const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0);
   if (candidates.length === 0) return Promise.resolve(void 0);
-  return new Promise((resolve13) => {
+  return new Promise((resolve12) => {
     let pending = candidates.length;
     let settled = false;
     const cancels = [];
@@ -100174,7 +100174,7 @@ function firstReachableStunUrl(parseMessage2, urls, timeoutMs, signal) {
       settled = true;
       if (onAbort !== void 0) signal?.removeEventListener("abort", onAbort);
       for (const cancel of cancels) cancel();
-      resolve13(url2);
+      resolve12(url2);
     };
     onAbort = () => settle2(void 0);
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -100664,10 +100664,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve13, reject) => {
+    return await new Promise((resolve12, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve13(void 0);
+        resolve12(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -100681,7 +100681,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve13(typeof address2 === "string" ? void 0 : address2.address);
+        resolve12(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -101816,7 +101816,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve13) => setTimeout(resolve13, delay2));
+    await new Promise((resolve12) => setTimeout(resolve12, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -102777,8 +102777,8 @@ var Fiber = class {
     let inFlight;
     let removeWrapper = () => false;
     const waitForSetup = () => {
-      setupBarrier ??= new Promise((resolve13, reject) => {
-        resolveSetup = resolve13;
+      setupBarrier ??= new Promise((resolve12, reject) => {
+        resolveSetup = resolve12;
         rejectSetup = reject;
       });
       return setupBarrier;
@@ -102972,7 +102972,7 @@ var Fiber = class {
     const execution = this._execution;
     this._execution = void 0;
     execution?.controller?.abort();
-    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve13) => this._release = resolve13);
+    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve12) => this._release = resolve12);
     this._release = void 0;
     if (execution) await Promise.allSettled(execution.tasks);
     await Promise.all(this._disposables.clear().map(async (dispose) => {
@@ -103503,9 +103503,9 @@ var ReflectService = class {
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
         this.ctx.isolate(name2, impl.isolate).reflect.notify([name2]);
-        await new Promise((resolve13) => {
-          impl.release = resolve13;
-          if (!impl.dependents.size) resolve13();
+        await new Promise((resolve12) => {
+          impl.release = resolve12;
+          if (!impl.dependents.size) resolve12();
         });
         impl.release = void 0;
         this.ctx.fiber.provisions.delete(impl);
@@ -103986,16 +103986,16 @@ function Inject(name2, config2) {
   };
 }
 (function(Inject2) {
-  function resolve13(inject, result = /* @__PURE__ */ Object.create(null)) {
+  function resolve12(inject, result = /* @__PURE__ */ Object.create(null)) {
     if (!inject) return result;
     if (Array.isArray(inject)) for (const name2 of inject) result[normalizeServiceName(name2)] = null;
     else if (Reflect.has(inject, symbols.checkProto)) {
-      Object.assign(result, resolve13(Object.getPrototypeOf(inject)));
+      Object.assign(result, resolve12(Object.getPrototypeOf(inject)));
       for (const name2 of Object.keys(inject)) result[normalizeServiceName(name2)] = inject[name2] ?? null;
     } else for (const name2 of Object.keys(inject)) result[normalizeServiceName(name2)] = inject[name2] ?? null;
     return result;
   }
-  Inject2.resolve = resolve13;
+  Inject2.resolve = resolve12;
 })(Inject || (Inject = {}));
 var RegistryService = class {
   ctx;
@@ -107059,13 +107059,13 @@ var ModelShareHost = class {
     };
   }
   waitForChunks(active2, waitMs) {
-    return new Promise((resolve13) => {
+    return new Promise((resolve12) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       };
       const timer2 = setTimeout(finish, Math.min(waitMs, 3e4));
       timer2.unref?.();
@@ -108312,13 +108312,13 @@ var DEFAULT_POOL_IDLE_TIMEOUT_MS = 45e3;
 function waitCancellable(promise2, signal) {
   if (signal === void 0) return promise2;
   if (signal.aborted) return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     const onAbort = () => reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
     signal.addEventListener("abort", onAbort, { once: true });
     void promise2.then(
       () => {
         signal.removeEventListener("abort", onAbort);
-        resolve13();
+        resolve12();
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -109982,11 +109982,11 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         if (gw !== void 0) this.wakeLegacyWaiters(gw);
       }
     }
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const waiter = {
         foreground: options.foreground,
         leaseKind: options.leaseKind,
-        resolve: resolve13,
+        resolve: resolve12,
         reject,
         cleanup: () => signal.removeEventListener("abort", onAbort)
       };
@@ -110405,8 +110405,8 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
           continue;
         }
         let resolveProbe;
-        const probeFlight = new Promise((resolve13) => {
-          resolveProbe = resolve13;
+        const probeFlight = new Promise((resolve12) => {
+          resolveProbe = resolve12;
         });
         gw.probeFlight = probeFlight;
         gw.resolveProbe = resolveProbe;
@@ -110437,9 +110437,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       }
       if (gw.legacyActiveHostId !== void 0 && gw.legacyActiveHostId !== targetDeviceId || this.hasOtherActiveHostOnGateway(gatewayBaseUrl, targetDeviceId)) {
         let wake;
-        const waitPromise = new Promise((resolve13) => {
-          wake = resolve13;
-          gw.legacyWaiters.add(resolve13);
+        const waitPromise = new Promise((resolve12) => {
+          wake = resolve12;
+          gw.legacyWaiters.add(resolve12);
         });
         try {
           await waitCancellable(waitPromise, signal);
@@ -111597,8 +111597,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed.");
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve13) => {
-      resolveExit = resolve13;
+    const exitPromise = new Promise((resolve12) => {
+      resolveExit = resolve12;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -111670,13 +111670,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve12, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve13, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve12, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -111770,13 +111770,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve13) => {
+    const termination = new Promise((resolve12) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -111905,7 +111905,7 @@ var CancellableBackoff = class {
   wake;
   wait(delayMs, isClosed) {
     if (isClosed()) return Promise.resolve();
-    return new Promise((resolve13) => {
+    return new Promise((resolve12) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -111917,7 +111917,7 @@ var CancellableBackoff = class {
         if (this.wake === done) {
           this.wake = void 0;
         }
-        resolve13();
+        resolve12();
       };
       this.wake = done;
       this.timer = setTimeout(done, Math.max(0, delayMs));
@@ -116557,7 +116557,7 @@ import { open as open5 } from "node:fs/promises";
 import { spawn as spawn3 } from "node:child_process";
 import { constants as constants4 } from "node:fs";
 import { access as access3, lstat as lstat5, open as open4, realpath as realpath2, stat as stat7 } from "node:fs/promises";
-import { basename as basename6, dirname as dirname8, isAbsolute as isAbsolute6, join as join11, normalize, parse as parse3, relative, resolve as resolve5, sep as sep2 } from "node:path";
+import { dirname as dirname8, join as join11, posix as posix3, win32 as win324 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
 var ROOT_CACHE_MAX_ENTRIES = 64;
@@ -116662,6 +116662,65 @@ async function resolveGitExecutable(options = {}) {
   }
   return void 0;
 }
+function mapGitFsStat(info) {
+  return {
+    isFile: () => info.isFile(),
+    isDirectory: () => info.isDirectory(),
+    isSymbolicLink: () => info.isSymbolicLink(),
+    size: info.size,
+    dev: info.dev,
+    ino: info.ino,
+    ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
+  };
+}
+var localWorkspaceGitFs = {
+  platform: process.platform,
+  path: process.platform === "win32" ? win324 : posix3,
+  execHost: false,
+  async lstat(path) {
+    return mapGitFsStat(await lstat5(path));
+  },
+  async realpath(path) {
+    return realpath2(path);
+  },
+  async readFile(path, maxBytes2) {
+    const handle = await open4(path, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) throw Object.assign(new Error("Not a regular file."), { code: "EINVAL" });
+      return await readHandleBounded(handle, maxBytes2);
+    } finally {
+      await handle.close().catch(() => void 0);
+    }
+  }
+};
+function createExecHostGitFs(client, hostId, platform3, lifetime2, timeoutMs) {
+  const signal = () => AbortSignal.any([lifetime2, AbortSignal.timeout(timeoutMs)]);
+  return {
+    platform: platform3,
+    path: platform3 === "win32" ? win324 : posix3,
+    execHost: true,
+    hostId,
+    async lstat(path) {
+      const info = await client.lstat(hostId, path, signal());
+      return {
+        isFile: () => info.kind === "file",
+        isDirectory: () => info.kind === "directory",
+        isSymbolicLink: () => info.kind === "symlink",
+        size: info.size,
+        dev: info.dev,
+        ino: info.ino,
+        ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
+      };
+    },
+    async realpath(path) {
+      return client.realpath(hostId, path, signal());
+    },
+    async readFile(path, maxBytes2) {
+      return client.readFile(hostId, path, maxBytes2, signal());
+    }
+  };
+}
 var WorkspaceGitHost = class {
   constructor(resolveRoot, options = {}) {
     this.resolveRoot = resolveRoot;
@@ -116675,6 +116734,7 @@ var WorkspaceGitHost = class {
     this.gitExecutableOverride = options.gitExecutable;
     this.spawnProcess = options.spawnProcess ?? spawn3;
     this.turnDiffStore = options.turnDiffStore;
+    this.execHostWorkspace = options.execHostWorkspace;
   }
   lifetime = new AbortController();
   activeChildren = /* @__PURE__ */ new Set();
@@ -116689,6 +116749,7 @@ var WorkspaceGitHost = class {
   gitExecutableOverride;
   spawnProcess;
   turnDiffStore;
+  execHostWorkspace;
   cachedGitBin;
   inFlight = 0;
   closed = false;
@@ -116699,14 +116760,15 @@ var WorkspaceGitHost = class {
   async inspectSessionRepo(sessionId, signal) {
     if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return void 0;
     const deadlineMs = this.now() + this.timeoutMs;
-    let canonicalRoot;
+    let resolved;
     try {
-      canonicalRoot = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal);
+      resolved = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal);
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "WORKSPACE_UNAVAILABLE") return void 0;
       throw error62;
     }
-    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal);
+    const { root: canonicalRoot, fs: fs4 } = resolved;
+    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal, fs4);
     return {
       canonicalRoot,
       isGitRepo: repo.isGitRepo,
@@ -116718,15 +116780,40 @@ var WorkspaceGitHost = class {
         ...opts,
         filterOverrides: repo.filterOverrides,
         signal
-      })
+      }, fs4),
+      ...fs4.execHost ? {
+        readDiskFile: async (targetRoot, relPath, maxBytes2) => {
+          const check2 = await validateTargetPath(targetRoot, relPath, fs4);
+          if (!check2.exists || !check2.isFile) return void 0;
+          const info = await fs4.lstat(check2.absolutePath);
+          const read = await fs4.readFile(check2.absolutePath, maxBytes2);
+          return {
+            data: read.data,
+            exceededLimit: read.exceededLimit,
+            size: info.size,
+            ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
+          };
+        },
+        isRegularFile: (relPath) => isRegularUntrackedFile(canonicalRoot, relPath, fs4),
+        expandUntrackedDirs: (targetRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, turnDeadlineMs) => expandWorkspaceUntrackedDirs(
+          targetRoot,
+          dirRelPaths,
+          seenPaths,
+          remainingBudget,
+          runGit,
+          assertLive,
+          turnDeadlineMs,
+          fs4
+        )
+      } : {}
     };
   }
   async turns(input4) {
     const params = workspaceGitTurnsParamsSchema.parse(input4);
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
+      const { root: canonicalRoot, fs: fs4 } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, void 0, fs4);
       if (!repo.isGitRepo) {
         return { isGitRepo: false, turns: [] };
       }
@@ -116751,8 +116838,8 @@ var WorkspaceGitHost = class {
     const scope3 = params.scope ?? "all";
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
+      const { root: canonicalRoot, fs: fs4 } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, void 0, fs4);
       if (!repo.isGitRepo) {
         return emptyStatusResult(scope3);
       }
@@ -116774,7 +116861,8 @@ var WorkspaceGitHost = class {
           maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
           filterOverrides: repo.filterOverrides,
           deadlineMs
-        }
+        },
+        fs4
       );
       if (porcelain.exitCode !== 0) {
         if (isNotGitRepoStderr(porcelain.stderr)) return emptyStatusResult(scope3);
@@ -116854,7 +116942,8 @@ var WorkspaceGitHost = class {
           seenPaths,
           Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
           repo.filterOverrides,
-          deadlineMs
+          deadlineMs,
+          fs4
         );
         if (expanded.truncated) truncated = true;
         for (const relPath of expanded.files) {
@@ -116898,7 +116987,7 @@ var WorkspaceGitHost = class {
           maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
           filterOverrides: repo.filterOverrides,
           deadlineMs
-        });
+        }, fs4);
         if (numstat.exitCode === 0) {
           const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated);
           for (const entry2 of files) {
@@ -116919,7 +117008,7 @@ var WorkspaceGitHost = class {
         if (entry2.status !== "untracked") continue;
         if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
         untrackedCounted += 1;
-        const stats = await inspectUntrackedFile(canonicalRoot, entry2.path);
+        const stats = await inspectUntrackedFile(canonicalRoot, entry2.path, fs4);
         if (stats !== void 0) {
           entry2.additions = stats.additions;
           entry2.deletions = stats.deletions;
@@ -116956,12 +117045,12 @@ var WorkspaceGitHost = class {
     }
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const { root: canonicalRoot, fs: fs4 } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
       let targetCheck;
       if (requestedPath !== void 0) {
-        targetCheck = await validateTargetPath(canonicalRoot, requestedPath);
+        targetCheck = await validateTargetPath(canonicalRoot, requestedPath, fs4);
       }
-      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs, void 0, fs4);
       if (!repo.isGitRepo) {
         return emptyDiffResult(scope3, requestedPath, false);
       }
@@ -116979,15 +117068,16 @@ var WorkspaceGitHost = class {
             repo.prefix,
             repo.hasHead,
             repo.filterOverrides,
-            deadlineMs
+            deadlineMs,
+            fs4
           ),
-          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs)
+          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs, fs4)
         ]);
         if (!tracked) {
           if (ignored) {
             return emptyDiffResult(scope3, requestedPath, true);
           }
-          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3);
+          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3, fs4);
         }
       }
       const args = [
@@ -117014,7 +117104,7 @@ var WorkspaceGitHost = class {
         maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
         filterOverrides: repo.filterOverrides,
         deadlineMs
-      });
+      }, fs4);
       if (diffResult.exitCode !== 0) {
         if (isNotGitRepoStderr(diffResult.stderr)) {
           return emptyDiffResult(scope3, requestedPath, false);
@@ -117037,8 +117127,8 @@ var WorkspaceGitHost = class {
     let timer2;
     await Promise.race([
       Promise.allSettled(pending),
-      new Promise((resolve13) => {
-        timer2 = setTimeout(resolve13, CLOSE_GRACE_MS);
+      new Promise((resolve12) => {
+        timer2 = setTimeout(resolve12, CLOSE_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -117069,6 +117159,31 @@ var WorkspaceGitHost = class {
     }
     return Math.min(this.timeoutMs, remaining);
   }
+  async workspaceFsFor(hostId, platform3) {
+    if (hostId === void 0) return localWorkspaceGitFs;
+    const client = this.execHostWorkspace;
+    if (client === void 0) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
+    }
+    let resolvedPlatform = platform3;
+    if (resolvedPlatform === void 0) {
+      try {
+        resolvedPlatform = await client.platform(
+          hostId,
+          AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.timeoutMs)])
+        );
+      } catch {
+        throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
+      }
+    }
+    return createExecHostGitFs(
+      client,
+      hostId,
+      resolvedPlatform ?? "linux",
+      this.lifetime.signal,
+      this.timeoutMs
+    );
+  }
   async resolveCanonicalRoot(sessionId, deadlineMs, externalSignal) {
     this.assertLive();
     if (externalSignal?.aborted) {
@@ -117077,41 +117192,50 @@ var WorkspaceGitHost = class {
     const cached2 = this.rootCache.get(sessionId);
     if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
       try {
-        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot);
-        if (canonical2 === cached2.root) return canonical2;
+        const fs5 = await this.workspaceFsFor(cached2.hostId, cached2.platform);
+        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot, fs5);
+        if (canonical2 === cached2.root) return { root: canonical2, fs: fs5 };
       } catch {
       }
       this.rootCache.delete(sessionId);
     }
     const remainingMs = this.remainingTimeoutMs(deadlineMs);
     const signal = externalSignal === void 0 ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
-    let sourceRoot;
+    let source;
     try {
-      sourceRoot = await this.resolveRoot(sessionId, signal);
+      source = await this.resolveRoot(sessionId, signal);
     } catch {
       this.assertLive();
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
     }
     this.assertLive();
-    if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
+    const target3 = typeof source === "string" ? { root: source } : source ?? { root: "" };
+    if (typeof target3.root !== "string" || target3.root.length === 0) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
     }
-    if (!isAbsolute6(sourceRoot)) {
+    const fs4 = await this.workspaceFsFor(target3.hostId);
+    if (!fs4.path.isAbsolute(target3.root)) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
     let canonical;
     try {
-      canonical = await validateCanonicalDirectory(sourceRoot);
+      canonical = await validateCanonicalDirectory(target3.root, fs4);
     } catch {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
     this.rootCache.delete(sessionId);
-    this.rootCache.set(sessionId, { sourceRoot, root: canonical, checkedAt: this.now() });
+    this.rootCache.set(sessionId, {
+      sourceRoot: target3.root,
+      root: canonical,
+      ...target3.hostId === void 0 ? {} : { hostId: target3.hostId },
+      platform: fs4.platform,
+      checkedAt: this.now()
+    });
     if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
       const oldest = this.rootCache.keys().next().value;
       if (oldest !== void 0) this.rootCache.delete(oldest);
     }
-    return canonical;
+    return { root: canonical, fs: fs4 };
   }
   async getGitBin(cwd2) {
     if (typeof this.gitExecutableOverride === "string") {
@@ -117137,14 +117261,14 @@ var WorkspaceGitHost = class {
     this.cachedGitBin = resolved;
     return resolved;
   }
-  async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs, signal) {
+  async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
     const toplevelResult = await this.runGit(["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
       cwd: canonicalRoot,
       allowTruncate: false,
       maxStdoutBytes: 16 * 1024,
       deadlineMs,
       signal
-    });
+    }, fs4);
     if (toplevelResult.exitCode !== 0) {
       if (isNotGitRepoStderr(toplevelResult.stderr)) {
         return { isGitRepo: false, prefix: "", hasHead: false };
@@ -117159,21 +117283,21 @@ var WorkspaceGitHost = class {
     }
     let canonicalToplevel;
     try {
-      canonicalToplevel = await realpath2(rawToplevel);
+      canonicalToplevel = await fs4.realpath(rawToplevel);
     } catch {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
-    if (this.platform === "win32" && process.platform === "win32") {
-      if (parse3(canonicalToplevel).root.toLowerCase() !== parse3(canonicalRoot).root.toLowerCase()) {
+    if (fs4.platform === "win32") {
+      if (fs4.path.parse(canonicalToplevel).root.toLowerCase() !== fs4.path.parse(canonicalRoot).root.toLowerCase()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
       }
     }
-    const rel = relative(canonicalToplevel, canonicalRoot);
-    if (isPathOutside(rel)) {
+    const rel = fs4.path.relative(canonicalToplevel, canonicalRoot);
+    if (isPathOutside(rel, fs4.path)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
     }
-    const prefix = rel.length === 0 ? "" : `${rel.split(sep2).join("/")}/`;
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal);
+    const prefix = rel.length === 0 ? "" : `${rel.split(fs4.path.sep).join("/")}/`;
+    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal, fs4);
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
         cwd: canonicalRoot,
@@ -117181,15 +117305,15 @@ var WorkspaceGitHost = class {
         maxStdoutBytes: 1024,
         deadlineMs,
         signal
-      }),
+      }, fs4),
       includeBranchInfo ? this.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
         cwd: canonicalRoot,
         allowTruncate: false,
         maxStdoutBytes: 1024,
         deadlineMs,
         signal
-      }) : Promise.resolve(void 0),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal)
+      }, fs4) : Promise.resolve(void 0),
+      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal, fs4)
     ]);
     const hasHead = headResult.exitCode === 0;
     const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
@@ -117216,40 +117340,40 @@ var WorkspaceGitHost = class {
    * `<gitdir>/config` `core.worktree` for submodules) resolves back to
    * `canonicalToplevel`.
    */
-  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal) {
+  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
     if (rawGitDir.length === 0) {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
     let canonicalGitDir;
     try {
-      canonicalGitDir = await realpath2(rawGitDir);
+      canonicalGitDir = await fs4.realpath(rawGitDir);
     } catch {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
-    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+    const sameDrive = fs4.platform !== "win32" || fs4.path.parse(canonicalToplevel).root.toLowerCase() === fs4.path.parse(canonicalGitDir).root.toLowerCase();
+    if (sameDrive && !isPathOutside(fs4.path.relative(canonicalToplevel, canonicalGitDir), fs4.path)) {
       return;
     }
     let dotGitInfo;
     try {
-      dotGitInfo = await lstat5(join11(canonicalToplevel, ".git"));
+      dotGitInfo = await fs4.lstat(fs4.path.join(canonicalToplevel, ".git"));
     } catch {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
     if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
-    const backlink = await readBoundedRegularText(join11(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
+    const backlink = await readBoundedRegularText(fs4.path.join(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES, fs4);
     if (backlink !== void 0) {
       const trimmed = backlink.trim();
       if (trimmed.length > 0) {
-        const resolvedBacklink = resolve5(canonicalGitDir, trimmed);
-        const expectedName = basename6(resolvedBacklink);
-        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
+        const resolvedBacklink = fs4.path.resolve(canonicalGitDir, trimmed);
+        const expectedName = fs4.path.basename(resolvedBacklink);
+        const nameMatches = fs4.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
         if (nameMatches) {
           try {
-            const backlinkParent = await realpath2(dirname8(resolvedBacklink));
-            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+            const backlinkParent = await fs4.realpath(fs4.path.dirname(resolvedBacklink));
+            if (normalizeDirForCompare(backlinkParent, fs4.platform) === normalizeDirForCompare(canonicalToplevel, fs4.platform)) {
               return;
             }
           } catch {
@@ -117257,10 +117381,10 @@ var WorkspaceGitHost = class {
         }
       }
     }
-    const configPath = join11(canonicalGitDir, "config");
+    const configPath = fs4.path.join(canonicalGitDir, "config");
     let configInfo;
     try {
-      configInfo = await lstat5(configPath);
+      configInfo = await fs4.lstat(configPath);
     } catch {
       configInfo = void 0;
     }
@@ -117271,13 +117395,13 @@ var WorkspaceGitHost = class {
         maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
         deadlineMs,
         signal
-      });
+      }, fs4);
       if (wtResult.exitCode === 0) {
         const rawWorktree = wtResult.stdout.toString("utf8").trim();
         if (rawWorktree.length > 0) {
           try {
-            const resolvedWt = await realpath2(resolve5(canonicalGitDir, rawWorktree));
-            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+            const resolvedWt = await fs4.realpath(fs4.path.resolve(canonicalGitDir, rawWorktree));
+            if (normalizeDirForCompare(resolvedWt, fs4.platform) === normalizeDirForCompare(canonicalToplevel, fs4.platform)) {
               return;
             }
           } catch {
@@ -117287,7 +117411,7 @@ var WorkspaceGitHost = class {
     }
     throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
   }
-  async collectFilterOverrides(canonicalRoot, deadlineMs, signal) {
+  async collectFilterOverrides(canonicalRoot, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
     const configResult = await this.runGit(
       ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
       {
@@ -117296,7 +117420,8 @@ var WorkspaceGitHost = class {
         maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
         deadlineMs,
         signal
-      }
+      },
+      fs4
     );
     if (configResult.stdoutTruncated) {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
@@ -117324,6 +117449,9 @@ var WorkspaceGitHost = class {
         throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
       }
       names.add(subsection);
+      if (fs4.execHost && subsection.includes("=")) {
+        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
+      }
       if (names.size > MAX_FILTER_DRIVERS) {
         throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
       }
@@ -117351,14 +117479,14 @@ var WorkspaceGitHost = class {
     env.GIT_CONFIG_COUNT = String(count);
     return { args, env };
   }
-  async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs) {
+  async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs, fs4 = localWorkspaceGitFs) {
     const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
       cwd: canonicalRoot,
       allowTruncate: false,
       maxStdoutBytes: 8 * 1024,
       filterOverrides,
       deadlineMs
-    });
+    }, fs4);
     if (lsFiles.exitCode === 0) return true;
     if (!hasHead) return false;
     const repoPath = `${prefix}${relPath}`;
@@ -117368,37 +117496,39 @@ var WorkspaceGitHost = class {
       maxStdoutBytes: 1024,
       filterOverrides,
       deadlineMs
-    });
+    }, fs4);
     return inHead.exitCode === 0;
   }
-  async isPathIgnored(canonicalRoot, relPath, filterOverrides, deadlineMs) {
+  async isPathIgnored(canonicalRoot, relPath, filterOverrides, deadlineMs, fs4 = localWorkspaceGitFs) {
     const check2 = await this.runGit(["check-ignore", "-q", "--", relPath], {
       cwd: canonicalRoot,
       allowTruncate: false,
       maxStdoutBytes: 4 * 1024,
       filterOverrides,
       deadlineMs
-    });
+    }, fs4);
     if (check2.exitCode === 0) return true;
     if (check2.exitCode === 1) return false;
     return true;
   }
-  async expandUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, filterOverrides, deadlineMs) {
+  async expandUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, filterOverrides, deadlineMs, fs4 = localWorkspaceGitFs) {
     return expandWorkspaceUntrackedDirs(
       canonicalRoot,
       dirRelPaths,
       seenPaths,
       remainingBudget,
-      (args, opts) => this.runGit(args, { ...opts, filterOverrides }),
+      (args, opts) => this.runGit(args, { ...opts, filterOverrides }, fs4),
       () => this.assertLive(),
-      deadlineMs
+      deadlineMs,
+      fs4
     );
   }
-  async runGit(args, options) {
+  async runGit(args, options, fs4 = localWorkspaceGitFs) {
     this.assertLive();
     if (options.signal?.aborted) {
       throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
     }
+    if (fs4.execHost) return this.runExecHostGit(args, options, fs4);
     const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
     const gitBin = await this.getGitBin(options.cwd);
     this.assertLive();
@@ -117520,6 +117650,68 @@ var WorkspaceGitHost = class {
       });
     });
   }
+  async runExecHostGit(args, options, fs4) {
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
+    }
+    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
+    const client = this.execHostWorkspace;
+    if (client === void 0 || fs4.hostId === void 0) {
+      throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
+    }
+    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
+    const timeout = new AbortController();
+    const timer2 = setTimeout(() => {
+      timeout.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    }, remainingMs);
+    timer2.unref?.();
+    const signal = AbortSignal.any([
+      this.lifetime.signal,
+      ...options.signal === void 0 ? [] : [options.signal],
+      timeout.signal
+    ]);
+    try {
+      const result = await client.git(fs4.hostId, ["git", ...spawnArgs], options.cwd, signal);
+      let stdoutText = result.stdout;
+      let truncated = result.stdoutTruncated;
+      if (Buffer.byteLength(stdoutText, "utf8") > options.maxStdoutBytes) {
+        stdoutText = Buffer.from(stdoutText, "utf8").subarray(0, options.maxStdoutBytes).toString("utf8");
+        truncated = true;
+      }
+      const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
+      if (isDubiousOwnershipStderr(stderr)) {
+        throw new RpcError(
+          "WORKSPACE_GIT_UNSAFE_REPO",
+          "Git rejected this workspace because of repository ownership checks."
+        );
+      }
+      if (truncated && !options.allowTruncate) {
+        return { exitCode: 1, stdout: Buffer.from(stdoutText, "utf8"), stderr, stdoutTruncated: true };
+      }
+      return {
+        exitCode: result.exitCode ?? 1,
+        stdout: Buffer.from(stdoutText, "utf8"),
+        stderr,
+        stdoutTruncated: truncated
+      };
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
+        throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
+      }
+      if (timeout.signal.aborted) {
+        throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
+      }
+      const message = error62 instanceof Error ? error62.message : String(error62);
+      if (/ENOENT|not found|spawn/i.test(message)) {
+        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
+      }
+      throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed.");
+    } finally {
+      clearTimeout(timer2);
+    }
+  }
 };
 function emptyStatusResult(scope3) {
   return {
@@ -117572,7 +117764,7 @@ function isStrictAbsolutePath(value, platform3) {
   return value.startsWith("/");
 }
 function normalizeDirForCompare(dir, platform3) {
-  let normalized = normalize(dir);
+  let normalized = platform3 === "win32" ? win324.normalize(dir) : posix3.normalize(dir);
   if (platform3 === "win32") {
     normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
     if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
@@ -117613,59 +117805,59 @@ function isDubiousOwnershipStderr(stderr) {
 function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
 }
-function isPathOutside(rel) {
-  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute6(rel);
+function isPathOutside(rel, pathApi = process.platform === "win32" ? win324 : posix3) {
+  return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
 }
 function isAllowedWorkspaceGitPath(relPath) {
   if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
   return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
 }
-async function validateCanonicalDirectory(sourceRoot) {
-  if (!isAbsolute6(sourceRoot)) {
+async function validateCanonicalDirectory(sourceRoot, fs4 = localWorkspaceGitFs) {
+  if (!fs4.path.isAbsolute(sourceRoot)) {
     throw new Error("Workspace root must be absolute.");
   }
-  const canonical = await realpath2(sourceRoot);
-  const info = await lstat5(canonical);
+  const canonical = await fs4.realpath(sourceRoot);
+  const info = await fs4.lstat(canonical);
   if (info.isSymbolicLink() || !info.isDirectory()) {
     throw new Error("Workspace root must be a directory.");
   }
   return canonical;
 }
-async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
+async function verifyDirectoryNoSymlinks(canonicalRoot, relDir, fs4 = localWorkspaceGitFs) {
   const segments = relDir.split("/");
   let current = canonicalRoot;
   for (const segment of segments) {
-    current = join11(current, segment);
-    if (isPathOutside(relative(canonicalRoot, current))) return void 0;
+    current = fs4.path.join(current, segment);
+    if (isPathOutside(fs4.path.relative(canonicalRoot, current), fs4.path)) return void 0;
     try {
-      const info = await lstat5(current);
+      const info = await fs4.lstat(current);
       if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
     } catch {
       return void 0;
     }
   }
   try {
-    const canonical = await realpath2(current);
-    if (isPathOutside(relative(canonicalRoot, canonical))) return void 0;
+    const canonical = await fs4.realpath(current);
+    if (isPathOutside(fs4.path.relative(canonicalRoot, canonical), fs4.path)) return void 0;
     return canonical;
   } catch {
     return void 0;
   }
 }
-async function validateTargetPath(canonicalRoot, relPath) {
+async function validateTargetPath(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
   const segments = relPath.split("/");
   let current = canonicalRoot;
   for (let index = 0; index < segments.length - 1; index += 1) {
-    current = join11(current, segments[index]);
-    if (isPathOutside(relative(canonicalRoot, current))) {
+    current = fs4.path.join(current, segments[index]);
+    if (isPathOutside(fs4.path.relative(canonicalRoot, current), fs4.path)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     let dirInfo;
     try {
-      dirInfo = await lstat5(current);
+      dirInfo = await fs4.lstat(current);
     } catch (error62) {
       if (error62.code === "ENOENT") {
-        return { exists: false, isFile: false, absolutePath: join11(canonicalRoot, ...segments) };
+        return { exists: false, isFile: false, absolutePath: fs4.path.join(canonicalRoot, ...segments) };
       }
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
     }
@@ -117676,13 +117868,13 @@ async function validateTargetPath(canonicalRoot, relPath) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
     }
   }
-  const target3 = join11(current, segments[segments.length - 1]);
-  if (isPathOutside(relative(canonicalRoot, target3))) {
+  const target3 = fs4.path.join(current, segments[segments.length - 1]);
+  if (isPathOutside(fs4.path.relative(canonicalRoot, target3), fs4.path)) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
   let targetInfo;
   try {
-    targetInfo = await lstat5(target3);
+    targetInfo = await fs4.lstat(target3);
   } catch (error62) {
     if (error62.code === "ENOENT") {
       return { exists: false, isFile: false, absolutePath: target3 };
@@ -117693,13 +117885,13 @@ async function validateTargetPath(canonicalRoot, relPath) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
   }
   try {
-    const canonicalTarget = await realpath2(target3);
-    if (process.platform === "win32") {
-      if (parse3(canonicalRoot).root.toLowerCase() !== parse3(canonicalTarget).root.toLowerCase()) {
+    const canonicalTarget = await fs4.realpath(target3);
+    if (fs4.platform === "win32") {
+      if (fs4.path.parse(canonicalRoot).root.toLowerCase() !== fs4.path.parse(canonicalTarget).root.toLowerCase()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside(relative(canonicalRoot, canonicalTarget))) {
+    if (isPathOutside(fs4.path.relative(canonicalRoot, canonicalTarget), fs4.path)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
   } catch (error62) {
@@ -117712,38 +117904,29 @@ async function validateTargetPath(canonicalRoot, relPath) {
     absolutePath: target3
   };
 }
-async function isRegularUntrackedFile(canonicalRoot, relPath) {
+async function isRegularUntrackedFile(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
   try {
-    const check2 = await validateTargetPath(canonicalRoot, relPath);
+    const check2 = await validateTargetPath(canonicalRoot, relPath, fs4);
     return check2.exists && check2.isFile;
   } catch {
     return false;
   }
 }
-async function readBoundedRegularText(filePath, maxBytes2) {
+async function readBoundedRegularText(filePath, maxBytes2, fs4 = localWorkspaceGitFs) {
   let info;
   try {
-    info = await lstat5(filePath);
+    info = await fs4.lstat(filePath);
   } catch {
     return void 0;
   }
   if (info.isSymbolicLink() || !info.isFile()) return void 0;
-  let handle;
   try {
-    handle = await open4(filePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
-  } catch {
-    return void 0;
-  }
-  try {
-    const statInfo = await handle.stat();
-    if (!statInfo.isFile() || statInfo.size > maxBytes2) return void 0;
-    const readResult = await readHandleBounded(handle, maxBytes2);
+    if (info.size > maxBytes2) return void 0;
+    const readResult = await fs4.readFile(filePath, maxBytes2);
     if (readResult.exceededLimit) return void 0;
     return readResult.data.toString("utf8");
   } catch {
     return void 0;
-  } finally {
-    await handle.close().catch(() => void 0);
   }
 }
 function splitNulTerminated(buffer3) {
@@ -117863,24 +118046,18 @@ function classifyTrackedStatus(x, y, isUnmerged, scope3) {
   if (x !== " ") return mapPorcelainChar(x);
   return mapPorcelainChar(y);
 }
-async function inspectUntrackedFile(canonicalRoot, relPath) {
+async function inspectUntrackedFile(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
   let check2;
   try {
-    check2 = await validateTargetPath(canonicalRoot, relPath);
+    check2 = await validateTargetPath(canonicalRoot, relPath, fs4);
   } catch {
     return void 0;
   }
   if (!check2.exists || !check2.isFile) return void 0;
-  let handle;
   try {
-    handle = await open4(check2.absolutePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
-  } catch {
-    return void 0;
-  }
-  try {
-    const info = await handle.stat();
+    const info = await fs4.lstat(check2.absolutePath);
     if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
-    const readResult = await readHandleBounded(handle, UNTRACKED_MAX_BYTES);
+    const readResult = await fs4.readFile(check2.absolutePath, UNTRACKED_MAX_BYTES);
     if (readResult.exceededLimit) return void 0;
     const data2 = readResult.data;
     if (isBinaryBuffer(data2)) {
@@ -117893,33 +118070,24 @@ async function inspectUntrackedFile(canonicalRoot, relPath) {
     };
   } catch {
     return void 0;
-  } finally {
-    await handle.close().catch(() => void 0);
   }
 }
-async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3) {
-  let handle;
+async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3, fs4 = localWorkspaceGitFs) {
+  let data2;
+  let exceededBytes;
   try {
-    handle = await open4(absolutePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
+    const readResult = await fs4.readFile(absolutePath, WORKSPACE_GIT_MAX_DIFF_BYTES);
+    data2 = readResult.data;
+    exceededBytes = readResult.exceededLimit;
   } catch (error62) {
     const code = error62.code;
     if (code === "ELOOP") {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
     }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  let data2;
-  let exceededBytes;
-  try {
-    const info = await handle.stat();
-    if (!info.isFile()) {
+    if (code === "EINVAL") {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
     }
-    const readResult = await readHandleBounded(handle, WORKSPACE_GIT_MAX_DIFF_BYTES);
-    data2 = readResult.data;
-    exceededBytes = readResult.exceededLimit;
-  } finally {
-    await handle.close().catch(() => void 0);
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
   }
   if (isBinaryBuffer(data2)) {
     return {
@@ -118268,7 +118436,7 @@ function countUnifiedDiffChanges(lines) {
   }
   return { additions, deletions };
 }
-async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs) {
+async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs, fs4 = localWorkspaceGitFs) {
   const verifiedDirs = [];
   let includeWholeWorkspace = false;
   for (const dirRel of dirRelPaths) {
@@ -118278,7 +118446,7 @@ async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPath
     }
     if (!isAllowedWorkspaceGitPath(dirRel)) continue;
     if (dirRel.split("/").includes("node_modules")) continue;
-    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel);
+    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel, fs4);
     if (verified !== void 0) {
       verifiedDirs.push(dirRel);
     }
@@ -118309,7 +118477,7 @@ async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPath
     if (!isAllowedWorkspaceGitPath(relPath)) continue;
     if (relPath.split("/").includes("node_modules")) continue;
     if (seenPaths.has(relPath)) continue;
-    if (!await isRegularUntrackedFile(canonicalRoot, relPath)) continue;
+    if (!await isRegularUntrackedFile(canonicalRoot, relPath, fs4)) continue;
     if (collected.length >= remainingBudget) {
       truncated = true;
       break;
@@ -118338,10 +118506,10 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId, controller.signal)).catch(() => void 0),
-      new Promise((resolve13) => {
+      new Promise((resolve12) => {
         timer2 = setTimeout(() => {
           controller.abort();
-          resolve13();
+          resolve12();
         }, timeoutMs);
         timer2.unref?.();
       })
@@ -118792,7 +118960,7 @@ var WorkspaceTurnDiffStore = class {
         omittedPreDirtyPaths.add(relPath);
         continue;
       }
-      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath), signal);
+      const snapshot2 = await this.readDiskSnapshot(repo, relPath, cachedSnapshots?.get(relPath), signal);
       if (snapshot2.kind === "text") {
         const textBytes = Buffer.byteLength(snapshot2.text, "utf8");
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -118894,7 +119062,7 @@ var WorkspaceTurnDiffStore = class {
         continue;
       }
       const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry);
-      const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath);
+      const after = await this.readDiskSnapshot(repo, relPath);
       if (after.kind === "missing") {
         nextEndSnapshots.delete(relPath);
       } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
@@ -119088,7 +119256,8 @@ var WorkspaceTurnDiffStore = class {
         }
         const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
         if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
-        if (!await isRegularUntrackedFile(repo.canonicalRoot, relPath2)) continue;
+        const regular = repo.isRegularFile === void 0 ? await isRegularUntrackedFile(repo.canonicalRoot, relPath2) : await repo.isRegularFile(repo.canonicalRoot, relPath2);
+        if (!regular) continue;
         seenPaths.add(relPath2);
         entries.set(relPath2, { status: "untracked", staged: false, unstaged: true });
         continue;
@@ -119114,7 +119283,8 @@ var WorkspaceTurnDiffStore = class {
       });
     }
     if (untrackedDirRelPaths.length > 0 && seenPaths.size < maxUntrackedFiles) {
-      const expanded = await expandWorkspaceUntrackedDirs(
+      const expand = repo.expandUntrackedDirs ?? ((canonicalRoot, dirRelPaths, seen, remainingBudget, runGit, assertLive, deadlineMs) => expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seen, remainingBudget, runGit, assertLive, deadlineMs));
+      const expanded = await expand(
         repo.canonicalRoot,
         untrackedDirRelPaths,
         seenPaths,
@@ -119179,7 +119349,48 @@ var WorkspaceTurnDiffStore = class {
       return { kind: "missing" };
     }
   }
-  async readDiskSnapshot(canonicalRoot, relPath, cached2, signal) {
+  async readDiskSnapshot(repo, relPath, cached2, signal) {
+    if (repo.readDiskFile !== void 0) {
+      signal?.throwIfAborted();
+      this.lifetime.signal.throwIfAborted();
+      let read;
+      try {
+        read = await repo.readDiskFile(repo.canonicalRoot, relPath, this.maxSnapshotFileBytes + 1);
+      } catch {
+        return { kind: "missing" };
+      }
+      if (read === void 0) return { kind: "missing" };
+      if (cached2 !== void 0 && cached2.kind !== "missing" && cached2.fromGitBlob !== true && cached2.mtimeMs !== void 0 && read.mtimeMs !== void 0 && cached2.mtimeMs === read.mtimeMs && cached2.bytes === read.size && (cached2.kind !== "too-large" || cached2.bytes > this.maxSnapshotFileBytes)) {
+        return cached2;
+      }
+      const binary = isBinaryBuffer(read.data);
+      const sha2562 = createHash7("sha256").update(read.data).digest("hex");
+      if (read.exceededLimit) {
+        return {
+          kind: "too-large",
+          sha256: sha2562,
+          bytes: read.size,
+          isBinary: binary,
+          ...read.mtimeMs === void 0 ? {} : { mtimeMs: read.mtimeMs }
+        };
+      }
+      if (binary) {
+        return {
+          kind: "binary",
+          sha256: sha2562,
+          bytes: read.size,
+          ...read.mtimeMs === void 0 ? {} : { mtimeMs: read.mtimeMs }
+        };
+      }
+      return {
+        kind: "text",
+        text: read.data.toString("utf8"),
+        sha256: sha2562,
+        bytes: read.size,
+        ...read.mtimeMs === void 0 ? {} : { mtimeMs: read.mtimeMs }
+      };
+    }
+    const canonicalRoot = repo.canonicalRoot;
     let check2;
     try {
       check2 = await validateTargetPath(canonicalRoot, relPath);
@@ -119566,12 +119777,12 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
 // packages/plugin/src/codex/workspace-authority.ts
 import { readdir as readdir4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
 import { homedir as codexHostHome } from "node:os";
-import { basename as basename7, isAbsolute as isAbsolute7, posix as posix4, relative as relative2, resolve as resolve6, win32 as win325 } from "node:path";
+import { basename as basename6, isAbsolute as isAbsolute6, posix as posix5, relative, resolve as resolve5, win32 as win326 } from "node:path";
 
 // packages/plugin/src/workspace-path-guard.ts
 import { realpath as realpath3 } from "node:fs/promises";
 import { homedir as osHomedir } from "node:os";
-import { posix as posix3, win32 as win324 } from "node:path";
+import { posix as posix4, win32 as win325 } from "node:path";
 var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
 var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, Harness or Remote storage, or a system directory.";
 function toComparisonKey(normalized, targetPlatform) {
@@ -119581,8 +119792,8 @@ function normalizeCandidate(raw, targetPlatform) {
   if (typeof raw !== "string" || raw.trim() === "" || raw.includes("\0")) return void 0;
   const isWin = targetPlatform === "win32";
   if (!isWin) {
-    if (!posix3.isAbsolute(raw)) return void 0;
-    let normalized2 = posix3.normalize(raw);
+    if (!posix4.isAbsolute(raw)) return void 0;
+    let normalized2 = posix4.normalize(raw);
     if (normalized2.length > 1) {
       normalized2 = normalized2.replace(/\/+$/u, "") || "/";
     }
@@ -119605,8 +119816,8 @@ function normalizeCandidate(raw, targetPlatform) {
   const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
   const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
   if (!isDriveQualified && !isUnc) return void 0;
-  let normalized = win324.normalize(cleaned);
-  const parsedRoot = win324.parse(normalized).root;
+  let normalized = win325.normalize(cleaned);
+  const parsedRoot = win325.parse(normalized).root;
   const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
   if (!isRoot) {
     normalized = normalized.replace(/\\+$/u, "");
@@ -119636,7 +119847,7 @@ function combineHomeDrivePath(env) {
 }
 async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn) {
   if (realpathFn === void 0) return void 0;
-  const pathApi = targetPlatform === "win32" ? win324 : posix3;
+  const pathApi = targetPlatform === "win32" ? win325 : posix4;
   const suffix = [];
   let current = normalizedPath;
   while (true) {
@@ -119654,8 +119865,8 @@ async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn
     }
   }
 }
-function matchesSubtree(candidateKey, rootKey, sep6) {
-  return candidateKey === rootKey || candidateKey.startsWith(`${rootKey}${sep6}`);
+function matchesSubtree(candidateKey, rootKey, sep5) {
+  return candidateKey === rootKey || candidateKey.startsWith(`${rootKey}${sep5}`);
 }
 async function addExactNormalized(target3, rawPath, targetPlatform) {
   const parsed = normalizeCandidate(rawPath, targetPlatform);
@@ -119674,7 +119885,7 @@ async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpat
 async function inspectWorkspacePath(path, options) {
   const targetPlatform = options?.platform ?? process.platform;
   const isWin = targetPlatform === "win32";
-  const pathApi = isWin ? win324 : posix3;
+  const pathApi = isWin ? win325 : posix4;
   const env = options?.env ?? process.env;
   const readHomedir = options?.homedir ?? osHomedir;
   const realpathFn = options?.resolveRealpath ?? (isWin === (process.platform === "win32") ? realpath3 : void 0);
@@ -119783,13 +119994,13 @@ async function inspectWorkspacePath(path, options) {
       if (parsedHome === void 0 || parsedHome.isRoot) continue;
       await addWithOptionalRealpath(
         systemExact,
-        win324.join(parsedHome.normalized, "AppData", "Roaming"),
+        win325.join(parsedHome.normalized, "AppData", "Roaming"),
         targetPlatform,
         realpathFn
       );
       await addWithOptionalRealpath(
         systemExact,
-        win324.join(parsedHome.normalized, "AppData", "Local"),
+        win325.join(parsedHome.normalized, "AppData", "Local"),
         targetPlatform,
         realpathFn
       );
@@ -119797,7 +120008,7 @@ async function inspectWorkspacePath(path, options) {
   }
   const resolved = await resolveNearestRealpath(lexical.normalized, targetPlatform, realpathFn);
   const candidates = resolved !== void 0 && resolved.key !== lexical.key ? [lexical, resolved] : [lexical];
-  const sep6 = pathApi.sep;
+  const sep5 = pathApi.sep;
   for (const candidate of candidates) {
     if (candidate.isRoot) {
       return { allowed: false, kind: "invalid", reason: "root" };
@@ -119806,7 +120017,7 @@ async function inspectWorkspacePath(path, options) {
       return { allowed: false, kind: "disallowed", reason: "home" };
     }
     for (const dshRoot of dshHomeSubtree) {
-      if (matchesSubtree(candidate.key, dshRoot, sep6)) {
+      if (matchesSubtree(candidate.key, dshRoot, sep5)) {
         return { allowed: false, kind: "disallowed", reason: "dsh-home" };
       }
     }
@@ -119814,7 +120025,7 @@ async function inspectWorkspacePath(path, options) {
       return { allowed: false, kind: "disallowed", reason: "system" };
     }
     for (const sysRoot of systemSubtree) {
-      if (matchesSubtree(candidate.key, sysRoot, sep6)) {
+      if (matchesSubtree(candidate.key, sysRoot, sep5)) {
         return { allowed: false, kind: "disallowed", reason: "system" };
       }
     }
@@ -119909,12 +120120,12 @@ var CodexWorkspaceAuthorityService = class {
   }
   async requireCodexWorkspacePath(path) {
     await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-    if (!isAbsolute7(path)) {
+    if (!isAbsolute6(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     let lexicalCandidate;
     try {
-      lexicalCandidate = resolve6(path);
+      lexicalCandidate = resolve5(path);
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
@@ -119930,7 +120141,7 @@ var CodexWorkspaceAuthorityService = class {
     const paths = await this.listCodexWorkspacePaths();
     for (const root2 of paths.values()) {
       try {
-        if (!containsCodexPath(resolve6(root2), lexicalCandidate)) continue;
+        if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
       } catch {
@@ -119939,11 +120150,11 @@ var CodexWorkspaceAuthorityService = class {
     throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
   }
   async requireNewCodexProjectPath(path) {
-    if (!isAbsolute7(path)) {
+    if (!isAbsolute6(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
-      const canonical = await realpath4(resolve6(path));
+      const canonical = await realpath4(resolve5(path));
       if (!(await stat8(canonical)).isDirectory()) throw new Error("not a directory");
       await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
       await assertAllowedWorkspacePath(canonical, CODEX_PATH_GUARD_OPTIONS);
@@ -119961,7 +120172,7 @@ var CodexWorkspaceAuthorityService = class {
     }
     const entries = [];
     for (const row of rows) {
-      const child = resolve6(target3.path, row.name);
+      const child = resolve5(target3.path, row.name);
       let directory = row.isDirectory();
       if (!directory && row.isSymbolicLink()) {
         directory = await stat8(child).then((value) => value.isDirectory()).catch(() => false);
@@ -120020,7 +120231,7 @@ var CodexWorkspaceAuthorityService = class {
     if (listedThreads === void 0) {
       for await (const page of this.threadPages()) threads.push(...page);
     }
-    const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute7(path));
+    const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute6(path));
     const derivedAllowed = await Promise.all(
       derivedPaths.map((path) => isAllowedCodexWorkspacePath(path, pathCheckCache))
     );
@@ -120072,12 +120283,12 @@ var CodexWorkspaceAuthorityService = class {
   }
   async resolveCodexDirectory(path) {
     await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-    if (!isAbsolute7(path)) {
+    if (!isAbsolute6(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     let lexicalCandidate;
     try {
-      lexicalCandidate = resolve6(path);
+      lexicalCandidate = resolve5(path);
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
@@ -120093,7 +120304,7 @@ var CodexWorkspaceAuthorityService = class {
     const authority = await this.readWorkspaceAuthority();
     for (const root2 of authority.roots) {
       try {
-        const lexicalRoot = resolve6(root2);
+        const lexicalRoot = resolve5(root2);
         if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
@@ -120131,7 +120342,7 @@ async function filterProjectListByWorkspaceGuard(result, pathCheckCache) {
     }
     const absoluteRoots = item.roots.flatMap((root2) => {
       const path = isRecord16(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
-      return path === void 0 || !isAbsolute7(path) ? [] : [{ path }];
+      return path === void 0 || !isAbsolute6(path) ? [] : [{ path }];
     });
     if (absoluteRoots.length === 0) return void 0;
     const allowedFlags = await Promise.all(
@@ -120151,7 +120362,7 @@ async function filterProjectListByWorkspaceGuard(result, pathCheckCache) {
   };
 }
 function isProjectlessThread(thread) {
-  return typeof thread.id === "string" && thread.id.length > 0 && thread.projectId == null && thread.archived !== true && typeof thread.cwd === "string" && isAbsolute7(thread.cwd);
+  return typeof thread.id === "string" && thread.id.length > 0 && thread.projectId == null && thread.archived !== true && typeof thread.cwd === "string" && isAbsolute6(thread.cwd);
 }
 function isHomeHistory(thread) {
   return isProjectlessThread(thread) && normalizeCodexPathForCompare(thread.cwd) === normalizeCodexPathForCompare(codexHostHome());
@@ -120203,16 +120414,16 @@ function normalizeAbsoluteCodexPath(raw) {
     if (!/^[A-Za-z]:\\/u.test(cleaned) && !/^\\\\[^\\]+\\[^\\]+/u.test(cleaned)) {
       return void 0;
     }
-    let normalized2 = win325.normalize(cleaned);
-    const parsedRoot = win325.parse(normalized2).root;
+    let normalized2 = win326.normalize(cleaned);
+    const parsedRoot = win326.parse(normalized2).root;
     const isRoot = normalized2.toLowerCase() === parsedRoot.toLowerCase();
     if (!isRoot) {
       normalized2 = normalized2.replace(/\\+$/u, "");
     }
     return { kind: "win32", normalized: normalized2.toLowerCase() };
   }
-  if (!posix4.isAbsolute(raw)) return void 0;
-  let normalized = posix4.normalize(raw);
+  if (!posix5.isAbsolute(raw)) return void 0;
+  let normalized = posix5.normalize(raw);
   if (normalized.length > 1) {
     normalized = normalized.replace(/\/+$/u, "") || "/";
   }
@@ -120225,11 +120436,11 @@ function containsCodexPath(root2, candidate) {
     return false;
   }
   if (normalizedRoot.kind === "win32") {
-    const rel2 = win325.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
-    return rel2 === "" || rel2 !== ".." && !rel2.startsWith("..\\") && !win325.isAbsolute(rel2);
+    const rel2 = win326.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
+    return rel2 === "" || rel2 !== ".." && !rel2.startsWith("..\\") && !win326.isAbsolute(rel2);
   }
-  const rel = posix4.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
-  return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix4.isAbsolute(rel);
+  const rel = posix5.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
+  return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix5.isAbsolute(rel);
 }
 function normalizeCodexPathForCompare(path) {
   const normalized = normalizeAbsoluteCodexPath(path);
@@ -120237,12 +120448,12 @@ function normalizeCodexPathForCompare(path) {
   return path.replace(/[\\/]+$/u, "") || path;
 }
 function codexDirectoryCrumbs(root2, path) {
-  const crumbs2 = [{ name: basename7(root2) || root2, path: root2, hidden: false }];
-  const remainder = relative2(root2, path);
+  const crumbs2 = [{ name: basename6(root2) || root2, path: root2, hidden: false }];
+  const remainder = relative(root2, path);
   if (remainder === "") return crumbs2;
   let current = root2;
   for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
-    current = resolve6(current, segment);
+    current = resolve5(current, segment);
     crumbs2.push({ name: segment, path: current, hidden: false });
   }
   return crumbs2;
@@ -120880,9 +121091,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve13, reject) => {
-      onClosed = resolve13;
-      state2.closed = resolve13;
+    const closed = new Promise((resolve12, reject) => {
+      onClosed = resolve12;
+      state2.closed = resolve12;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -121051,8 +121262,8 @@ var CodexAutoTitles = class {
 async function generateTitle(worker, threadId, text, signal) {
   let output2;
   let finish;
-  const completed = new Promise((resolve13) => {
-    finish = resolve13;
+  const completed = new Promise((resolve12) => {
+    finish = resolve12;
   });
   const abort = () => finish();
   const offUnavailable = worker.onUnavailable(abort);
@@ -121099,16 +121310,16 @@ function nonempty(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
 function abortable(promise2, signal) {
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     const abort = () => {
       signal.removeEventListener("abort", abort);
-      resolve13(void 0);
+      resolve12(void 0);
     };
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     void promise2.then((value) => {
       signal.removeEventListener("abort", abort);
-      resolve13(value);
+      resolve12(value);
     }, (error62) => {
       signal.removeEventListener("abort", abort);
       reject(error62);
@@ -122455,7 +122666,7 @@ var AcpStdioJsonRpcChannel = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve12, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -122464,7 +122675,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve13, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve12, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -122889,7 +123100,7 @@ var CursorAcpClient = class {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve12) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -122897,18 +123108,18 @@ var CursorAcpClient = class {
           } catch {
           }
         }
-        resolve13();
+        resolve12();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       }
     });
     await Promise.all([childExit, inFlightStart?.catch(() => void 0)]);
@@ -123739,7 +123950,7 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/workspace-file-policy.ts
 import { homedir as homedir5 } from "node:os";
-import { isAbsolute as isAbsolute8, parse as parsePath, posix as posix5, relative as relative3, sep as pathSeparator, win32 as win326 } from "node:path";
+import { isAbsolute as isAbsolute7, parse as parsePath, posix as posix6, relative as relative2, sep as pathSeparator, win32 as win327 } from "node:path";
 var WSL_UNC_ROOT = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/iu;
 var WIN_DRIVE_PATH = /^[a-z]:[/\\][^:]*$/iu;
 var WIN_PROTECTED_NON_HOME_TOP_DIRS = /^(?:windows|program files|program files \(x86\)|programdata|users|system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
@@ -123810,7 +124021,7 @@ function ordinaryUserFile(path, options) {
 function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot, options) {
   const platform3 = options?.platform ?? process.platform;
   const isWin = platform3 === "win32";
-  const pathApi = isWin ? win326 : options?.platform === void 0 ? { isAbsolute: isAbsolute8, parse: parsePath, relative: relative3, sep: pathSeparator } : posix5;
+  const pathApi = isWin ? win327 : options?.platform === void 0 ? { isAbsolute: isAbsolute7, parse: parsePath, relative: relative2, sep: pathSeparator } : posix6;
   if (!pathApi.isAbsolute(path) || path.includes("\0") || path.split(/[\\/]/u).includes("..")) return;
   if (isWin && !WIN_DRIVE_PATH.test(path)) return;
   const outside = (root2) => {
@@ -123831,13 +124042,13 @@ function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot, options) {
 }
 function wslWorkspacePathAlias(path, workspaceRoot) {
   if (!/^\/(?!\/)/u.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;
-  let root2 = win326.normalize(workspaceRoot);
+  let root2 = win327.normalize(workspaceRoot);
   if (root2.slice(0, 8).toUpperCase() === "\\\\?\\UNC\\") root2 = `\\\\${root2.slice(8)}`;
   const match = WSL_UNC_ROOT.exec(root2);
   if (match === null) return void 0;
   const rest = (match[3] ?? "").replace(/\\+$/u, "");
   const linuxRoot = rest === "" ? "/" : `/${rest.replace(/\\/gu, "/")}`;
-  const normalized = posix5.normalize(path);
+  const normalized = posix6.normalize(path);
   if (linuxRoot !== "/" && normalized !== linuxRoot && !normalized.startsWith(`${linuxRoot}/`)) return void 0;
   const rel = linuxRoot === "/" ? normalized : normalized.slice(linuxRoot.length);
   const prefix = `\\\\${match[1]}\\${match[2]}${rest === "" ? "" : `\\${rest}`}`;
@@ -123846,24 +124057,24 @@ function wslWorkspacePathAlias(path, workspaceRoot) {
 
 // packages/plugin/src/tmp-file-root.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import { isAbsolute as isAbsolute9, relative as relative4, resolve as resolve7 } from "node:path";
+import { isAbsolute as isAbsolute8, relative as relative3, resolve as resolve6 } from "node:path";
 async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
-  if (process.platform === "win32" || !isAbsolute9(path) || path.split("/").includes("..")) return;
+  if (process.platform === "win32" || !isAbsolute8(path) || path.split("/").includes("..")) return;
   const inside = (root3) => {
-    const rel = relative4(root3, path);
-    return rel !== ".." && !rel.startsWith("../") && !isAbsolute9(rel);
+    const rel = relative3(root3, path);
+    return rel !== ".." && !rel.startsWith("../") && !isAbsolute8(rel);
   };
   if (inside(workspaceRoot) || inside(cwd2)) return;
   if (!inside("/tmp") && !(process.platform === "darwin" && inside("/private/tmp"))) return;
   const root2 = await realpath5("/tmp");
   const alias = inside("/tmp") ? "/tmp" : root2;
   if (!inside(alias)) return;
-  return { root: root2, path: resolve7(root2, relative4(alias, path)) };
+  return { root: root2, path: resolve6(root2, relative3(alias, path)) };
 }
 
 // packages/plugin/src/workspace-bridge.ts
 import { realpath as realpath6, lstat as lstat6, readdir as readdir5, open as open6, stat as stat9, watch as watch2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute11, join as join13, parse as parse4, relative as relative5, resolve as resolve8, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute10, join as join13, parse as parse3, relative as relative4, resolve as resolve7, sep as sep2 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -123874,7 +124085,7 @@ import { execFile as execFile5, spawn as spawn4 } from "node:child_process";
 import { access as access4 } from "node:fs/promises";
 import { constants as constants6 } from "node:fs";
 import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute10, join as join12 } from "node:path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute9, join as join12 } from "node:path";
 import { PassThrough } from "node:stream";
 function profile(path) {
   const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -123884,7 +124095,7 @@ function profile(path) {
 async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute10(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join12(dir, file2));
+  const paths = isAbsolute9(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join12(dir, file2));
   for (const path of paths) for (const extension3 of extensions) {
     try {
       await access4(path + extension3, process.platform === "win32" ? constants6.F_OK : constants6.X_OK);
@@ -123903,14 +124114,14 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
     platform: process.platform === "win32" ? "windows" : "posix",
     defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
   } : await provider.terminalEnvironment(signal);
-  const resolve13 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const resolve12 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
   const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve13(preferred.path, void 0, signal);
+  preferred.path = await resolve12(preferred.path, void 0, signal);
   if (provider && !provider.terminalEnvironment) return [preferred];
   const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
   const found = await Promise.all(candidates.map(async (file2) => {
     try {
-      return { ...profile(file2), path: await resolve13(file2, void 0, signal) };
+      return { ...profile(file2), path: await resolve12(file2, void 0, signal) };
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
       throw error62;
@@ -123988,7 +124199,7 @@ function pipeTerminalSpawner(hooks) {
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
     let closed = false;
-    const completed = new Promise((resolve13, reject) => {
+    const completed = new Promise((resolve12, reject) => {
       child.once("error", (error62) => {
         closed = true;
         output2.destroy();
@@ -123997,7 +124208,7 @@ function pipeTerminalSpawner(hooks) {
       child.once("close", (exitCode) => {
         closed = true;
         output2.end();
-        resolve13({ exitCode });
+        resolve12({ exitCode });
       });
     });
     void completed.catch(() => void 0);
@@ -124013,9 +124224,9 @@ function pipeTerminalSpawner(hooks) {
       }
       if (windowsKill) return windowsKill;
       windowsKill = (async () => {
-        const failed = await new Promise((resolve13) => {
+        const failed = await new Promise((resolve12) => {
           runExecFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3 }, (error62) => {
-            resolve13(Boolean(error62));
+            resolve12(Boolean(error62));
           });
         });
         if (failed && !closed) {
@@ -124037,8 +124248,8 @@ function pipeTerminalSpawner(hooks) {
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve13, reject) => {
-        child.once("spawn", resolve13);
+      await new Promise((resolve12, reject) => {
+        child.once("spawn", resolve12);
         child.once("error", reject);
       });
       spec.signal.throwIfAborted();
@@ -124281,8 +124492,8 @@ var TerminalFollower = class {
           this.bytes -= next.bytes;
           yield next.value;
         } else if (this.finished) break;
-        else await new Promise((resolve13) => {
-          this.wake = resolve13;
+        else await new Promise((resolve12) => {
+          this.wake = resolve12;
         });
       }
       if (this.failure) throw this.failure;
@@ -124393,7 +124604,7 @@ var OwnedTerminal = class {
             this.cachedSnapshot = void 0;
             const prevBaseY = this.screen.buffer.active.baseY;
             const prevCursorY = this.screen.buffer.active.cursorY;
-            await new Promise((resolve13) => this.screen.write(data2, resolve13));
+            await new Promise((resolve12) => this.screen.write(data2, resolve12));
             const writtenBytes = Buffer.byteLength(data2);
             const nextBaseY = this.screen.buffer.active.baseY;
             const nextCursorY = this.screen.buffer.active.cursorY;
@@ -124718,8 +124929,8 @@ var RemoteTerminalController = class {
           dirty = false;
           yield this.roster(sessionId);
         } else {
-          await new Promise((resolve13) => {
-            wake = resolve13;
+          await new Promise((resolve12) => {
+            wake = resolve12;
           });
           wake = void 0;
         }
@@ -124940,7 +125151,7 @@ var AsyncQueue = class {
     const value = this.values.shift();
     if (value !== void 0) return Promise.resolve({ done: false, value });
     if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve13) => this.waiters.push(resolve13));
+    return new Promise((resolve12) => this.waiters.push(resolve12));
   }
   [Symbol.asyncIterator]() {
     return this;
@@ -125151,26 +125362,26 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute11(path) ? resolve8(path) : resolve8(root2, path);
+    const candidate = isAbsolute10(path) ? resolve7(path) : resolve7(root2, path);
     if (process.platform === "win32") {
-      const rootDrive = parse4(root2).root.toLowerCase();
-      const candDrive = parse4(candidate).root.toLowerCase();
+      const rootDrive = parse3(root2).root.toLowerCase();
+      const candDrive = parse3(candidate).root.toLowerCase();
       if (rootDrive !== candDrive) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
     }
-    const rel = relative5(root2, candidate);
+    const rel = relative4(root2, candidate);
     if (isPathOutside2(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
     try {
       const rootLstat = await lstat6(root2);
       if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", { reason: "root-invalid" });
       }
-      const parts = rel.split(sep3).filter((p) => p.length > 0 && p !== ".");
+      const parts = rel.split(sep2).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
         currentPath = join13(currentPath, parts[i]);
-        if (isPathOutside2(relative5(root2, currentPath))) {
+        if (isPathOutside2(relative4(root2, currentPath))) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
         const dirLstat = await lstat6(currentPath);
@@ -125187,13 +125398,13 @@ var WorkspaceBridge = class {
       }
       const canonical = await realpath6(candidate);
       if (process.platform === "win32") {
-        const rootDrive = parse4(root2).root.toLowerCase();
-        const canonicalDrive = parse4(canonical).root.toLowerCase();
+        const rootDrive = parse3(root2).root.toLowerCase();
+        const canonicalDrive = parse3(canonical).root.toLowerCase();
         if (rootDrive !== canonicalDrive) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
       }
-      const canonicalRel = relative5(root2, canonical);
+      const canonicalRel = relative4(root2, canonical);
       if (isPathOutside2(canonicalRel)) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
@@ -125209,7 +125420,7 @@ var WorkspaceBridge = class {
   }
 };
 function isPathOutside2(rel) {
-  if (rel === ".." || isAbsolute11(rel)) return true;
+  if (rel === ".." || isAbsolute10(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -125385,7 +125596,7 @@ var AcpWorkspaceTools = class {
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { readdir as readdir6, realpath as realpath9, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir8 } from "node:os";
-import { basename as basename9, isAbsolute as isAbsolute13, join as join18, relative as relative7, resolve as resolve10 } from "node:path";
+import { basename as basename8, isAbsolute as isAbsolute12, join as join18, relative as relative6, resolve as resolve9 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer9 } from "node:buffer";
@@ -126106,13 +126317,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve12(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -126268,7 +126479,7 @@ function agySelectionArgs(catalog, modelId, effort) {
 // packages/plugin/src/acp/adapters/antigravity/image-store.ts
 import { promises as fs, realpathSync as realpathSync2, constants as constants7 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join14, basename as basename8 } from "node:path";
+import { join as join14, basename as basename7 } from "node:path";
 import { createHash as createHash8, randomUUID as randomUUID19 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
@@ -126345,7 +126556,7 @@ function agyImageReferences(text) {
   }
 }
 async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
-  const name2 = basename8(path);
+  const name2 = basename7(path);
   if (!IMAGE_NAME.test(name2) || path !== join14(root2, sessionFolder(sessionId), name2)) return void 0;
   try {
     await privateDirectory(root2);
@@ -126484,7 +126695,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
         await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
         if (roundBytes >= READ_ROUND_BYTES) {
           roundBytes = 0;
-          await new Promise((resolve13) => setImmediate(resolve13));
+          await new Promise((resolve12) => setImmediate(resolve12));
         }
       }
     } finally {
@@ -126642,7 +126853,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
       roundBytes += bytesRead;
       if (roundBytes >= READ_ROUND_BYTES) {
         roundBytes = 0;
-        await new Promise((resolve13) => setImmediate(resolve13));
+        await new Promise((resolve12) => setImmediate(resolve12));
       }
     }
     if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe };
@@ -126964,7 +127175,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   }
   async stopChildProcess(child) {
     if (!canSignalChild(child)) return;
-    await new Promise((resolve13) => {
+    await new Promise((resolve12) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
@@ -126972,7 +127183,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(sigkillTimer);
         clearTimeout(fallbackTimer);
         child.removeListener("exit", onExit);
-        resolve13();
+        resolve12();
       };
       const onExit = () => finish();
       const sigkillTimer = setTimeout(() => {
@@ -127018,7 +127229,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve12) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -127026,18 +127237,18 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           } catch {
           }
         }
-        resolve13();
+        resolve12();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       }
     });
     await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => void 0)]);
@@ -127094,7 +127305,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     let initResolved = false;
     let rejectInit;
     let onAbort;
-    const initPromise = new Promise((resolve13, reject) => {
+    const initPromise = new Promise((resolve12, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
         if (!initResolved) {
@@ -127123,7 +127334,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               this.activeConversationId = conversationId;
               this.attachWatcher(conversationId);
             }
-            resolve13();
+            resolve12();
           }
         });
       };
@@ -127220,7 +127431,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     const selected = this.selections.get(sessionId);
     if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve12, reject) => {
       const timer2 = setTimeout(() => {
         if (this.currentPromptPending) {
           this.currentPromptPending = void 0;
@@ -127228,7 +127439,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, timeoutMs);
       timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve13, reject, timer: timer2 };
+      this.currentPromptPending = { sessionId, resolve: resolve12, reject, timer: timer2 };
       const payload = {
         event: "user",
         message: { content: promptText }
@@ -127602,12 +127813,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve12, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve13());
+    server.listen(0, "127.0.0.1", () => resolve12());
   });
   const address2 = server.address();
-  await new Promise((resolve13, reject) => server.close((error62) => error62 ? reject(error62) : resolve13()));
+  await new Promise((resolve12, reject) => server.close((error62) => error62 ? reject(error62) : resolve12()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -128106,7 +128317,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve12) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -128114,18 +128325,18 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
           } catch {
           }
         }
-        resolve13();
+        resolve12();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       }
     });
     await Promise.all([history2, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => void 0)]);
@@ -128388,7 +128599,7 @@ function isRecord25(value) {
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer12 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute12, join as join16, relative as relative6, resolve as resolve9, sep as sep4 } from "node:path";
+import { isAbsolute as isAbsolute11, join as join16, relative as relative5, resolve as resolve8, sep as sep3 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { homedir as homedir7 } from "node:os";
 import { createRequire as createRequire3 } from "node:module";
@@ -128844,8 +129055,8 @@ async function discoverAntigravityWorkspaces(dbPath = join16(homedir7(), ".gemin
           if (typeof u === "string" && u.startsWith("file://")) {
             try {
               const p = fileURLToPath3(u);
-              const imageRelative = relative6(AGY_IMAGE_ROOT, p);
-              const imageCache = imageRelative === "" || !isAbsolute12(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
+              const imageRelative = relative5(AGY_IMAGE_ROOT, p);
+              const imageCache = imageRelative === "" || !isAbsolute11(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep3}`);
               if (!imageCache) paths.add(p);
             } catch {
             }
@@ -128887,7 +129098,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
   }
 }
 async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db")) {
-  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve9(workspacePath);
+  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve8(workspacePath);
   try {
     await fs3.stat(dbPath);
     const rows = await querySqliteJson(
@@ -128960,7 +129171,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve9(fileURLToPath3(uri)) === requestedWorkspace;
+        return resolve8(fileURLToPath3(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -130059,7 +130270,7 @@ var AcpRemoteGateway = class {
       assertCurrent();
       const title = typeof call2.params.title === "string" ? call2.params.title : void 0;
       const entry2 = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
-      return { path: entry2.path, title: entry2.title ?? (basename9(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
+      return { path: entry2.path, title: entry2.title ?? (basename8(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
     }
     if (call2.method === "dsh/workspaceRename") {
       const backend = String(call2.params.backend);
@@ -130080,7 +130291,7 @@ var AcpRemoteGateway = class {
         assertCurrent();
       }
       const entry2 = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call2.params.title));
-      return { path: entry2.path, title: entry2.title ?? (basename9(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
+      return { path: entry2.path, title: entry2.title ?? (basename8(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
     }
     if (call2.method === "dsh/workspaceDelete") {
       const backend = String(call2.params.backend);
@@ -130207,7 +130418,7 @@ var AcpRemoteGateway = class {
         assertCurrent();
         if (!canonical || deletedPaths.has(canonical)) continue;
         activity.set(canonical, Date.parse(item.updatedAt) || 0);
-        merged.set(canonical, { path: canonical, title: item.title ?? (basename9(canonical) || "workspace") });
+        merged.set(canonical, { path: canonical, title: item.title ?? (basename8(canonical) || "workspace") });
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend);
@@ -130216,7 +130427,7 @@ var AcpRemoteGateway = class {
           const updatedAt = Date.parse(item.updatedAt ?? "") || 0;
           if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt);
           if (!merged.has(item.cwd)) {
-            merged.set(item.cwd, { path: item.cwd, title: basename9(item.cwd) || "workspace" });
+            merged.set(item.cwd, { path: item.cwd, title: basename8(item.cwd) || "workspace" });
           }
         }
         if (merged.size === 0 && deletedPaths.size === 0 && (requestedBackend === "opencode" || requestedBackend === "cursor" || requestedBackend === "antigravity")) {
@@ -130226,7 +130437,7 @@ var AcpRemoteGateway = class {
             assertCurrent();
             if (canonical && !deletedPaths.has(canonical)) defaultCandidates.add(canonical);
           }
-          return [...defaultCandidates].map((path) => ({ path, title: basename9(path) || "workspace" }));
+          return [...defaultCandidates].map((path) => ({ path, title: basename8(path) || "workspace" }));
         }
         const items = [...merged.values()];
         return manualOrder ? items : items.sort(byActivity);
@@ -130250,7 +130461,7 @@ var AcpRemoteGateway = class {
       }
       for (const candidate of candidates) {
         if (!deletedPaths.has(candidate) && !merged.has(candidate)) {
-          merged.set(candidate, { path: candidate, title: basename9(candidate) || "workspace" });
+          merged.set(candidate, { path: candidate, title: basename8(candidate) || "workspace" });
         }
       }
       const results = await Promise.all([...merged.values()].map(async (entry2) => {
@@ -132081,7 +132292,7 @@ var AcpRemoteGateway = class {
   attentionSessionInfo(backend, sessionId) {
     const cwd2 = this.sessionCwds.get(sessionId)?.cwd;
     const title = this.sessionTitles.get(sessionId);
-    const workspaceLabel = cwd2 === void 0 ? void 0 : basename9(cwd2) || cwd2;
+    const workspaceLabel = cwd2 === void 0 ? void 0 : basename8(cwd2) || cwd2;
     return {
       backend: "acp",
       acpAdapter: backend,
@@ -132304,7 +132515,7 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async requireExistingDirectory(path) {
-    if (!isAbsolute13(path)) {
+    if (!isAbsolute12(path)) {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
@@ -132343,7 +132554,7 @@ var AcpRemoteGateway = class {
   async listDirectory(path) {
     const home = homedir8();
     const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join18(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute13(target3) ? target3 : resolve10(target3));
+    const canonical = await this.requireExistingDirectory(isAbsolute12(target3) ? target3 : resolve9(target3));
     const names = await readdir6(canonical);
     const entries = [];
     let truncated = false;
@@ -132506,13 +132717,13 @@ function buildCrumbs(path, home) {
   let current = path;
   while (true) {
     crumbs2.unshift({
-      name: current === home ? "~" : basename9(current) || current,
+      name: current === home ? "~" : basename8(current) || current,
       path: current,
       hidden: false
     });
-    const parent = resolve10(current, "..");
+    const parent = resolve9(current, "..");
     if (parent === current) break;
-    if (home !== "" && relative7(home, current) === "" && current !== home) break;
+    if (home !== "" && relative6(home, current) === "" && current !== home) break;
     current = parent;
     if (crumbs2.length >= 32) break;
   }
@@ -134031,7 +134242,7 @@ function fail4(error62) {
 }
 
 // packages/plugin/src/index.ts
-import { basename as basename11, dirname as dirname13 } from "node:path";
+import { basename as basename10, dirname as dirname13 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir7, open as open7, readFile as readFile10, rename as rename6, rm as rm5, stat as stat11, writeFile as writeFile6 } from "node:fs/promises";
@@ -134644,7 +134855,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve13, reject) => {
+      await new Promise((resolve12, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -134652,7 +134863,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve13();
+          resolve12();
         });
       });
       const bound = server.address();
@@ -135062,7 +135273,7 @@ var LanUploadHost = class {
     const entry2 = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry2);
     try {
-      await new Promise((resolve13, reject) => {
+      await new Promise((resolve12, reject) => {
         entry2.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -135071,7 +135282,7 @@ var LanUploadHost = class {
           if (entry2.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve13();
+          } else resolve12();
         });
       });
       if (!this.live() || entry2.disposed) throw unavailable2();
@@ -135146,7 +135357,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry2.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve13, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve13()));
+        await new Promise((resolve12, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve12()));
       }
     };
     const touch = () => {
@@ -135478,7 +135689,7 @@ var HostPairing = class {
 import { randomUUID as randomUUID24 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath10, stat as stat13, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute14, join as join21 } from "node:path";
+import { extname, isAbsolute as isAbsolute13, join as join21 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -135501,9 +135712,9 @@ var WorkspaceUploadBudget = class {
   }
   active = /* @__PURE__ */ new Set();
   queue = Promise.resolve();
-  reserve(root2, dev, sessionId, bytes) {
+  reserve(root2, dev, sessionId, bytes, freeBytes = this.freeBytes) {
     const next = this.queue.then(async () => {
-      const free = await this.freeBytes(root2);
+      const free = await freeBytes(root2);
       const active2 = [...this.active];
       const reserved = active2.reduce((sum, entry3) => sum + entry3.total, 0);
       const onDisk = active2.filter((entry3) => entry3.dev === dev).reduce((sum, entry3) => sum + entry3.remaining, 0);
@@ -135514,7 +135725,12 @@ var WorkspaceUploadBudget = class {
       let done = false;
       return {
         checkDisk: async () => {
-          const current = await this.freeBytes(root2);
+          const current = await freeBytes(root2);
+          const other = [...this.active].filter((item) => item.dev === dev).reduce((sum, item) => sum + item.remaining, 0);
+          if (!Number.isFinite(current) || current - other < this.limits.diskFreeBytes)
+            throw new RpcError("UPLOAD_LIMIT", "The workspace upload could not be completed.");
+        },
+        checkDiskFree: (current) => {
           const other = [...this.active].filter((item) => item.dev === dev).reduce((sum, item) => sum + item.remaining, 0);
           if (!Number.isFinite(current) || current - other < this.limits.diskFreeBytes)
             throw new RpcError("UPLOAD_LIMIT", "The workspace upload could not be completed.");
@@ -135549,7 +135765,7 @@ var openParams = scope2.extend({ name: external_exports.string().min(1), totalBy
 var chunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.string().min(1).max(Math.ceil(WORKSPACE_UPLOAD_CHUNK / 3) * 4) }).strict();
 var binaryChunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.instanceof(Uint8Array).refine((data2) => data2.byteLength > 0 && data2.byteLength <= BINARY_UPLOAD_CHUNK_BYTES) }).strict();
 var WorkspaceUploadHost = class {
-  constructor(resolveRoot, ttlMs = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false, maxUploadBytes = () => void 0) {
+  constructor(resolveRoot, ttlMs = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false, maxUploadBytes = () => void 0, execHostWorkspace) {
     this.resolveRoot = resolveRoot;
     this.ttlMs = ttlMs;
     this.transportMode = transportMode;
@@ -135557,6 +135773,7 @@ var WorkspaceUploadHost = class {
     this.budget = budget;
     this.memberRelayUpload = memberRelayUpload;
     this.maxUploadBytes = maxUploadBytes;
+    this.execHostWorkspace = execHostWorkspace;
     this.timer = setInterval(() => {
       void this.serialize(() => this.expire()).catch(() => void 0);
     }, Math.min(ttlMs, 3e4));
@@ -135621,9 +135838,11 @@ var WorkspaceUploadHost = class {
     if (!validName(p.name)) throw failure4("UPLOAD_INVALID_NAME");
     if (this.uploads.has(p.uploadId) || this.completed.has(p.uploadId)) throw failure4("UPLOAD_ID_IN_USE");
     if (this.uploads.size >= 2) throw failure4("UPLOAD_LIMIT");
-    const sourceRoot = await this.sessionRoot(p.sessionId);
+    const target3 = await this.sessionTarget(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute14(sourceRoot)) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!target3 || !isAbsolute13(target3.root)) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (target3.hostId !== void 0) return this.beginExec(p, { ...target3, hostId: target3.hostId });
+    const sourceRoot = target3.root;
     const root2 = await realpath10(sourceRoot);
     const directory = await stat13(root2);
     if (!directory.isDirectory()) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
@@ -135657,6 +135876,71 @@ var WorkspaceUploadHost = class {
     await this.validateRoot(upload);
     return { uploadId: p.uploadId, chunkBytes: p.encoding ? BINARY_UPLOAD_CHUNK_BYTES : WORKSPACE_UPLOAD_CHUNK, ...p.encoding ? { encoding: p.encoding } : {} };
   }
+  async beginExec(p, target3) {
+    const client = this.execHostWorkspace;
+    if (client === void 0) throw failure4("UPLOAD_FAILED");
+    const begin = await client.upload(target3.hostId, {
+      op: "begin",
+      root: target3.root,
+      tempName: `.dsh-upload-${randomUUID24()}.part`,
+      flags: constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0)
+    }, this.operationSignal());
+    if (!begin.ok || begin.root === void 0 || begin.temp === void 0 || begin.dev === void 0 || begin.ino === void 0 || begin.tempDev === void 0 || begin.tempIno === void 0) {
+      throw failure4(execUploadFailure(begin.code));
+    }
+    const root2 = begin.root;
+    let reservation;
+    try {
+      reservation = await this.budget.reserve(root2, begin.dev, p.sessionId, p.totalBytes, async () => {
+        const current = await client.upload(target3.hostId, { op: "validate", root: root2 }, this.operationSignal());
+        if (!current.ok || current.freeBytes === void 0) throw failure4("UPLOAD_LIMIT");
+        return current.freeBytes;
+      });
+    } catch (error62) {
+      await client.upload(target3.hostId, {
+        op: "discard",
+        root: root2,
+        temp: begin.temp,
+        rootDev: begin.dev,
+        rootIno: begin.ino,
+        tempDev: begin.tempDev,
+        tempIno: begin.tempIno
+      }, this.operationSignal()).catch(() => void 0);
+      throw error62;
+    }
+    const upload = {
+      sessionId: p.sessionId,
+      name: p.name,
+      totalBytes: p.totalBytes,
+      encoding: p.encoding,
+      received: 0,
+      touched: this.now(),
+      root: root2,
+      sourceRoot: target3.root,
+      hostId: target3.hostId,
+      dev: begin.dev,
+      ino: begin.ino,
+      temp: begin.temp,
+      exec: {
+        hostId: target3.hostId,
+        rootDev: begin.dev,
+        rootIno: begin.ino,
+        tempDev: begin.tempDev,
+        tempIno: begin.tempIno
+      },
+      authorityCheckedAt: 0,
+      authorityBytes: 0,
+      reservation
+    };
+    this.uploads.set(p.uploadId, upload);
+    try {
+      await this.validateRoot(upload);
+    } catch (error62) {
+      await this.discard(p.uploadId, upload);
+      throw error62;
+    }
+    return { uploadId: p.uploadId, chunkBytes: p.encoding ? BINARY_UPLOAD_CHUNK_BYTES : WORKSPACE_UPLOAD_CHUNK, ...p.encoding ? { encoding: p.encoding } : {} };
+  }
   async append(input4, binary = false) {
     const p = binary ? binaryChunkParams.parse(input4) : chunkParams.parse(input4);
     const upload = this.requireUpload(p);
@@ -135665,10 +135949,35 @@ var WorkspaceUploadHost = class {
     if (p.offset !== upload.received) throw failure4("UPLOAD_INVALID_CHUNK");
     if (data2.length > upload.totalBytes - upload.received) throw failure4("UPLOAD_INVALID_CHUNK");
     await this.validateRoot(upload, this.authorityExpired(upload));
+    if (upload.exec !== void 0) {
+      const client = this.execHostWorkspace;
+      if (client === void 0) throw failure4("UPLOAD_FAILED");
+      const result = await client.upload(upload.exec.hostId, {
+        op: "write",
+        root: upload.root,
+        temp: upload.temp,
+        rootDev: upload.exec.rootDev,
+        rootIno: upload.exec.rootIno,
+        tempDev: upload.exec.tempDev,
+        tempIno: upload.exec.tempIno,
+        offset: upload.received,
+        data: data2,
+        flags: constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0)
+      }, this.operationSignal());
+      if (!result.ok || result.written !== data2.length) throw failure4(execUploadFailure(result.code));
+      if (result.freeBytes !== void 0) upload.reservation.checkDiskFree(result.freeBytes);
+      this.assertLive();
+      upload.received += data2.length;
+      upload.reservation.consume(data2.length);
+      upload.touched = this.now();
+      return { uploadId: p.uploadId, receivedBytes: upload.received };
+    }
     await upload.reservation.checkDisk();
     let written = 0;
+    const handle = upload.handle;
+    if (handle === void 0) throw failure4("UPLOAD_FAILED");
     while (written < data2.length) {
-      const result = await upload.handle.write(data2, written, data2.length - written, upload.received + written);
+      const result = await handle.write(data2, written, data2.length - written, upload.received + written);
       if (!result.bytesWritten) throw failure4("UPLOAD_FAILED");
       written += result.bytesWritten;
     }
@@ -135688,8 +135997,33 @@ var WorkspaceUploadHost = class {
     const upload = this.requireUpload(p);
     if (upload.received !== upload.totalBytes) throw failure4("UPLOAD_INCOMPLETE");
     await this.validateRoot(upload);
-    await upload.handle.sync();
-    const original = await upload.handle.stat();
+    if (upload.exec !== void 0) {
+      const client = this.execHostWorkspace;
+      if (client === void 0) throw failure4("UPLOAD_FAILED");
+      const result = await client.upload(upload.exec.hostId, {
+        op: "commit",
+        root: upload.root,
+        temp: upload.temp,
+        name: upload.name,
+        totalBytes: upload.totalBytes,
+        rootDev: upload.exec.rootDev,
+        rootIno: upload.exec.rootIno,
+        tempDev: upload.exec.tempDev,
+        tempIno: upload.exec.tempIno,
+        flags: constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0)
+      }, this.operationSignal());
+      if (!result.ok || result.name === void 0) throw failure4(execUploadFailure(result.code));
+      const committed = { name: result.name, path: `./${result.name}`, bytes: upload.totalBytes };
+      this.completed.set(p.uploadId, { sessionId: p.sessionId, result: committed, touched: this.now() });
+      if (this.completed.size > 64) this.completed.delete(this.completed.keys().next().value);
+      upload.reservation.commit();
+      await this.discard(p.uploadId, upload);
+      return committed;
+    }
+    const handle = upload.handle;
+    if (handle === void 0) throw failure4("UPLOAD_FAILED");
+    await handle.sync();
+    const original = await handle.stat();
     const temp = await lstat7(upload.temp);
     if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure4("UPLOAD_WORKSPACE_CHANGED");
     const extension3 = extname(upload.name);
@@ -135720,12 +136054,12 @@ var WorkspaceUploadHost = class {
   assertLive() {
     if (this.closed) throw failure4("UPLOAD_CLOSED");
   }
-  async sessionRoot(sessionId) {
+  async sessionTarget(sessionId) {
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15e3)]);
     let onAbort;
     try {
       signal.throwIfAborted();
-      return await Promise.race([
+      const target3 = await Promise.race([
         this.resolveRoot(sessionId, signal),
         new Promise((_, reject) => {
           onAbort = () => reject(failure4(this.closed ? "UPLOAD_CLOSED" : "UPLOAD_TIMEOUT"));
@@ -135733,9 +136067,13 @@ var WorkspaceUploadHost = class {
           if (signal.aborted) onAbort();
         })
       ]);
+      return typeof target3 === "string" ? { root: target3 } : target3;
     } finally {
       if (onAbort) signal.removeEventListener("abort", onAbort);
     }
+  }
+  operationSignal() {
+    return AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15e3)]);
   }
   /**
    * Chunks re-check the workspace root identity locally on every call. The
@@ -135748,19 +136086,53 @@ var WorkspaceUploadHost = class {
   async validateRoot(upload, recheckAuthority = true) {
     if (upload.totalBytes > workspaceUploadMaxBytes(this.transportMode(), this.memberRelayUpload(), this.maxUploadBytes())) throw failure4("UPLOAD_LIMIT");
     if (recheckAuthority) {
-      const current = await this.sessionRoot(upload.sessionId);
+      const current = await this.sessionTarget(upload.sessionId);
       this.assertLive();
-      if (current !== upload.sourceRoot || await realpath10(current) !== upload.root) throw failure4("UPLOAD_WORKSPACE_CHANGED");
+      if (current === void 0 || current.hostId !== upload.hostId) throw failure4("UPLOAD_WORKSPACE_CHANGED");
+      if (upload.exec !== void 0) {
+        if (current.root !== upload.sourceRoot) throw failure4("UPLOAD_WORKSPACE_CHANGED");
+        await this.validateExecRoot(upload);
+      } else if (current.root !== upload.sourceRoot || await realpath10(current.root) !== upload.root) {
+        throw failure4("UPLOAD_WORKSPACE_CHANGED");
+      }
       upload.authorityCheckedAt = this.now();
       upload.authorityBytes = upload.received;
+    }
+    if (upload.exec !== void 0) {
+      await this.validateExecRoot(upload);
+      return;
     }
     if (await realpath10(upload.root) !== upload.root) throw failure4("UPLOAD_WORKSPACE_CHANGED");
     const directory = await stat13(upload.root);
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure4("UPLOAD_WORKSPACE_CHANGED");
   }
+  async validateExecRoot(upload) {
+    const client = this.execHostWorkspace;
+    if (client === void 0 || upload.exec === void 0) throw failure4("UPLOAD_FAILED");
+    const result = await client.upload(upload.exec.hostId, { op: "validate", root: upload.root }, this.operationSignal());
+    if (!result.ok || result.root !== upload.root || result.isDirectory !== true || result.dev !== upload.exec.rootDev || result.ino !== upload.exec.rootIno) {
+      throw failure4("UPLOAD_WORKSPACE_CHANGED");
+    }
+  }
   async discard(id7, upload) {
     this.uploads.delete(id7);
     upload.reservation.release();
+    if (upload.exec !== void 0) {
+      const client = this.execHostWorkspace;
+      if (client !== void 0) {
+        await client.upload(upload.exec.hostId, {
+          op: "discard",
+          root: upload.root,
+          temp: upload.temp,
+          rootDev: upload.exec.rootDev,
+          rootIno: upload.exec.rootIno,
+          tempDev: upload.exec.tempDev,
+          tempIno: upload.exec.tempIno
+        }, AbortSignal.timeout(15e3)).catch(() => void 0);
+      }
+      return;
+    }
+    if (upload.handle === void 0) return;
     const original = await upload.handle.stat().catch(() => void 0);
     await upload.handle.close().catch(() => void 0);
     try {
@@ -135778,6 +136150,11 @@ var WorkspaceUploadHost = class {
 };
 function failure4(code) {
   return new RpcError(code, "The workspace upload could not be completed.");
+}
+function execUploadFailure(code) {
+  if (code === "UPLOAD_WORKSPACE_CHANGED" || code === "UPLOAD_LIMIT" || code === "UPLOAD_NAME_CONFLICT") return code;
+  if (code === "ENOTDIR" || code === "ENOENT") return "UPLOAD_WORKSPACE_CHANGED";
+  return "UPLOAD_FAILED";
 }
 function decodeChunk(value) {
   const data2 = typeof value === "string" ? Buffer.from(value, "base64") : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
@@ -135821,8 +136198,376 @@ function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, ac
 function workspaceUploadRootResolver(gateway, supportsHarnessSessions, codex, acp, lookupHarnessSessionRoot) {
   return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable3, lookupHarnessSessionRoot);
 }
+function resolveSessionWorkspaceTarget(gateway, supportsHarnessSessions, codex, acp, unavailableError = unavailable3, lookupHarnessSessionRoot, lookupScope) {
+  const resolveLocal = resolveSessionWorkspaceRoot(
+    gateway,
+    supportsHarnessSessions,
+    codex,
+    acp,
+    unavailableError,
+    lookupHarnessSessionRoot
+  );
+  return async (sessionId, signal) => {
+    signal.throwIfAborted();
+    if (lookupScope !== void 0) {
+      const scope3 = await lookupScope(sessionId, signal);
+      const exec3 = scope3?.roots.find((root3) => root3.host.kind === "exec-host");
+      if (exec3 !== void 0 && exec3.host.kind === "exec-host") {
+        return { root: exec3.rootDir, hostId: exec3.host.id };
+      }
+    }
+    const root2 = await resolveLocal(sessionId, signal);
+    return root2 === void 0 ? void 0 : { root: root2 };
+  };
+}
 function unavailable3() {
   return new RpcError("UPLOAD_WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.");
+}
+
+// packages/plugin/src/exec-host-workspace.ts
+import { constants as constants9 } from "node:fs";
+var statInfoSchema = external_exports.object({
+  kind: external_exports.enum(["file", "directory", "symlink", "other"]),
+  size: external_exports.number(),
+  dev: external_exports.number(),
+  ino: external_exports.number(),
+  mtimeMs: external_exports.number().optional()
+});
+var statResultSchema = external_exports.union([
+  external_exports.object({ ok: external_exports.literal(true), info: statInfoSchema }),
+  external_exports.object({ ok: external_exports.literal(false), code: external_exports.string().optional() })
+]);
+var realpathResultSchema = external_exports.union([
+  external_exports.object({ ok: external_exports.literal(true), path: external_exports.string() }),
+  external_exports.object({ ok: external_exports.literal(false), code: external_exports.string().optional() })
+]);
+var readFileResultSchema = external_exports.union([
+  external_exports.object({
+    ok: external_exports.literal(true),
+    data: external_exports.custom((value) => value instanceof Uint8Array),
+    exceededLimit: external_exports.boolean(),
+    size: external_exports.number()
+  }),
+  external_exports.object({ ok: external_exports.literal(false), code: external_exports.string().optional() })
+]);
+var gitResultSchema = external_exports.object({
+  exitCode: external_exports.number().int().nullable(),
+  signal: external_exports.string().nullable(),
+  stdout: external_exports.string(),
+  stderr: external_exports.string(),
+  stdoutTruncated: external_exports.boolean(),
+  stderrTruncated: external_exports.boolean()
+});
+var platformResultSchema = external_exports.object({ platform: external_exports.string() });
+var uploadResultSchema = external_exports.union([
+  external_exports.object({ ok: external_exports.literal(false), code: external_exports.string().optional() }),
+  external_exports.object({
+    ok: external_exports.literal(true),
+    op: external_exports.string(),
+    root: external_exports.string().optional(),
+    temp: external_exports.string().optional(),
+    dev: external_exports.number().optional(),
+    ino: external_exports.number().optional(),
+    tempDev: external_exports.number().optional(),
+    tempIno: external_exports.number().optional(),
+    freeBytes: external_exports.number().optional(),
+    isDirectory: external_exports.boolean().optional(),
+    written: external_exports.number().optional(),
+    name: external_exports.string().optional(),
+    bytes: external_exports.number().optional()
+  })
+]);
+async function execHostStatRunner(request2, env) {
+  const codeOf = (error62) => {
+    if (typeof error62 === "object" && error62 !== null && "code" in error62) {
+      const code = error62.code;
+      if (typeof code === "string") return code;
+    }
+    return void 0;
+  };
+  try {
+    const info = request2.follow ? await env.fs.stat(request2.path) : await env.fs.lstat(request2.path);
+    return {
+      ok: true,
+      info: {
+        kind: info.isSymbolicLink() ? "symlink" : info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
+        size: info.size,
+        dev: info.dev,
+        ino: info.ino,
+        mtimeMs: info.mtimeMs
+      }
+    };
+  } catch (error62) {
+    return { ok: false, code: codeOf(error62) };
+  }
+}
+async function execHostRealpathRunner(request2, env) {
+  const codeOf = (error62) => {
+    if (typeof error62 === "object" && error62 !== null && "code" in error62) {
+      const code = error62.code;
+      if (typeof code === "string") return code;
+    }
+    return void 0;
+  };
+  try {
+    return { ok: true, path: await env.fs.realpath(request2.path) };
+  } catch (error62) {
+    return { ok: false, code: codeOf(error62) };
+  }
+}
+async function execHostReadFileRunner(request2, env) {
+  const codeOf = (error62) => {
+    if (typeof error62 === "object" && error62 !== null && "code" in error62) {
+      const code = error62.code;
+      if (typeof code === "string") return code;
+    }
+    return void 0;
+  };
+  let handle;
+  try {
+    handle = await env.fs.open(request2.path, request2.flags);
+    const info = await handle.stat();
+    if (!info.isFile()) return { ok: false, code: "EINVAL" };
+    const chunks = [];
+    let total = 0;
+    let exceeded = false;
+    const buffer3 = new Uint8Array(32 * 1024);
+    for (; ; ) {
+      const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
+      if (bytesRead === 0) break;
+      if (total + bytesRead > request2.maxBytes) {
+        const keep = request2.maxBytes - total;
+        if (keep > 0) chunks.push(buffer3.slice(0, keep));
+        total = request2.maxBytes;
+        exceeded = true;
+        break;
+      }
+      chunks.push(buffer3.slice(0, bytesRead));
+      total += bytesRead;
+    }
+    const data2 = new Uint8Array(total);
+    let offset2 = 0;
+    for (const chunk of chunks) {
+      data2.set(chunk, offset2);
+      offset2 += chunk.length;
+    }
+    return { ok: true, data: data2, exceededLimit: exceeded, size: info.size };
+  } catch (error62) {
+    return { ok: false, code: codeOf(error62) };
+  } finally {
+    if (handle !== void 0) await handle.close().catch(() => void 0);
+  }
+}
+async function execHostGitRunner(request2, env) {
+  const argv = env.platform === "win32" ? request2.argv : [
+    "env",
+    "LC_ALL=C",
+    "GIT_TERMINAL_PROMPT=0",
+    "GIT_OPTIONAL_LOCKS=0",
+    "GIT_NO_LAZY_FETCH=1",
+    "GIT_ALLOW_PROTOCOL=",
+    "GIT_PAGER=cat",
+    ...request2.argv
+  ];
+  const result = await env.exec(argv, { cwd: request2.cwd });
+  return {
+    exitCode: result.exitCode,
+    signal: result.signal,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    stdoutTruncated: result.stdoutTruncated,
+    stderrTruncated: result.stderrTruncated
+  };
+}
+async function execHostPlatformRunner(_request, env) {
+  return { platform: env.platform };
+}
+async function execHostUploadRunner(request2, env) {
+  const codeOf = (error62) => {
+    if (typeof error62 === "object" && error62 !== null && "code" in error62) {
+      const code = error62.code;
+      if (typeof code === "string") return code;
+    }
+    return void 0;
+  };
+  const freeBytesOf = async (root2) => {
+    const disk = await env.fs.statfs(root2);
+    return disk.bavail * disk.bsize;
+  };
+  try {
+    if (request2.op === "begin") {
+      const root2 = await env.fs.realpath(request2.root);
+      const directory = await env.fs.stat(root2);
+      if (!directory.isDirectory()) return { ok: false, code: "ENOTDIR" };
+      const temp = env.path.join(root2, request2.tempName);
+      const handle = await env.fs.open(temp, request2.flags, 384);
+      let tempInfo;
+      try {
+        tempInfo = await handle.stat();
+      } finally {
+        await handle.close().catch(() => void 0);
+      }
+      return {
+        ok: true,
+        op: "begin",
+        root: root2,
+        temp,
+        dev: directory.dev,
+        ino: directory.ino,
+        tempDev: tempInfo.dev,
+        tempIno: tempInfo.ino,
+        freeBytes: await freeBytesOf(root2)
+      };
+    }
+    if (request2.op === "validate") {
+      const root2 = await env.fs.realpath(request2.root);
+      const directory = await env.fs.stat(root2);
+      return {
+        ok: true,
+        op: "validate",
+        root: root2,
+        dev: directory.dev,
+        ino: directory.ino,
+        isDirectory: directory.isDirectory(),
+        freeBytes: await freeBytesOf(root2)
+      };
+    }
+    if (request2.op === "write") {
+      const root2 = await env.fs.realpath(request2.root);
+      const directory = await env.fs.stat(root2);
+      if (!directory.isDirectory() || directory.dev !== request2.rootDev || directory.ino !== request2.rootIno) {
+        return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+      }
+      const tempInfo = await env.fs.lstat(request2.temp);
+      if (!tempInfo.isFile() || tempInfo.dev !== request2.tempDev || tempInfo.ino !== request2.tempIno) {
+        return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+      }
+      const handle = await env.fs.open(request2.temp, request2.flags);
+      let written = 0;
+      try {
+        const result = await handle.write(request2.data, 0, request2.data.byteLength, request2.offset);
+        written = result.bytesWritten;
+      } finally {
+        await handle.close().catch(() => void 0);
+      }
+      return { ok: true, op: "write", written, freeBytes: await freeBytesOf(root2) };
+    }
+    if (request2.op === "commit") {
+      const root2 = await env.fs.realpath(request2.root);
+      const directory = await env.fs.stat(root2);
+      if (!directory.isDirectory() || directory.dev !== request2.rootDev || directory.ino !== request2.rootIno) {
+        return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+      }
+      const tempInfo = await env.fs.lstat(request2.temp);
+      if (!tempInfo.isFile() || tempInfo.dev !== request2.tempDev || tempInfo.ino !== request2.tempIno) {
+        return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+      }
+      const handle = await env.fs.open(request2.temp, request2.flags);
+      let info;
+      try {
+        await handle.sync();
+        info = await handle.stat();
+      } finally {
+        await handle.close().catch(() => void 0);
+      }
+      if (!info.isFile() || info.size !== request2.totalBytes || info.dev !== request2.tempDev || info.ino !== request2.tempIno) {
+        return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+      }
+      const extension3 = env.path.extname(request2.name);
+      const stem = request2.name.slice(0, request2.name.length - extension3.length);
+      for (let suffix = 0; suffix < 1e4; suffix++) {
+        const current = await env.fs.realpath(request2.root);
+        const currentDirectory = await env.fs.stat(current);
+        if (!currentDirectory.isDirectory() || currentDirectory.dev !== request2.rootDev || currentDirectory.ino !== request2.rootIno) {
+          return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+        }
+        const name2 = suffix === 0 ? request2.name : `${stem} (${suffix})${extension3}`;
+        try {
+          await env.fs.link(request2.temp, env.path.join(current, name2));
+        } catch (error62) {
+          if (codeOf(error62) === "EEXIST") continue;
+          return { ok: false, code: codeOf(error62) ?? "UPLOAD_FAILED" };
+        }
+        await env.fs.unlink(request2.temp).catch(() => void 0);
+        return { ok: true, op: "commit", name: name2, bytes: request2.totalBytes };
+      }
+      return { ok: false, code: "UPLOAD_NAME_CONFLICT" };
+    }
+    try {
+      const directory = await env.fs.stat(request2.root);
+      const tempInfo = await env.fs.lstat(request2.temp);
+      if (directory.isDirectory() && directory.dev === request2.rootDev && directory.ino === request2.rootIno && tempInfo.isFile() && tempInfo.dev === request2.tempDev && tempInfo.ino === request2.tempIno) {
+        await env.fs.unlink(request2.temp);
+      }
+    } catch {
+    }
+    return { ok: true, op: "discard" };
+  } catch (error62) {
+    return { ok: false, code: codeOf(error62) };
+  }
+}
+var ExecHostWorkspaceClient = class {
+  constructor(getRegistry) {
+    this.getRegistry = getRegistry;
+  }
+  runners = /* @__PURE__ */ new WeakMap();
+  requireRunners() {
+    const registry2 = this.getRegistry();
+    if (registry2 === void 0) throw execHostUnavailable();
+    const existing = this.runners.get(registry2);
+    if (existing !== void 0) return existing;
+    const created = {
+      git: registry2.define(execHostGitRunner, { result: gitResultSchema }),
+      platform: registry2.define(execHostPlatformRunner, { result: platformResultSchema }),
+      stat: registry2.define(execHostStatRunner, { result: statResultSchema }),
+      realpath: registry2.define(execHostRealpathRunner, { result: realpathResultSchema }),
+      readFile: registry2.define(execHostReadFileRunner, { result: readFileResultSchema }),
+      upload: registry2.define(execHostUploadRunner, { result: uploadResultSchema })
+    };
+    this.runners.set(registry2, created);
+    return created;
+  }
+  async git(handle, argv, cwd2, signal) {
+    return this.requireRunners().git(handle, { argv, cwd: cwd2 }, { signal, awaitStop: true });
+  }
+  async platform(handle, signal) {
+    return (await this.requireRunners().platform(handle, {}, { signal, awaitStop: true })).platform;
+  }
+  async stat(handle, path, follow, signal) {
+    const result = await this.requireRunners().stat(handle, { path, follow }, { signal, awaitStop: true });
+    if (!result.ok) throw fsError(result.code);
+    return result.info;
+  }
+  async lstat(handle, path, signal) {
+    return this.stat(handle, path, false, signal);
+  }
+  async realpath(handle, path, signal) {
+    const result = await this.requireRunners().realpath(handle, { path }, { signal, awaitStop: true });
+    if (!result.ok) throw fsError(result.code);
+    return result.path;
+  }
+  async readFile(handle, path, maxBytes2, signal) {
+    const result = await this.requireRunners().readFile(handle, {
+      path,
+      maxBytes: maxBytes2,
+      flags: constants9.O_RDONLY | (constants9.O_NOFOLLOW ?? 0)
+    }, { signal, awaitStop: true });
+    if (!result.ok) throw fsError(result.code);
+    return { data: Buffer.from(result.data), exceededLimit: result.exceededLimit, size: result.size };
+  }
+  async upload(handle, request2, signal) {
+    return this.requireRunners().upload(handle, request2, { signal, awaitStop: true });
+  }
+};
+function fsError(code) {
+  const error62 = new Error(code ?? "EXEC_HOST_FS_FAILED");
+  if (code !== void 0) error62.code = code;
+  return error62;
+}
+function execHostUnavailable() {
+  const error62 = new Error("The execution host workspace service is unavailable.");
+  error62.code = "EXEC_HOST_WORKSPACE_UNAVAILABLE";
+  return error62;
 }
 
 // packages/plugin/src/connection-controller.ts
@@ -136364,8 +137109,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve13, reject) => {
-      answerResolve = resolve13;
+    const answerReady = new Promise((resolve12, reject) => {
+      answerResolve = resolve12;
       answerReject = reject;
     });
     const rtc = new DshRtcDataChannelTransport({
@@ -136489,7 +137234,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve13) => setTimeout(resolve13, 40));
+        if (i < 4) await new Promise((resolve12) => setTimeout(resolve12, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -137111,7 +137856,7 @@ var HostServerConnection = class {
     let socketError;
     let lastSocketErrorReason;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve12, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -137156,7 +137901,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && isGatewayHandshakeFailure(error62) ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve13() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve12() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -137179,9 +137924,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve14) => {
-                forceDrainWake = resolve14;
-                drainTimer = setTimeout(resolve14, 50);
+              new Promise((resolve13) => {
+                forceDrainWake = resolve13;
+                drainTimer = setTimeout(resolve13, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -138326,7 +139071,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve13, reject) => {
+    const opening = new Promise((resolve12, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -138336,7 +139081,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve13();
+          resolve12();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -138516,7 +139261,7 @@ var HostServerConnection = class {
     }
     this.awaitingCredentialRenewal = true;
     try {
-      return await new Promise((resolve13) => {
+      return await new Promise((resolve12) => {
         let settled = false;
         let timer2;
         const finish = (renewed) => {
@@ -138527,7 +139272,7 @@ var HostServerConnection = class {
             timer2 = void 0;
           }
           if (this.retryWake === wake) this.retryWake = void 0;
-          resolve13(renewed);
+          resolve12(renewed);
         };
         const check2 = async () => {
           if (settled) return;
@@ -138585,14 +139330,14 @@ var HostServerConnection = class {
     const delay2 = reconnectDelay(this.config.reconnect, this.retryAttempt);
     this.retryAttempt = Math.min(this.retryAttempt + 1, 30);
     this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
-    return new Promise((resolve13) => {
+    return new Promise((resolve12) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve13();
+        resolve12();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve12();
       };
     });
   }
@@ -139106,19 +139851,19 @@ function closeCode(code) {
 import { randomUUID as randomUUID25 } from "node:crypto";
 import { homedir as homedir11 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
-import { dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse6, posix as posix6, relative as relative8, resolve as resolve12, sep as sep5, win32 as win327 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute15, join as join23, parse as parse5, posix as posix7, relative as relative7, resolve as resolve11, sep as sep4, win32 as win328 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath11, readdir as readdir7, stat as stat14 } from "node:fs/promises";
 import { homedir as homedir10, platform as platform2 } from "node:os";
-import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
+import { basename as basename9, dirname as dirname11, isAbsolute as isAbsolute14, join as join22, parse as parse4, resolve as resolve10 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
   await mkdir8(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute15(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute14(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
@@ -139132,14 +139877,14 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve11(homedir10());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
-  if (!isAbsolute15(target3)) throw new Error("The remote directory path must be absolute.");
+  const home = resolve10(homedir10());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve10(path);
+  if (!isAbsolute14(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir7(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const child = resolve11(target3, row.name);
+    const child = resolve10(target3, row.name);
     let directory = row.isDirectory();
     if (!directory && row.isSymbolicLink()) directory = await stat14(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
@@ -139155,16 +139900,16 @@ async function listRemoteDirectory(path, signal) {
   };
 }
 function crumbs(path) {
-  const root2 = parse5(path).root;
+  const root2 = parse4(path).root;
   const result = [{ name: root2, path: root2, hidden: false }];
   const segments = [];
   let current = path;
   while (current !== root2) {
-    segments.unshift(basename10(current));
+    segments.unshift(basename9(current));
     current = dirname11(current);
   }
   for (const segment of segments) {
-    current = resolve11(current, segment);
+    current = resolve10(current, segment);
     result.push({ name: segment, path: current, hidden: false });
   }
   return result;
@@ -139817,7 +140562,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve12, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -139830,7 +140575,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve12(value);
       },
       (error62) => {
         if (settled) return;
@@ -140732,12 +141477,12 @@ var HarnessRemoteBridge = class {
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
       yield { type: "ready", clientId: randomUUID25(), host: { home: homedir11() } };
-      await new Promise((resolve13) => {
+      await new Promise((resolve12) => {
         if (signal.aborted) {
-          resolve13();
+          resolve12();
           return;
         }
-        signal.addEventListener("abort", () => resolve13(), { once: true });
+        signal.addEventListener("abort", () => resolve12(), { once: true });
       });
       return;
     }
@@ -140978,8 +141723,8 @@ var HarnessRemoteBridge = class {
     const transferId2 = randomUUID25();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve13, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve13() : reject(error62);
+    const completed = new Promise((resolve12, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve12() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId2, bytes, totalChunks, finish);
@@ -141014,7 +141759,7 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute16(path)) {
+      if (path !== void 0 && isAbsolute15(path)) {
         const info = await lstat8(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
           path = await realpath12(path);
@@ -141025,7 +141770,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute16(path)) throw deny();
+    if (path === void 0 || !isAbsolute15(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -141124,12 +141869,12 @@ var HarnessRemoteBridge = class {
     const syntax = hostPathSyntax(root2);
     const pathApi = hostPathApi(syntax);
     const verify = (path, complete = false) => execHost ? Promise.resolve(verifyExecHostWorkspacePathContainment(root2, path)) : this.verifyWorkspacePathContainment(root2, path, endpoint, cwd2, complete, external !== void 0);
-    const resolveTarget = (rel) => execHost ? resolveExecHostPath(root2, rel) : resolve12(root2, rel);
+    const resolveTarget = (rel) => execHost ? resolveExecHostPath(root2, rel) : resolve11(root2, rel);
     let safeRel;
     if (rawBaseFile !== void 0) {
       const path = typeof args.path === "string" ? args.path : "";
-      const relative9 = path.replaceAll("\\", "/");
-      if (relative9.length === 0 || relative9.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative9) || relative9.includes("\0")) {
+      const relative8 = path.replaceAll("\\", "/");
+      if (relative8.length === 0 || relative8.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative8) || relative8.includes("\0")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const baseSegments = syntax === "win32" ? rawBaseFile.replaceAll("\\", "/").split("/") : rawBaseFile.split("/");
@@ -141139,10 +141884,10 @@ var HarnessRemoteBridge = class {
       const safeBaseRel = await verify(external?.path ?? rawBaseFile);
       const baseCandidate = resolveTarget(safeBaseRel);
       const baseDir = execHost ? pathApi.dirname(baseCandidate) : dirname12(baseCandidate);
-      if (external && relative9.split("/").includes("..")) {
+      if (external && relative8.split("/").includes("..")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
-      const targetCandidate = execHost ? pathApi.resolve(baseDir, path) : resolve12(baseDir, path);
+      const targetCandidate = execHost ? pathApi.resolve(baseDir, path) : resolve11(baseDir, path);
       safeRel = await verify(targetCandidate, completeByteRead);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
@@ -141237,17 +141982,17 @@ var HarnessRemoteBridge = class {
     if (process.platform === "win32") {
       path = wslWorkspacePathAlias(path, root2) ?? wslWorkspacePathAlias(path, cwd2) ?? path;
     }
-    const supplied = isAbsolute16(path) ? resolve12(path) : resolve12(root2, path);
-    const cwdRelative = relative8(resolve12(cwd2), supplied);
-    const candidate = isAbsolute16(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute15(path) ? resolve11(path) : resolve11(root2, path);
+    const cwdRelative = relative7(resolve11(cwd2), supplied);
+    const candidate = isAbsolute15(path) && !isPathOutside3(cwdRelative) ? resolve11(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
-      const rootDrive = parse6(root2).root.toLowerCase();
-      const candDrive = parse6(candidate).root.toLowerCase();
+      const rootDrive = parse5(root2).root.toLowerCase();
+      const candDrive = parse5(candidate).root.toLowerCase();
       if (rootDrive !== candDrive) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside3(relative8(root2, candidate))) {
+    if (isPathOutside3(relative7(root2, candidate))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     const guard = await inspectWorkspacePath(candidate);
@@ -141262,12 +142007,12 @@ var HarnessRemoteBridge = class {
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes" || endpoint === "workspaceFiles/search") {
         return await resolveCanonicalWorkspaceTreePath(root2, candidate);
       }
-      const rel = relative8(root2, candidate);
-      const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
+      const rel = relative7(root2, candidate);
+      const parts = rel.split(sep4).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
         currentPath = join23(currentPath, parts[i]);
-        if (isPathOutside3(relative8(root2, currentPath))) {
+        if (isPathOutside3(relative7(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
         const dirLstat = await lstat8(currentPath);
@@ -141284,13 +142029,13 @@ var HarnessRemoteBridge = class {
       }
       const canonical = await realpath12(candidate);
       if (process.platform === "win32") {
-        const rootDrive = parse6(root2).root.toLowerCase();
-        const canonicalDrive = parse6(canonical).root.toLowerCase();
+        const rootDrive = parse5(root2).root.toLowerCase();
+        const canonicalDrive = parse5(canonical).root.toLowerCase();
         if (rootDrive !== canonicalDrive) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
       }
-      const canonicalRel = relative8(root2, canonical);
+      const canonicalRel = relative7(root2, canonical);
       if (isPathOutside3(canonicalRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
@@ -141306,9 +142051,9 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve12(root2, safeRel);
+      const dispatchedCandidate = resolve11(root2, safeRel);
       const dispatchedCanonical = await realpath12(dispatchedCandidate);
-      const dispatchedRel = relative8(root2, dispatchedCanonical);
+      const dispatchedRel = relative7(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
@@ -141324,7 +142069,7 @@ function hostPathSyntax(root2) {
   return root2.startsWith("/") ? "posix" : "win32";
 }
 function hostPathApi(syntax) {
-  return syntax === "posix" ? posix6 : win327;
+  return syntax === "posix" ? posix7 : win328;
 }
 function isAbsoluteHostPath(path) {
   return path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[/\\]/u.test(path);
@@ -141367,7 +142112,7 @@ function resolveExecHostPath(root2, rel) {
   return api.normalize(rel === "." || rel === "" ? root2 : api.resolve(root2, rel));
 }
 function resolveWorkspaceTargetPath(workspace2, rel) {
-  return workspace2.hostId === void 0 ? resolve12(workspace2.root, rel) : resolveExecHostPath(workspace2.root, rel);
+  return workspace2.hostId === void 0 ? resolve11(workspace2.root, rel) : resolveExecHostPath(workspace2.root, rel);
 }
 function journalSessionId(payload) {
   if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
@@ -141381,7 +142126,7 @@ function journalSessionId(payload) {
   return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute16(rel)) return true;
+  if (rel === ".." || isAbsolute15(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -141665,10 +142410,10 @@ function typertArgsEnvelope(payload) {
 }
 async function canonicalRelativeInRoot(root2, target3) {
   const canonical = await realpath12(target3);
-  if (process.platform === "win32" && parse6(root2).root.toLowerCase() !== parse6(canonical).root.toLowerCase()) {
+  if (process.platform === "win32" && parse5(root2).root.toLowerCase() !== parse5(canonical).root.toLowerCase()) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
-  const canonicalRel = relative8(root2, canonical);
+  const canonicalRel = relative7(root2, canonical);
   if (isPathOutside3(canonicalRel)) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
@@ -141677,7 +142422,7 @@ async function canonicalRelativeInRoot(root2, target3) {
 async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
   const canonicalRel = await canonicalRelativeInRoot(root2, candidate);
   const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-  await canonicalRelativeInRoot(root2, resolve12(root2, safeRel));
+  await canonicalRelativeInRoot(root2, resolve11(root2, safeRel));
   return safeRel;
 }
 function isPlainRecord4(value) {
@@ -141845,8 +142590,8 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve13) => {
-      resolveCommandSettled = resolve13;
+    const commandSettled = new Promise((resolve12) => {
+      resolveCommandSettled = resolve12;
     });
     return {
       operationId: randomUUID26(),
@@ -142180,14 +142925,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve12) => {
     const timer2 = setTimeout(() => {
-      resolve13();
+      resolve12();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve13();
+      resolve12();
     });
   });
 }
@@ -142662,8 +143407,8 @@ var HiveFeeds = class {
           break;
         }
         if (frames.length) yield { frames };
-        else await new Promise((resolve13) => {
-          link3.wake = resolve13;
+        else await new Promise((resolve12) => {
+          link3.wake = resolve12;
         });
       }
     } finally {
@@ -142772,13 +143517,13 @@ var DshSession = class {
     if (this.answered.has(eventId)) return true;
     const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId2 && ask.toolName === toolName);
     if (!match() && !signal.aborted && !this.stop.signal.aborted) {
-      await new Promise((resolve13) => {
+      await new Promise((resolve12) => {
         const done = () => {
           clearTimeout(timer2);
           this.waiting.delete(check2);
           signal.removeEventListener("abort", done);
           this.stop.signal.removeEventListener("abort", done);
-          resolve13();
+          resolve12();
         };
         const check2 = () => {
           if (this.pending !== pending || match()) done();
@@ -144508,7 +145253,7 @@ var HiveHost = class {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, modelShareFactory, readArchivedSessionIds, remoteSettingsEntryId, rpcCatalog, resolveWorkspaceFileScopes) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, modelShareFactory, readArchivedSessionIds, remoteSettingsEntryId, rpcCatalog, resolveWorkspaceFileScopes, resolveExecHosts) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -144520,6 +145265,8 @@ var HostPluginRuntime = class {
     this.modelShareFactory = modelShareFactory;
     this.rpcCatalog = rpcCatalog;
     this.resolveWorkspaceFileScopes = resolveWorkspaceFileScopes;
+    this.resolveExecHosts = resolveExecHosts;
+    this.execHostWorkspace = resolveExecHosts === void 0 ? void 0 : new ExecHostWorkspaceClient(resolveExecHosts);
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog, config2.dsBotEnabled, config2.agentShareEnabled);
@@ -144527,14 +145274,11 @@ var HostPluginRuntime = class {
     this.readArchivedSessionIds = () => readArchivedSessionIdsSafe(readArchivedSessionIds) ?? readArchivedSessionIdsSafe(() => transferServices?.().workspaces?.archivedSessionIds);
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway, { readArchivedSessionIds: this.readArchivedSessionIds }) : void 0;
     const lookupHarnessSessionRoot = this.sessionListCache === void 0 ? void 0 : (sessionId, signal) => this.sessionListCache.resolveWorkspaceRoot(sessionId, signal);
-    this.turnDiffGitHost = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+    this.turnDiffGitHost = new WorkspaceGitHost(this.workspaceTargetResolver(
       localGateway,
-      () => harnessSessionGeneration(this.harnessVersion) === "v3",
       (threadId) => this.codex.resolveThreadWorkspaceForHost(threadId),
-      (sessionId, signal) => this.acp.resolveSessionWorkspaceForHost(sessionId, signal),
-      () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
-      lookupHarnessSessionRoot
-    ));
+      (sessionId, signal) => this.acp.resolveSessionWorkspaceForHost(sessionId, signal)
+    ), { execHostWorkspace: this.execHostWorkspace });
     this.turnDiff = new WorkspaceTurnDiffStore((sessionId, signal) => this.turnDiffGitHost.inspectSessionRepo(sessionId, signal));
     this.attention = new HostAttentionTracker({
       localGateway,
@@ -144719,21 +145463,25 @@ var HostPluginRuntime = class {
         )),
         botAllowed
       );
-      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
+      const workspaceUpload = new WorkspaceUploadHost(
+        this.workspaceTargetResolver(
+          peerGateway,
+          (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+          (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal)
+        ),
+        void 0,
+        context.transportMode,
+        Date.now,
+        this.uploadBudget,
+        context.memberRelayUpload,
+        context.maxUploadBytes,
+        this.execHostWorkspace
+      );
+      const workspaceGit = new WorkspaceGitHost(this.workspaceTargetResolver(
         peerGateway,
-        () => harnessSessionGeneration(this.harnessVersion) === "v3",
         (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-        lookupHarnessSessionRoot
-      ), void 0, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes);
-      const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
-        peerGateway,
-        () => harnessSessionGeneration(this.harnessVersion) === "v3",
-        (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-        () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
-        lookupHarnessSessionRoot
-      ), { turnDiffStore: this.turnDiff });
+        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal)
+      ), { turnDiffStore: this.turnDiff, execHostWorkspace: this.execHostWorkspace });
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId,
         peerIdentityKey: context.peerIdentityKey,
@@ -144819,6 +145567,7 @@ var HostPluginRuntime = class {
   turnDiff;
   attention;
   sessionListCache;
+  execHostWorkspace;
   probeCache;
   readArchivedSessionIds;
   codex;
@@ -144835,6 +145584,20 @@ var HostPluginRuntime = class {
   localAcpPeer;
   localAcpPublish = async () => void 0;
   warnedMissingHostApi = false;
+  workspaceTargetResolver(gateway, codex, acp) {
+    return resolveSessionWorkspaceTarget(
+      gateway,
+      () => harnessSessionGeneration(this.harnessVersion) === "v3",
+      codex,
+      acp,
+      () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
+      this.sessionListCache === void 0 ? void 0 : (sessionId, signal) => this.sessionListCache.resolveWorkspaceRoot(sessionId, signal),
+      (sessionId, signal) => {
+        const scopes = this.resolveWorkspaceFileScopes?.();
+        return scopes === void 0 ? Promise.resolve(void 0) : scopes.scopeOf(sessionId, signal);
+      }
+    );
+  }
   listHiveRooms() {
     return Array.from(this.hivePeers.values()).flatMap((current) => current()?.settingsRooms() ?? []);
   }
@@ -145413,16 +146176,16 @@ async function waitForStartupGrace(startTask, graceMs) {
   let timer2;
   let immediate;
   try {
-    return await new Promise((resolve13, reject) => {
+    return await new Promise((resolve12, reject) => {
       timer2 = setTimeout(() => {
         settledByTimer = true;
-        resolve13(true);
+        resolve12(true);
       }, graceMs);
       timer2.unref?.();
       immediate = setImmediate(() => {
         Promise.resolve().then(startTask).then(
           () => {
-            if (!settledByTimer) resolve13(false);
+            if (!settledByTimer) resolve12(false);
           },
           (error62) => {
             if (settledByTimer) return;
@@ -145458,7 +146221,7 @@ var workspaceSchema = object5(
   { backend: string7, workspaceId: string7, path: string7, title: string7 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve13, onHostsFound) {
+function remoteDiscoveryTools(resolve12, onHostsFound) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -145466,12 +146229,12 @@ function remoteDiscoveryTools(resolve13, onHostsFound) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve13();
+    const client = resolve12();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve13() !== client) throw new Error("Remote runtime changed.");
+      if (resolve12() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -145524,7 +146287,7 @@ function remoteDiscoveryTools(resolve13, onHostsFound) {
     }
   ];
 }
-function remoteSessionTools(resolve13) {
+function remoteSessionTools(resolve12) {
   const target3 = {
     hostId: string7,
     backend: { type: "string", enum: ["harness"] },
@@ -145617,11 +146380,11 @@ function remoteSessionTools(resolve13) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve13();
+      const client = resolve12();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve13() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve12() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -145630,12 +146393,12 @@ function remoteSessionTools(resolve13) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve13) {
+function installRemoteDiscoveryTools(ctx, resolve12) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
     const active2 = /* @__PURE__ */ new WeakSet();
-    const [discovery, ...catalog] = remoteDiscoveryTools(resolve13, (agent) => active2.add(agent));
-    const remaining = [...catalog, ...remoteSessionTools(resolve13)];
+    const [discovery, ...catalog] = remoteDiscoveryTools(resolve12, (agent) => active2.add(agent));
+    const remaining = [...catalog, ...remoteSessionTools(resolve12)];
     toolContext.effect(() => tools.register(discovery));
     if (typeof tools.include === "function") {
       const visible = (scope3) => scope3 === void 0 || active2.has(scope3);
@@ -145664,15 +146427,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve13) => {
-    wake = resolve13;
+  let sleeping = new Promise((resolve12) => {
+    wake = resolve12;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve13) => {
-          wake = resolve13;
+        sleeping = new Promise((resolve12) => {
+          wake = resolve12;
         });
       }
       const job = queue.shift();
@@ -145686,8 +146449,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve13, reject) => {
-        queue.push({ run: run2, resolve: resolve13, reject });
+      return new Promise((resolve12, reject) => {
+        queue.push({ run: run2, resolve: resolve12, reject });
         wake();
       });
     }
@@ -145763,18 +146526,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve13) => {
+    return new Promise((resolve12) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve13(latest);
+          resolve12(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve13(void 0);
+        if (pending === 0) resolve12(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -145919,10 +146682,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve13) => {
+    const started = new Promise((resolve12) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve13({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve12({ status: "started" });
       });
     });
     try {
@@ -146476,7 +147239,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve13) => setTimeout(resolve13, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve12) => setTimeout(resolve12, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     prompt: input4.prompt ?? defaultPrompt,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
@@ -146520,7 +147283,7 @@ async function readSecretFromTty(question, input4, output2) {
     }
     throw error62;
   }
-  return await new Promise((resolve13, reject) => {
+  return await new Promise((resolve12, reject) => {
     const characters = [];
     let escape;
     let settled = false;
@@ -146550,7 +147313,7 @@ async function readSecretFromTty(question, input4, output2) {
       cleanup();
       restore();
       output2.write("\n");
-      if (error62 === void 0) resolve13(characters.join(""));
+      if (error62 === void 0) resolve12(characters.join(""));
       else reject(error62);
     };
     const onData = (chunk) => {
@@ -146986,6 +147749,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       const workspaceFiles = safeGetService2(ctx, "workspaceFiles") ?? safeGetService2(rootContext(ctx), "workspaceFiles");
       return typeof workspaceFiles?.scopeOf === "function" ? workspaceFiles : void 0;
     };
+    const resolveExecHosts = () => {
+      const execHosts = safeGetService2(ctx, "execHosts") ?? safeGetService2(rootContext(ctx), "execHosts");
+      return typeof execHosts?.define === "function" ? execHosts : void 0;
+    };
     const createRuntimes = (nextConfig) => {
       borrowCoordinator = void 0;
       try {
@@ -147064,7 +147831,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         },
         entryId,
         new RemoteRpcCatalog(ctx),
-        resolveWorkspaceFileScopes
+        resolveWorkspaceFileScopes,
+        resolveExecHosts
       );
       let nextClientRuntime;
       if (nextConfig.serverUrl !== void 0 && connection !== void 0) {
@@ -147431,8 +148199,8 @@ function extractProfileFromDirectoryPath(candidate) {
   if (typeof candidate !== "string") return void 0;
   const trimmed = candidate.trim().replace(/[\\/]+$/, "");
   if (trimmed.length === 0) return void 0;
-  if (basename11(dirname13(trimmed)) === "profiles") {
-    const segment = basename11(trimmed);
+  if (basename10(dirname13(trimmed)) === "profiles") {
+    const segment = basename10(trimmed);
     if (segment.length > 0) return segment;
   }
   return void 0;

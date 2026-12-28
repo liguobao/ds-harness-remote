@@ -1,0 +1,61 @@
+import * as fsp from 'node:fs/promises'
+import * as nodePath from 'node:path'
+import { spawn } from 'node:child_process'
+import vm from 'node:vm'
+import type { ExecHostRegistryLike, ExecHostRunnerEnv, ExecHostRunnerCall } from '../src/exec-host-workspace.js'
+
+function createExec(argv: readonly string[], options?: { readonly cwd?: string }): Promise<{
+  exitCode: number | null
+  signal: string | null
+  stdout: string
+  stderr: string
+  stdoutTruncated: boolean
+  stderrTruncated: boolean
+}> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(argv[0]!, argv.slice(1), {
+      cwd: options?.cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+    child.once('error', reject)
+    child.once('close', (code, signal) => {
+      resolve({ exitCode: code, signal, stdout, stderr, stdoutTruncated: false, stderrTruncated: false })
+    })
+  })
+}
+
+/** Evaluates runner source in an isolated VM context, like the real daemon. */
+export function createFakeExecHostRegistry(platform: NodeJS.Platform = process.platform): ExecHostRegistryLike {
+  return {
+    define(fn, options) {
+      const source = fn.toString()
+      const compiled = vm.runInNewContext(`(${source})`, {
+        Buffer,
+        Uint8Array,
+        TextEncoder,
+        TextDecoder,
+        URL,
+        setTimeout,
+        clearTimeout,
+        console,
+      }, { filename: 'exec-host-runner.js' }) as (args: unknown, env: ExecHostRunnerEnv) => unknown
+      return async (handle: string, args: unknown, call: ExecHostRunnerCall) => {
+        void handle
+        const env: ExecHostRunnerEnv = {
+          fs: fsp as unknown as ExecHostRunnerEnv['fs'],
+          path: platform === 'win32' ? nodePath.win32 : nodePath.posix,
+          exec: createExec,
+          platform,
+          signal: call.signal,
+        }
+        const value = await compiled(args, env)
+        return options.result.parse(value)
+      }
+    },
+  }
+}

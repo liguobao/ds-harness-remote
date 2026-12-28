@@ -74,6 +74,24 @@ export interface ResolvedTurnDiffRepo {
   headShortSha?: string
   branch?: string
   runGit(args: readonly string[], options: TurnDiffGitRunOptions): Promise<TurnDiffGitRunResult>
+  readDiskFile?(
+    canonicalRoot: string,
+    relPath: string,
+    maxBytes: number,
+  ): Promise<{ data: Buffer; exceededLimit: boolean; size: number; mtimeMs?: number } | undefined>
+  isRegularFile?(canonicalRoot: string, relPath: string): Promise<boolean>
+  expandUntrackedDirs?(
+    canonicalRoot: string,
+    dirRelPaths: readonly string[],
+    seenPaths: Set<string>,
+    remainingBudget: number,
+    runGit: (
+      args: readonly string[],
+      options: { cwd: string; allowTruncate: boolean; maxStdoutBytes: number; deadlineMs?: number },
+    ) => Promise<GitRunResult>,
+    assertLive: () => void,
+    deadlineMs?: number,
+  ): Promise<{ files: string[]; truncated: boolean }>
 }
 
 export interface ComputeUnifiedDiffOptions {
@@ -715,7 +733,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
         omittedPreDirtyPaths.add(relPath)
         continue
       }
-      const snapshot = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath), signal)
+      const snapshot = await this.readDiskSnapshot(repo, relPath, cachedSnapshots?.get(relPath), signal)
       if (snapshot.kind === 'text') {
         const textBytes = Buffer.byteLength(snapshot.text, 'utf8')
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -838,7 +856,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
         continue
       }
       const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry)
-      const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath)
+      const after = await this.readDiskSnapshot(repo, relPath)
       if (after.kind === 'missing') {
         nextEndSnapshots.delete(relPath)
       } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
@@ -1065,7 +1083,10 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
         }
         const relPath = stripRepoPrefix(item.rawPath, repo.prefix)
         if (relPath === undefined || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue
-        if (!(await isRegularUntrackedFile(repo.canonicalRoot, relPath))) continue
+        const regular = repo.isRegularFile === undefined
+          ? await isRegularUntrackedFile(repo.canonicalRoot, relPath)
+          : await repo.isRegularFile(repo.canonicalRoot, relPath)
+        if (!regular) continue
         seenPaths.add(relPath)
         entries.set(relPath, { status: 'untracked', staged: false, unstaged: true })
         continue
@@ -1093,7 +1114,9 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     }
 
     if (untrackedDirRelPaths.length > 0 && seenPaths.size < maxUntrackedFiles) {
-      const expanded = await expandWorkspaceUntrackedDirs(
+      const expand = repo.expandUntrackedDirs ?? ((canonicalRoot, dirRelPaths, seen, remainingBudget, runGit, assertLive, deadlineMs) =>
+        expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seen, remainingBudget, runGit, assertLive, deadlineMs))
+      const expanded = await expand(
         repo.canonicalRoot,
         untrackedDirRelPaths,
         seenPaths,
@@ -1175,11 +1198,53 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
   }
 
   private async readDiskSnapshot(
-    canonicalRoot: string,
+    repo: ResolvedTurnDiffRepo,
     relPath: string,
     cached?: FileSnapshot,
     signal?: AbortSignal,
   ): Promise<FileSnapshot> {
+    if (repo.readDiskFile !== undefined) {
+      signal?.throwIfAborted()
+      this.lifetime.signal.throwIfAborted()
+      let read: { data: Buffer; exceededLimit: boolean; size: number; mtimeMs?: number } | undefined
+      try {
+        read = await repo.readDiskFile(repo.canonicalRoot, relPath, this.maxSnapshotFileBytes + 1)
+      } catch {
+        return { kind: 'missing' }
+      }
+      if (read === undefined) return { kind: 'missing' }
+      if (
+        cached !== undefined
+        && cached.kind !== 'missing'
+        && cached.fromGitBlob !== true
+        && cached.mtimeMs !== undefined
+        && read.mtimeMs !== undefined
+        && cached.mtimeMs === read.mtimeMs
+        && cached.bytes === read.size
+        && (cached.kind !== 'too-large' || cached.bytes > this.maxSnapshotFileBytes)
+      ) {
+        return cached
+      }
+      const binary = isBinaryBuffer(read.data)
+      const sha256 = createHash('sha256').update(read.data).digest('hex')
+      if (read.exceededLimit) {
+        return {
+          kind: 'too-large', sha256, bytes: read.size, isBinary: binary,
+          ...(read.mtimeMs === undefined ? {} : { mtimeMs: read.mtimeMs }),
+        }
+      }
+      if (binary) {
+        return {
+          kind: 'binary', sha256, bytes: read.size,
+          ...(read.mtimeMs === undefined ? {} : { mtimeMs: read.mtimeMs }),
+        }
+      }
+      return {
+        kind: 'text', text: read.data.toString('utf8'), sha256, bytes: read.size,
+        ...(read.mtimeMs === undefined ? {} : { mtimeMs: read.mtimeMs }),
+      }
+    }
+    const canonicalRoot = repo.canonicalRoot
     let check
     try {
       check = await validateTargetPath(canonicalRoot, relPath)

@@ -14,7 +14,11 @@ import { WorkspaceGitHost } from './workspace-git.js'
 import { WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
 import { WorkspaceUploadHost } from './workspace-upload.js'
 import { WorkspaceUploadBudget } from './workspace-upload-budget.js'
-import { resolveSessionWorkspaceRoot, workspaceUploadRootResolver } from './workspace-upload-authority.js'
+import {
+  resolveSessionWorkspaceTarget, workspaceUploadRootResolver,
+  type WorkspaceTargetResolver,
+} from './workspace-upload-authority.js'
+import { ExecHostWorkspaceClient, type ExecHostRegistryLike } from './exec-host-workspace.js'
 import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
 import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
@@ -136,6 +140,7 @@ export class HostPluginRuntime {
   private readonly turnDiff: WorkspaceTurnDiffStore
   private readonly attention: HostAttentionTracker
   private readonly sessionListCache?: HostSessionListCache
+  private readonly execHostWorkspace?: ExecHostWorkspaceClient
   private readonly probeCache: BackendProbeCache
   private readonly readArchivedSessionIds: ReadArchivedSessionIds
   private readonly codex: CodexRemoteDomain
@@ -153,6 +158,27 @@ export class HostPluginRuntime {
   private localAcpPeer?: AcpPeerBridge
   private localAcpPublish: PublishAcpFrame = async () => undefined
   private warnedMissingHostApi = false
+
+  private workspaceTargetResolver(
+    gateway: LocalTypertGateway | undefined,
+    codex: (threadId: string) => Promise<string | undefined>,
+    acp: (publicId: string, signal?: AbortSignal) => string | Promise<string | undefined>,
+  ): WorkspaceTargetResolver {
+    return resolveSessionWorkspaceTarget(
+      gateway,
+      () => harnessSessionGeneration(this.harnessVersion) === 'v3',
+      codex,
+      acp,
+      () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
+      this.sessionListCache === undefined
+        ? undefined
+        : (sessionId, signal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal),
+      (sessionId, signal) => {
+        const scopes = this.resolveWorkspaceFileScopes?.()
+        return scopes === undefined ? Promise.resolve(undefined) : scopes.scopeOf(sessionId, signal)
+      },
+    )
+  }
 
   constructor(
     private readonly config: ResolvedConfig,
@@ -178,7 +204,12 @@ export class HostPluginRuntime {
     private readonly rpcCatalog?: RemoteRpcCatalog,
     /** Lazily reads DSH 0.4 `workspaceFiles`; absent on older Hosts or compositions without it. */
     private readonly resolveWorkspaceFileScopes?: () => WorkspaceFileScopeService | undefined,
+    /** Lazily reads DSH 0.4 `execHosts`; absent on older Hosts or compositions without it. */
+    private readonly resolveExecHosts?: () => ExecHostRegistryLike | undefined,
   ) {
+    this.execHostWorkspace = resolveExecHosts === undefined
+      ? undefined
+      : new ExecHostWorkspaceClient(resolveExecHosts)
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled, config.agentShareEnabled)
@@ -193,14 +224,11 @@ export class HostPluginRuntime {
     const lookupHarnessSessionRoot = this.sessionListCache === undefined
       ? undefined
       : (sessionId: string, signal: AbortSignal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal)
-    this.turnDiffGitHost = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+    this.turnDiffGitHost = new WorkspaceGitHost(this.workspaceTargetResolver(
       localGateway,
-      () => harnessSessionGeneration(this.harnessVersion) === 'v3',
       threadId => this.codex.resolveThreadWorkspaceForHost(threadId),
       (sessionId, signal) => this.acp.resolveSessionWorkspaceForHost(sessionId, signal),
-      () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
-      lookupHarnessSessionRoot,
-    ))
+    ), { execHostWorkspace: this.execHostWorkspace })
     this.turnDiff = new WorkspaceTurnDiffStore((sessionId, signal) =>
       this.turnDiffGitHost.inspectSessionRepo(sessionId, signal))
     this.attention = new HostAttentionTracker({
@@ -394,21 +422,17 @@ export class HostPluginRuntime {
           () => this.remoteRpcAllowlist.allowsHttp(body.packageName, body.endpoint), signal)),
         botAllowed,
       )
-      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
+      const workspaceUpload = new WorkspaceUploadHost(this.workspaceTargetResolver(
           peerGateway,
-          () => harnessSessionGeneration(this.harnessVersion) === 'v3',
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-          lookupHarnessSessionRoot,
-        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes)
-      const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes,
+        this.execHostWorkspace)
+      const workspaceGit = new WorkspaceGitHost(this.workspaceTargetResolver(
         peerGateway,
-        () => harnessSessionGeneration(this.harnessVersion) === 'v3',
         threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
         (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-        () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
-        lookupHarnessSessionRoot,
-      ), { turnDiffStore: this.turnDiff })
+      ), { turnDiffStore: this.turnDiff, execHostWorkspace: this.execHostWorkspace })
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId, peerIdentityKey: context.peerIdentityKey,
         identity: () => this.currentIdentity(), mode: context.transportMode,

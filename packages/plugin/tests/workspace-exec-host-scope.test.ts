@@ -441,4 +441,24 @@ describe('HarnessRemoteBridge exec-host workspace files', () => {
     })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
     expect(dispatch).not.toHaveBeenCalled()
   })
+
+  it('forwards exec-host Office previews as absolute host paths without claiming support', async () => {
+    const error = {
+      code: 'office-kit/unavailable',
+      message: 'Remote execution-host Office rendering is not supported yet.',
+      details: {},
+    }
+    const dispatch = vi.fn(async () => ({ ok: false as const, error }))
+    const { bridge } = bridgeWithScope({ dispatch: dispatch as LocalTypertGateway['dispatch'] })
+    const result = await bridge.call({
+      endpoint: 'officeKit/render',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'docs/report.docx', priority: 'foreground' } },
+    })
+    expect(dispatch).toHaveBeenLastCalledWith(
+      'officeKit/render',
+      { args: { workspaceFileScopeId: 's1', path: `${HOST_ROOT}/docs/report.docx`, priority: 'foreground' } },
+      expect.any(AbortSignal),
+    )
+    expect(result).toEqual({ ok: false, error })
+  })
 })
