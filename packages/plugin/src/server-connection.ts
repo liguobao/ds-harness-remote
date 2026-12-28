@@ -1,3 +1,4 @@
+import { reconnectDelay } from './reconnect-delay.js'
 import { AgentShareLease } from './agent-share.js'
 import { createHash } from 'node:crypto'
 import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@ds-harness-remote/webrtc'
@@ -144,6 +145,8 @@ export class HostServerConnection {
   private running?: Promise<void>
   private stopped = true
   private online = false
+  private onlineSince?: number
+  private retryAttempt = 0
   private retryWake?: () => void
   private readonly tunnels = new Map<string, PendingTunnel>()
   private terminalError?: string
@@ -318,10 +321,6 @@ export class HostServerConnection {
         continue
       }
       if (!this.config.reconnect.enabled) return
-      // Every close, including the first, waits a full-jitter draw from
-      // [0, maxDelayMs]. A restarted Server therefore gets the whole fleet
-      // spread over the widest window, and an ordinary network drop cannot
-      // turn into a tight reconnect loop either.
       await this.waitBeforeRetry()
       if (this.reconnectRequested) {
         retryAfterDisconnect = false
@@ -389,6 +388,8 @@ export class HostServerConnection {
         if (helloTimer !== undefined) clearTimeout(helloTimer)
         if (refreshTimer !== undefined) clearTimeout(refreshTimer)
         clearLiveness()
+        if (this.onlineSince !== undefined && Date.now() - this.onlineSince >= 5_000) this.retryAttempt = 0
+        this.onlineSince = undefined
         this.online = false
         socket.onopen = socket.readyState === 0
           ? () => {
@@ -704,6 +705,7 @@ export class HostServerConnection {
               const required = tunnel.transport === 'relay' ? RELAY_RESUME_CAPABILITY : WEBRTC_RESUME_CAPABILITY
               if (tunnel.lease && !this.negotiatedCapabilities.includes(required)) await this.dropTunnel(tunnel.connectionId)
             }
+            this.onlineSince = Date.now()
             this.online = true
             this.terminalError = undefined
             this.logger.info('server control connection online', {
@@ -2043,12 +2045,8 @@ export class HostServerConnection {
   }
 
   private waitBeforeRetry(): Promise<void> {
-    // Full jitter over the configured maximum (AWS "full jitter"): every
-    // retry draws uniformly from [0, maxDelayMs], so the fleet spreads out
-    // even when the Server restarts. `reconnect.initialDelayMs` and
-    // `reconnect.jitter` remain accepted configuration but no longer shape
-    // the delay; only `maxDelayMs` bounds it.
-    const delay = Math.round(Math.random() * this.config.reconnect.maxDelayMs)
+    const delay = reconnectDelay(this.config.reconnect, this.retryAttempt)
+    this.retryAttempt = Math.min(this.retryAttempt + 1, 30)
     this.logger.debug('server control reconnect scheduled', { delayMs: delay })
     return new Promise(resolve => {
       const timer = setTimeout(() => { this.retryWake = undefined; resolve() }, delay)

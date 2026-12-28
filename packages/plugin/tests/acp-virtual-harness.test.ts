@@ -6,6 +6,7 @@ import {
   acpCwdWorkspaceId,
   type AcpClientLike,
 } from '../src/acp/virtual-harness.js'
+import { ACP_CATALOG_BACKENDS } from '../src/acp/virtual-catalog.js'
 import { AcpSessionHistoryCache, MAX_ACP_CACHED_EVENTS_PER_SESSION } from '../src/session-history-cache.js'
 import { utf8JsonByteLength, VIRTUAL_HISTORY_MAX_BYTES, VIRTUAL_HISTORY_MAX_MESSAGES } from '../src/virtual-history-pagination.js'
 import {
@@ -38,6 +39,62 @@ function fakeAcp() {
 }
 
 describe('AcpVirtualHarness', () => {
+  it('keeps confirmed workspace and session moves across refreshes for every ACP backend', async () => {
+    await runScenarios([...ACP_CATALOG_BACKENDS, 'custom-test'].map(backend => ({
+      name: backend,
+      run: async () => {
+        const client = {
+          ...fakeAcp(),
+          listWorkspaces: vi.fn(async () => [{ path: '/a' }, { path: '/b' }]),
+          listSessions: vi.fn(async (_path: string) => [
+            { conversationId: 'older', title: 'A', createdAt: 1, updatedAt: 2 },
+            { conversationId: 'newer', title: 'B', createdAt: 2, updatedAt: 3 },
+          ]),
+          reorderWorkspaces: vi.fn(async (_backend: string, paths: string[]) => paths),
+        }
+        const orders = new Map<string, string[]>()
+        const create = () => new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, backend, undefined, undefined, orders)
+        const target = create()
+        const signal = new AbortController().signal
+        const a = acpCwdWorkspaceId('/a', backend)
+        const b = acpCwdWorkspaceId('/b', backend)
+        const move = (beforeWorkspaceId?: string) => target.dispatch('workspace/insertBefore',
+          { args: { request: { workspaceId: b, beforeWorkspaceId } } }, signal)
+        try {
+          const selected = await target.selectWorkspace(b)
+          const [newer, older] = selected.sessionIds
+          const feed = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+          await expect(feed.next()).resolves.toMatchObject({ value: { type: 'baseline', value: { items: [{ workspaceId: a }, { workspaceId: b }] } } })
+          await expect(move('absent')).resolves.toMatchObject({ ok: false })
+          await expect(move(b)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [a, b] } })
+          expect(client.reorderWorkspaces).not.toHaveBeenCalled()
+          client.reorderWorkspaces.mockRejectedValueOnce(new Error('refused'))
+          await expect(move(a)).resolves.toMatchObject({ ok: false })
+          client.reorderWorkspaces.mockResolvedValueOnce(['/a', '/b'])
+          await expect(move(a)).resolves.toMatchObject({ ok: false })
+          expect((await target.workspaces()).map(item => item.workspaceId)).toEqual([a, b])
+          await expect(move(a)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [b, a] } })
+          expect(client.reorderWorkspaces).toHaveBeenLastCalledWith(backend, ['/b', '/a'], signal)
+          await expect(feed.next()).resolves.toMatchObject({ value: { type: 'order', workspaceIds: [b, a] } })
+          const sessionMove = (workspaceId: string) => target.dispatch('workspace/insertSessionBefore', {
+            args: { request: { workspaceId, sessionId: older, beforeSessionId: newer } },
+          }, signal)
+          await expect(sessionMove(a)).resolves.toMatchObject({ ok: false })
+          await expect(sessionMove(b)).resolves.toMatchObject({ ok: true, value: { workspace: { sessionIds: [older, newer] } } })
+          await target.dispatch('session/list', { args: {} }, signal)
+          expect((await target.workspaces())[0]).toMatchObject({ workspaceId: b, sessionIds: [older, newer] })
+          expect(client.createSession).not.toHaveBeenCalled()
+          expect(client.listSessions.mock.calls.every(([path]) => path === '/b')).toBe(true)
+          await target.close()
+          const reopened = create()
+          try {
+            expect((await reopened.selectWorkspace(b)).sessionIds).toEqual([older, newer])
+          } finally { await reopened.close() }
+        } finally { await target.close() }
+      },
+    })))
+  })
+
   it('recovers delayed ACP titles without stale catalog reads replacing newer metadata', async () => {
     await runScenarios(['delayed catalog', 'live rename', 'workspace refresh', 'manual rename', 'closed projection', 'retry exhausted', 'read timeout'].map(name => ({ name, run: async () => {
       vi.useFakeTimers()
@@ -482,17 +539,40 @@ describe('AcpVirtualHarness', () => {
         },
       },
       {
-        name: 'opens the Workspace follow stream with the complete 0.2 baseline',
+        name: 'opens the Workspace follow stream with the native environment baseline',
         run: async () => {
           const client = fakeAcp()
           const target = new AcpVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
           await target.selectOrCreateWorkspace('/workspace/repo')
           const stream = await target.open('workspace/follow', {}, new AbortController().signal)
-          const first = await stream[Symbol.asyncIterator]().next()
+          const iterator = stream[Symbol.asyncIterator]()
+          const first = await iterator.next()
           expect(first.value).toMatchObject({
             type: 'baseline',
-            value: { archivedSessionIds: [], pinnedSessionIds: [] },
+            value: {
+              archivedSessionIds: [], pinnedSessionIds: [],
+              items: [expect.objectContaining({ defaultEnvironmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment' })],
+              environments: [{
+                environmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment',
+                resources: [{ kind: 'dir', path: '/workspace/repo' }],
+                createdAt: expect.any(String), updatedAt: expect.any(String),
+              }],
+            },
           })
+          await target.dispatch('workspace/rename', { args: { request: {
+            workspaceId: 'cursor:cwd:%2Fworkspace%2Frepo', title: 'Renamed',
+          } } }, new AbortController().signal)
+          await expect(iterator.next()).resolves.toMatchObject({ value: {
+            type: 'environment', environment: {
+              environmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment',
+              resources: [{ kind: 'dir', path: '/workspace/repo' }],
+            },
+          } })
+          await expect(iterator.next()).resolves.toMatchObject({ value: {
+            type: 'upsert', workspace: {
+              defaultEnvironmentId: 'cursor:cwd:%2Fworkspace%2Frepo:environment', title: 'Renamed',
+            },
+          } })
           await target.close()
         },
       },
@@ -1177,6 +1257,28 @@ describe('AcpVirtualHarness', () => {
     ])
   }, 10000)
 
+  it('keeps existing empty ACP workspaces read-only through selection and refresh until explicit session creation', async () => {
+    await runScenarios([...ACP_CATALOG_BACKENDS, 'custom-example'].map(backend => ({ name: backend, run: async () => {
+      const path = '/home/fixture'
+      const client = { ...fakeAcp(), listSessions: vi.fn(async () => []), listWorkspaces: vi.fn(async () => [{ path }]) }
+      const [row] = await discoverAcpVirtualWorkspaces(client, backend)
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, backend)
+      const signal = new AbortController().signal
+      try {
+        const { workspaceId } = await target.selectWorkspace(row!.workspaceId)
+        expect(await target.preferredSessionId()).toBeUndefined()
+        expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ ok: true, value: { items: [] } })
+        expect(await target.selectWorkspace(workspaceId)).toMatchObject({ path, sessionIds: [], sessionCount: 0 })
+        expect(client.createSession).not.toHaveBeenCalled()
+        const created = await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+        expect(created).toMatchObject({ ok: true, value: { sessionId: expect.any(String) } })
+        expect(client.createSession).toHaveBeenCalledTimes(1)
+        expect(client.createSession).toHaveBeenCalledWith(path, 'agent', backend, signal)
+        expect(created).toMatchObject({ value: { sessionId: await target.preferredSessionId() } })
+      } finally { await target.close() }
+    } })))
+  })
+
   it('scopes workspace IDs by backend and rejects unscoped or other backend IDs', async () => {
     const cursorId = acpCwdWorkspaceId('/workspace/repo', 'cursor')
     const agyId = acpCwdWorkspaceId('/workspace/repo', 'antigravity')
@@ -1231,7 +1333,7 @@ describe('AcpVirtualHarness', () => {
       })
 
       const commands = await target.dispatch('commands/list', { args: { request } }, signal)
-      expect(commands).toMatchObject({ ok: true, value: [{ name: 'permission' }] })
+      expect(commands).toMatchObject({ ok: true, value: [{ name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets' }] })
 
       client.selectPermission.mockResolvedValueOnce({})
       expect(await target.dispatch('session/selectPermission', { args: { request: { sessionId, preset: 'danger-full-access' } } }, signal))

@@ -1,6 +1,8 @@
 import { parse, serialize } from 'parse5'
 import { describe, expect, it } from 'vitest'
 import {
+  htmlSourceChunks,
+  tryHtmlPreview,
   allowsHtmlPreviewNavigation,
   HTML_PREVIEW_CSP,
   isHtmlPreviewPath,
@@ -109,4 +111,14 @@ describe('HTML static preview', () => {
     expect(document).toContain('x &amp;amp; y')
     expect(innerDocument(document)).toContain('<p title="quoted">x &amp; y</p>')
   })
+})
+
+it('bounds HTML parsing by UTF-8 bytes and markup density while preserving complete source', () => {
+  expect(tryHtmlPreview('a'.repeat(256 * 1024))).toBeDefined()
+  expect(tryHtmlPreview('界'.repeat(90_000))).toBeUndefined()
+  expect(tryHtmlPreview('<br>'.repeat(4097))).toBeUndefined()
+  const source = 'a'.repeat(4095) + '😀' + 'b'.repeat(4093) + '\r\n' + '界'.repeat(90_000)
+  const chunks = htmlSourceChunks(source)
+  expect(chunks.join('')).toBe(source)
+  expect(chunks.every(chunk => chunk.length <= 4096 && !/[\uD800-\uDBFF\r]$/u.test(chunk))).toBe(true)
 })

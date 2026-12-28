@@ -40,7 +40,7 @@ import { LinkLog } from './LinkLog';
 import { KeepAlive } from './KeepAlive';
 
 // 首屏拉多少条历史：条数越多，主机经中继回放越久（更早的仍可 session/page 翻页）
-const INITIAL_HISTORY_COUNT: number = 30;
+const HISTORY_PAGE_SIZE: number = 64;
 // 最近看过的会话历史在内存里留几份，切回去可以立刻显示
 const HISTORY_CACHE_LIMIT: number = 8;
 
@@ -2041,7 +2041,7 @@ export class AppRuntime {
       this.oldestHistorySeq = -1;
       this.generating = false;
       this.notify();
-      const page: HistoryPage = await harness.sessionHistory(sessionId, -1, INITIAL_HISTORY_COUNT);
+      const page: HistoryPage = await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
       if (this.currentSessionId === sessionId) {
         this.messages = foldHistory(page.entries);
         this.rememberHistory(sessionId, this.messages);
@@ -2882,7 +2882,7 @@ export class AppRuntime {
     this.notify();
     try {
       for (let index: number = 0; index < 3; index++) {
-        const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
+        const page: HistoryPage = await harness.sessionPage(sessionId, before, HISTORY_PAGE_SIZE);
         if (this.currentSessionId !== sessionId || this.harness !== harness || this.oldestHistorySeq !== before) {
           break;
         }
@@ -4853,7 +4853,7 @@ export class AppRuntime {
     this.generating = false;
     this.messages = cached !== undefined ? cached.slice() : [];
     this.notify();
-    const page: HistoryPage = await harness.sessionHistory(sessionId, -1, INITIAL_HISTORY_COUNT);
+    const page: HistoryPage = await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
     if (this.harness !== harness || this.currentSessionId !== sessionId) {
       return;
     }

@@ -8,6 +8,11 @@ import type { ThemeColors } from '../../ui/theme-context'
 // Give names the space left after the fixed controls and counts.
 const nameWidth = Platform.OS === 'android' ? { flex: 1, minWidth: 0 } : { flexShrink: 1 }
 
+export const sessionIconSize = 16
+const sessionIconGap = 6
+const sessionInset = spacing.xs
+export const nestedSessionIndent = (depth: number) => spacing.sm + depth * 14
+
 export const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     searchStatus: { color: colors.muted, padding: spacing.md },
@@ -288,7 +293,7 @@ export const createStyles = (colors: ThemeColors) =>
     sessionRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingLeft: spacing.md,
+      paddingLeft: sessionInset,
       paddingRight: spacing.xxs,
       minHeight: 46,
       marginHorizontal: spacing.md,
@@ -351,15 +356,19 @@ export const createStyles = (colors: ThemeColors) =>
       borderBottomWidth: 2,
       borderBottomColor: colors.primary,
     },
-    statusIndicatorSlot: { width: 14, alignItems: 'flex-start', justifyContent: 'center' },
-    runningDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success },
+    statusIndicatorSlot: {
+      width: sessionIconSize,
+      height: sessionIconSize,
+      marginRight: sessionIconGap,
+      flexShrink: 0,
+    },
     sessionText: { ...type.body, fontSize: 15, color: colors.ink, flex: 1, marginRight: spacing.xs },
     sessionTextSelected: { fontWeight: '600', color: colors.primary },
     handoffBadgeSlot: { marginRight: spacing.xs, flexShrink: 0 },
     timeText: { ...type.caption, color: colors.muted, ...tabularNumsStyle },
 
     showMoreRow: {
-      paddingLeft: spacing.md + 14,
+      paddingLeft: sessionInset + sessionIconSize + sessionIconGap,
       paddingVertical: spacing.xs,
       minHeight: 38,
       justifyContent: 'center',

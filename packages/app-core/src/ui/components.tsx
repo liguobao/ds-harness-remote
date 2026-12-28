@@ -212,6 +212,7 @@ export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip
 export function TopBar({
   title,
   subtitle,
+  reserveSubtitle = false,
   subtitleLabel,
   subtitleAccessory,
   onSubtitlePress,
@@ -219,6 +220,7 @@ export function TopBar({
   onBack,
   backIcon,
   backLabel,
+  backAccessory,
   action,
   titleLines = 1,
   titleAccessory,
@@ -230,6 +232,7 @@ export function TopBar({
   titleAlign?: 'center' | 'left' | 'between'
   centered?: boolean | number
   subtitle?: string
+  reserveSubtitle?: boolean
   subtitleLabel?: string
   subtitleAccessory?: ReactNode
   onSubtitlePress?: () => void
@@ -237,6 +240,7 @@ export function TopBar({
   onBack?: () => void
   backIcon?: ComponentType<{ size?: number; color?: string; fill?: string; strokeWidth?: number }>
   backLabel?: string
+  backAccessory?: ReactNode
   action?: ReactNode
   /** Set above 1 when the title carries structured text that may not fit one line. */
   titleLines?: number
@@ -248,7 +252,7 @@ export function TopBar({
   const blurTarget = useContext(HeaderBlurTargetContext)
   const blurSuspended = useContext(HeaderBlurSuspendedContext)
   const styles = useThemedStyles(createStyles)
-  const hasSubtitle = subtitle !== undefined && subtitle.length > 0
+  const hasSubtitle = reserveSubtitle || (subtitle !== undefined && subtitle.length > 0)
   const leftAligned = titleAlign === 'left'
   const betweenAligned = titleAlign === 'between'
   const compactHeader = leftAligned || betweenAligned
@@ -291,7 +295,8 @@ export function TopBar({
           {onBack !== undefined && (
             <View style={styles.floatingChip}>
               <FloatingChipContext.Provider value>
-                <IconButton label={backLabel ?? zhCN.common.back} icon={backIcon ?? (Platform.OS === 'ios' ? ChevronLeft : ArrowLeft)} onPress={onBack} hitSlop={8} />
+                <IconButton label={backLabel ?? zhCN.common.back} icon={backIcon ?? (Platform.OS === 'ios' ? ChevronLeft : ArrowLeft)} onPress={onBack} hitSlop={backAccessory ? 0 : 8} />
+                {backAccessory}
               </FloatingChipContext.Provider>
             </View>
           )}
@@ -341,11 +346,17 @@ export function TopBar({
             </Pressable>
           )}
         {hasSubtitle && (
-          onSubtitlePress === undefined
-            ? <Text style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>
+          onSubtitlePress === undefined && subtitleAccessory === undefined
+            ? <Text
+                accessible={!!subtitle}
+                style={[styles.topBarSubtitle, compactHeader && styles.topBarSubtitleCompact, leftAligned && styles.topBarSubtitleLeft]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >{subtitle || '\u00a0'}</Text>
             : (
               <Pressable
-                accessibilityRole="button"
+                disabled={onSubtitlePress === undefined}
+                accessibilityRole={onSubtitlePress === undefined ? 'text' : 'button'}
                 accessibilityLabel={subtitleLabel ?? subtitle}
                 onPress={onSubtitlePress}
                 hitSlop={subtitleRowHitSlop}
@@ -436,7 +447,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   icon?: LucideIcon
   variant?: 'primary' | 'secondary' | 'tinted' | 'danger' | 'quiet' | 'inverse'
   loading?: boolean
-  /** Show this label with animated dots in place of the spinner. */
+  /** Show this label in place of the spinner. Keep iOS text fixed while progress updates. */
   loadingLabel?: string
   disabled?: boolean
 }) {
@@ -480,7 +491,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       {showLoadingLabel && (
         <View style={styles.loadingLabel}>
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.buttonText, { color: foregroundColor }]}>
-            <AnimatedEllipsisLabel label={loadingLabel} />
+            {Platform.OS === 'ios' ? loadingLabel : <AnimatedEllipsisLabel label={loadingLabel} />}
           </Text>
         </View>
       )}

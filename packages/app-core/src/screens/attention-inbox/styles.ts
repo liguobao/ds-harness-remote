@@ -363,6 +363,9 @@ export function createStyles(colors: ThemeColors) {
       borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     rowPressed: { backgroundColor: colors.surfaceStrong },
+    downloadNumbers: { flexDirection: 'row', alignItems: 'center' },
+    downloadValue: { ...type.small, fontFamily: 'monospace', fontSize: 12, fontVariant: ['tabular-nums'], color: colors.muted },
+    downloadBody: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     rowBody: { flex: 1, minWidth: 0, gap: 4 },
     badgeRow: {
       flexDirection: 'row',

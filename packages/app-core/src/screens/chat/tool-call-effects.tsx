@@ -10,10 +10,11 @@ import {
   type Insets,
   type LayoutChangeEvent,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native'
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg'
-import { ChevronDown, ChevronRight, Sparkles, X } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, X } from 'lucide-react-native'
 import {
   resolveToolDisclosureMotion,
   resolveToolEntranceMotion,
@@ -482,7 +483,6 @@ export const ToolOrbitalSpinner = memo(function ToolOrbitalSpinner({
 
 /**
  * Tool-semantic active micro-motion glyphs while `state === 'running'`:
- * - `terminal` / `codeRun`: crisp `>_` prompt with calm blinking cursor
  * - `fileRead` / `imageRead`: miniature page frame with smooth vertical scan line
  * - `subagent`: dual-orbit concentric nodes representing delegated execution
  * - others: precision `ToolOrbitalSpinner`
@@ -510,7 +510,7 @@ const ToolActiveArchetypeGlyph = memo(function ToolActiveArchetypeGlyph({
       phase.setValue(0)
       return
     }
-    if (archetype === 'terminal' || archetype === 'codeRun' || archetype === 'fileRead' || archetype === 'imageRead') {
+    if (archetype === 'fileRead' || archetype === 'imageRead') {
       phase.setValue(0)
       const anim = Animated.loop(
         Animated.sequence([
@@ -535,36 +535,6 @@ const ToolActiveArchetypeGlyph = memo(function ToolActiveArchetypeGlyph({
     }
     return undefined
   }, [archetype, effect.spinIcon, phase])
-
-  if (archetype === 'terminal' || archetype === 'codeRun') {
-    const cursorOpacity = phase.interpolate({
-      inputRange: [0, 1],
-      outputRange: [1, 0.22],
-    })
-    return (
-      <View style={[localStyles.iconBox, { width: size, height: size }]}>
-        <Svg width={size} height={size} viewBox="0 0 16 16">
-          <Path
-            d="M 3 5 L 6.5 8 L 3 11"
-            stroke={color}
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        </Svg>
-        <Animated.View
-          style={[
-            localStyles.terminalCursor,
-            {
-              backgroundColor: color,
-              opacity: effect.spinIcon ? cursorOpacity : 1,
-            },
-          ]}
-        />
-      </View>
-    )
-  }
 
   if (archetype === 'fileRead' || archetype === 'imageRead') {
     const scanY = phase.interpolate({
@@ -679,7 +649,7 @@ const ToolPendingGlyph = memo(function ToolPendingGlyph({
 /**
  * Unified 4-state leading icon placed before every tool call and activity group:
  * - `pending`: calm amber waiting indicator
- * - `running`: tool-archetype-aware active micro-motion glyph
+ * - `running`: stable semantic icon for commands, animated glyph for other tools
  * - `finished`: settled semantic icon + one-shot completion confirmation halo on live finish
  * - `failed`: soft danger circular badge with crisp `X`
  */
@@ -768,6 +738,7 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
 
   const dark = isDarkHex(colors.background)
   const highContrast = colors.outlineWidth > 0
+  const isCommand = archetype === 'terminal' || archetype === 'codeRun'
   const failedIconSize = Math.max(11, size - 5)
 
   return (
@@ -799,7 +770,7 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
       >
         {state === 'pending' ? (
           <ToolPendingGlyph color={colors.warning} dark={dark} highContrast={highContrast} reduceMotion={reduceMotion} size={size} />
-        ) : state === 'running' ? (
+        ) : state === 'running' && !isCommand ? (
           <ToolActiveArchetypeGlyph
             archetype={archetype}
             color={colors.ink}
@@ -830,20 +801,16 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
   )
 })
 
-/**
- * Subtle breathing Sparkles icon for active reasoning / thinking rows.
- * Renders statically in muted ink once reasoning completes or under reduced motion.
- */
-export const ReasoningPulseIcon = memo(function ReasoningPulseIcon({
+export const ToolActivityLabel = memo(function ToolActivityLabel({
   active,
-  colors,
   reduceMotion,
-  size = 14.5,
+  style,
+  children,
 }: {
   active: boolean
-  colors: ThemeColors
   reduceMotion: boolean
-  size?: number
+  style: StyleProp<TextStyle>
+  children: string
 }) {
   const pulse = useRef(new Animated.Value(0)).current
   const effect = resolveToolLiveEffect(active ? 'running' : 'finished', reduceMotion)
@@ -875,80 +842,16 @@ export const ReasoningPulseIcon = memo(function ReasoningPulseIcon({
     return () => anim.stop()
   }, [effect.labelPulse, pulse])
 
+  // Use a smaller opacity change for text than for decorative glyphs.
   const opacity = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.56],
-  })
-  const scale = pulse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0.93],
+    outputRange: [1, 0.8],
   })
 
   return (
-    <Animated.View
-      style={[
-        localStyles.iconBox,
-        { width: 16, height: 16 },
-        effect.labelPulse ? { opacity, transform: [{ scale }] } : undefined,
-      ]}
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Sparkles size={size} color={active ? colors.ink : colors.muted} strokeWidth={1.8} />
-    </Animated.View>
-  )
-})
-
-/**
- * Restrained luminance cadence for active tool-use and thinking labels.
- * Remains static at full opacity when inactive or when reduced motion is enabled.
- */
-export const ToolLiveLabel = memo(function ToolLiveLabel({
-  active,
-  reduceMotion,
-  children,
-  style,
-  accessibilityLiveRegion,
-}: {
-  active: boolean
-  reduceMotion: boolean
-  children: ReactNode
-  style?: StyleProp<ViewStyle>
-  accessibilityLiveRegion?: 'none' | 'polite' | 'assertive'
-}) {
-  const opacity = useRef(new Animated.Value(1)).current
-  const effect = resolveToolLiveEffect(active ? 'running' : 'finished', reduceMotion)
-
-  useEffect(() => {
-    if (!effect.labelPulse) {
-      opacity.setValue(1)
-      return
-    }
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: toolMotionTokens.labelPulse.minOpacity,
-          duration: toolMotionTokens.labelPulse.duration,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: toolMotionTokens.labelPulse.duration,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-    )
-    anim.start()
-    return () => anim.stop()
-  }, [effect.labelPulse, opacity])
-
-  return (
-    <Animated.View accessibilityLiveRegion={accessibilityLiveRegion} style={[style, effect.labelPulse ? { opacity } : undefined]}>
+    <Animated.Text numberOfLines={1} style={[style, effect.labelPulse && { opacity }]}>
       {children}
-    </Animated.View>
+    </Animated.Text>
   )
 })
 
@@ -965,14 +868,6 @@ const localStyles = StyleSheet.create({
   },
   disclosureCollapseClip: {
     overflow: 'hidden',
-  },
-  terminalCursor: {
-    position: 'absolute',
-    right: 2.5,
-    bottom: 4.5,
-    width: 4.5,
-    height: 1.75,
-    borderRadius: 1,
   },
   scanLine: {
     position: 'absolute',

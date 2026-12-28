@@ -13,6 +13,7 @@ vi.mock('react-native', () => ({
 }))
 
 import {
+  classifyMarkdownLink,
   createMarkdownParser,
   decodeSessionMentionUri,
   markdownFilePath,
@@ -101,6 +102,33 @@ describe('openSafeExternalUrl', () => {
 })
 
 describe('markdownFilePath', () => {
+  it('routes Markdown downloads to the Host once, relative to the document unless rooted', async () => {
+    const cases = [
+      ['./out/a%20b.zip', 'docs/out/a b.zip'],
+      ['%E6%8A%A5%E5%91%8A.pdf', 'docs/报告.pdf'],
+      ['a%23b%2520.pdf', 'docs/a#b%20.pdf'],
+      ['workspace:out/a.zip', 'out/a.zip'],
+      ['sandbox:/mnt/data/a.zip', '/mnt/data/a.zip'],
+      ['file:///work/a%20b.pdf', '/work/a b.pdf'],
+      ['file:///C:/repo/a.zip', 'C:/repo/a.zip'],
+    ] as const
+    await runScenarios(cases.map(([href, expected]) => ({
+      name: href,
+      run() {
+        const [parsed] = collectLinkHrefs(`[download](${href})`)
+        expect(parsed).toBeDefined()
+        const info = classifyMarkdownLink(parsed!, 'download')
+        expect(info.kind).toBe('workspace')
+        expect(openSafeExternalUrl(info.safeHref!)).toBe(false)
+        expect(markdownFilePath(info.safeHref!, 'docs/report.md')).toBe(expected)
+      },
+    })))
+  })
+
+  it('keeps authorities and traversal out of Host file URL links', () => {
+    expect(collectLinkHrefs('[x](file://host/a) [y](file:///dir/%2e%2e/private)')).toEqual([])
+  })
+
   it('normalizes relative, absolute, file and workspace references', async () => {
     const paths = [
       ['1000000161.png', '1000000161.png'],

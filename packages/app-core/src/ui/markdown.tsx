@@ -137,8 +137,8 @@ export function MarkdownLinkProvider({ onLinkPress, onFilePress, canStatFiles = 
  */
 const referencedFilesCache = new WeakMap<MarkdownNode[], { path: string; name?: string }[]>()
 
-export function extractReferencedFiles(nodes: MarkdownNode[]): { path: string; name?: string }[] {
-  const cached = referencedFilesCache.get(nodes)
+export function extractReferencedFiles(nodes: MarkdownNode[], sourceFile?: string): { path: string; name?: string }[] {
+  const cached = sourceFile === undefined ? referencedFilesCache.get(nodes) : undefined
   if (cached !== undefined) return cached
 
   const files: { path: string; name?: string }[] = []
@@ -153,7 +153,7 @@ export function extractReferencedFiles(nodes: MarkdownNode[]): { path: string; n
           const child = children[i]!
           if (child.type === 'link_open') {
             const href = child.attrGet('href')
-            const path = href ? markdownFilePath(href) : undefined
+            const path = href ? markdownFilePath(href, sourceFile) : undefined
             if (path && !seen.has(path)) {
               seen.add(path)
               let label = ''
@@ -169,7 +169,7 @@ export function extractReferencedFiles(nodes: MarkdownNode[]): { path: string; n
     }
   }
   walk(nodes)
-  referencedFilesCache.set(nodes, files)
+  if (sourceFile === undefined) referencedFilesCache.set(nodes, files)
   return files
 }
 
@@ -181,6 +181,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   sourceFile,
   preparsedNodes,
   suppressReferencedFiles = false,
+  trimLastParagraph = false,
   referencedFilesOverride,
   searchHighlight,
   compact = false,
@@ -190,6 +191,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   sourceFile?: string
   preparsedNodes?: readonly MarkdownNode[]
   suppressReferencedFiles?: boolean
+  trimLastParagraph?: boolean
   referencedFilesOverride?: readonly { path: string; name?: string }[]
   searchHighlight?: SearchHighlightState
   /** Use compact, visually subordinate typography (e.g. inside reasoning or tool cards). */
@@ -215,12 +217,16 @@ export const NativeMarkdown = memo(function NativeMarkdown({
     () => (usePreparsed ? preparsedNodes! : parseMarkdownBlocks(source, cacheRef)),
     [usePreparsed, preparsedNodes, source],
   )
+  const onFilePress = useWorkspaceFilePress()
   const referencedFiles = useMemo(() => {
     if (suppressReferencedFiles) return EMPTY_REFERENCED_FILES
     if (referencedFilesOverride !== undefined) return referencedFilesOverride as { path: string; name?: string }[]
-    return extractReferencedFiles(nodes as MarkdownNode[])
-  }, [suppressReferencedFiles, referencedFilesOverride, nodes])
+    return extractReferencedFiles(nodes as MarkdownNode[], sourceFile)
+  }, [suppressReferencedFiles, referencedFilesOverride, nodes, sourceFile])
 
+  const lastBlock = trimLastParagraph && !referencedFiles.length ? nodes.at(-1) : undefined
+  const trimGap = lastBlock?.token.type === 'paragraph_open'
+    && !lastBlock.children[0]?.token.children?.some(isParagraphImage)
   const normalizedQuery = searchHighlight === undefined ? '' : normalizeSearchQuery(searchHighlight.query)
   const activeSearch: ActiveMarkdownSearch | undefined = normalizedQuery.length > 0
     ? {
@@ -232,7 +238,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
 
   return (
     <markdownFileContext.Provider value={sourceFile}>
-      <View style={styles.container}>
+      <View style={[styles.container, trimGap && { marginBottom: -styles.paragraph.marginBottom }]}>
         {activeSearch === undefined
           ? nodes.map((node, index) => (
               index === 0 && !usePreparsed && node.token.type === 'heading_open'
@@ -240,7 +246,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
                 : renderBlockCached(node, styles, colors, onLinkPress)
             ))
           : nodes.map((node, index) => renderBlock(node, styles, colors, onLinkPress, activeSearch, index === 0 && !usePreparsed))}
-        {!suppressReferencedFiles && <PresentedFileGroup files={referencedFiles} onFilePress={onLinkPress} />}
+        {!suppressReferencedFiles && <PresentedFileGroup files={referencedFiles} onFilePress={onFilePress} />}
       </View>
     </markdownFileContext.Provider>
   )
@@ -952,6 +958,7 @@ function renderInline(
   prefix: string,
   onLinkPress?: MarkdownLinkHandler,
   search?: ActiveMarkdownSearch,
+  inActionLink = false,
 ): ReactNode[] {
   const output: ReactNode[] = []
   for (let index = 0; index < tokens.length; index += 1) {
@@ -962,27 +969,31 @@ function renderInline(
     else if (token.type === 'softbreak' || token.type === 'hardbreak') output.push('\n')
     else if (token.type === 'code_inline') {
       const isMention = token.content.startsWith('/') || token.content.startsWith('@')
-      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
+      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode, inActionLink && styles.actionLink, inActionLink && styles.actionLinkText]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
     }
     else if (token.type === 'image') {
       const alt = token.content || token.children?.map(child => child.content).join('') || '图片'
       const src = token.attrGet('src') ?? ''
-      output.push(src.startsWith('data:') || chatImageWorkspacePath(src) !== undefined
+      output.push(src.startsWith('data:') || (!src.startsWith('file:') && chatImageWorkspacePath(src) !== undefined)
         ? <MarkdownImage key={key} src={src} alt={alt} />
         : <Text key={key} style={styles.imageAlt}>{`[${alt}]`}</Text>)
     } else if (token.nesting === 1) {
       const closing = findClosingToken(tokens, index)
       if (closing < 0) continue
       const innerTokens = tokens.slice(index + 1, closing)
-      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
-      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
-      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
+      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search, inActionLink)}</Text>)
+      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search, inActionLink)}</Text>)
+      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search, inActionLink)}</Text>)
       else if (token.type === 'link_open') {
         const href = token.attrGet('href') ?? ''
         const rawText = innerTokens.map(t => t.content).join('')
         const linkInfo = classifyMarkdownLink(href, rawText)
         const iconKind = linkInfo.iconKind
-        const handlePress = !linkInfo.isBlocked && linkInfo.safeHref !== null
+        const fileLink = linkInfo.kind === 'workspace'
+        const actionable = !fileLink || onLinkPress !== undefined
+        const prominentLink = (fileLink && actionable) || linkInfo.kind === 'external'
+        const linkStyle = prominentLink ? styles.actionLink : actionable ? styles.link : styles.imageAlt
+        const handlePress = actionable && !linkInfo.isBlocked && linkInfo.safeHref !== null
           ? () => {
               if (onLinkPress !== undefined) {
                 onLinkPress(linkInfo.safeHref!)
@@ -1023,8 +1034,8 @@ function renderInline(
           output.push(
             <Text
               key={key}
-              style={styles.link}
-              accessibilityRole="link"
+              style={linkStyle}
+              accessibilityRole={handlePress ? 'link' : 'none'}
               accessibilityLabel={
                 linkInfo.kind === 'external'
                   ? `${rawText || linkInfo.displayText}, 外部链接${linkInfo.domain ? ` (${linkInfo.domain})` : ''}`
@@ -1040,13 +1051,15 @@ function renderInline(
                 <Text style={androidLinkGlyphStyle} accessibilityRole="none">{`\u2066${androidLinkGlyphs[iconKind]}\u2069`}</Text>
               ) : (
                 <View style={{ marginRight: 3, top: ['github', 'google', 'mdn', 'globe'].includes(iconKind) ? 2.5 : 1.8 }}>
-                  <DshLinkIcon kind={iconKind} size={14} color={styles.link.color} />
+                  <DshLinkIcon kind={iconKind} size={14} color={linkStyle.color} />
                 </View>
               ))}
               {iconKind ? (Platform.OS === 'android' ? '\u00a0' : ' ') : ''}
-              {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
-                ? renderSearchHighlightedRuns(linkInfo.displayText, search, colors, `${key}:disp`)
-                : renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
+              <Text style={prominentLink ? styles.actionLinkText : actionable ? styles.linkText : undefined}>
+                {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
+                  ? renderSearchHighlightedRuns(linkInfo.displayText, search, colors, `${key}:disp`)
+                  : renderInline(innerTokens, styles, colors, key, onLinkPress, search, prominentLink)}
+              </Text>
             </Text>
           )
         }

@@ -2,6 +2,15 @@
   "name": "capability-negotiation",
   "cases": [
     {
+      "name": "older-codex-host-omits-native-command-extension",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["codex.appserver.v1", "codex.commands.v1"],
+        "supported": ["codex.appserver.v1"]
+      },
+      "expect": { "accepted": true, "value": ["codex.appserver.v1"] }
+    },
+    {
       "name": "legacy-gateway-keeps-webrtc-without-host-prefetch",
       "operation": "selectCapabilities",
       "input": {

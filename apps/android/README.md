@@ -296,6 +296,11 @@ remains, the live surface clears back to the standard ongoing connection
 notification, while pending-input, completion, and failure alerts are posted as
 separate notifications when enabled outside the active conversation.
 
+On Xiaomi devices running Android 17, active tasks use a standard ongoing
+notification instead of requesting a promoted Live Update. This avoids the
+system's low-contrast text on light notification cards. Task updates, timers,
+and tap-to-open remain available; Android Live Update pinning is not requested.
+
 ColorOS 16 and later (Android 16+, on OPPO, OnePlus, and realme devices)
 surface active tasks in Fluid Cloud / Live Alerts through standard Android 16
 Live Updates; no vendor scene identifier or extra build flag is needed. Enable

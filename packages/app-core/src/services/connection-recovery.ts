@@ -7,12 +7,15 @@ export async function checkCarrierHealth(
   connection: Pick<AndroidRemoteRuntime, 'checkHealth'>,
   current: () => boolean,
   fresh: boolean,
+  timeoutMs = 2_000,
 ) {
-  const timeoutMs = 2_000
   const healthy = await connection.checkHealth(timeoutMs, { fresh }).catch(() => false)
   if (!current()) return
   if (healthy) return { healthy, attempt: 1 }
-  const confirmed = await connection.checkHealth(timeoutMs, { confirm: true }).catch(() => false)
+  // Only authenticated progress can buy a third read. Reserve at most 12s
+  // across the two independent probes and that optional recheck.
+  const progressTimeoutMs = Math.max(0, 12_000 - 2 * timeoutMs)
+  const confirmed = await connection.checkHealth(timeoutMs, { confirm: true, progressTimeoutMs }).catch(() => false)
   if (current()) return { healthy: confirmed, attempt: 2 }
 }
 
@@ -25,6 +28,7 @@ interface RecoveryState {
 
 // Only a lost WebRTC leg gets the immediate Relay fallback. A gateway can
 // disconnect many devices together, including on the first attempt.
+const WARM_RETRY_CAPS_MS = [5_000, 8_000, 12_000, 16_000, 30_000, 45_000, 60_000, 60_000]
 const RETRY_DELAYS_MS = [0, 1_000, 3_000, 8_000, 15_000, 30_000, 30_000, 60_000]
 // When the Server explicitly reports HOST_OFFLINE / DEVICE_OFFLINE, skip the
 // 0ms P2P->Relay fast-retry and use jittered exponential backoff.
@@ -210,11 +214,18 @@ export class ForegroundConnectionRecovery {
     const fastRelay = this.armed && !state.connection.errorCode
       && ['P2P', 'LAN', 'TURN'].includes(this.lastMode)
     let delayMs: number
-    if (hostOffline) delayMs = baseDelay * (0.5 + Math.random() * 0.5)
+    // Previously connected foreground devices recover short Server outages
+    // quickly; sustained failures still grow to the existing low-frequency probe.
+    if (this.armed && this.attempts < maxAttempts && !(fastRelay && this.attempts === 0)) {
+      delayMs = networkRestored && !hostOffline ? 500 + Math.random() * 1_000
+        : this.attempts === 0 ? 1_000 + Math.random() * 4_000
+          : WARM_RETRY_CAPS_MS[this.attempts]! * (0.5 + Math.random() * 0.5)
+    } else if (hostOffline) delayMs = baseDelay * (0.5 + Math.random() * 0.5)
+    // A confirmed local network return is a fresh route, not evidence of a
+    // fleet-wide gateway outage. Keep a short stagger without resetting the
+    // retry budget or bypassing explicit Host-offline backoff.
+    else if (networkRestored && this.armed) delayMs = 500 + Math.random() * 1_000
     else if (networkRestored || (baseDelay === 0 && !fastRelay)) delayMs = 1_000 + Math.random() * 8_000
-    // A fast 503 can otherwise fit several rounds into the first jitter
-    // window. Keep cold connection retries short and stagger the fleet.
-    else if (this.armed && baseDelay > 0 && baseDelay < 15_000) delayMs = baseDelay + 3_000 + Math.random() * 10_000
     else delayMs = baseDelay * (0.75 + Math.random() * 0.5)
     this.schedule(hostId, Math.round(delayMs))
   }

@@ -1,3 +1,4 @@
+import type { CommandMessages } from './command-locale.js'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import type { TypertRpcResult } from '../typert-gateway-contract.js'
 import { isCanonicalBase64 } from './codex-image-codec.js'
@@ -121,23 +122,23 @@ export function codexPromptInput(content: unknown[]): JsonRecord[] | undefined {
   return input
 }
 
-function permissionOptions() {
+function permissionOptions(t: CommandMessages) {
   return [
     {
       value: 'workspace-write',
-      name: 'workspace-write',
-      description: 'Write inside the workspace; wider command and file access requires one-time approval.',
+      name: t.workspaceWrite,
+      description: t.workspaceDetail,
     },
     {
       value: 'danger-full-access',
-      name: 'danger-full-access',
-      description: 'Full Host file access without approval prompts for subsequent turns in this virtual Session.',
+      name: t.fullAccess,
+      description: t.fullDetail,
     },
   ]
 }
 
-export function codexPermissionCatalog() {
-  const options = permissionOptions()
+export function codexPermissionCatalog(t: CommandMessages) {
+  const options = permissionOptions(t)
   return {
     options,
     defaultOptions: options.filter(option => option.value === CODEX_DEFAULT_PERMISSION),
@@ -145,11 +146,11 @@ export function codexPermissionCatalog() {
   }
 }
 
-export function codexPermissionsProjection(preset: CodexPermissionPreset | undefined): unknown {
+export function codexPermissionsProjection(preset: CodexPermissionPreset | undefined, t: CommandMessages): unknown {
   return {
     // Older DSH clients read options from the Session instead of the catalog.
-    options: permissionOptions(),
-    currentValue: preset ?? 'Host settings (not reported)',
+    options: permissionOptions(t),
+    currentValue: preset ?? t.unreported,
   }
 }
 

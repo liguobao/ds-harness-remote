@@ -258,6 +258,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
     )}
     <View style={styles.terminal}>
       <WebView accessibilityLabel={t.tools.terminal} ref={web} source={SOURCE} style={styles.container} originWhitelist={['*']} javaScriptEnabled
+        keyboardDisplayRequiresUserAction={false}
         allowFileAccess={false} allowUniversalAccessFromFileURLs={false} mixedContentMode="never" setSupportMultipleWindows
         onOpenWindow={() => undefined} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
         onError={() => { attachment.current?.dispose(); setWritable(false); setReady(false); setError(t.tools.failed) }}
@@ -288,7 +289,10 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
       style={[styles.controls, styles.controlsBottom]}
       contentContainerStyle={styles.row}
     >
-      <TerminalChip label={t.tools.keyboard} variant="key" disabled={!writable} onPress={() => send({ type: 'focus' })} />
+      <TerminalChip label={t.tools.keyboard} variant="key" disabled={!writable} onPress={() => {
+        web.current?.requestFocus()
+        send({ type: 'focus' })
+      }} />
       {([[t.tools.interrupt, '\x03'], [t.tools.tab, '\t'], [t.tools.escape, '\x1b'], [t.tools.up, '\x1b[A'], [t.tools.down, '\x1b[B'], [t.tools.left, '\x1b[D'], [t.tools.right, '\x1b[C'], [t.tools.backspace, '\x7f'], [t.tools.enter, '\r']] as const).map(([label, data]) => (
         <TerminalChip key={label} label={label} variant="key" disabled={!writable} onPress={() => input(data)} />
       ))}

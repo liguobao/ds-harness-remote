@@ -477,7 +477,7 @@ descriptor 和首次 `hello` 中作为 `harnessVersion` 上报。读取都失败
 
 Server 会发送 `ping`，插件必须及时返回相同 nonce 的 `pong`。同一 deviceId 建立新 WebSocket 时，旧连接会以 `4003 CONNECTION_REPLACED` 关闭，因此插件内部也应保证只有一个连接管理器。
 
-当前 Host 使用 `[0, reconnect.maxDelayMs]` 的 full jitter 重连；默认上限 30 秒，控制恢复循环另见[恢复契约](design/control-recovery.md)。认证失败时先刷新设备 access token；设备被撤销时停止重连。
+当前 Host 从 `reconnect.initialDelayMs` 开始指数扩大重试窗口，每次在窗口的 50%–100% 内随机等待，窗口不超过 `reconnect.maxDelayMs`；默认首次 2–4 秒、上限 30 秒，连续在线 5 秒才重置计数，控制恢复循环另见[恢复契约](design/control-recovery.md)。认证失败时先刷新设备 access token；设备被撤销时停止重连。
 
 ## 8. 账号授权与连接事件
 

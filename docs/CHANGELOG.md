@@ -2,31 +2,49 @@
 
 版本条目保留发布时的功能和验证范围；当前使用方式与限制见[文档入口](README.md)和[版本兼容](compatibility.zh.md)。
 
-## 0.6.13 — 待发布
+## 0.6.13 — 2026-12-28
 
 Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionCode **1000232**
 
 ### 中文
 
-- **DeepSeek Harness 0.4.0-rc.1** · 适配 0.4 的会话历史、附件读取、队列恢复、工作区文件和流式搜索，保留 0.3 兼容。已在同机桌面 Client 和官方 RC.1 Web Host 间验证 LAN 创建及重命名会话、Relay 读回，以及 Server 重启后自动重连并读回同一会话。
-- **连接与重连** · 手机启动时优先查找最近连接的主机。断线后可快速回退到 Relay，新连接会重新尝试直连。P2P 传输大批历史记录时优先处理交互消息，减少等待。
-- **移动端会话** · Android 和 iOS 在恢复订阅时会补齐缺失的回复片段，减少丢字和重复显示。修复平板布局、外接键盘 Enter 发送，以及 Android 预览图片时误滑回会话列表的问题。
-- **附件与文件** · 聊天附件卡片显示上传进度，可直接取消。手机可打开会话主机上有权读取的 `/mnt/data` 文件，Android 文件预览支持选择其他应用打开。
-- **Codex 与 ACP** · 桌面端发送消息前会先上传引用的文件。重新打开 Codex 会话时恢复权限设置，历史回放保留工具调用之间的回复。修复手机端 OpenCode 会话目录、续聊和历史状态同步问题。
-- **桌面工作台与蜂巢** · 工作区按最近活动分组排序，侧栏布局变化时仍可切换和退出远程主机。修复蜂巢跟随会话时选错直连节点的问题。
-- **跨端 Agent 共享（可选）** · Remote 配合 [Agent Share](https://github.com/AkaraChen/agent-share)（`dsh-agent-share`）实现 Agent Runtime 与工作区解耦。Claude Code、Codex 等 Agent 在分享方的电脑上运行，文件读写和命令执行在使用方本机的 DSH 工作区完成，遵循当前会话权限。源码片段和命令输出可能传给分享方及模型服务。跨账号共享需单独授权插件通道，并使用支持 `agent-share-v1` 的多账号 Server，授权可随时撤销。
-- **自部署 Server** · 设置 `DSH_SERVER_WEBRTC_ENABLED=0` 可只用 Relay。用 `DSH_SERVER_MAX_UPLOAD_BYTES` 调整 TURN/Relay 文件传输上限，单位为字节，最高 1 GiB。留空沿用原额度，LAN/P2P 上限仍为 1 GiB。
+#### 客户端
+
+- **Android 与 iOS** · 聊天页新增收件箱和未读角标，支持管理 Codex 目标、取消附件上传、切换 HTML 预览与源码。在会话抽屉可确认归档 Codex 和 OpenCode 会话。点击 Markdown 中的文件链接可打开工作区预览。
+- **手机与平板** · 会话列表可区分五种状态，聊天页显示历史同步和重连进度。修复右滑后会话抽屉无法点击的问题。
+- **Android** · 工作区文件支持后台下载，可在收件箱查看进度、管理记录或用其他应用打开。
+- **iOS** · 轻点下载即可将工作区文件加密保存到收件箱，并查看保存结果。终端键盘弹出时操作栏保持可见，加快加密握手。
+- **HarmonyOS** · 与 Android、iOS 统一历史加载，每页最多 64 条消息。
+- **桌面端** · 工作区按最近活动排序，也可拖动调整工作区和会话顺序，在 Codex 输入框键入 `/` 查看可用指令。切换到 DSH Go 时自动显示配对二维码。
+
+#### 跨端与自部署
+
+- **会话** · 适配 Harness 0.4.0-rc.1，兼容 0.3。Codex 未命名会话首次发送文字成功后自动生成标题，修复消息错序、图片重复和 OpenCode 续聊问题。
+- **工作区与会话** · 文件打不开时会提示文件缺失、权限不足或连接异常。重新打开 Codex 会话时会恢复权限设置。修复桌面端打开已有工作区、导入会话和识别 Windows Hyper-V 网络的问题。
+- **连接与传输** · 加快手机重连和 LAN/P2P 大文件下载，断线后可回退到 Relay。
+- **第三方插件授权** · Host 可按插件和流名称单独授权双向二进制流。Client 须指定目标设备，撤权后已打开的流随即关闭。
+- **[Agent Share](https://github.com/AkaraChen/agent-share)** · Agent 在分享方运行，命令按会话权限在使用方执行。源码和输出可能传给分享方及模型服务。Host 默认允许该插件使用 `sshDevice`，可设 `agentShareEnabled: false` 关闭。跨账号共享需另行授权。
+- **自部署 Server** · `DSH_SERVER_WEBRTC_ENABLED=0` 可仅用 Relay。`DSH_SERVER_MAX_UPLOAD_BYTES` 可调整 TURN/Relay 文件上限，最高 1 GiB。
 
 ### English
 
-- **DeepSeek Harness 0.4.0-rc.1** · Remote supports 0.4 history, attachments, queue recovery, workspace files and streaming search while retaining 0.3 compatibility. In a same-machine test, the desktop Client created and renamed a session on the official RC.1 Web Host over LAN, read it over Relay, then reconnected automatically and read the same session after a Server restart.
-- **Connections** · Mobile startup checks the most recent Host first. After a disconnect, the app can fall back to Relay quickly and try a direct route again on the next connection. P2P prioritizes interactive messages during large history transfers.
-- **Mobile chats** · Android and iOS recover missing reply fragments when subscriptions resume, reducing gaps and repeated text. Fixed tablet layouts, hardware Enter handling and accidental back navigation when swiping through images on Android.
-- **Attachments and files** · Track and cancel uploads from attachment cards. Mobile clients can open files under `/mnt/data` when the session Host permits access. Android file previews now offer the system app chooser.
-- **Codex and ACP** · Desktop uploads referenced files before sending a prompt. Codex restores permission settings when you reopen a session and preserves replies between tool calls in history. Fixed OpenCode working directories, session resumption and history synchronization on mobile.
-- **Desktop and Hive** · Workspace groups are ordered by recent activity. Host switching and exit controls stay available as the sidebar changes. Hive now follows the correct directly connected node.
-- **Cross-device Agent sharing (optional)** · Remote works with [Agent Share](https://github.com/AkaraChen/agent-share) (`dsh-agent-share`) to decouple the agent runtime from the workspace. Agents such as Claude Code and Codex run on the provider’s computer. File operations and commands run in the recipient’s local DSH workspace under the current session’s permissions. Code snippets and command output may reach the provider and the model service. Cross-account sharing requires explicit, revocable stream authorization and a multi-account Server supporting `agent-share-v1`.
-- **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay-only operation. Set `DSH_SERVER_MAX_UPLOAD_BYTES` in bytes to cap TURN/Relay file transfers at up to 1 GiB. Leave it unset to keep existing limits. LAN/P2P retains its 1 GiB limit.
+#### Clients
+
+- **Android and iOS** · Open the Inbox and see unread counts in chat, manage Codex goals, cancel uploads and switch between HTML preview and source. Archive Codex and OpenCode sessions from the session drawer after confirmation. Tap file links in Markdown to preview files in the workspace.
+- **Phones and tablets** · The session list distinguishes five states. Chat shows history sync and reconnection progress. Fixed an issue where the session drawer stopped responding after a right swipe.
+- **Android** · Download workspace files in the background. Track progress, manage records or open files in other apps from the Inbox.
+- **iOS** · Tap once to save workspace files to encrypted storage in the Inbox and see whether the save succeeded. The terminal toolbar stays visible above the keyboard. Encrypted handshakes are faster.
+- **HarmonyOS** · Chat history now loads up to 64 messages per page, matching Android and iOS.
+- **Desktop** · Workspaces sort by recent activity. Drag to reorder workspaces and sessions. Type `/` in Codex to see available commands. Switching to DSH Go shows the pairing QR code.
+
+#### Cross-platform and self-hosting
+
+- **Sessions** · Supports Harness 0.4.0-rc.1 and 0.3. Codex titles unnamed chats after the first successful text message. Fixed message ordering, duplicate images and OpenCode session resumption.
+- **Workspaces and sessions** · File errors now distinguish missing files, denied access and connection failures. Codex restores permission settings when you reopen a session. Desktop fixes cover opening existing workspaces, importing sessions and detecting Windows Hyper-V networks.
+- **Connections and transfers** · Faster mobile reconnection and large LAN/P2P downloads. Mobile clients can fall back to Relay after a disconnect.
+- **Third-party plugin permissions** · Hosts can authorize bidirectional binary streams by plugin and stream name. Clients must specify the target device. Revoking access closes active streams.
+- **[Agent Share](https://github.com/AkaraChen/agent-share)** · Agents run on the provider’s computer. Commands run on the recipient’s computer under session permissions. Code and output may reach the provider and model service. Set `agentShareEnabled: false` to disable the plugin’s default access to `sshDevice`. Cross-account sharing requires separate authorization.
+- **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay only. Use `DSH_SERVER_MAX_UPLOAD_BYTES` to set the TURN/Relay file limit up to 1 GiB.
 
 ### 升级说明 / Upgrade notes
 
@@ -38,7 +56,7 @@ Upgrade the Client and Host together. Stop all Harness processes and back up pro
 
 感谢本版贡献者及参与反馈和测试的用户。Thank you to our contributors and everyone who reported issues or tested this release.
 
-@canghai666x · @dreamfarer-space · @gcnyin · @hairyfbot · @jsntcheng · @karlmoriaty · @ltmroberthk915 · @luojiyin1987 · @RamiNoodle733 · @rioyu123 · @Yubiao-Li · @zzalancelot
+@canghai666x · @dreamfarer-space · @gcnyin · @gongfpp · @hairyfbot · @IosephusChen · @jsntcheng · @karlmoriaty · @little3tar · @ltmroberthk915 · @luojiyin1987 · @RamiNoodle733 · @rioyu123 · @rong5690001 · @Yubiao-Li · @zzalancelot
 
 ## 0.6.12 — 2026-12-21
 

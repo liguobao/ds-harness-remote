@@ -167,6 +167,7 @@ export function observedConnectionProgress(
 }
 
 export function connectionErrorMessage(code: string, t: Translate): string {
+  if (code === 'HOST_OFFLINE') return t('connectionHostOffline')
   if (code === 'ACCOUNT_AUTH_REQUIRED') return t('hostSignInHint')
   if (code === 'AUTH_REQUIRED') return t('hostSignInHint')
   if (code === 'AUTH_INVALID' || code === 'TOKEN_EXPIRED') {
@@ -272,6 +273,7 @@ function storageConflictMessage(message: string, t: Translate): string {
 
 export function messageOf(reason: unknown, t: Translate): string {
   if (typeof reason === 'object' && reason !== null && 'code' in reason && typeof reason.code === 'string') {
+    if (reason.code === 'HOST_OFFLINE') return t('connectionHostOffline')
     if (reason.code === 'CONNECTION_FAILED') return t('serverUnavailableError')
     if (reason.code === 'IDENTITY_INVALID') return t('identityCorrupted')
     if (reason.code === 'SERVER_CREDENTIALS_INVALID') return t('credentialsCorrupted')

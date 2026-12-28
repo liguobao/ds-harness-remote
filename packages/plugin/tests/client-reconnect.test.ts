@@ -126,9 +126,7 @@ it('recovers the selected Host with bounded backoff and fresh reads without repl
     clientId: 'event-client', eventId: 'approval-1', outcome: { kind: 'result', value: 'allowed-once' },
   } }, new AbortController().signal)).resolves.toMatchObject({ ok: false, error: { code: 'remote/disconnected' } })
   expect(first.sent).toHaveLength(2)
-  // Every retry inside ClientReconnect waits a full-jitter window over
-  // [0, maxDelayMs] (1000ms here, Math.random() pinned to the top). Assert the
-  // property that matters: no two attempts land inside the same window.
+  // Pinned upper draws grow from the configured initial window to its cap.
   const sample = async (span: number): Promise<number[]> => {
     const marks: number[] = []
     const startCalls = f.connect.mock.calls.length
@@ -140,10 +138,7 @@ it('recovers the selected Host with bounded backoff and fresh reads without repl
   }
   const marks = await sample(3_100)
   expect(marks.length).toBeGreaterThanOrEqual(2)
-  // Pinned to the top of the window, attempts land ~1000ms apart.
-  for (let index = 1; index < marks.length; index++) {
-    expect(marks[index]! - marks[index - 1]!).toBeGreaterThanOrEqual(1000)
-  }
+  expect(marks).toEqual([100, 300, 700, 1500, 2500])
   // The mocked attempts keep failing (three queued failures) until one lands;
   // the recovery only completes once a fresh carrier is up.
   await vi.advanceTimersByTimeAsync(10_000)

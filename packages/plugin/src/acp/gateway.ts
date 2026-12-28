@@ -795,7 +795,7 @@ export class AcpRemoteGateway {
 
     if (call.method === 'dsh/workspaceList') {
       const requestedBackend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
-      const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend)
+      const { workspaces: persisted, deletedPaths, manualOrder } = await this.workspaceStore.listWorkspaces(requestedBackend)
       assertCurrent()
       // Keep activity local to the Host. Older clients consume the same rows.
       const activity = new Map<string, number>()
@@ -840,7 +840,8 @@ export class AcpRemoteGateway {
           }
           return [...defaultCandidates].map(path => ({ path, title: basename(path) || 'workspace' }))
         }
-        return [...merged.values()].sort(byActivity)
+        const items = [...merged.values()]
+        return manualOrder ? items : items.sort(byActivity)
       }
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -883,7 +884,7 @@ export class AcpRemoteGateway {
           ...(sessionCount > 0 ? { sessionCount } : {}),
         }
       }))
-      return results.sort(byActivity)
+      return manualOrder ? results : results.sort(byActivity)
     }
 
     if (call.method === 'dsh/sessionList') {
@@ -1087,11 +1088,11 @@ export class AcpRemoteGateway {
     }
 
     if (call.method === 'session/new') {
-      const cwd = await this.requireAllowedWorkspaceDirectory(String(call.params.cwd))
-      assertCurrent()
       const requestedBackend = typeof call.params.backend === 'string'
         ? call.params.backend
         : this.defaultBackend()
+      const cwd = await this.requireAllowedWorkspaceDirectory(String(call.params.cwd), requestedBackend)
+      assertCurrent()
       const acp = this.requireAcp(requestedBackend)
       diagnosticScope.authorized = true
       const result = await acp.call('session/new', {
@@ -3236,16 +3237,30 @@ export class AcpRemoteGateway {
     }
   }
 
-  private async requireAllowedWorkspaceDirectory(path: string): Promise<string> {
+  private async hasHomeWorkspace(backend: string, canonical: string): Promise<boolean> {
+    // Workspace IDs encode client-supplied paths. Only the Host's own catalog
+    // can establish membership, even when the workspace has no sessions yet.
+    const { workspaces, deletedPaths } = await this.workspaceStore.listWorkspaces(backend)
+    if (deletedPaths.has(canonical)) return false
+    if (workspaces.some(item => item.path === canonical || item.path === homedir())) return true
+    if (this.isNativeCatalogBackend(backend)) {
+      return (await this.refreshCatalogSessionsCoalesced(backend)).some(item => item.cwd === canonical)
+    }
+    return backend === 'antigravity' && (await discoverAntigravityWorkspaces()).includes(canonical)
+  }
+
+  private async requireAllowedWorkspaceDirectory(path: string, sessionBackend?: string): Promise<string> {
     const canonical = await this.requireExistingDirectory(path)
-    await assertAllowedWorkspacePath(path, {
+    const allowExistingUserHome = sessionBackend !== undefined && path === canonical
+      && canonical === await realpath(homedir()).catch(() => undefined)
+      && await this.hasHomeWorkspace(sessionBackend, canonical)
+    const options = {
       invalidCode: 'CURSOR_PATH_NOT_ALLOWED',
       deniedCode: 'CURSOR_PATH_NOT_ALLOWED',
-    })
-    await assertAllowedWorkspacePath(canonical, {
-      invalidCode: 'CURSOR_PATH_NOT_ALLOWED',
-      deniedCode: 'CURSOR_PATH_NOT_ALLOWED',
-    })
+      ...(allowExistingUserHome ? { existingUserHome: canonical } : {}),
+    }
+    await assertAllowedWorkspacePath(path, options)
+    if (canonical !== path) await assertAllowedWorkspacePath(canonical, options)
     return canonical
   }
 

@@ -37,9 +37,11 @@ jobs:
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     permissions:
+      contents: read
       actions: read
     outputs:
       sha: ${{ steps.target.outputs.sha }}
+      dsh_versions: ${{ steps.dsh.outputs.versions }}
     steps:
       - id: target
         env:
@@ -57,6 +59,17 @@ jobs:
             echo "sha=$CI_SHA" >> "$GITHUB_OUTPUT"
           fi
 
+      - uses: actions/checkout@v7
+        if: steps.target.outputs.sha != ''
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          persist-credentials: false
+
+      - name: Resolve the two newest published DSH versions
+        id: dsh
+        if: steps.target.outputs.sha != ''
+        run: python3 -B .github/scripts/dsh_versions.py >> "$GITHUB_OUTPUT"
+
   check-runner-hours:
     needs: select
     if: needs.select.outputs.sha != ''
@@ -65,7 +78,14 @@ jobs:
   android:
     needs: [select, check-runner-hours]
     if: needs.check-runner-hours.outputs.available == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        dsh: ${{ fromJSON(needs.select.outputs.dsh_versions) }}
+    name: Android / DSH ${{ matrix.dsh }}
     env:
+      HARU_DSH_VERSION: ${{ matrix.dsh }}
       HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
       HARU_ANDROID_TARGET: ${{ inputs.android_target || 'checkout' }}
     runs-on:
@@ -132,6 +152,6 @@ jobs:
         if: (failure() || cancelled()) && env.HARU_REPORT != ''
         uses: actions/upload-artifact@v4
         with:
-          name: haru-e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          name: haru-e2e-failure-dsh-${{ matrix.dsh }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.HARU_REPORT }}
           if-no-files-found: error

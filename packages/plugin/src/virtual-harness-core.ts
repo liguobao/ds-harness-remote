@@ -2,6 +2,21 @@ import type { TypertRpcResult } from './typert-gateway-contract.js'
 
 export type JsonRecord = Record<string, unknown>
 
+/** In-memory native environment; its ID never grants Host filesystem authority. */
+export function virtualWorkspaceEnvironment(workspace: {
+  workspaceId: string
+  path: string
+  createdAt: string
+  updatedAt: string
+}) {
+  return {
+    environmentId: `${workspace.workspaceId}:environment`,
+    resources: [{ kind: 'dir' as const, path: workspace.path }],
+    createdAt: workspace.createdAt,
+    updatedAt: workspace.updatedAt,
+  }
+}
+
 export function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

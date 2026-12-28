@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, it, vi } from 'vitest'
 import { RpcError } from '../src/safe-error.js'
-import { SessionTransferHost, type TransferPersistence, type TransferServices } from '../src/session-transfer.js'
+import { SessionTransferHost, type LegacyTransferSessions, type TransferPersistence, type TransferServices } from '../src/session-transfer.js'
 
 function createMinimalPayload(turn = 1): { data: Buffer, base64: string, sha256: string } {
   const data = gzipSync(JSON.stringify({
@@ -25,24 +25,29 @@ function createMinimalPayload(turn = 1): { data: Buffer, base64: string, sha256:
   }
 }
 
-async function createTestTransferPeer(target: string) {
+async function createTestTransferPeer(target: string, mainDirectory?: (id: string) => string) {
   const append = vi.fn<Awaited<ReturnType<TransferPersistence['create']>>['append']>(async () => {})
   const create = vi.fn<TransferPersistence['create']>(async () => ({
     append, flush: async () => {}, close: async () => {},
   }))
-  const prepare = vi.fn<NonNullable<TransferServices['sessions']>['prepare']>((id, { meta }) => ({
+  const prepare = vi.fn<LegacyTransferSessions['prepare']>((id, { meta }) => ({
     header: { id, version: 4, ...meta },
   }))
   const attachSession = vi.fn(async () => {})
   const host = new SessionTransferHost(() => ({
-    workspaces: { get: workspaceId => workspaceId === 'target' ? { path: target, sessionIds: [], attachSession } : undefined },
+    workspaces: {
+      get: workspaceId => workspaceId === 'target'
+        ? { path: target, ...(mainDirectory && { defaultEnvironmentId: 'env' }), sessionIds: [], attachSession }
+        : undefined,
+      ...(mainDirectory && { environments: { mainDirectory } }),
+    },
     persistence: { create },
     sessions: { prepare },
   }))
   return { host, peer: host.peer('client'), create, prepare, append, attachSession }
 }
 
-it('imports history without carrying the source directories or worktree ownership into the target workspace', async () => {
+it.each(['legacy', 'environment'])('imports history without carrying source directories or worktree ownership into a %s workspace', async mode => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-session-transfer-'))
   try {
     const source = join(root, 'source')
@@ -67,12 +72,17 @@ it('imports history without carrying the source directories or worktree ownershi
     const create = vi.fn<TransferPersistence['create']>(async () => ({
       append, flush: async () => {}, close: async () => {},
     }))
-    const prepare = vi.fn<NonNullable<TransferServices['sessions']>['prepare']>((id, { meta }) => ({
+    const prepare = vi.fn<LegacyTransferSessions['prepare']>((id, { meta }) => ({
       header: { id, version: 4, ...meta },
     }))
     const attachSession = vi.fn(async () => {})
     const peer = new SessionTransferHost(() => ({
-      workspaces: { get: workspaceId => workspaceId === 'target' ? { path: target, sessionIds: [], attachSession } : undefined },
+      workspaces: mode === 'legacy'
+        ? { get: workspaceId => workspaceId === 'target' ? { path: target, sessionIds: [], attachSession } : undefined }
+        : {
+            get: workspaceId => workspaceId === 'target' ? { defaultEnvironmentId: 'env', sessionIds: [], attachSession } : undefined,
+            environments: { mainDirectory: id => id === 'env' ? target : source },
+          },
       persistence: { create },
       sessions: { prepare },
     })).peer('client')
@@ -107,6 +117,98 @@ it('imports history without carrying the source directories or worktree ownershi
     await rm(root, { recursive: true, force: true })
   }
 })
+
+async function importMinimalSession(peer: ReturnType<SessionTransferHost['peer']>) {
+  const payload = createMinimalPayload()
+  const { handle } = await peer.call('session.transfer.import.open', {
+    workspaceId: 'target', batchId: 'batch', sourceSessionId: 'source', formatVersion: 1,
+  }) as { handle: string }
+  await peer.call('session.transfer.import.chunk', { handle, offset: 0, data: payload.base64 })
+  return peer.call('session.transfer.import.commit', {
+    handle, requestId: 'commit', totalBytes: payload.data.length, sha256: payload.sha256,
+  })
+}
+
+it.each(['success', 'replay rejected', 'flush failed', 'directory changed'] as const)(
+  'imports through the SessionData writer exactly once: %s',
+  async scenario => {
+    const target = tmpdir()
+    let cwd = target
+    const writer = { flush: vi.fn(async () => {}), close: vi.fn(async () => {}) }
+    if (scenario === 'flush failed') writer.flush.mockRejectedValueOnce(new Error('failed'))
+    const create = vi.fn<NonNullable<TransferServices['sessionData']>['create']>(async header => {
+      if (scenario === 'directory changed') cwd = join(target, 'other')
+      return { ...writer, header }
+    })
+    const prepare = vi.fn(() => {
+      if (scenario === 'replay rejected') throw new Error('invalid history')
+      return { header: create.mock.calls[0]![0] }
+    })
+    const attachSession = vi.fn(async () => {})
+    const legacyCreate = vi.fn<TransferPersistence['create']>()
+    const peer = new SessionTransferHost(() => ({
+      workspaces: {
+        get: () => ({ defaultEnvironmentId: 'env', sessionIds: [], attachSession }),
+        environments: { mainDirectory: () => cwd },
+      },
+      persistence: { create: legacyCreate },
+      sessionData: { create },
+      sessions: { prepare },
+    })).peer('client')
+    try {
+      const commit = importMinimalSession(peer)
+      if (scenario === 'success') {
+        await expect(commit).resolves.toEqual({ sessionId: expect.any(String), workspaceAttached: true })
+        expect(attachSession).toHaveBeenCalledWith(create.mock.calls[0]![0].id)
+      } else {
+        const code = {
+          'replay rejected': 'SESSION_TRANSFER_INVALID_HISTORY',
+          'flush failed': 'SESSION_TRANSFER_WRITE_FAILED',
+          'directory changed': 'SESSION_TRANSFER_WORKSPACE_UNAVAILABLE',
+        }[scenario]
+        await expect(commit).rejects.toMatchObject({ code })
+        expect(attachSession).not.toHaveBeenCalled()
+      }
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ cwd: target, version: 4, createdAt: 1, isSeeded: false }),
+        { seed: [expect.objectContaining({ type: 'turn/start' }), expect.objectContaining({ type: 'turn/end' })], inheritedEventCount: 0 },
+      )
+      expect(prepare).toHaveBeenCalledWith(await create.mock.results[0]!.value, { mode: 'create' })
+      expect(writer.flush).toHaveBeenCalledTimes(scenario === 'success' || scenario === 'flush failed' ? 1 : 0)
+      expect(writer.close).toHaveBeenCalledTimes(1)
+      expect(legacyCreate).not.toHaveBeenCalled()
+    } finally {
+      peer.close()
+    }
+  },
+)
+
+it.each(['missing environment', 'changed before write', 'changed before attach'] as const)(
+  'rechecks the import directory without falling back to a stale workspace path: %s',
+  async scenario => {
+    const target = tmpdir()
+    const mainDirectory = vi.fn(() => join(target, 'changed'))
+    if (scenario === 'missing environment') mainDirectory.mockImplementation(() => { throw new Error('unknown environment') })
+    else mainDirectory.mockReturnValueOnce(target)
+    if (scenario === 'changed before attach') mainDirectory.mockReturnValueOnce(target).mockReturnValueOnce(target)
+    const { peer, create, prepare, attachSession } = await createTestTransferPeer(target, mainDirectory)
+    try {
+      const commit = importMinimalSession(peer)
+      if (scenario === 'changed before attach') {
+        await expect(commit).resolves.toEqual({ sessionId: expect.any(String), workspaceAttached: false })
+        expect(create).toHaveBeenCalledTimes(1)
+      } else {
+        await expect(commit).rejects.toMatchObject({ code: 'SESSION_TRANSFER_WORKSPACE_UNAVAILABLE' })
+        expect(prepare).not.toHaveBeenCalled()
+        expect(create).not.toHaveBeenCalled()
+      }
+      expect(attachSession).not.toHaveBeenCalled()
+    } finally {
+      peer.close()
+    }
+  },
+)
 
 it('preserves the staged upload when commit requestId collides with a different import', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-session-transfer-'))
@@ -236,5 +338,100 @@ it.each(['append', 'flush', 'close'] as const)('recovers the target ID after a f
   } finally {
     peer.close()
     reconnect.close()
+  }
+})
+
+it.each(['create', 'flush'] as const)('handles a directory removed during SessionData.%s', async phase => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dsh-session-transfer-'))
+  const remove = () => rm(cwd, { recursive: true, force: true })
+  const flush = vi.fn(async () => { if (phase === 'flush') await remove() })
+  const close = vi.fn(async () => {})
+  const attachSession = vi.fn(async () => {})
+  const create = vi.fn<NonNullable<TransferServices['sessionData']>['create']>(async header => {
+    if (phase === 'create') await remove()
+    return { header, flush, close }
+  })
+  const host = new SessionTransferHost(() => ({
+    workspaces: {
+      get: () => ({ defaultEnvironmentId: 'env', sessionIds: [], attachSession }),
+      environments: { mainDirectory: () => cwd },
+    },
+    persistence: { create: vi.fn() },
+    sessionData: { create },
+    sessions: { prepare: () => ({ header: create.mock.calls[0]![0] }) },
+  }))
+  const peer = host.peer('client')
+  const reconnect = host.peer('client')
+  try {
+    const commit = importMinimalSession(peer)
+    if (phase === 'create') {
+      await expect(commit).rejects.toMatchObject({ code: 'SESSION_TRANSFER_WORKSPACE_UNAVAILABLE' })
+      expect(flush).not.toHaveBeenCalled()
+    } else {
+      const committed = await commit
+      const result = { sessionId: create.mock.calls[0]![0].id, workspaceAttached: false }
+      expect(committed).toEqual(result)
+      await expect(reconnect.call('session.transfer.import.status', {
+        batchId: 'batch', requestId: 'commit',
+      })).resolves.toEqual({ status: 'completed', ...result })
+    }
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(attachSession).not.toHaveBeenCalled()
+  } finally {
+    peer.close()
+    reconnect.close()
+    await remove()
+  }
+})
+
+it.each([
+  [new Error('seed event at index 1 has an invalid event envelope'), 'SESSION_TRANSFER_INVALID_HISTORY'],
+  [new Error('session header version must be supported'), 'SESSION_TRANSFER_INVALID_HISTORY'],
+  [new Error('storage unavailable'), 'SESSION_TRANSFER_WRITE_FAILED'],
+  [Object.assign(new Error('storage closed'), { code: 'SESSION_STORAGE_CLOSED' }), 'SESSION_TRANSFER_WRITE_FAILED'],
+] as const)('classifies SessionData creation failure %s', async (error, code) => {
+  const create = vi.fn(async () => { throw error })
+  const prepare = vi.fn()
+  const legacyCreate = vi.fn()
+  const peer = new SessionTransferHost(() => ({
+    workspaces: { get: () => ({ path: tmpdir(), sessionIds: [], attachSession: vi.fn() }) },
+    persistence: { create: legacyCreate },
+    sessionData: { create },
+    sessions: { prepare },
+  })).peer('client')
+  try {
+    await expect(importMinimalSession(peer)).rejects.toMatchObject({ code })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(legacyCreate).not.toHaveBeenCalled()
+    expect(prepare).not.toHaveBeenCalled()
+  } finally {
+    peer.close()
+  }
+})
+
+it.each(['missing', 'unloaded'] as const)('refuses memory-only SessionData when persistence is %s', async phase => {
+  const create = vi.fn()
+  let available = phase === 'unloaded'
+  const peer = new SessionTransferHost(() => ({
+    workspaces: {
+      get: () => ({
+        get path() {
+          available = false
+          return tmpdir()
+        },
+        sessionIds: [], attachSession: vi.fn(),
+      }),
+    },
+    ...(available && { persistence: { create: vi.fn() } }),
+    sessionData: { create },
+    sessions: { prepare: vi.fn() },
+  })).peer('client')
+  try {
+    if (available) expect(peer.capabilities()).toContain('session.transfer.import.v1')
+    await expect(importMinimalSession(peer)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+    expect(peer.capabilities()).not.toContain('session.transfer.import.v1')
+    expect(create).not.toHaveBeenCalled()
+  } finally {
+    peer.close()
   }
 })

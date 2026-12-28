@@ -12,6 +12,10 @@ Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi、Copilot 使用�
 CodeX 和全部 ACP 后端默认关闭。Host 必须明确开启所需后端。未就绪的后端不能自动替换为其他后端。
 工作目录须在 Host 上已存在；Codex 新增 Project 仅注册真实目录，不创建目录或写入 Harness 存储。
 
+打开已有 ACP 工作区或刷新会话列表时，Client 不会自动新建会话。即使没有历史会话，也可以打开
+Host 已登记的用户主目录并手动新建首个会话。Host 按后端核对登记记录或原生会话目录，已删除的
+工作区不再生效。此规则不允许远程新增主目录工作区，也不改变系统目录和存储目录的限制。
+
 | 后端 | Host 接入 | 使用范围 |
 | --- | --- | --- |
 | Cursor | `agent acp` stdio，每个会话独立进程 | 文字 Prompt、流式回复、中断、单次审批、真实模型选择 |
@@ -38,7 +42,8 @@ Cursor adapter 默认**关闭**。开启前请在 Host 本机完成 `agent login
 
 工作区合并 ACP 会话目录与 Cursor 桌面端 `User/workspaceStorage` 中的本地目录元数据，
 因此仅在编辑器打开过、尚无 CLI 会话的目录也可发现。多根工作区支持标准 JSON
-`.code-workspace` 的本地 `folders`（含相对路径）；带注释的配置可通过 Remote 目录选择器手动添加。
+`.code-workspace` 的本地 `folders`（含相对路径）；带注释的配置不会被自动发现，
+需用 Remote 目录选择器逐个添加 `folders` 引用的目录，或先改成标准 JSON。
 发现结果仍需通过 Host 的现有目录与工作区权限检查，已移除目录不会重新出现；
 远程 URI、失效目录与符号链接元数据不会导入。桌面端私有聊天数据库不读取，
 已有会话与历史仍由 `agent acp` 提供。认证失败或会话目录读取失败会显式报错，不再显示为空工作区。
@@ -191,6 +196,10 @@ acp:
 - 直接 Files/Terminal 使用 Host 共享 ACP workspace tools，受可信 cwd、连接归属、路径隔离与终端开关约束。
 
 ## 共享运行时与投影
+
+内置和自定义 ACP 共用工作区排序。默认按最近活跃时间展示，手动拖动后由 Host 在 ACP 独立存储中按后端保存顺序。
+排序只调整目录的显示位置，列出其他目录不会创建会话。工作区内的手动会话顺序按 Host、后端和工作区隔离，
+保留在客户端运行时内存中，重启客户端服务后失效。
 
 ACP 在后台启动，各后端独立初始化，不阻塞 Harness Remote 注册和 Client 初始化。
 能力声明表示已启用的协议支持，`workspaceTypes.available` 表示实际就绪；关闭期间会清理

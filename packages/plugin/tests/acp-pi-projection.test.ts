@@ -66,6 +66,7 @@ describe('PI ACP projection isolation', () => {
     try {
       const discovery = { ...client, listWorkspaces: vi.fn(async () => { throw unavailable }) }
       await expect(discoverAcpVirtualWorkspaces(discovery, 'pi', signal)).rejects.toMatchObject({ code: 'ACP_HISTORY_UNAVAILABLE' })
+      await expect(discoverAcpVirtualWorkspaces(discovery, 'cursor', signal)).rejects.toMatchObject({ code: 'ACP_HISTORY_UNAVAILABLE' })
       await expect(discoverAcpVirtualWorkspaces(discovery, 'antigravity', signal)).resolves.toEqual([])
       vi.mocked(client.listSessions!).mockRejectedValueOnce(unavailable)
       await expect(target.selectOrCreateWorkspace('/project')).rejects.toMatchObject({ code: 'ACP_HISTORY_UNAVAILABLE' })

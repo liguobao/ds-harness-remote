@@ -615,7 +615,14 @@ const zhTW = {
   },
   tools: {
     download: '儲存到手機',
+    downloadFile: '下載',
+    savedToInbox: '已下載到收件匣',
+    inboxSaveFailed: '無法儲存至收件匣，請嘗試透過「分享」儲存至「檔案」。',
+    backgroundDownloadHint: '正在背景下載，可在收件匣查看進度。',
     downloading: '儲存中…',
+    openDownload: '開啟檔案',
+    removeDownloadRecord: '移除下載記錄',
+    shareDownloadFailed: '無法分享此檔案',
     savedToDownloads: '已儲存至下載資料夾',
     confirmRedownload: "下載資料夾已有同名、同大小的檔案，無法確認版本。要再下載一份嗎？",
     redownload: "重新下載",
@@ -700,6 +707,9 @@ const zhTW = {
     videoPlaybackFailed: '無法播放此影片。檔案可能已損毀，或裝置不支援此格式。',
     textPreviewTooLarge: '檔案超過 8 MiB，無法在應用程式內預覽。可下載原始檔。',
     previewTooLarge: '檔案超過預覽限制。PDF 最多 32 MiB，Office 原始檔最多 50 MiB。',
+    fileNotFound: '找不到檔案，可能已被移動或刪除。',
+    fileAccessDenied: '沒有權限存取此檔案，請在電腦上檢查存取權限。',
+    fileReadFailed: '無法讀取此檔案，請在電腦上檢查檔案狀態。',
     fileOutsideWorkspace: '此檔案不在主機允許讀取的範圍內。',
     accessDenied: 'Host 拒絕了此會話的訪問，請檢查電腦端的授權。',
     previewChanged: '檔案在讀取期間發生變化，請重新整理後重試。',
@@ -734,6 +744,7 @@ const zhTW = {
     textPreview: "返回預覽",
     selectionHint: "長按並拖動選取範圍複製；Markdown 顯示原文。",
     viewSource: "查看原始碼",
+    htmlSourceOnly: "此 HTML 檔案較大或結構複雜，僅顯示原始碼。",
     htmlPreviewHint: "靜態預覽：已停用腳本、表單、外鏈和外部資源。",
     copyPath: '複製路徑',
     pathCopied: '已複製路徑',
@@ -1089,7 +1100,7 @@ const zhTW = {
 
      openHostSessions: '開啟當前主機的對話列表',
     quickCheckChanges: '檢查改動', quickCheckChangesPrompt: '檢查當前程式碼改動並指出問題。', quickCommit: '提交程式碼', quickCommitPrompt: '檢查當前改動並直接提交程式碼，不要再詢問確認。', quickViewScreenshot: '檢視截圖', quickViewScreenshotPrompt: '檢視最新截圖並檢查介面問題。',
-    fullAccessTitle: '開啟完全訪問許可權？', fullAccessBody: '開啟後，DeepSeek Harness 可以直接修改檔案和執行命令。只建議在你信任當前任務時使用。', codexFullAccessTitle: '允許 Codex 完全訪問電腦？', codexFullAccessBody: '開啟後，Codex 可訪問電腦上的全部檔案，並在後續回合中不再逐次請求命令或檔案修改確認。只建議在你完全信任當前任務時使用。', enable: '開啟完全訪問', stop: '停止回覆', selectModel: '選擇模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作許可權',  reconnect: '重新連線當前對話', reconnecting: '正在恢復當前對話…', offline: '裝置連線已斷開，點選此處重新連線。', offlineNotice: '離線唯讀模式，連線至電腦後自動同步', offlineSendBlocked: '連線恢復後才能傳送', syncingHistory: '正在同步最新訊息…',  hostOperation: (name: string) => `${name}（電腦端）`,
+    fullAccessTitle: '開啟完全訪問許可權？', fullAccessBody: '開啟後，DeepSeek Harness 可以直接修改檔案和執行命令。只建議在你信任當前任務時使用。', codexFullAccessTitle: '允許 Codex 完全訪問電腦？', codexFullAccessBody: '開啟後，Codex 可訪問電腦上的全部檔案，並在後續回合中不再逐次請求命令或檔案修改確認。只建議在你完全信任當前任務時使用。', enable: '開啟完全訪問', stop: '停止回覆', selectModel: '選擇模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作許可權',  reconnect: '重新連線當前對話', reconnecting: '重新連線中…', offline: '裝置連線已斷開，點選此處重新連線。', offlineNotice: '離線唯讀模式，連線至電腦後自動同步', offlineSendBlocked: '連線恢復後才能傳送', syncingHistory: '同步中…',  hostOperation: (name: string) => `${name}（電腦端）`,
     completeTurn: '繼續載入本輪',
     olderPage: '載入更早的 60 則',
     loadingHistory: '正在載入歷史訊息',
@@ -1169,6 +1180,11 @@ const zhTW = {
     feature: "查看任務樹、進度、定期報告與討論。啟用後預設取代待辦，產生報告可能額外消耗 Token。",
   },
   sessionActivity: {
+    editGoal: "編輯目標",
+    saveGoal: "儲存目標",
+    resumeGoal: "繼續目標",
+    pauseGoal: "暫停目標",
+    goalUpdateFailed: "目標操作未完成，請檢查連線和目前目標狀態後再試。",
     relatedFiles: "相關檔案",
     todos: "待辦",
     taskChecklist: "任務進度清單",
@@ -1300,7 +1316,7 @@ const zhTW = {
     autoConnectDetail: '關閉後，啟動時停留在裝置清單',
   },
   attention: {
-    title: '待處理收件匣',
+    title: '收件匣',
     markAllRead: '全部標為已讀',
     sectionAttention: '待處理',
     sectionFinished: '已完成',
@@ -1329,10 +1345,10 @@ const zhTW = {
     hostSnapshotStale: '歷史快取快照（該主機有新動態，切換後同步最新）',
     hostSnapshotCleared: '伺服器顯示該主機目前無待處理或執行中任務。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `待處理收件匣，${urgent} 項緊急，共 ${total} 項`
+      ? `收件匣，${urgent} 項緊急，共 ${total} 項`
       : total > 0
-        ? `待處理收件匣，共 ${total} 項進行中`
-        : '待處理收件匣',
+        ? `收件匣，共 ${total} 項進行中`
+        : '收件匣',
   },
   errors: {
     CURSOR_SESSION_OWNED: '另一部裝置正在控制此對話。你仍可查看記錄。若要在這裡繼續，請先從另一部裝置中斷與主機的連線，再重新開啟對話。',

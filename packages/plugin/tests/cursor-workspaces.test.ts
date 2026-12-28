@@ -24,12 +24,13 @@ describe('Cursor desktop workspace directory discovery', () => {
       await fixture('multi', { workspace: pathToFileURL(config).href })
       const before = await discoverCursorWorkspaces(storage)
       expect(before).toHaveLength(1)
+      await mkdir(join(root, 'oversized-only'))
       await runScenarios([
         { name: 'remote URI', value: { folder: 'vscode-remote://ssh-remote/server/project' } },
         { name: 'remote file host', value: { folder: 'file://untrusted/share/project' } },
         { name: 'missing directory', value: { folder: pathToFileURL(join(root, 'missing')).href } },
         { name: 'file as directory', value: { folder: pathToFileURL(config).href } },
-        { name: 'oversized metadata', value: { folder: pathToFileURL(project).href, extra: 'x'.repeat(65536) } },
+        { name: 'oversized metadata', value: { folder: pathToFileURL(join(root, 'oversized-only')).href, extra: 'x'.repeat(65536) } },
       ].map(({ name, value }, i) => ({ name, run: async () => {
         await fixture(`invalid-${i}`, value)
         expect(await discoverCursorWorkspaces(storage)).toEqual(before)

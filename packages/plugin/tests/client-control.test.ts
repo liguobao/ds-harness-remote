@@ -18,6 +18,7 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
   }
 
   const context: ClientControlContext = {
+    setCodexCommandLocale: vi.fn(),
     activeBackend: () => 'harness',
     detailedStatus: vi.fn(async () => ({ mode: 'local' })),
     devices: vi.fn(async () => []),
@@ -58,6 +59,34 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
 }
 
 describe('ClientControl', () => {
+  it('opens existing Host workspaces by ID without treating invalid IDs as creation requests', async () => {
+    const { context } = createMockContext()
+    const control = new ClientControl(context)
+    const signal = new AbortController().signal
+    expect(await control.handleControl('workspace.open', { targetDeviceId: 'h1', workspaceId: 'home' }, signal))
+      .toEqual({ ok: true, value: { opened: 'remote' } })
+    expect(context.openRemoteWorkspace).toHaveBeenCalledWith('h1', '', signal, 'home')
+    vi.mocked(context.openRemoteWorkspace).mockClear()
+    await runScenarios([null, '', ' ', 1].map(workspaceId => ({ name: JSON.stringify(workspaceId), run: async () => {
+      expect(await control.handleControl('workspace.open', { targetDeviceId: 'h1', path: '/home/remote', workspaceId }, signal))
+        .toMatchObject({ ok: false, error: { details: { remoteCode: 'INVALID_MESSAGE' } } })
+    } })))
+    expect(context.openRemoteWorkspace).not.toHaveBeenCalled()
+    await control.handleControl('workspace.open', { targetDeviceId: 'h1', path: '/srv/new' }, signal)
+    expect(context.openRemoteWorkspace).toHaveBeenCalledWith('h1', '/srv/new', signal, undefined)
+  })
+
+  it('keeps the command locale on the local client and rejects malformed control payloads', async () => {
+    const { context, host } = createMockContext()
+    const control = new ClientControl(context)
+    const set = (locale: unknown) => control.handleControl('codex.commands.locale', { locale }, new AbortController().signal)
+    await expect(set('pt-BR')).resolves.toEqual({ ok: true, value: {} })
+    await expect(set({})).resolves.toMatchObject({ ok: false, error: { code: 'internal', details: { remoteCode: 'INVALID_MESSAGE' } } })
+    expect(context.setCodexCommandLocale).toHaveBeenCalledTimes(1)
+    expect(context.setCodexCommandLocale).toHaveBeenCalledWith('pt-BR')
+    expect(host.codexCall).not.toHaveBeenCalled()
+  })
+
   it('preserves exact-route precedence for codex.* and acp.* over dynamic backend routes', async () => {
     const signal = new AbortController().signal
 

@@ -105,7 +105,7 @@ describe('Android carrier foreground service ownership', () => {
       await runtime.close({ preserveRecovery: true })
       state.connection = { phase: 'offline', stats: { mode: 'Disconnected' } }
       recovery.update()
-      await vi.advanceTimersByTimeAsync(171_000)
+      await vi.advanceTimersByTimeAsync(174_000)
       expect(service.start).toHaveBeenCalledOnce()
       expect(service.stop).toHaveBeenCalledOnce()
       await vi.advanceTimersByTimeAsync(120_000)

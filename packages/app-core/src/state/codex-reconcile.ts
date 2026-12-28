@@ -1,6 +1,7 @@
+import { HISTORY_PAGE_SIZE } from '../lib/history-page-size'
 import type { CodexTimelineState } from '@ds-harness-remote/client-core'
 import { browseKey, browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
-import { CODEX_INITIAL_HISTORY_SIZE, codexThreadId, readCodexHistoryPage } from '../services/codex'
+import { codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
 import type { ChatItem, HistoryEntry, RemoteSession } from '../types'
 import { foldHistory, settleTurnItems } from './event-reducer'
 import { isTerminalLocalMessage, mergeHistoryAndLive, oldestSeq, reuseUnchangedChatItems } from './message-helpers'
@@ -12,23 +13,36 @@ import { stringValue, withActiveCodexTurn } from './session-state'
  * Align IDs before merging so history supplies order and keeps local files. */
 function matchCodexHistoryPrompts(events: HistoryEntry[], history: ChatItem[], existing: ChatItem[]): ChatItem[] {
   const known = new Set(existing.map(item => item.id))
+  const firstPrompts = new Map<string, number>()
   const promptTurns = new Map<number, string>()
   // A page may start mid-turn, with only the reply or end carrying its ID.
   const firstMarker = events.find(({ event }) => event.type === 'turn/start' || event.type === 'turn/end'
     || (event.type === 'assistant/message' && event.data.codexTurnId !== undefined))?.event
   let turnId = firstMarker?.type === 'turn/start' ? undefined
     : stringValue(firstMarker?.data.codexTurnId ?? firstMarker?.data.nativeTurnId)
+  let sawStart = false
   for (const { event } of events) {
-    if (event.type === 'turn/start') turnId = stringValue(event.data.nativeTurnId)
+    if (event.type === 'turn/start') {
+      turnId = stringValue(event.data.nativeTurnId)
+      sawStart = true
+    }
     if (event.type === 'turn/end') turnId = undefined
-    if (event.type === 'user/message' && turnId !== undefined) promptTurns.set(event.seq, turnId)
+    if (event.type === 'user/message' && turnId !== undefined) {
+      promptTurns.set(event.seq, turnId)
+      if (sawStart && !firstPrompts.has(turnId)) firstPrompts.set(turnId, event.seq)
+    }
   }
   return existing.map(local => {
     if (local.kind !== 'message' || local.role !== 'user' || !local.id.startsWith('local:')
       || !local.codexTurnId || local.sendState !== undefined) return local
+    // History may omit the local image. Only a witnessed turn start identifies
+    // its initial prompt unambiguously, even with later same-text steers.
+    const first = local.submittedWhileIdle ? firstPrompts.get(local.codexTurnId) : undefined
     const echo = history.find(item => item.kind === 'message' && item.role === 'user'
       && item.nativeSeq !== undefined && promptTurns.get(item.nativeSeq) === local.codexTurnId
-      && !known.has(item.id) && item.text === local.text && (item.images?.length ?? 0) === (local.images?.length ?? 0))
+      && !known.has(item.id) && item.text === local.text
+      && (first === undefined || item.nativeSeq === first)
+      && ((item.images?.length ?? 0) === (local.images?.length ?? 0) || (first !== undefined && !item.images?.length)))
     if (echo === undefined) return local
     known.add(echo.id)
     return { ...local, id: echo.id }
@@ -62,21 +76,55 @@ export function mergeCodexHistory(
   return merged
 }
 
-/** Trigger read-only Codex reconciliation after a catalog refresh when a live subscription may have missed turn completion. */
+/** Refresh external Goal changes and missed turn completion after a catalog refresh, including idle threads. */
 export function reconcileCodexSessionIfNeeded(
   access: SessionAccess,
   selected: RemoteSession,
-  previousSelected?: RemoteSession,
+  _previousSelected?: RemoteSession,
 ): void {
   const { get, runtime } = access
   if (
     runtime.activeCodexStream !== undefined
     && get().codexReadySessionId === selected.sessionId
-    && ((previousSelected?.sessionId === selected.sessionId && previousSelected.running)
-      || selected.running
-      || runtime.activeCodexTimeline?.activeTurnId !== undefined)
   ) {
     void reconcileActiveCodexSession(access, selected, runtime.connectionGeneration)
+  }
+}
+
+// A goal can change in another Codex client without a turn notification.
+// Keep its read independent of history reconciliation: streaming message deltas
+// must not discard a valid goal snapshot, but newer goal frames always win.
+const goalReads = new WeakMap<SessionAccess['runtime'], object>()
+async function reconcileCodexGoal(
+  { get, runtime }: SessionAccess,
+  target: RemoteSession,
+  expectedGeneration: number,
+): Promise<void> {
+  const stream = runtime.activeCodexStream
+  const generation = runtime.sessionLoadGeneration
+  const threadId = codexThreadId(target)
+  const before = runtime.activeCodexTimeline?.session.goal
+  const request = {}
+  goalReads.set(runtime, request)
+  try {
+    const goal = await runtime.connection.requireCodex().getGoal(threadId)
+    runtime.flushPendingCodexFrames()
+    if (goalReads.get(runtime) !== request
+      || expectedGeneration !== runtime.connectionGeneration
+      || generation !== runtime.sessionLoadGeneration
+      || stream !== runtime.activeCodexStream
+      || runtime.activeCodexTimeline?.session.nativeId !== threadId
+      || runtime.activeCodexTimeline.session.goal !== before
+      || get().selectedSession?.sessionId !== target.sessionId
+      || get().connection.phase !== 'connected') return
+    if (goal === before || (goal && before
+      && goal.objective === before.objective && goal.status === before.status
+      && goal.tokensUsed === before.tokensUsed && goal.tokenBudget === before.tokenBudget)) return
+    get().handleCodexFrame(codexGoalFrame(threadId, goal))
+  } catch {
+    // An unavailable/failed read is not evidence that the goal was cleared.
+  } finally {
+    if (goalReads.get(runtime) === request) goalReads.delete(runtime)
   }
 }
 
@@ -110,19 +158,22 @@ export async function reconcileActiveCodexSession(
   runtime.flushPendingCodexFrames()
   const stream = runtime.activeCodexStream
   if (stream === undefined) return
+  const requestGeneration = ++runtime.codexReconcileGeneration
+  void reconcileCodexGoal({ get, set, runtime }, target, expectedGeneration)
   const timelineAtRead = runtime.activeCodexTimeline
   const sessionGeneration = runtime.sessionLoadGeneration
   const messagesAtRead = get().messages[target.sessionId]
   const threadId = codexThreadId(target)
   let history: Awaited<ReturnType<typeof readCodexHistoryPage>>
   try {
-    history = await readCodexHistoryPage(runtime.connection.requireCodex(), threadId, undefined, CODEX_INITIAL_HISTORY_SIZE)
+    history = await readCodexHistoryPage(runtime.connection.requireCodex(), threadId, undefined, HISTORY_PAGE_SIZE)
   } catch {
     return
   }
   runtime.flushPendingCodexFrames()
   if (
-    expectedGeneration !== runtime.connectionGeneration
+    requestGeneration !== runtime.codexReconcileGeneration
+    || expectedGeneration !== runtime.connectionGeneration
     || sessionGeneration !== runtime.sessionLoadGeneration
     || stream !== runtime.activeCodexStream
     || timelineAtRead !== runtime.activeCodexTimeline
@@ -184,12 +235,13 @@ export async function reconcileActiveCodexSession(
       const foldedSeqs = new Map(folded.map(item => [item.id, item.nativeSeq]))
       const firstOverlapIdx = existing.findIndex(item =>
         item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq)
-      const olderPrefix = firstOverlapIdx > 0
-        ? existing.slice(0, firstOverlapIdx).filter(item => !(item.kind === 'message' && item.streaming))
+      const olderPrefix = history.hasMore && firstOverlapIdx > 0
+        ? existing.slice(0, firstOverlapIdx).filter(item => !isTerminalLocalMessage(item) && !(item.kind === 'message' && item.streaming))
         : []
       retainedOlderPrefix = olderPrefix.length > 0
-      const tailExisting = firstOverlapIdx >= 0 ? existing.slice(firstOverlapIdx) : existing
-      const preserved = tailExisting.filter(item => isTerminalLocalMessage(item))
+      const preserved = existing.filter(item => isTerminalLocalMessage(item)
+        || (item.kind === 'message' && item.role === 'assistant' && item.turnEnd !== undefined
+          && item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq))
       nextCandidate = settleTurnItems([...olderPrefix, ...mergeHistoryAndLive(folded, preserved)])
     } else {
       nextCandidate = settleTurnItems(existing.map(item =>

@@ -7,6 +7,7 @@ import {
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import type { CodexAutoTitles } from './auto-title.js'
 import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
@@ -40,6 +41,7 @@ import {
 } from './workspace-authority.js'
 
 export interface CodexRpcContext {
+  titles?: CodexAutoTitles
   hasPeer: (connectionId: string) => boolean
   getPeer: (connectionId: string) => CodexPeerBridge | undefined
   getPeerDeviceId: (connectionId: string) => string
@@ -316,6 +318,7 @@ async function handleThreadStart(
   }
   if (attached) ctx.threadLifecycle.retainDraft(createdId, connectionId)
   ctx.rememberPermission(createdId, result)
+  ctx.titles?.track(connectionId, result)
   return result
 }
 
@@ -344,6 +347,28 @@ async function handleThreadRead(
     }
   }
   return sanitizeCodexThreadReadResult(result)
+}
+
+// The client cannot supply a directory or request a cache refresh. Never return
+// skill paths, dependency metadata, instructions or upstream diagnostics.
+const handleSkills: CodexRpcHandler = async (ctx, connectionId, params, assertCurrent, scope) => {
+  const { cwd } = await authorizeThread(ctx, connectionId, params.threadId as string, assertCurrent, scope)
+  assertCurrent()
+  if (!cwd) throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Missing authorized workspace.')
+  const result = await ctx.callUpstream('skills/list', { cwds: [cwd] })
+  assertCurrent()
+  const entry = isRecord(result) && Array.isArray(result.data)
+    ? result.data.find(row => isRecord(row) && row.cwd === cwd) : undefined
+  if (!isRecord(entry) || !Array.isArray(entry.skills)) {
+    throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex skills response.')
+  }
+  const names = new Set<string>()
+  for (const skill of entry.skills) {
+    if (isRecord(skill) && skill.enabled === true && typeof skill.name === 'string'
+      && /^[\p{L}\p{N}_.:-]{1,128}$/u.test(skill.name)) names.add(skill.name)
+    if (names.size > 200) break
+  }
+  return { names: [...names].slice(0, 200), truncated: names.size > 200 }
 }
 
 async function handleThreadGoal(
@@ -563,6 +588,10 @@ async function handleThreadSimpleMutation(
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  if (method === 'thread/name/set' || method === 'thread/archive') {
+    await ctx.titles?.cancel(threadId)
+    assertCurrent()
+  }
   // Archive can unload a draft immediately, after which goal/get fails.
   // Check the goal now. use() defers unloading until this RPC settles, and
   // an unsuccessful archive leaves the creator's draft retention intact.
@@ -594,6 +623,7 @@ async function handleTurnStart(
   params: Record<string, unknown>,
   assertCurrent: () => void,
   diagnosticScope: { authorized: boolean },
+  method: 'turn/start' | 'review/start' | 'thread/compact/start' = 'turn/start',
 ): Promise<unknown> {
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
@@ -606,6 +636,16 @@ async function handleTurnStart(
     }
     throw new RpcError('CODEX_THREAD_BUSY', 'Resolve pending CodeX approvals before starting a new turn.')
   }
+  if (method !== 'turn/start') {
+    const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
+    if (owner && owner.connectionId !== connectionId && owner.peerDeviceId !== ctx.getPeerDeviceId(connectionId)) {
+      throw new RpcError('CODEX_TURN_OWNED', 'Another Remote connection owns the active Codex turn.')
+    }
+    const status = allowedThread.thread.status
+    if (owner || (isRecord(status) && status.type === 'active')) {
+      throw new RpcError('CODEX_THREAD_BUSY', 'Wait for the active Codex turn to finish.')
+    }
+  }
   const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/start')
   const finishStart = ctx.threadLifecycle.starting(threadId)
   try {
@@ -614,25 +654,36 @@ async function handleTurnStart(
     assertCurrent()
     let result: unknown
     try {
-      result = await ctx.callUpstream('turn/start', {
-        ...permission.params,
-        ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
-        ...codexTurnPermissionParams(permission, allowedThread.cwd),
-      })
+      const upstream = method === 'review/start'
+        ? { threadId, target: { type: 'uncommittedChanges' }, delivery: 'inline' }
+        : method === 'thread/compact/start' ? { threadId } : {
+          ...permission.params,
+          ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+          ...codexTurnPermissionParams(permission, allowedThread.cwd),
+        }
+      result = await ctx.callUpstream(method, upstream)
     } catch (error) {
       assertCurrent()
       throw error
     }
+    const startedTurnId = extractTurnId(result)
+    if (method !== 'turn/start' && (!isRecord(result)
+      || (method === 'review/start' && (result.reviewThreadId !== threadId || !startedTurnId)))) {
+      throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex command response.')
+    }
     finishStart(true)
     assertCurrent()
     ctx.threadLifecycle.endDraft(threadId)
-    const startedTurnId = extractTurnId(result)
     ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId)
     ctx.approvalsAndTurns.armTurnWatchdog(threadId)
     ctx.attention?.onSessionRunning(ctx.attentionSessionInfo(threadId))
     ctx.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId)
+    if (method === 'turn/start') ctx.titles?.schedule(connectionId, threadId, params, allowedThread)
     if (params.permissionPreset !== undefined) {
       await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd))
+    }
+    if (method !== 'turn/start') {
+      return { started: true }
     }
     return result
   } catch (error) {
@@ -728,6 +779,9 @@ const CODEX_RPC_HANDLERS: Record<AllowedCodexAppMethod, CodexRpcHandler> = {
   'thread/unsubscribe': handleThreadUnsubscribe,
 
   // Turn Mutation
+  'dsh/skills': handleSkills,
+  'thread/compact/start': (...args) => handleTurnStart(...args, 'thread/compact/start'),
+  'review/start': (...args) => handleTurnStart(...args, 'review/start'),
   'turn/start': handleTurnStart,
   'turn/steer': handleTurnSteer,
   'turn/interrupt': handleTurnInterrupt,

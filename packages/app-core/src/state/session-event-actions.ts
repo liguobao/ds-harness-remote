@@ -19,6 +19,26 @@ import { acpUnavailableMessage } from './acp-backend-helpers'
 import { isHarnessPromptStarted, isRecord, record, stringValue, withModelRetry } from './session-state'
 import type { AppState } from './store-state'
 
+// A device joining mid-turn may see the reply before the original prompt.
+// Only reorder live slots explicitly covered by the native turn snapshot.
+// In particular, a steer belongs after any earlier replies in that turn.
+function orderCodexTurn(rows: ChatItem[], turnId: string, items: unknown[]): void {
+  const order = new Map<string, number>()
+  for (const item of items) {
+    const id = stringValue(record(item).id)
+    if (id !== undefined && !order.has(id)) order.set(id, order.size)
+  }
+  const slots: number[] = []
+  const matched: ChatItem[] = []
+  rows.forEach((row, index) => {
+    if (row.turn !== turnId || row.nativeSeq !== undefined || row.nativeOrderSeq !== undefined || !order.has(row.id)) return
+    slots.push(index)
+    matched.push(row)
+  })
+  matched.sort((a, b) => order.get(a.id)! - order.get(b.id)!)
+  slots.forEach((slot, index) => { rows[slot] = matched[index]! })
+}
+
 /** SessionEvent actions use the store's single connection/session runtime. */
 export function createSessionEventActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'handleMuxFrame' | 'handleCodexFrame' | 'handleCodexFrames' | 'handleCursorFrame' | 'handleCursorFrames'> {
@@ -473,7 +493,12 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         const running = sessionRunningForMuxFrame(frame)
         const seq = frame.payload.event?.seq
-        const previousLifecycle = sessionId === undefined ? undefined : state.sessionLifecycles[sessionId]
+        // A new follow may start below the previous cursor after a rollback.
+        // Enforce ordering within this read without clearing UI state on a failed read.
+        const pending = runtime.pendingFollow
+        const follow = pending && pending.sessionId === sessionId && pending.current() ? pending : undefined
+        const previousLifecycle = sessionId === undefined || (follow && !follow.hasLifecycle)
+          ? undefined : state.sessionLifecycles[sessionId]
         if (running !== undefined && seq !== undefined && previousLifecycle !== undefined && seq < previousLifecycle.seq) return {}
         // A live retry can arrive before the initial history read resolves.
         const event = frame.payload.type === 'session/event' ? frame.payload.event : undefined
@@ -481,6 +506,11 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           && state.selectedSession?.running ? { running: true, seq: -1 } : undefined)
         const retryLifecycle = retryBase !== undefined && running === undefined && event !== undefined
           ? withModelRetry(retryBase, event) : retryBase
+        if (follow && event) {
+          if (running !== undefined || retryLifecycle !== retryBase) follow.hasLifecycle = true
+          if (event.type === 'assistant/chunk' || event.type === 'assistant/attempt-abandoned'
+            || event.type === 'assistant/message' || event.type === 'turn/end') follow.deltas.push({ event })
+        }
         const releasePrompt = state.busyAction === 'send-message'
           && sessionId !== undefined
           && state.selectedSession?.sessionId === sessionId
@@ -551,11 +581,18 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       const timeline = runtime.activeCodexTimeline
       if (timeline === undefined) return
       let next = timeline
+      const snapshots: { turnId: string; items: unknown[] }[] = []
       let framePermission: ReturnType<typeof codexPermissionPresetFromResponse> | null
       let codexUsage: ReturnType<typeof parseCodexTokenUsage>
       for (const frame of frames) {
         const params = record(frame.params)
         if (params.threadId === undefined || params.threadId === timeline.session.nativeId) {
+          if (frame.method === 'turn/started' || frame.method === 'turn/completed') {
+            const turn = record(params.turn)
+            if (typeof turn.id === 'string' && Array.isArray(turn.items) && turn.items.length > 1) {
+              snapshots.push({ turnId: turn.id, items: turn.items })
+            }
+          }
           if (frame.method === 'thread/settings/updated') framePermission = codexPermissionPresetFromResponse(params) ?? null
           if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
             framePermission = null
@@ -592,6 +629,10 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const session = framePermission === undefined
           ? updated
           : withCodexPermission(updated, framePermission ?? undefined)
+        const messages = mergeCodexLive(state.messages[session.sessionId] ?? [], live)
+        if (live.length > 0) {
+          for (const snapshot of snapshots) orderCodexTurn(messages, snapshot.turnId, snapshot.items)
+        }
         const withUsage = codexUsage === undefined ? session : {
           ...session,
           projections: {
@@ -610,7 +651,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           selectedSession: state.selectedSession?.sessionId === session.sessionId ? withUsage : state.selectedSession,
           ...(live.length === 0 ? {} : { messages: {
             ...state.messages,
-            [session.sessionId]: mergeCodexLive(state.messages[session.sessionId] ?? [], live),
+            [session.sessionId]: messages,
           } }),
         }
       })

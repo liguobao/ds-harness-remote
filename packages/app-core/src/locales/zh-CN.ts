@@ -615,7 +615,14 @@ const zhCN = {
   },
   tools: {
     download: '保存到手机',
+    downloadFile: '下载',
+    savedToInbox: '已下载到收件箱',
+    inboxSaveFailed: '无法保存到收件箱，请尝试通过“分享”存储到“文件”。',
+    backgroundDownloadHint: '正在后台下载，可在收件箱查看进度。',
     downloading: '保存中…',
+    openDownload: '打开文件',
+    removeDownloadRecord: '删除下载记录',
+    shareDownloadFailed: '无法分享此文件',
     savedToDownloads: '已保存到下载文件夹',
     confirmRedownload: "下载文件夹已有同名、同大小的文件，无法确认版本。要再下载一份吗？",
     redownload: "重新下载",
@@ -700,6 +707,9 @@ const zhCN = {
     videoPlaybackFailed: '无法播放此视频。文件可能已损坏，或设备不支持该格式。',
     textPreviewTooLarge: '文件超过 8 MiB，无法在应用内预览。可下载原文件。',
     previewTooLarge: '文件超过预览限制。PDF 最多 32 MiB，Office 源文件最多 50 MiB。',
+    fileNotFound: '找不到文件，可能已被移动或删除。',
+    fileAccessDenied: '没有权限访问此文件，请在电脑上检查访问权限。',
+    fileReadFailed: '无法读取此文件，请在电脑上检查文件状态。',
     fileOutsideWorkspace: '此文件不在主机允许读取的范围内。',
     accessDenied: 'Host 拒绝了此会话的访问，请检查电脑端的授权。',
     previewChanged: '文件在读取期间发生变化，请刷新后重试。',
@@ -734,6 +744,7 @@ const zhCN = {
     textPreview: "返回预览",
     selectionHint: "长按并拖动选区复制；Markdown 显示原文。",
     viewSource: "查看源码",
+    htmlSourceOnly: "此 HTML 文件较大或结构复杂，仅显示源码。",
     htmlPreviewHint: "静态预览：已禁用脚本、表单、外链和外部资源。",
     copyPath: '复制路径',
     pathCopied: '已复制路径',
@@ -1089,7 +1100,7 @@ const zhCN = {
 
      openHostSessions: '打开当前主机的对话列表',
     quickCheckChanges: '检查改动', quickCheckChangesPrompt: '检查当前代码改动并指出问题。', quickCommit: '提交代码', quickCommitPrompt: '检查当前改动并直接提交代码，不要再询问确认。', quickViewScreenshot: '查看截图', quickViewScreenshotPrompt: '查看最新截图并检查界面问题。',
-    fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '正在恢复当前对话…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '正在同步最新消息…',  hostOperation: (name: string) => `${name}（电脑端）`,
+    fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '重连中…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '同步中…',  hostOperation: (name: string) => `${name}（电脑端）`,
     completeTurn: '继续补齐本轮',
     olderPage: '加载更早 60 条',
     loadingHistory: '正在加载历史消息',
@@ -1169,6 +1180,11 @@ const zhCN = {
     feature: "查看任务树、进度、定时报告和讨论。启用后默认替代待办，生成报告可能额外消耗 Token。",
   },
   sessionActivity: {
+    editGoal: "编辑目标",
+    saveGoal: "保存目标",
+    resumeGoal: "继续目标",
+    pauseGoal: "暂停目标",
+    goalUpdateFailed: "目标操作未完成，请检查连接和当前目标状态后再试。",
     relatedFiles: "相关文件",
     todos: "待办",
     taskChecklist: "任务进度清单",
@@ -1300,7 +1316,7 @@ const zhCN = {
     autoConnectDetail: '关闭后启动停留在设备列表',
   },
   attention: {
-    title: '待处理收件箱',
+    title: '收件箱',
     markAllRead: '全部标为已读',
     sectionAttention: '待处理',
     sectionFinished: '刚完成',
@@ -1329,10 +1345,10 @@ const zhCN = {
     hostSnapshotStale: '历史缓存快照（该主机有新动态，切换后同步最新）',
     hostSnapshotCleared: '服务端显示该主机当前无待处理或运行中任务。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `待处理收件箱，${urgent} 项紧急，共 ${total} 项`
+      ? `收件箱，${urgent} 项紧急，共 ${total} 项`
       : total > 0
-        ? `待处理收件箱，共 ${total} 项活跃`
-        : '待处理收件箱',
+        ? `收件箱，共 ${total} 项活跃`
+        : '收件箱',
   },
   errors: {
     CURSOR_SESSION_OWNED: '另一台设备正在控制此会话。你仍可查看历史。若要在这里继续，请先从另一台设备断开 Host，再重新打开会话。',

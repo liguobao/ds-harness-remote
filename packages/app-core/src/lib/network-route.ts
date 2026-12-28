@@ -1,5 +1,21 @@
 export type NetworkRoute = 'local' | 'remote' | 'unknown'
 
+export type ProbeNetwork = 'wifi' | 'ethernet' | 'cellular' | 'vpn' | 'unknown'
+
+export function probeNetwork(type: string | null | undefined): ProbeNetwork {
+  return type === 'wifi' || type === 'ethernet' || type === 'cellular' || type === 'vpn' ? type : 'unknown'
+}
+
+// ICE and the default network are independent: P2P can also run over cellular.
+export function resumeProbeTimeoutMs(network: ProbeNetwork, mode: string): number {
+  if (mode === 'Relay' || mode === 'TURN') return 6_000
+  if (network === 'wifi' || network === 'ethernet') {
+    if (mode === 'LAN') return 2_000
+    if (mode === 'P2P') return 3_000
+  }
+  return 5_000
+}
+
 export type PreferredTransport = 'lan' | 'p2p' | 'turn' | 'relay'
 
 export function networkRouteForNativeType(type: string | null | undefined): NetworkRoute {

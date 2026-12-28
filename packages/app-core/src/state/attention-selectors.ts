@@ -3,6 +3,7 @@ import {
   compareAttentionItems,
   type AttentionDigest,
   type AttentionItem,
+  type AttentionMode,
   type AttentionUrgency,
   type AttentionUrgentKind,
 } from '@ds-harness-remote/protocol'
@@ -131,6 +132,29 @@ export function selectAttentionCounts(items: readonly AttentionItem[]): Attentio
     totalUrgent,
     totalActive: items.length,
   }
+}
+
+/**
+ * Ids of unread finished items (`completed_unread` / `failed_unread`) for the
+ * session currently being viewed, so that watching a turn complete — or
+ * opening the session — can mark those items read. Mirrors the live-surface
+ * viewing definition: the session id must match, and the mode must match
+ * when one is given.
+ */
+export function selectViewingUnreadItemIds(
+  items: readonly AttentionItem[],
+  viewing: { sessionId: string; mode?: AttentionMode },
+): string[] {
+  if (!viewing.sessionId) return []
+  const ids: string[] = []
+  for (const item of items) {
+    if (item.sessionId !== viewing.sessionId) continue
+    if (viewing.mode !== undefined && item.mode !== viewing.mode) continue
+    if (item.status === 'completed_unread' || item.status === 'failed_unread') {
+      ids.push(item.id)
+    }
+  }
+  return ids
 }
 
 /** Total non-negative count reported by a blind Server AttentionDigest. */

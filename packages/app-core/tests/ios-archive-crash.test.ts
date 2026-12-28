@@ -304,6 +304,7 @@ function makeMenuProps(overrides?: Partial<SessionContextMenuModalProps>): Sessi
     sessionTitle: 'Drawer Archive Test',
     isPinned: false,
     isArchived: false,
+    canArchive: true,
     canHandoff: true,
     onClose: () => undefined,
     runAfterClose: action => action(),

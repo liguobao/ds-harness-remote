@@ -35,6 +35,7 @@ import {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  selectViewingUnreadItemIds,
   totalAttentionDigestCount,
   useAttentionStore,
   type HostAttentionOverview,
@@ -473,6 +474,23 @@ describe('attentionStore', () => {
       totalUrgent: 3,
       totalActive: 6,
     })
+  })
+})
+
+describe('selectViewingUnreadItemIds', () => {
+  it('selects completed and failed unread ids for the viewed session and mode only', () => {
+    const items = [
+      makeItem({ id: 'done', sessionId: 's1', status: 'completed_unread' }),
+      makeItem({ id: 'failed', sessionId: 's1', status: 'failed_unread' }),
+      makeItem({ id: 'running', sessionId: 's1', status: 'running' }),
+      makeItem({ id: 'approval', sessionId: 's1', status: 'waiting_approval' }),
+      makeItem({ id: 'other-session', sessionId: 's2', status: 'completed_unread' }),
+      makeItem({ id: 'bot-mode', sessionId: 's1', status: 'completed_unread', backend: 'ds-bot', mode: 'bot' }),
+    ]
+    expect(selectViewingUnreadItemIds(items, { sessionId: 's1', mode: 'agent' })).toEqual(['done', 'failed'])
+    expect(selectViewingUnreadItemIds(items, { sessionId: 's1', mode: 'bot' })).toEqual(['bot-mode'])
+    expect(selectViewingUnreadItemIds(items, { sessionId: 's1' })).toEqual(['done', 'failed', 'bot-mode'])
+    expect(selectViewingUnreadItemIds(items, { sessionId: '' })).toEqual([])
   })
 })
 
@@ -1573,6 +1591,51 @@ describe('legacy attention derivation pipeline', () => {
       id: `legacy:question:${urgentSessionId}:q-urgent`,
       status: 'waiting_question',
     })
+  })
+
+  it('prunes acked legacy finished ids once the session runs again so the next completion surfaces', async () => {
+    const resetLegacyStore = () => useAttentionStore.setState({
+      items: [],
+      digest: null,
+      localAckedIds: [],
+      supported: false,
+      loading: false,
+    })
+    try {
+      resetLegacyStore()
+      const session = { sessionId: 's-prune', backend: 'harness' as const, title: 'Prune', running: false, blank: false, updatedAt: 100 }
+      const store = () => useAttentionStore.getState()
+      store().syncLegacyFallback({
+        sessions: [session],
+        completedSessionIds: new Set(['s-prune']),
+        messages: {},
+        now: 1000,
+      })
+      expect(store().items.map(i => i.id)).toEqual(['legacy:completed:s-prune'])
+
+      await store().ackUnread(['legacy:completed:s-prune'])
+      expect(store().items).toEqual([])
+
+      store().syncLegacyFallback({
+        sessions: [{ ...session, running: true, updatedAt: 200 }],
+        sessionLifecycles: { 's-prune': { running: true } },
+        messages: {},
+        now: 1001,
+      })
+      expect(store().localAckedIds).not.toContain('legacy:completed:s-prune')
+      expect(store().items.map(i => i.id)).toEqual(['legacy:running:s-prune'])
+
+      store().syncLegacyFallback({
+        sessions: [{ ...session, running: false, updatedAt: 300 }],
+        sessionLifecycles: { 's-prune': { running: false, finished: 'completed' } },
+        completedSessionIds: new Set(['s-prune']),
+        messages: {},
+        now: 1002,
+      })
+      expect(store().items.map(i => i.id)).toEqual(['legacy:completed:s-prune'])
+    } finally {
+      resetLegacyStore()
+    }
   })
 })
 

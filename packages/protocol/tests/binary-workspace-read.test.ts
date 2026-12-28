@@ -38,3 +38,11 @@ it('negotiates Office metadata separately from the binary response frame', () =>
   expect(() => workspaceDownloadOpenSchema.parse({ ...officeOpen, office: 'workspaceFiles' })).toThrow()
   expect(() => workspaceDownloadDescriptorSchema.parse({ ...officeDescriptor, office: { ...officeDescriptor.office, data: 'JVBERg==' } })).toThrow()
 })
+
+it('requires the fixed download window on both sides of negotiation when supplied', () => {
+  const { windowOpen, windowDescriptor } = fixture
+  expect(workspaceDownloadOpenSchema.parse(windowOpen)).toEqual(windowOpen)
+  expect(workspaceDownloadDescriptorSchema.parse(windowDescriptor)).toEqual(windowDescriptor)
+  expect(workspaceDownloadOpenSchema.safeParse({ ...windowOpen, window: 5 }).success).toBe(false)
+  expect(workspaceDownloadDescriptorSchema.safeParse({ ...windowDescriptor, window: 0 }).success).toBe(false)
+})

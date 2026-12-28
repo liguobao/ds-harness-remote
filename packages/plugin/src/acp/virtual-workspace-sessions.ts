@@ -1,3 +1,4 @@
+import { moveBefore } from '../virtual-order.js'
 import { acpImageLimits } from './image-content.js'
 import { acpBackendLabel, createAcpWorkspaceView, nativeWorkspace, recreateWorkspaceFromId } from './virtual-catalog.js'
 import type { AcpCatalogBackend, AcpModelSelection, AcpVirtualWorkspaceView } from './virtual-catalog.js'
@@ -23,6 +24,8 @@ export interface AcpWorkspaceSessionsContext {
   readonly publishProjection: (sessionId: string, key: string, value: unknown, seq?: number) => void
   readonly nextProjectionSeq: (sessionId?: string) => number
   readonly publishWorkspaceBaseline: () => void
+  readonly publishOrder: (workspaceIds: string[]) => void
+  readonly sessionOrders: Map<string, string[]>
   readonly modelSelectionProjection: (sessionId: string) => { lastUsed: AcpModelSelection; next: AcpModelSelection }
   readonly permissionsProjection: (sessionId: string) => unknown
   readonly hydrateSession: (session: AcpSessionState) => Promise<void>
@@ -46,7 +49,7 @@ export class AcpWorkspaceSessions {
   private lastOpenedSessionId?: string
   private readonly openedWorkspaceSessions = new Map<string, string>()
   private readonly workspaceOrder: string[] = []
-  private hasExplicitWorkspaceOrder = false
+  private orderQueue = Promise.resolve()
 
   constructor(private readonly ctx: AcpWorkspaceSessionsContext) {}
 
@@ -70,27 +73,18 @@ export class AcpWorkspaceSessions {
   }
 
   async workspaces(): Promise<AcpVirtualWorkspaceView[]> {
-    for (const workspace of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace)
-    const latest = (workspace: AcpVirtualWorkspaceView) => {
-      const first = workspace.sessionIds[0]
-      return first === undefined ? 0 : this.ctx.sessions.get(first)?.updatedAt ?? 0
-    }
-    return [...this.ctx.workspaceById.values()].sort((a, b) => latest(b) - latest(a))
+    return this.visibleWorkspaces()
   }
 
   visibleWorkspaces(): AcpVirtualWorkspaceView[] {
-    for (const workspace of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace)
     const ordered: AcpVirtualWorkspaceView[] = []
     for (const id of this.workspaceOrder) {
-      const item = this.ctx.workspaceById.get(id)
-      if (item !== undefined) ordered.push(item)
+      const workspace = this.ctx.workspaceById.get(id)
+      if (workspace === undefined) continue
+      this.sortWorkspaceSessions(workspace)
+      ordered.push(workspace)
     }
-    for (const item of this.ctx.workspaceById.values()) {
-      if (!ordered.some(existing => existing.workspaceId === item.workspaceId)) ordered.push(item)
-    }
-    if (this.hasExplicitWorkspaceOrder || this._selectedWorkspaceId === undefined) return ordered
-    const selected = this.ctx.workspaceById.get(this._selectedWorkspaceId)
-    return selected === undefined ? ordered : [selected, ...ordered.filter(item => item.workspaceId !== selected.workspaceId)]
+    return ordered
   }
 
   rememberWorkspace(workspace: AcpVirtualWorkspaceView): void {
@@ -108,7 +102,8 @@ export class AcpWorkspaceSessions {
     const trimmed = path.trim()
     if (trimmed.length === 0) throw new Error(`A ${this.ctx.backendLabel()} working directory is required.`)
     const existing = [...this.ctx.workspaceById.values()].find(item => item.path === trimmed)
-    return this.activateWorkspace(existing ?? await this.buildNewWorkspace(trimmed, title))
+    if (existing !== undefined) return this.activateWorkspace(existing)
+    return this.activateWorkspace(await this.buildNewWorkspace(trimmed, title), true)
   }
 
   private async buildNewWorkspace(trimmedPath: string, title?: string): Promise<AcpVirtualWorkspaceView> {
@@ -120,11 +115,11 @@ export class AcpWorkspaceSessions {
     return createAcpWorkspaceView(persisted?.path ?? trimmedPath, this.ctx.backend, persisted?.title ?? title)
   }
 
-  private async activateWorkspace(workspace: AcpVirtualWorkspaceView): Promise<AcpVirtualWorkspaceView> {
+  private async activateWorkspace(workspace: AcpVirtualWorkspaceView, createInitialSession = false): Promise<AcpVirtualWorkspaceView> {
     this.rememberWorkspace(workspace)
     this._selectedWorkspaceId = workspace.workspaceId
     await this.discoverAndAttachSessions(workspace)
-    if (workspace.sessionIds.length === 0) await this.ensureInitialSession(workspace)
+    if (createInitialSession && workspace.sessionIds.length === 0) await this.ensureInitialSession(workspace)
     this.ctx.publishWorkspaceBaseline()
     return this.ctx.workspaceById.get(workspace.workspaceId) ?? workspace
   }
@@ -157,6 +152,7 @@ export class AcpWorkspaceSessions {
     if (workspace === undefined) return this.workspaceNotFound()
     if (this.ctx.client.deleteWorkspace !== undefined) await this.ctx.client.deleteWorkspace(workspace.path, this.ctx.backend)
     this.ctx.workspaceById.delete(workspaceId)
+    this.ctx.sessionOrders.delete(workspaceId)
     const idx = this.workspaceOrder.indexOf(workspaceId)
     if (idx !== -1) this.workspaceOrder.splice(idx, 1)
     if (this._selectedWorkspaceId === workspaceId) this._selectedWorkspaceId = this.visibleWorkspaces()[0]?.workspaceId
@@ -164,31 +160,50 @@ export class AcpWorkspaceSessions {
     return success({ workspaceIds: this.visibleWorkspaces().map(item => item.workspaceId) })
   }
 
-  async reorderWorkspaces(request: JsonRecord): Promise<unknown> {
-    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
-    const beforeWorkspaceId = string(request.beforeWorkspaceId)
-    const current = this.visibleWorkspaces().map(item => item.workspaceId)
-    if (!current.includes(workspaceId)) return this.workspaceNotFound()
-    const remaining = current.filter(id => id !== workspaceId)
-    const targetIdx = beforeWorkspaceId !== undefined ? remaining.indexOf(beforeWorkspaceId) : -1
-    if (targetIdx === -1) remaining.push(workspaceId)
-    else remaining.splice(targetIdx, 0, workspaceId)
-    this.workspaceOrder.splice(0, this.workspaceOrder.length, ...remaining)
-    this.hasExplicitWorkspaceOrder = true
-    if (this.ctx.client.reorderWorkspaces !== undefined) {
-      const paths = remaining.map(id => this.ctx.workspaceById.get(id)?.path).filter((p): p is string => p !== undefined)
-      await this.ctx.client.reorderWorkspaces(this.ctx.backend, paths)
-    }
-    this.ctx.publishWorkspaceBaseline()
-    return success({ workspaceIds: remaining })
+  reorderWorkspaces(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
+    const operation = this.orderQueue.then(() => this.moveWorkspace(request, signal))
+    this.orderQueue = operation.then(() => undefined, () => undefined)
+    return operation
   }
 
-  async workspaceForSession(request: JsonRecord): Promise<unknown> {
-    const sessionId = string(request.sessionId)
-    const workspace = [...this.ctx.workspaceById.values()].find(item => sessionId !== undefined && item.sessionIds.includes(sessionId))
-    return workspace === undefined
-      ? this.workspaceNotFound()
-      : success({ workspace: nativeWorkspace(workspace) })
+  private async moveWorkspace(request: JsonRecord, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
+    const current = this.visibleWorkspaces().map(item => item.workspaceId)
+    const next = moveBefore(current, workspaceId, request.beforeWorkspaceId)
+    if (!next || this.ctx.isClosed()) return this.workspaceNotFound()
+    if (next === current) return success({ workspaceIds: current })
+    if (this.ctx.client.reorderWorkspaces !== undefined) {
+      const paths = next.map(id => this.ctx.workspaceById.get(id)!.path)
+      const confirmed = await this.ctx.client.reorderWorkspaces(this.ctx.backend, paths, signal)
+      if (paths.some((path, index) => confirmed[index] !== path)) {
+        return failure('workspace/move-invalid', 'The ACP Host did not confirm the workspace order.')
+      }
+    }
+    // Keep workspaces added during the RPC and never revive a deleted one.
+    const ordered = moveBefore(this.workspaceOrder, workspaceId, request.beforeWorkspaceId)
+    if (!ordered || this.ctx.isClosed()) return this.workspaceNotFound()
+    this.workspaceOrder.splice(0, this.workspaceOrder.length, ...ordered)
+    this.ctx.publishOrder(ordered)
+    return success({ workspaceIds: ordered })
+  }
+
+  moveSession(request: JsonRecord): unknown {
+    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
+    const sessionId = requiredString(request.sessionId, 'sessionId')
+    const workspace = this.ctx.workspaceById.get(workspaceId)
+    if (!workspace || this.ctx.isClosed()) return this.workspaceNotFound()
+    this.sortWorkspaceSessions(workspace)
+    const order = moveBefore(workspace.sessionIds, sessionId, request.beforeSessionId)
+    if (!order) return failure('workspace/move-invalid', 'Session or anchor is outside this workspace.', {
+      workspaceId, sessionId, ...(typeof request.beforeSessionId === 'string' ? { beforeSessionId: request.beforeSessionId } : {}),
+    })
+    if (order !== workspace.sessionIds) {
+      this.ctx.sessionOrders.set(workspaceId, [...order])
+      workspace.sessionIds = order
+      this.ctx.publishWorkspaceBaseline()
+    }
+    return success({ workspace: nativeWorkspace(workspace) })
   }
 
   async preferredSessionId(preferred = this.openedWorkspaceSessions.get(this._selectedWorkspaceId ?? '')): Promise<string | undefined> {
@@ -363,8 +378,9 @@ export class AcpWorkspaceSessions {
 
   async handleSessionList(): Promise<unknown[]> {
     for (const workspace of this.ctx.workspaceById.values()) {
+      // Catalog-only siblings must not start or prewarm an agent.
+      if (workspace.workspaceId !== this._selectedWorkspaceId) continue
       await this.discoverAndAttachSessions(workspace)
-      if (workspace.sessionIds.length === 0) await this.ensureInitialSession(workspace)
     }
     return this.sessionSummaries()
   }
@@ -379,7 +395,10 @@ export class AcpWorkspaceSessions {
   }
 
   sortWorkspaceSessions(workspace: AcpVirtualWorkspaceView): void {
-    workspace.sessionIds.sort((a, b) => (this.ctx.sessions.get(b)?.updatedAt ?? 0) - (this.ctx.sessions.get(a)?.updatedAt ?? 0) || a.localeCompare(b))
+    const order = this.ctx.sessionOrders.get(workspace.workspaceId)
+    const ranks = new Map(order?.map((id, i) => [id, i]))
+    workspace.sessionIds.sort((a, b) => (ranks.get(a) ?? -1) - (ranks.get(b) ?? -1)
+      || (this.ctx.sessions.get(b)?.updatedAt ?? 0) - (this.ctx.sessions.get(a)?.updatedAt ?? 0) || a.localeCompare(b))
   }
 
   sessionSummary(session: AcpSessionState, asOfSeq: number): JsonRecord {

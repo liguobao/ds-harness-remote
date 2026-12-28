@@ -1,7 +1,7 @@
 import { ACP_TOOL_CALL_ENDPOINTS } from '@ds-harness-remote/protocol'
 import type { RemoteTypertGatewayTarget, TypertRpcResult } from '../typert-gateway-contract.js'
 import type { AcpCatalogBackend, AcpVirtualWorkspaceView } from './virtual-catalog.js'
-import { modelCatalog, nativeWorkspace } from './virtual-catalog.js'
+import { modelCatalog, nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
 import type { AcpClientLike, AcpSessionState, JsonRecord } from './virtual-contract.js'
 import {
   acpPermissionCatalog,
@@ -141,14 +141,15 @@ export const ACP_VIRTUAL_RPC_HANDLERS: Readonly<Record<string, AcpRpcHandler>> =
   // Workspace management
   'workspace/list': ctx => success({
     items: ctx.workspaceSessions.visibleWorkspaces().map(nativeWorkspace),
+    environments: ctx.workspaceSessions.visibleWorkspaces().map(nativeEnvironment),
     archivedSessionIds: [...ctx.archivedSessionIds],
     pinnedSessionIds: [...ctx.pinnedSessionIds],
   }),
   'workspace/create': (ctx, args) => ctx.workspaceSessions.createWorkspace(requestArg(args)),
   'workspace/rename': (ctx, args) => ctx.workspaceSessions.renameWorkspace(requestArg(args)),
   'workspace/delete': (ctx, args) => ctx.workspaceSessions.deleteWorkspace(requestArg(args)),
-  'workspace/insertBefore': (ctx, args) => ctx.workspaceSessions.reorderWorkspaces(requestArg(args)),
-  'workspace/insertSessionBefore': (ctx, args) => ctx.workspaceSessions.workspaceForSession(requestArg(args)),
+  'workspace/insertBefore': (ctx, args, signal) => ctx.workspaceSessions.reorderWorkspaces(requestArg(args), signal),
+  'workspace/insertSessionBefore': (ctx, args) => ctx.workspaceSessions.moveSession(requestArg(args)),
   'workspace/archiveSession': (ctx, args) => ctx.workspaceSessions.archiveSession(requestArg(args)),
   'workspace/pinSession': (ctx, args) => ctx.workspaceSessions.pinSession(requestArg(args)),
   'workspace/unpinSession': (ctx, args) => ctx.workspaceSessions.unpinSession(requestArg(args)),

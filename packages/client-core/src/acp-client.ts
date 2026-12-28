@@ -56,7 +56,7 @@ export interface AcpStream {
   close(): Promise<void>
 }
 
-const STRICT_CATALOG_BACKENDS = new Set<string>(['antigravity', 'pi', 'claude', 'hermes', 'kimi', 'copilot'])
+const STRICT_CATALOG_BACKENDS = new Set<string>(['cursor', 'antigravity', 'pi', 'claude', 'hermes', 'kimi', 'copilot'])
 
 /** Shared Web/Android client for the generic Agent ACP domain in Remote. */
 export class AgentAcpClient {
@@ -237,9 +237,10 @@ export class AgentAcpClient {
 
   async reorderWorkspaces(backend: AcpAgentBackend, paths: string[], signal?: AbortSignal): Promise<string[]> {
     const result = await this.call('dsh/workspaceReorder', { backend, paths }, signal)
-    return isRecord(result) && Array.isArray(result.paths)
-      ? result.paths.filter((item): item is string => typeof item === 'string')
-      : paths
+    if (!isRecord(result) || !Array.isArray(result.paths) || !result.paths.every(item => typeof item === 'string')) {
+      throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP did not confirm the workspace order.')
+    }
+    return result.paths
   }
 
   async pinSession(sessionId: string, backend: AcpAgentBackend, signal?: AbortSignal): Promise<string[]> {
