@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
-import { writeFile } from 'node:fs/promises'
+import { realpath, writeFile } from 'node:fs/promises'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { createWorkspaceFixture } from './workspace-fixture.js'
@@ -30,6 +30,8 @@ function bridgeWithScope(options: {
   dispatch?: LocalTypertGateway['dispatch']
   open?: LocalTypertGateway['open']
   resolveWorkspaceRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>
+  attachmentHostPath?: (ref: { attachmentId: string; name: string; bytes: number }) => string | undefined
+  workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean; maxUploadBytes?: () => number | undefined }
 } = {}) {
   const dispatch = options.dispatch ?? vi.fn(async () => ({ ok: true as const, value: {} }))
   const open = options.open ?? vi.fn(async () => (async function* () { return })())
@@ -49,11 +51,11 @@ function bridgeWithScope(options: {
     options.resolveWorkspaceRoot,
     undefined,
     undefined,
+    options.attachmentHostPath,
     undefined,
     undefined,
     undefined,
-    undefined,
-    undefined,
+    options.workspaceReadTransport,
     undefined,
     undefined,
     undefined,
@@ -285,5 +287,158 @@ describe('HarnessRemoteBridge exec-host workspace files', () => {
       { args: { workspaceFileScopeId: 's1', location: { path: note } } },
       expect.any(AbortSignal),
     )
+  })
+
+  it('rejects a client hostId on message attachment reads and changes watches', async () => {
+    const root = await createWorkspaceFixture('.dsh-message-file-')
+    const attachmentFile = join(root, 'note.txt')
+    await writeFile(attachmentFile, 'hello')
+    const canonicalAttachment = await realpath(attachmentFile)
+    const attachmentId = 'sha256:' + 'a'.repeat(64)
+    const messagePath = `.dsh-remote-message-file/${attachmentId}/note.txt`
+    const events = {
+      ok: true as const,
+      value: {
+        records: [{
+          event: {
+            type: 'user/message',
+            data: {
+              role: 'user',
+              content: [{ type: 'file', attachment: { attachmentId, name: 'note.txt', bytes: 5 } }],
+            },
+          },
+        }],
+      },
+    }
+    const dispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'session/events') return events
+      if (endpoint === 'workspaceFiles/stat') {
+        return { ok: true as const, value: { absolutePath: canonicalAttachment, version: 'v', bytes: 5 } }
+      }
+      return { ok: true as const, value: {} }
+    })
+    const open = vi.fn(async () => (async function* () { return })())
+    const { bridge } = bridgeWithScope({
+      dispatch: dispatch as LocalTypertGateway['dispatch'],
+      open,
+      attachmentHostPath: () => attachmentFile,
+    })
+    await bridge.call({
+      endpoint: 'session/events',
+      payload: { args: { request: { address: { kind: 'session', sessionId: 's1' } } } },
+    })
+    dispatch.mockClear()
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/stat',
+      payload: { args: { workspaceFileScopeId: 's1', location: { hostId: 'other-host', path: messagePath } } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(dispatch).not.toHaveBeenCalled()
+    await expect(bridge.openStream({
+      streamId: 'message-watch',
+      endpoint: 'workspaceFiles/changes',
+      payload: { args: { workspaceFileScopeId: 's1', location: { hostId: 'other-host', path: messagePath } } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(open).not.toHaveBeenCalled()
+
+    // Without a client hostId, message attachments still resolve to Host-local paths.
+    await bridge.call({
+      endpoint: 'workspaceFiles/stat',
+      payload: { args: { workspaceFileScopeId: 's1', path: messagePath } },
+    })
+    expect(dispatch).toHaveBeenLastCalledWith(
+      'workspaceFiles/stat',
+      { args: { workspaceFileScopeId: 's1', location: { path: canonicalAttachment } } },
+      expect.any(AbortSignal),
+    )
+    await bridge.openStream({
+      streamId: 'message-watch-local',
+      endpoint: 'workspaceFiles/changes',
+      payload: { args: { workspaceFileScopeId: 's1', path: messagePath } },
+    })
+    expect(open).toHaveBeenCalledWith(
+      'workspaceFiles/changes',
+      { args: { workspaceFileScopeId: 's1', location: { path: canonicalAttachment } } },
+      expect.any(AbortSignal),
+    )
+    await bridge.closeAll()
+  })
+
+  it('enforces readAll and complete readBytes size limits for exec-host files', async () => {
+    let fileBytes = 5 * 1024 * 1024
+    const dispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'workspaceFiles/stat') {
+        return { ok: true as const, value: { absolutePath: `${HOST_ROOT}/big.txt`, version: 'v', bytes: fileBytes } }
+      }
+      if (endpoint === 'workspaceFiles/readAll') {
+        return { ok: true as const, value: { text: 'small', absolutePath: `${HOST_ROOT}/big.txt` } }
+      }
+      return { ok: true as const, value: {} }
+    })
+    const { bridge } = bridgeWithScope({
+      dispatch: dispatch as LocalTypertGateway['dispatch'],
+      workspaceReadTransport: { mode: () => 'Relay', member: () => false, maxUploadBytes: () => 1024 * 1024 },
+    })
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/readAll',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'big.txt' } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+    expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual(['workspaceFiles/stat'])
+
+    dispatch.mockClear()
+    fileBytes = 1024 * 1024 + 1
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/readBytes',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'big.txt' } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+    expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual(['workspaceFiles/stat'])
+
+    // A ranged read is still allowed and does not probe the complete-file size.
+    dispatch.mockClear()
+    await bridge.call({
+      endpoint: 'workspaceFiles/readBytes',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'big.txt', options: { range: { offset: 0, length: 16 } } } },
+    })
+    expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual(['workspaceFiles/readBytes'])
+  })
+
+  it('caps readAll responses even when the pre-dispatch stat probe is unavailable', async () => {
+    const dispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'workspaceFiles/stat') {
+        return { ok: false as const, error: { code: 'WORKSPACE_UNAVAILABLE', message: 'x', details: {} } }
+      }
+      if (endpoint === 'workspaceFiles/readAll') {
+        return { ok: true as const, value: { text: 'x'.repeat(2048), absolutePath: `${HOST_ROOT}/big.txt` } }
+      }
+      return { ok: true as const, value: {} }
+    })
+    const { bridge } = bridgeWithScope({
+      dispatch: dispatch as LocalTypertGateway['dispatch'],
+      workspaceReadTransport: { mode: () => 'Relay', member: () => false, maxUploadBytes: () => 1024 },
+    })
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/readAll',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'big.txt' } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+  })
+
+  it('rejects Windows exec-host path segments ending in spaces or dots', async () => {
+    const { bridge, dispatch } = bridgeWithScope({
+      roots: [{ host: { kind: 'exec-host', id: 'win-remote' }, rootDir: 'C:\\work\\project' }],
+    })
+    for (const path of [
+      'C:\\work\\project\\.. \\secret\\a.txt',
+      'C:\\work\\project\\...\\secret\\a.txt',
+      'C:\\work\\project\\file. ',
+    ]) {
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/stat',
+        payload: { args: { workspaceFileScopeId: 's1', path } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+    }
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/readBytes',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'a.txt', options: { baseFile: 'C:\\work\\project\\.. \\x' } } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 })

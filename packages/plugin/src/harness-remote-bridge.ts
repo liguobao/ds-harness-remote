@@ -680,6 +680,9 @@ export class HarnessRemoteBridge {
         workspaceHostId = workspace.hostId
       } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint))
         && isMessageFilePath(typertArgsEnvelope(record(nativePayload)).path)) {
+        if (clientHostId !== undefined) {
+          throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested execution host is not authorized for this session.', 'outside-root')
+        }
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal)
       } else if (this.hasWorkspaceFileAuthority
         && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)
@@ -948,28 +951,38 @@ export class HarnessRemoteBridge {
 
   private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
     const office = OFFICE_RENDER_ENDPOINTS.has(request.endpoint)
+    const readAll = request.endpoint === 'workspaceFiles/readAll'
     const args = typertArgsEnvelope(record(request.payload))
-    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(args))) return
+    if (!office && !readAll && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(args))) return
     // Before Harness 0.2.2, a path-based readBytes call without an explicit
     // range is rewritten into a bounded 4 MiB window, so its total file size
     // must not be treated as a complete-read quota check.
     if (request.endpoint === 'workspaceFiles/readBytes' && !isDshV022OrNewer(this.harnessVersion)
       && this.resolveWorkspaceRoot !== undefined && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return
     if (!response.ok || !isJsonRecord(response.value)) return
-    const { data } = response.value
-    if (typeof data !== 'string' && !isBinary(data)) return
-    const dataBytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    let dataBytes: number
+    if (readAll) {
+      const { text } = response.value
+      if (typeof text !== 'string') return
+      dataBytes = Buffer.byteLength(text, 'utf8')
+    } else {
+      const { data } = response.value
+      if (typeof data !== 'string' && !isBinary(data)) return
+      dataBytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    }
     const reportedBytes = typeof response.value.bytes === 'number' && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0
       ? response.value.bytes : 0
     const bytes = Math.max(dataBytes, reportedBytes)
-    return () => this.assertCompleteWorkspaceReadSize(bytes, office)
+    return () => this.assertCompleteWorkspaceReadSize(bytes, office, readAll)
   }
 
-  private assertCompleteWorkspaceReadSize(bytes: number, office = false): void {
+  private assertCompleteWorkspaceReadSize(bytes: number, office = false, readAll = false): void {
     const mode = this.workspaceReadTransport?.mode?.()
     const member = this.workspaceReadTransport?.member?.()
     const networkLimit = workspaceUploadMaxBytes(mode, member, this.workspaceReadTransport?.maxUploadBytes?.())
-    const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit)
+    const limit = office
+      ? networkLimit
+      : readAll ? Math.min(MAX_READ_BYTES, networkLimit) : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit)
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
     }
@@ -1051,6 +1064,12 @@ export class HarnessRemoteBridge {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, localPayload, this.harnessVersion)
       const messageFileWatch = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(typertArgsEnvelope(record(payload)).path)
       if (messageFileWatch) {
+        // Message attachments resolve to Host-local absolute paths. Never
+        // forward a Client-claimed execution host with them.
+        if (locatedPayload.hostId !== undefined) {
+          throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested execution host is not authorized for this session.', 'outside-root')
+        }
+        workspaceHostId = undefined
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
       const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal)
@@ -1508,6 +1527,37 @@ export class HarnessRemoteBridge {
     return this.verifyWorkspacePathContainment(workspace.root, path, endpoint, workspace.cwd, completeByteRead, external)
   }
 
+  /**
+   * Apply the complete-read and readAll size limits before fetching an
+   * exec-host file. The local verifier reads `stat` locally; for an execution
+   * host the same metadata comes from the official workspaceFiles/stat RPC.
+   * A failed probe is left to the actual read and the response guard.
+   */
+  private async assertExecHostReadSize(
+    endpoint: string,
+    sessionId: string,
+    hostId: string,
+    path: string,
+    completeByteRead: boolean,
+    signal: AbortSignal,
+  ): Promise<void> {
+    let result: TypertRpcResult
+    try {
+      result = await this.gateway.dispatch('workspaceFiles/stat', {
+        args: { workspaceFileScopeId: sessionId, location: { hostId, path } },
+      }, signal)
+    } catch {
+      return
+    }
+    if (!result.ok || !isRecord(result.value)) return
+    const { bytes } = result.value
+    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return
+    if (endpoint === 'workspaceFiles/readAll' && bytes > MAX_READ_BYTES) {
+      throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
+    }
+    if (completeByteRead) this.assertCompleteWorkspaceReadSize(bytes)
+  }
+
   private async assertNativeWorkspaceFileCall(
     endpoint: string,
     payload: unknown,
@@ -1613,6 +1663,9 @@ export class HarnessRemoteBridge {
 
     signal.throwIfAborted()
     const verifiedPath = external || hasWorkspaceLocation(this.harnessVersion) ? resolveTarget(safeRel) : safeRel
+    if (execHost && sessionWorkspace.hostId !== undefined && (completeByteRead || endpoint === 'workspaceFiles/readAll')) {
+      await this.assertExecHostReadSize(endpoint, sessionId, sessionWorkspace.hostId, verifiedPath, completeByteRead, signal)
+    }
     let finalArgs: Record<string, unknown> = isRecord(rootPayload.args)
       ? { ...rootPayload.args, path: verifiedPath }
       : { ...rootPayload, path: verifiedPath }
@@ -1864,6 +1917,12 @@ function verifyExecHostWorkspacePathContainment(root: string, path: string): str
   const api = hostPathApi(syntax)
   const segments = syntax === 'win32' ? path.split(/[\\/]/u) : path.split('/')
   if (segments.includes('..')) throw outside()
+  // Win32 strips trailing spaces and dots from each component, so `.. `
+  // resolves as `..` on the execution host. Refuse such spellings before
+  // lexical normalization can treat them as an ordinary in-root name.
+  if (syntax === 'win32' && segments.some(segment => segment !== '.' && segment !== '..' && /[ .]$/u.test(segment))) {
+    throw outside()
+  }
   const absolute = api.isAbsolute(path) ? api.normalize(path) : api.resolve(root, path)
   const rel = api.relative(root, absolute)
   if (rel === '..' || rel.startsWith(`..${api.sep}`) || api.isAbsolute(rel)) throw outside()
