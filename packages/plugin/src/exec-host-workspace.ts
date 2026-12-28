@@ -1,4 +1,3 @@
-import { constants } from 'node:fs'
 import { z } from 'zod'
 
 /**
@@ -33,6 +32,13 @@ export interface ExecHostRunnerFs {
   link(existingPath: string, newPath: string): Promise<void>
   unlink(path: string): Promise<void>
   statfs(path: string): Promise<{ bavail: number; bsize: number }>
+  readonly constants?: {
+    readonly O_RDONLY?: number
+    readonly O_RDWR?: number
+    readonly O_CREAT?: number
+    readonly O_EXCL?: number
+    readonly O_NOFOLLOW?: number
+  }
 }
 
 export interface ExecHostRunnerEnv {
@@ -71,7 +77,7 @@ export interface ExecHostGitResult {
 }
 
 export type ExecHostUploadRequest =
-  | { readonly op: 'begin'; readonly root: string; readonly tempName: string; readonly flags: number }
+  | { readonly op: 'begin'; readonly root: string; readonly tempName: string }
   | { readonly op: 'validate'; readonly root: string }
   | {
     readonly op: 'write'
@@ -83,7 +89,6 @@ export type ExecHostUploadRequest =
     readonly tempIno: number
     readonly offset: number
     readonly data: Uint8Array
-    readonly flags: number
   }
   | {
     readonly op: 'commit'
@@ -95,7 +100,6 @@ export type ExecHostUploadRequest =
     readonly rootIno: number
     readonly tempDev: number
     readonly tempIno: number
-    readonly flags: number
   }
   | {
     readonly op: 'discard'
@@ -244,7 +248,7 @@ async function execHostRealpathRunner(
 
 /** Read a bounded regular file without following a final symlink. Self-contained: sent as source. */
 async function execHostReadFileRunner(
-  request: { readonly path: string; readonly maxBytes: number; readonly flags: number },
+  request: { readonly path: string; readonly maxBytes: number },
   env: ExecHostRunnerEnv,
 ): Promise<z.infer<typeof readFileResultSchema>> {
   const codeOf = (error: unknown): string | undefined => {
@@ -254,9 +258,16 @@ async function execHostReadFileRunner(
     }
     return undefined
   }
+  const constants = env.fs.constants ?? {}
+  const oReadonly = constants.O_RDONLY ?? 0
+  const oNofollow = constants.O_NOFOLLOW ?? 0
   let handle: ExecHostRunnerHandle | undefined
   try {
-    handle = await env.fs.open(request.path, request.flags)
+    const entry = await env.fs.lstat(request.path)
+    if (entry.isSymbolicLink() || !entry.isFile()) {
+      return { ok: false, code: entry.isSymbolicLink() ? 'ELOOP' : 'EINVAL' }
+    }
+    handle = await env.fs.open(request.path, oReadonly | oNofollow)
     const info = await handle.stat()
     if (!info.isFile()) return { ok: false, code: 'EINVAL' }
     const chunks: Uint8Array[] = []
@@ -268,12 +279,13 @@ async function execHostReadFileRunner(
       if (bytesRead === 0) break
       if (total + bytesRead > request.maxBytes) {
         const keep = request.maxBytes - total
-        if (keep > 0) chunks.push(buffer.slice(0, keep))
+        if (keep > 0) chunks.push(new Uint8Array(buffer.subarray(0, keep)))
         total = request.maxBytes
         exceeded = true
         break
       }
-      chunks.push(buffer.slice(0, bytesRead))
+      // Copy each chunk: the read buffer is reused on the next iteration.
+      chunks.push(new Uint8Array(buffer.subarray(0, bytesRead)))
       total += bytesRead
     }
     const data = new Uint8Array(total)
@@ -295,18 +307,40 @@ async function execHostGitRunner(
   request: { readonly argv: readonly string[]; readonly cwd: string },
   env: ExecHostRunnerEnv,
 ): Promise<z.infer<typeof gitResultSchema>> {
-  const argv = env.platform === 'win32'
-    ? request.argv
-    : [
-      'env',
-      'LC_ALL=C',
-      'GIT_TERMINAL_PROMPT=0',
-      'GIT_OPTIONAL_LOCKS=0',
-      'GIT_NO_LAZY_FETCH=1',
-      'GIT_ALLOW_PROTOCOL=',
-      'GIT_PAGER=cat',
-      ...request.argv,
-    ]
+  let argv: readonly string[]
+  if (env.platform === 'win32') {
+    const payload = Buffer.from(JSON.stringify(request.argv), 'utf8').toString('base64')
+    const script = [
+      '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8',
+      '$OutputEncoding=[System.Text.Encoding]::UTF8',
+      "Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' -or $_.Name -in @('PAGER','SSH_ASKPASS') } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) -ErrorAction SilentlyContinue }",
+      "$env:LC_ALL='C'",
+      "$env:GIT_TERMINAL_PROMPT='0'",
+      "$env:GIT_OPTIONAL_LOCKS='0'",
+      "$env:GIT_NO_LAZY_FETCH='1'",
+      "$env:GIT_ALLOW_PROTOCOL=''",
+      "$env:GIT_PAGER='cat'",
+      `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
+      '& $a[0] @($a[1..($a.Length-1)])',
+      'exit $LASTEXITCODE',
+    ].join('; ')
+    const encoded = Buffer.from(script, 'utf16le').toString('base64')
+    argv = ['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]
+  } else {
+    const cleanEnv = [
+      'unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES',
+      'unset GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CONFIG_COUNT',
+      'unset GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_EXTERNAL_DIFF GIT_DIFF_OPTS GIT_PAGER',
+      'unset GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_CEILING_DIRECTORIES',
+      'unset GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE GIT_PREFIX GIT_COMMON_DIR',
+      'unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS',
+      'unset GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_ALLOW_PROTOCOL GIT_NO_LAZY_FETCH PAGER SSH_ASKPASS',
+      'i=0; while [ $i -lt 256 ]; do unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i" 2>/dev/null; i=$((i+1)); done',
+      'export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_PAGER=cat',
+      'exec git "$@"',
+    ].join('; ')
+    argv = ['/bin/sh', '-c', cleanEnv, 'sh', ...request.argv.slice(1)]
+  }
   const result = await env.exec(argv, { cwd: request.cwd })
   return {
     exitCode: result.exitCode,
@@ -342,13 +376,21 @@ async function execHostUploadRunner(
     const disk = await env.fs.statfs(root)
     return disk.bavail * disk.bsize
   }
+  const constants = env.fs.constants ?? {}
+  const readWriteFlags = (constants.O_RDWR ?? 2) | (constants.O_NOFOLLOW ?? 0)
+  let createdTemp: string | undefined
   try {
     if (request.op === 'begin') {
       const root = await env.fs.realpath(request.root)
       const directory = await env.fs.stat(root)
       if (!directory.isDirectory()) return { ok: false, code: 'ENOTDIR' }
       const temp = env.path.join(root, request.tempName)
-      const handle = await env.fs.open(temp, request.flags, 0o600)
+      const handle = await env.fs.open(
+        temp,
+        (constants.O_CREAT ?? 0) | (constants.O_EXCL ?? 0) | readWriteFlags,
+        0o600,
+      )
+      createdTemp = temp
       let tempInfo
       try {
         tempInfo = await handle.stat()
@@ -392,7 +434,7 @@ async function execHostUploadRunner(
       if (!tempInfo.isFile() || tempInfo.dev !== request.tempDev || tempInfo.ino !== request.tempIno) {
         return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
       }
-      const handle = await env.fs.open(request.temp, request.flags)
+      const handle = await env.fs.open(request.temp, readWriteFlags)
       let written = 0
       try {
         const result = await handle.write(request.data, 0, request.data.byteLength, request.offset)
@@ -413,7 +455,7 @@ async function execHostUploadRunner(
       if (!tempInfo.isFile() || tempInfo.dev !== request.tempDev || tempInfo.ino !== request.tempIno) {
         return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
       }
-      const handle = await env.fs.open(request.temp, request.flags)
+      const handle = await env.fs.open(request.temp, readWriteFlags)
       let info
       try {
         await handle.sync()
@@ -458,6 +500,7 @@ async function execHostUploadRunner(
     }
     return { ok: true, op: 'discard' }
   } catch (error) {
+    if (createdTemp !== undefined) await env.fs.unlink(createdTemp).catch(() => undefined)
     return { ok: false, code: codeOf(error) }
   }
 }
@@ -467,7 +510,7 @@ interface ExecHostRunners {
   readonly platform: (handle: string, args: Record<string, never>, call: ExecHostRunnerCall) => Promise<z.infer<typeof platformResultSchema>>
   readonly stat: (handle: string, args: { path: string; follow: boolean }, call: ExecHostRunnerCall) => Promise<z.infer<typeof statResultSchema>>
   readonly realpath: (handle: string, args: { path: string }, call: ExecHostRunnerCall) => Promise<z.infer<typeof realpathResultSchema>>
-  readonly readFile: (handle: string, args: { path: string; maxBytes: number; flags: number }, call: ExecHostRunnerCall) => Promise<z.infer<typeof readFileResultSchema>>
+  readonly readFile: (handle: string, args: { path: string; maxBytes: number }, call: ExecHostRunnerCall) => Promise<z.infer<typeof readFileResultSchema>>
   readonly upload: (handle: string, args: ExecHostUploadRequest, call: ExecHostRunnerCall) => Promise<z.infer<typeof uploadResultSchema>>
 }
 
@@ -527,7 +570,6 @@ export class ExecHostWorkspaceClient {
     const result = await this.requireRunners().readFile(handle, {
       path,
       maxBytes,
-      flags: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
     }, { signal, awaitStop: true })
     if (!result.ok) throw fsError(result.code)
     return { data: Buffer.from(result.data), exceededLimit: result.exceededLimit, size: result.size }

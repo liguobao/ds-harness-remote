@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { mkdir, mkdtemp, readFile, readdir, rm, statfs, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ExecHostWorkspaceClient } from '../src/exec-host-workspace.js'
@@ -146,6 +147,163 @@ describe('exec-host workspace operations', () => {
         expect(turns.turns[0]).toMatchObject({ nativeTurnId: 'turn-1', totalFiles: 1, truncated: false })
         const diff = await store.getTurnDiff('s1', turns.turns[0]!.turnId, 'a.txt', 'all', 3)
         expect(diff.diff).toContain('+two')
+      } finally {
+        store.close()
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reads files larger than the 32 KiB runner buffer without repeating chunks', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-read-'))
+    try {
+      const data = Buffer.alloc(70 * 1024)
+      for (let index = 0; index < data.length; index += 1) data[index] = index % 251
+      const file = join(root, 'big.bin')
+      await writeFile(file, data)
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+      const result = await client.readFile(HOST_ID, file, data.length, new AbortController().signal)
+      expect(result.data.equals(data)).toBe(true)
+      expect(result.exceededLimit).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('computes open flags on the execution host and rejects a final symlink', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-flags-'))
+    try {
+      const opened: Array<{ path: string; flags: number }> = []
+      const calls: Array<{ runner: string; args: Record<string, unknown> }> = []
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        onOpen: (path, flags) => { opened.push({ path, flags }) },
+        onCall: (runner, args) => { calls.push({ runner, args }) },
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      const uploadId = randomUUID()
+      await host.call('workspace.upload.open', { sessionId: 's1', uploadId, name: 'x.txt', totalBytes: 1 })
+      const tempOpen = opened.find(entry => entry.path.endsWith('.part'))
+      expect(tempOpen).toBeDefined()
+      expect(tempOpen!.flags & (fsConstants.O_CREAT ?? 0)).not.toBe(0)
+      expect(tempOpen!.flags & (fsConstants.O_EXCL ?? 0)).not.toBe(0)
+      await host.call('workspace.upload.abort', { sessionId: 's1', uploadId })
+      await host.closeAll()
+
+      const file = join(root, 'x.txt')
+      await writeFile(file, 'x')
+      opened.length = 0
+      await client.readFile(HOST_ID, file, 10, new AbortController().signal)
+      if (fsConstants.O_NOFOLLOW !== undefined) {
+        expect(opened[0]!.flags & fsConstants.O_NOFOLLOW).not.toBe(0)
+      }
+      // Host-side numeric open flags must never cross to a possibly different platform.
+      expect(calls.some(call => 'flags' in call.args)).toBe(false)
+      const link = join(root, 'link.txt')
+      await symlink('/etc/passwd', link)
+      await expect(client.readFile(HOST_ID, link, 10, new AbortController().signal)).rejects.toMatchObject({ code: 'ELOOP' })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('removes the temp file when an execution-host upload begin fails after creation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-begin-fail-'))
+    try {
+      let failStatfs = true
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        statfs: async (path: string) => {
+          if (failStatfs) {
+            failStatfs = false
+            throw Object.assign(new Error('statfs failed'), { code: 'EIO' })
+          }
+          return statfs(path)
+        },
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      await expect(host.call('workspace.upload.open', {
+        sessionId: 's1', uploadId: randomUUID(), name: 'x.txt', totalBytes: 1,
+      })).rejects.toMatchObject({ code: 'UPLOAD_FAILED' })
+      expect((await readdir(root)).filter(name => name.startsWith('.dsh-upload-'))).toEqual([])
+      await host.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('sanitizes inherited GIT_* variables for execution-host git', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-git-env-'))
+    const previousGitDir = process.env.GIT_DIR
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      await writeFile(join(root, 'a.txt'), 'one\n')
+      git('add', 'a.txt')
+      git('commit', '-m', 'initial')
+      process.env.GIT_DIR = join(root, 'not-a-repo')
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        const status = await host.status({ sessionId: 's1', scope: 'all' })
+        expect(status).toMatchObject({ isGitRepo: true, branch: 'main' })
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      if (previousGitDir === undefined) delete process.env.GIT_DIR
+      else process.env.GIT_DIR = previousGitDir
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('detects a same-size change beyond the snapshot prefix in an execution-host turn', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-turn-large-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      const file = join(root, 'big.txt')
+      const before = Buffer.alloc(300 * 1024, 'a')
+      await writeFile(file, before)
+      git('add', 'big.txt')
+      git('commit', '-m', 'initial')
+
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      const store = new WorkspaceTurnDiffStore((sessionId, signal) => host.inspectSessionRepo(sessionId, signal))
+      try {
+        await store.onTurnStarting('s1', 'turn-large')
+        const after = Buffer.from(before)
+        after[after.length - 1] = 'b'.charCodeAt(0)
+        await writeFile(file, after)
+        const future = new Date(Date.now() + 2_000)
+        await utimes(file, future, future)
+        store.onTurnEnded('s1', 'completed', 'turn-large')
+        const turns = await store.listTurns('s1')
+        expect(turns.turns).toHaveLength(1)
+        expect(turns.turns[0]).toMatchObject({ nativeTurnId: 'turn-large', totalFiles: 1, truncated: false })
       } finally {
         store.close()
         await host.closeAll()

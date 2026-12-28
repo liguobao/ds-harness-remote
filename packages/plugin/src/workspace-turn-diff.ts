@@ -1358,6 +1358,12 @@ function normalizeCrLf(text: string): string {
 function snapshotsIdentical(before: FileSnapshot, after: FileSnapshot): boolean {
   if (before.kind === 'missing' && after.kind === 'missing') return true
   if (before.kind === 'missing' || after.kind === 'missing') return false
+  // Execution-host too-large snapshots hash only their bounded prefix; a
+  // same-size change beyond that window is detected by the file metadata.
+  if (before.kind === 'too-large' && after.kind === 'too-large') {
+    if (before.bytes !== after.bytes) return false
+    if (before.mtimeMs !== undefined && after.mtimeMs !== undefined && before.mtimeMs !== after.mtimeMs) return false
+  }
   if (before.sha256 === after.sha256) return true
   if (before.fromGitBlob === true && after.fromGitBlob !== true && before.kind === 'text' && after.kind === 'text') {
     return before.text === normalizeCrLf(after.text)

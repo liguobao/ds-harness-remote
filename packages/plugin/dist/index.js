@@ -7489,15 +7489,15 @@ function createCipher2(cipher) {
   }
   return null;
 }
-function createAEADCipher(id7, name2, block, kx, constants10, hash22 = "sha256") {
+function createAEADCipher(id7, name2, block, kx, constants9, hash22 = "sha256") {
   const cipher = new AEADCipher();
   cipher.id = id7;
   cipher.name = name2;
   cipher.blockAlgorithm = block;
   cipher.kx = kx;
   cipher.hashAlgorithm = hash22;
-  cipher.keyLength = constants10.K_LEN;
-  cipher.nonceLength = constants10.N_MAX;
+  cipher.keyLength = constants9.K_LEN;
+  cipher.nonceLength = constants9.N_MAX;
   cipher.nonceImplicitLength = 4;
   cipher.nonceExplicitLength = 8;
   cipher.ivLength = cipher.nonceImplicitLength;
@@ -42621,7 +42621,7 @@ var require_crc = __commonJS({
 var require_parser = __commonJS({
   "node_modules/pngjs/lib/parser.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var CrcCalculator = require_crc();
     var Parser = module.exports = function(options, dependencies) {
       this._options = options;
@@ -42632,12 +42632,12 @@ var require_parser = __commonJS({
       this._palette = [];
       this._colorType = 0;
       this._chunks = {};
-      this._chunks[constants10.TYPE_IHDR] = this._handleIHDR.bind(this);
-      this._chunks[constants10.TYPE_IEND] = this._handleIEND.bind(this);
-      this._chunks[constants10.TYPE_IDAT] = this._handleIDAT.bind(this);
-      this._chunks[constants10.TYPE_PLTE] = this._handlePLTE.bind(this);
-      this._chunks[constants10.TYPE_tRNS] = this._handleTRNS.bind(this);
-      this._chunks[constants10.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this._chunks[constants9.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants9.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants9.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants9.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants9.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants9.TYPE_gAMA] = this._handleGAMA.bind(this);
       this.read = dependencies.read;
       this.error = dependencies.error;
       this.metadata = dependencies.metadata;
@@ -42652,10 +42652,10 @@ var require_parser = __commonJS({
       };
     };
     Parser.prototype.start = function() {
-      this.read(constants10.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+      this.read(constants9.PNG_SIGNATURE.length, this._parseSignature.bind(this));
     };
     Parser.prototype._parseSignature = function(data2) {
-      let signature = constants10.PNG_SIGNATURE;
+      let signature = constants9.PNG_SIGNATURE;
       for (let i = 0; i < signature.length; i++) {
         if (data2[i] !== signature[i]) {
           this.error(new Error("Invalid file signature"));
@@ -42672,7 +42672,7 @@ var require_parser = __commonJS({
         name2 += String.fromCharCode(data2[i]);
       }
       let ancillary = Boolean(data2[4] & 32);
-      if (!this._hasIHDR && type !== constants10.TYPE_IHDR) {
+      if (!this._hasIHDR && type !== constants9.TYPE_IHDR) {
         this.error(new Error("Expected IHDR on beggining"));
         return;
       }
@@ -42720,7 +42720,7 @@ var require_parser = __commonJS({
         this.error(new Error("Unsupported bit depth " + depth));
         return;
       }
-      if (!(colorType in constants10.COLORTYPE_TO_BPP_MAP)) {
+      if (!(colorType in constants9.COLORTYPE_TO_BPP_MAP)) {
         this.error(new Error("Unsupported color type"));
         return;
       }
@@ -42737,16 +42737,16 @@ var require_parser = __commonJS({
         return;
       }
       this._colorType = colorType;
-      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._colorType];
+      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._colorType];
       this._hasIHDR = true;
       this.metadata({
         width,
         height,
         depth,
         interlace: Boolean(interlace),
-        palette: Boolean(colorType & constants10.COLORTYPE_PALETTE),
-        color: Boolean(colorType & constants10.COLORTYPE_COLOR),
-        alpha: Boolean(colorType & constants10.COLORTYPE_ALPHA),
+        palette: Boolean(colorType & constants9.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants9.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants9.COLORTYPE_ALPHA),
         bpp,
         colorType
       });
@@ -42770,7 +42770,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseTRNS = function(data2) {
       this._crc.write(data2);
-      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR) {
+      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR) {
         if (this._palette.length === 0) {
           this.error(new Error("Transparency chunk must be after palette"));
           return;
@@ -42784,10 +42784,10 @@ var require_parser = __commonJS({
         }
         this.palette(this._palette);
       }
-      if (this._colorType === constants10.COLORTYPE_GRAYSCALE) {
+      if (this._colorType === constants9.COLORTYPE_GRAYSCALE) {
         this.transColor([data2.readUInt16BE(0)]);
       }
-      if (this._colorType === constants10.COLORTYPE_COLOR) {
+      if (this._colorType === constants9.COLORTYPE_COLOR) {
         this.transColor([
           data2.readUInt16BE(0),
           data2.readUInt16BE(2),
@@ -42801,7 +42801,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseGAMA = function(data2) {
       this._crc.write(data2);
-      this.gamma(data2.readUInt32BE(0) / constants10.GAMMA_DIVISION);
+      this.gamma(data2.readUInt32BE(0) / constants9.GAMMA_DIVISION);
       this._handleChunkEnd();
     };
     Parser.prototype._handleIDAT = function(length) {
@@ -42813,7 +42813,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseIDAT = function(length, data2) {
       this._crc.write(data2);
-      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
         throw new Error("Expected palette not found");
       }
       this.inflateData(data2);
@@ -43297,9 +43297,9 @@ var require_parser_async = __commonJS({
 var require_bitpacker = __commonJS({
   "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     module.exports = function(dataIn, width, height, options) {
-      let outHasAlpha = [constants10.COLORTYPE_COLOR_ALPHA, constants10.COLORTYPE_ALPHA].indexOf(
+      let outHasAlpha = [constants9.COLORTYPE_COLOR_ALPHA, constants9.COLORTYPE_ALPHA].indexOf(
         options.colorType
       ) !== -1;
       if (options.colorType === options.inputColorType) {
@@ -43319,11 +43319,11 @@ var require_bitpacker = __commonJS({
       }
       let data2 = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
       let maxValue = 255;
-      let inBpp = constants10.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      let inBpp = constants9.COLORTYPE_TO_BPP_MAP[options.inputColorType];
       if (inBpp === 4 && !options.inputHasAlpha) {
         inBpp = 3;
       }
-      let outBpp = constants10.COLORTYPE_TO_BPP_MAP[options.colorType];
+      let outBpp = constants9.COLORTYPE_TO_BPP_MAP[options.colorType];
       if (options.bitDepth === 16) {
         maxValue = 65535;
         outBpp *= 2;
@@ -43347,24 +43347,24 @@ var require_bitpacker = __commonJS({
         let blue;
         let alpha = maxValue;
         switch (options.inputColorType) {
-          case constants10.COLORTYPE_COLOR_ALPHA:
+          case constants9.COLORTYPE_COLOR_ALPHA:
             alpha = data2[inIndex + 3];
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants10.COLORTYPE_COLOR:
+          case constants9.COLORTYPE_COLOR:
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants10.COLORTYPE_ALPHA:
+          case constants9.COLORTYPE_ALPHA:
             alpha = data2[inIndex + 1];
             red = data2[inIndex];
             green = red;
             blue = red;
             break;
-          case constants10.COLORTYPE_GRAYSCALE:
+          case constants9.COLORTYPE_GRAYSCALE:
             red = data2[inIndex];
             green = red;
             blue = red;
@@ -43397,8 +43397,8 @@ var require_bitpacker = __commonJS({
         for (let x = 0; x < width; x++) {
           let rgba = getRGBA(data2, inIndex);
           switch (options.colorType) {
-            case constants10.COLORTYPE_COLOR_ALPHA:
-            case constants10.COLORTYPE_COLOR:
+            case constants9.COLORTYPE_COLOR_ALPHA:
+            case constants9.COLORTYPE_COLOR:
               if (options.bitDepth === 8) {
                 outData[outIndex] = rgba.red;
                 outData[outIndex + 1] = rgba.green;
@@ -43415,8 +43415,8 @@ var require_bitpacker = __commonJS({
                 }
               }
               break;
-            case constants10.COLORTYPE_ALPHA:
-            case constants10.COLORTYPE_GRAYSCALE: {
+            case constants9.COLORTYPE_ALPHA:
+            case constants9.COLORTYPE_GRAYSCALE: {
               let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
               if (options.bitDepth === 8) {
                 outData[outIndex] = grayscale;
@@ -43589,7 +43589,7 @@ var require_filter_pack = __commonJS({
 var require_packer = __commonJS({
   "node_modules/pngjs/lib/packer.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var CrcStream = require_crc();
     var bitPacker = require_bitpacker();
     var filter = require_filter_pack();
@@ -43602,23 +43602,23 @@ var require_packer = __commonJS({
       options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
       options.deflateFactory = options.deflateFactory || zlib.createDeflate;
       options.bitDepth = options.bitDepth || 8;
-      options.colorType = typeof options.colorType === "number" ? options.colorType : constants10.COLORTYPE_COLOR_ALPHA;
-      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants10.COLORTYPE_COLOR_ALPHA;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants9.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants9.COLORTYPE_COLOR_ALPHA;
       if ([
-        constants10.COLORTYPE_GRAYSCALE,
-        constants10.COLORTYPE_COLOR,
-        constants10.COLORTYPE_COLOR_ALPHA,
-        constants10.COLORTYPE_ALPHA
+        constants9.COLORTYPE_GRAYSCALE,
+        constants9.COLORTYPE_COLOR,
+        constants9.COLORTYPE_COLOR_ALPHA,
+        constants9.COLORTYPE_ALPHA
       ].indexOf(options.colorType) === -1) {
         throw new Error(
           "option color type:" + options.colorType + " is not supported at present"
         );
       }
       if ([
-        constants10.COLORTYPE_GRAYSCALE,
-        constants10.COLORTYPE_COLOR,
-        constants10.COLORTYPE_COLOR_ALPHA,
-        constants10.COLORTYPE_ALPHA
+        constants9.COLORTYPE_GRAYSCALE,
+        constants9.COLORTYPE_COLOR,
+        constants9.COLORTYPE_COLOR_ALPHA,
+        constants9.COLORTYPE_ALPHA
       ].indexOf(options.inputColorType) === -1) {
         throw new Error(
           "option input color type:" + options.inputColorType + " is not supported at present"
@@ -43642,7 +43642,7 @@ var require_packer = __commonJS({
     };
     Packer.prototype.filterData = function(data2, width, height) {
       let packedData = bitPacker(data2, width, height, this._options);
-      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._options.colorType];
       let filteredData = filter(packedData, width, height, this._options, bpp);
       return filteredData;
     };
@@ -43662,8 +43662,8 @@ var require_packer = __commonJS({
     };
     Packer.prototype.packGAMA = function(gamma) {
       let buf = Buffer.alloc(4);
-      buf.writeUInt32BE(Math.floor(gamma * constants10.GAMMA_DIVISION), 0);
-      return this._packChunk(constants10.TYPE_gAMA, buf);
+      buf.writeUInt32BE(Math.floor(gamma * constants9.GAMMA_DIVISION), 0);
+      return this._packChunk(constants9.TYPE_gAMA, buf);
     };
     Packer.prototype.packIHDR = function(width, height) {
       let buf = Buffer.alloc(13);
@@ -43674,13 +43674,13 @@ var require_packer = __commonJS({
       buf[10] = 0;
       buf[11] = 0;
       buf[12] = 0;
-      return this._packChunk(constants10.TYPE_IHDR, buf);
+      return this._packChunk(constants9.TYPE_IHDR, buf);
     };
     Packer.prototype.packIDAT = function(data2) {
-      return this._packChunk(constants10.TYPE_IDAT, data2);
+      return this._packChunk(constants9.TYPE_IDAT, data2);
     };
     Packer.prototype.packIEND = function() {
-      return this._packChunk(constants10.TYPE_IEND, null);
+      return this._packChunk(constants9.TYPE_IEND, null);
     };
   }
 });
@@ -43691,7 +43691,7 @@ var require_packer_async = __commonJS({
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var Packer = require_packer();
     var PackerAsync = module.exports = function(opt) {
       Stream.call(this);
@@ -43702,7 +43702,7 @@ var require_packer_async = __commonJS({
     };
     util.inherits(PackerAsync, Stream);
     PackerAsync.prototype.pack = function(data2, width, height, gamma) {
-      this.emit("data", Buffer.from(constants10.PNG_SIGNATURE));
+      this.emit("data", Buffer.from(constants9.PNG_SIGNATURE));
       this.emit("data", this._packer.packIHDR(width, height));
       if (gamma) {
         this.emit("data", this._packer.packGAMA(gamma));
@@ -44026,7 +44026,7 @@ var require_packer_sync = __commonJS({
     if (!zlib.deflateSync) {
       hasSyncZlib = false;
     }
-    var constants10 = require_constants2();
+    var constants9 = require_constants2();
     var Packer = require_packer();
     module.exports = function(metaData, opt) {
       if (!hasSyncZlib) {
@@ -44037,7 +44037,7 @@ var require_packer_sync = __commonJS({
       let options = opt || {};
       let packer = new Packer(options);
       let chunks = [];
-      chunks.push(Buffer.from(constants10.PNG_SIGNATURE));
+      chunks.push(Buffer.from(constants9.PNG_SIGNATURE));
       chunks.push(packer.packIHDR(metaData.width, metaData.height));
       if (metaData.gamma) {
         chunks.push(packer.packGAMA(metaData.gamma));
@@ -119483,6 +119483,10 @@ function normalizeCrLf(text) {
 function snapshotsIdentical(before, after) {
   if (before.kind === "missing" && after.kind === "missing") return true;
   if (before.kind === "missing" || after.kind === "missing") return false;
+  if (before.kind === "too-large" && after.kind === "too-large") {
+    if (before.bytes !== after.bytes) return false;
+    if (before.mtimeMs !== void 0 && after.mtimeMs !== void 0 && before.mtimeMs !== after.mtimeMs) return false;
+  }
   if (before.sha256 === after.sha256) return true;
   if (before.fromGitBlob === true && after.fromGitBlob !== true && before.kind === "text" && after.kind === "text") {
     return before.text === normalizeCrLf(after.text);
@@ -135882,8 +135886,7 @@ var WorkspaceUploadHost = class {
     const begin = await client.upload(target3.hostId, {
       op: "begin",
       root: target3.root,
-      tempName: `.dsh-upload-${randomUUID24()}.part`,
-      flags: constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0)
+      tempName: `.dsh-upload-${randomUUID24()}.part`
     }, this.operationSignal());
     if (!begin.ok || begin.root === void 0 || begin.temp === void 0 || begin.dev === void 0 || begin.ino === void 0 || begin.tempDev === void 0 || begin.tempIno === void 0) {
       throw failure4(execUploadFailure(begin.code));
@@ -135961,8 +135964,7 @@ var WorkspaceUploadHost = class {
         tempDev: upload.exec.tempDev,
         tempIno: upload.exec.tempIno,
         offset: upload.received,
-        data: data2,
-        flags: constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0)
+        data: data2
       }, this.operationSignal());
       if (!result.ok || result.written !== data2.length) throw failure4(execUploadFailure(result.code));
       if (result.freeBytes !== void 0) upload.reservation.checkDiskFree(result.freeBytes);
@@ -136009,8 +136011,7 @@ var WorkspaceUploadHost = class {
         rootDev: upload.exec.rootDev,
         rootIno: upload.exec.rootIno,
         tempDev: upload.exec.tempDev,
-        tempIno: upload.exec.tempIno,
-        flags: constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0)
+        tempIno: upload.exec.tempIno
       }, this.operationSignal());
       if (!result.ok || result.name === void 0) throw failure4(execUploadFailure(result.code));
       const committed = { name: result.name, path: `./${result.name}`, bytes: upload.totalBytes };
@@ -136225,7 +136226,6 @@ function unavailable3() {
 }
 
 // packages/plugin/src/exec-host-workspace.ts
-import { constants as constants9 } from "node:fs";
 var statInfoSchema = external_exports.object({
   kind: external_exports.enum(["file", "directory", "symlink", "other"]),
   size: external_exports.number(),
@@ -136323,9 +136323,16 @@ async function execHostReadFileRunner(request2, env) {
     }
     return void 0;
   };
+  const constants9 = env.fs.constants ?? {};
+  const oReadonly = constants9.O_RDONLY ?? 0;
+  const oNofollow = constants9.O_NOFOLLOW ?? 0;
   let handle;
   try {
-    handle = await env.fs.open(request2.path, request2.flags);
+    const entry2 = await env.fs.lstat(request2.path);
+    if (entry2.isSymbolicLink() || !entry2.isFile()) {
+      return { ok: false, code: entry2.isSymbolicLink() ? "ELOOP" : "EINVAL" };
+    }
+    handle = await env.fs.open(request2.path, oReadonly | oNofollow);
     const info = await handle.stat();
     if (!info.isFile()) return { ok: false, code: "EINVAL" };
     const chunks = [];
@@ -136337,12 +136344,12 @@ async function execHostReadFileRunner(request2, env) {
       if (bytesRead === 0) break;
       if (total + bytesRead > request2.maxBytes) {
         const keep = request2.maxBytes - total;
-        if (keep > 0) chunks.push(buffer3.slice(0, keep));
+        if (keep > 0) chunks.push(new Uint8Array(buffer3.subarray(0, keep)));
         total = request2.maxBytes;
         exceeded = true;
         break;
       }
-      chunks.push(buffer3.slice(0, bytesRead));
+      chunks.push(new Uint8Array(buffer3.subarray(0, bytesRead)));
       total += bytesRead;
     }
     const data2 = new Uint8Array(total);
@@ -136359,16 +136366,40 @@ async function execHostReadFileRunner(request2, env) {
   }
 }
 async function execHostGitRunner(request2, env) {
-  const argv = env.platform === "win32" ? request2.argv : [
-    "env",
-    "LC_ALL=C",
-    "GIT_TERMINAL_PROMPT=0",
-    "GIT_OPTIONAL_LOCKS=0",
-    "GIT_NO_LAZY_FETCH=1",
-    "GIT_ALLOW_PROTOCOL=",
-    "GIT_PAGER=cat",
-    ...request2.argv
-  ];
+  let argv;
+  if (env.platform === "win32") {
+    const payload = Buffer.from(JSON.stringify(request2.argv), "utf8").toString("base64");
+    const script = [
+      "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8",
+      "$OutputEncoding=[System.Text.Encoding]::UTF8",
+      "Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' -or $_.Name -in @('PAGER','SSH_ASKPASS') } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) -ErrorAction SilentlyContinue }",
+      "$env:LC_ALL='C'",
+      "$env:GIT_TERMINAL_PROMPT='0'",
+      "$env:GIT_OPTIONAL_LOCKS='0'",
+      "$env:GIT_NO_LAZY_FETCH='1'",
+      "$env:GIT_ALLOW_PROTOCOL=''",
+      "$env:GIT_PAGER='cat'",
+      `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
+      "& $a[0] @($a[1..($a.Length-1)])",
+      "exit $LASTEXITCODE"
+    ].join("; ");
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
+  } else {
+    const cleanEnv = [
+      "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "unset GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CONFIG_COUNT",
+      "unset GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_EXTERNAL_DIFF GIT_DIFF_OPTS GIT_PAGER",
+      "unset GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_CEILING_DIRECTORIES",
+      "unset GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE GIT_PREFIX GIT_COMMON_DIR",
+      "unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS",
+      "unset GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_ALLOW_PROTOCOL GIT_NO_LAZY_FETCH PAGER SSH_ASKPASS",
+      'i=0; while [ $i -lt 256 ]; do unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i" 2>/dev/null; i=$((i+1)); done',
+      "export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_PAGER=cat",
+      'exec git "$@"'
+    ].join("; ");
+    argv = ["/bin/sh", "-c", cleanEnv, "sh", ...request2.argv.slice(1)];
+  }
   const result = await env.exec(argv, { cwd: request2.cwd });
   return {
     exitCode: result.exitCode,
@@ -136394,13 +136425,21 @@ async function execHostUploadRunner(request2, env) {
     const disk = await env.fs.statfs(root2);
     return disk.bavail * disk.bsize;
   };
+  const constants9 = env.fs.constants ?? {};
+  const readWriteFlags = (constants9.O_RDWR ?? 2) | (constants9.O_NOFOLLOW ?? 0);
+  let createdTemp;
   try {
     if (request2.op === "begin") {
       const root2 = await env.fs.realpath(request2.root);
       const directory = await env.fs.stat(root2);
       if (!directory.isDirectory()) return { ok: false, code: "ENOTDIR" };
       const temp = env.path.join(root2, request2.tempName);
-      const handle = await env.fs.open(temp, request2.flags, 384);
+      const handle = await env.fs.open(
+        temp,
+        (constants9.O_CREAT ?? 0) | (constants9.O_EXCL ?? 0) | readWriteFlags,
+        384
+      );
+      createdTemp = temp;
       let tempInfo;
       try {
         tempInfo = await handle.stat();
@@ -136442,7 +136481,7 @@ async function execHostUploadRunner(request2, env) {
       if (!tempInfo.isFile() || tempInfo.dev !== request2.tempDev || tempInfo.ino !== request2.tempIno) {
         return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
       }
-      const handle = await env.fs.open(request2.temp, request2.flags);
+      const handle = await env.fs.open(request2.temp, readWriteFlags);
       let written = 0;
       try {
         const result = await handle.write(request2.data, 0, request2.data.byteLength, request2.offset);
@@ -136462,7 +136501,7 @@ async function execHostUploadRunner(request2, env) {
       if (!tempInfo.isFile() || tempInfo.dev !== request2.tempDev || tempInfo.ino !== request2.tempIno) {
         return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
       }
-      const handle = await env.fs.open(request2.temp, request2.flags);
+      const handle = await env.fs.open(request2.temp, readWriteFlags);
       let info;
       try {
         await handle.sync();
@@ -136503,6 +136542,7 @@ async function execHostUploadRunner(request2, env) {
     }
     return { ok: true, op: "discard" };
   } catch (error62) {
+    if (createdTemp !== void 0) await env.fs.unlink(createdTemp).catch(() => void 0);
     return { ok: false, code: codeOf(error62) };
   }
 }
@@ -136549,8 +136589,7 @@ var ExecHostWorkspaceClient = class {
   async readFile(handle, path, maxBytes2, signal) {
     const result = await this.requireRunners().readFile(handle, {
       path,
-      maxBytes: maxBytes2,
-      flags: constants9.O_RDONLY | (constants9.O_NOFOLLOW ?? 0)
+      maxBytes: maxBytes2
     }, { signal, awaitStop: true });
     if (!result.ok) throw fsError(result.code);
     return { data: Buffer.from(result.data), exceededLimit: result.exceededLimit, size: result.size };

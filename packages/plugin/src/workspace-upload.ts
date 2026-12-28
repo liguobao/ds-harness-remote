@@ -147,7 +147,6 @@ export class WorkspaceUploadHost {
       op: 'begin',
       root: target.root,
       tempName: `.dsh-upload-${randomUUID()}.part`,
-      flags: constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
     }, this.operationSignal())
     if (!begin.ok || begin.root === undefined || begin.temp === undefined || begin.dev === undefined
       || begin.ino === undefined || begin.tempDev === undefined || begin.tempIno === undefined) {
@@ -228,7 +227,6 @@ export class WorkspaceUploadHost {
         tempIno: upload.exec.tempIno,
         offset: upload.received,
         data,
-        flags: constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
       }, this.operationSignal())
       if (!result.ok || result.written !== data.length) throw failure(execUploadFailure(result.code))
       if (result.freeBytes !== undefined) upload.reservation.checkDiskFree(result.freeBytes)
@@ -277,7 +275,6 @@ export class WorkspaceUploadHost {
         rootIno: upload.exec.rootIno,
         tempDev: upload.exec.tempDev,
         tempIno: upload.exec.tempIno,
-        flags: constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
       }, this.operationSignal())
       if (!result.ok || result.name === undefined) throw failure(execUploadFailure(result.code))
       const committed = { name: result.name, path: `./${result.name}`, bytes: upload.totalBytes }

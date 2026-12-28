@@ -30,7 +30,14 @@ function createExec(argv: readonly string[], options?: { readonly cwd?: string }
 }
 
 /** Evaluates runner source in an isolated VM context, like the real daemon. */
-export function createFakeExecHostRegistry(platform: NodeJS.Platform = process.platform): ExecHostRegistryLike {
+export function createFakeExecHostRegistry(
+  platform: NodeJS.Platform = process.platform,
+  hooks: {
+    readonly onOpen?: (path: string, flags: number) => void
+    readonly statfs?: (path: string) => Promise<{ bavail: number; bsize: number }>
+    readonly onCall?: (runner: string, args: Record<string, unknown>) => void
+  } = {},
+): ExecHostRegistryLike {
   return {
     define(fn, options) {
       const source = fn.toString()
@@ -46,8 +53,21 @@ export function createFakeExecHostRegistry(platform: NodeJS.Platform = process.p
       }, { filename: 'exec-host-runner.js' }) as (args: unknown, env: ExecHostRunnerEnv) => unknown
       return async (handle: string, args: unknown, call: ExecHostRunnerCall) => {
         void handle
+        hooks.onCall?.(fn.name, args as Record<string, unknown>)
+        const fs = Object.create(fsp) as ExecHostRunnerEnv['fs']
+        if (hooks.onOpen !== undefined) {
+          const record = hooks.onOpen
+          ;(fs as { open: (path: string, flags: number, mode?: number) => Promise<unknown> }).open =
+            async (path: string, flags: number, mode?: number) => {
+              record(path, flags)
+              return fsp.open(path, flags, mode)
+            }
+        }
+        if (hooks.statfs !== undefined) {
+          ;(fs as { statfs: (path: string) => Promise<{ bavail: number; bsize: number }> }).statfs = hooks.statfs
+        }
         const env: ExecHostRunnerEnv = {
-          fs: fsp as unknown as ExecHostRunnerEnv['fs'],
+          fs,
           path: platform === 'win32' ? nodePath.win32 : nodePath.posix,
           exec: createExec,
           platform,
