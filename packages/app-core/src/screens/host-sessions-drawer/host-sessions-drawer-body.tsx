@@ -3,6 +3,7 @@ import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Te
 import { triggerLightHaptic } from '../../ui/haptics'
 import { Star, X } from 'lucide-react-native'
 import { useAppStore } from '../../state/store'
+import { useUsageQuotaStore } from '../../state/usage-quota-store'
 import { dispatchSessionCatalogCommand } from '../../state/session-catalog-commands'
 import { isKnownBotSessionId, useBotTeamStore } from '../../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
@@ -23,6 +24,7 @@ import { confirmInboundShareSessionIfPicking } from '../../services/inbound-shar
 import { saveWorkspaceBackend } from '../../services/storage'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
 import { BotSidebarSection } from '../bot-sidebar-section'
+import { DrawerQuotaCard } from '../usage-quota/drawer-quota-card'
 import { DrawerBrandHeader, DrawerHostFooter, DrawerWorkspacesToolbar } from './drawer-chrome'
 import { DrawerModals } from './drawer-modals'
 import { buildDrawerSections, filterDrawerSessions, formatRelativeTime } from './drawer-sections'
@@ -65,6 +67,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onHandoffSession,
   onOpenAutomationTasks,
   onOpenPlugins,
+  onOpenUsageQuota,
   onOpenHostSwitcher,
   onOpenAttentionInbox,
   onOpenSettings,
@@ -309,10 +312,12 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
     setRefreshing(true)
     try {
+      const quotaState = useUsageQuotaStore.getState()
+      const quotaRefresh = quotaState.supported ? quotaState.refresh({ force: true }) : undefined
       if (drawerMode === 'bot') {
-        await useBotTeamStore.getState().refresh(true)
+        await Promise.all([useBotTeamStore.getState().refresh(true), quotaRefresh])
       } else {
-        await dispatchSessionCatalogCommand({ type: 'refresh-catalog', backend })
+        await Promise.all([dispatchSessionCatalogCommand({ type: 'refresh-catalog', backend }), quotaRefresh])
       }
     } finally {
       setRefreshing(false)
@@ -555,40 +560,53 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     </>
   )
 
+  const openUsageQuotaFromDrawer = useCallback(() => {
+    if (onOpenUsageQuota === undefined) return
+    if (!inline) closeDrawer()
+    onOpenUsageQuota()
+  }, [inline, closeDrawer, onOpenUsageQuota])
+
   const listHeaderComponent = useMemo(
-    () =>
-      store.hostFavorites.length > 0 ? (
-        <View style={styles.favoritesWrap}>
-          <SectionTitle>{favoritesTitle}</SectionTitle>
-          <GroupCard>
-            {store.hostFavorites.map((fav, idx) => (
-              <GroupRow
-                key={fav.key}
-                first={idx === 0}
-                icon={Star}
-                label={fav.title}
-                detail={fav.path || undefined}
-                onPress={() => void actionCallbacksRef.current.handleOpenFavorite(fav.workspaceId, fav.backend)}
-                accessory={
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={formatRemoveFavorite(fav.title)}
-                    hitSlop={8}
-                    onPress={e => {
-                      e.stopPropagation()
-                      void actionCallbacksRef.current.removeFavoriteWorkspace(fav.deviceId, fav.key)
-                    }}
-                    style={styles.workspaceSmallBtn}
-                  >
-                    <X size={14} color={colors.muted} />
-                  </Pressable>
-                }
-              />
-            ))}
-          </GroupCard>
-        </View>
-      ) : null,
-    [store.hostFavorites, favoritesTitle, formatRemoveFavorite, styles, colors.muted],
+    () => (
+      <>
+        <DrawerQuotaCard
+          onOpen={onOpenUsageQuota !== undefined ? openUsageQuotaFromDrawer : undefined}
+          animate={animateVisible}
+        />
+        {store.hostFavorites.length > 0 && (
+          <View style={styles.favoritesWrap}>
+            <SectionTitle>{favoritesTitle}</SectionTitle>
+            <GroupCard>
+              {store.hostFavorites.map((fav, idx) => (
+                <GroupRow
+                  key={fav.key}
+                  first={idx === 0}
+                  icon={Star}
+                  label={fav.title}
+                  detail={fav.path || undefined}
+                  onPress={() => void actionCallbacksRef.current.handleOpenFavorite(fav.workspaceId, fav.backend)}
+                  accessory={
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={formatRemoveFavorite(fav.title)}
+                      hitSlop={8}
+                      onPress={e => {
+                        e.stopPropagation()
+                        void actionCallbacksRef.current.removeFavoriteWorkspace(fav.deviceId, fav.key)
+                      }}
+                      style={styles.workspaceSmallBtn}
+                    >
+                      <X size={14} color={colors.muted} />
+                    </Pressable>
+                  }
+                />
+              ))}
+            </GroupCard>
+          </View>
+        )}
+      </>
+    ),
+    [onOpenUsageQuota, openUsageQuotaFromDrawer, animateVisible, store.hostFavorites, favoritesTitle, formatRemoveFavorite, styles, colors.muted],
   )
 
   const loadingLabel = strings.workspaces.loading
@@ -988,6 +1006,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         onArchiveSession={store.archiveSession}
         onUnarchiveSession={store.unarchiveSession}
         onOpenPlugins={onOpenPlugins}
+        onOpenUsageQuota={onOpenUsageQuota}
         onOpenAutomationTasks={onOpenAutomationTasks}
         onOpenSettings={onOpenSettings}
         onOpenAbout={onOpenAbout}

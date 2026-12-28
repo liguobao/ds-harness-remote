@@ -128,6 +128,7 @@ export interface DrawerModalsProps {
   onArchiveSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onUnarchiveSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onOpenPlugins?: () => void
+  onOpenUsageQuota?: () => void
   onOpenAutomationTasks?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
@@ -208,6 +209,7 @@ export function DrawerModals({
   onArchiveSession,
   onUnarchiveSession,
   onOpenPlugins,
+  onOpenUsageQuota,
   onOpenAutomationTasks,
   onOpenSettings,
   onOpenAbout,
@@ -414,6 +416,10 @@ export function DrawerModals({
               anchor={appMenuAnchor}
               visible
               onClose={onCloseAppMenu}
+              onUsageQuota={onOpenUsageQuota !== undefined ? () => {
+                onCloseAppMenu()
+                onOpenUsageQuota()
+              } : undefined}
               onPlugins={() => {
                 onCloseAppMenu()
                 onOpenPlugins?.()

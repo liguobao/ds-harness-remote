@@ -17,6 +17,7 @@ export type AppRoute =
     }
   | { name: 'chat'; botConversationId?: string; externalOpenRevision?: number }
   | { name: 'settings' }
+  | { name: 'usage-quota' }
   | { name: 'appearance' }
   | { name: 'diagnostics' }
   | { name: 'about' }
