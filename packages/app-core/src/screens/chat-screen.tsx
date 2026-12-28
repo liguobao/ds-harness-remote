@@ -129,6 +129,7 @@ import {
   ApprovalCard,
   ChatImages,
   ChatItemView,
+  QuestionForm,
   ChatProcessGroup,
   isActiveChatItem,
   MarkdownChunkRow,
@@ -1449,10 +1450,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return { transcript, approval, approvalCount: messages.length - transcript.length }
   }, [messages, session?.sessionId])
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
-  const replyOptions = useMemo(
-    () => session?.backend === 'codex' ? codexReplyOptions(messages) : [],
+  const [dismissedQuestion, setDismissedQuestion] = useState<string>()
+  const replyQuestion = useMemo(
+    () => session?.backend === 'codex' ? codexReplyOptions(messages) : undefined,
     [messages, session?.backend],
   )
+  const replyKey = replyQuestion && JSON.stringify([memoryKey, replyQuestion])
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
@@ -2115,11 +2118,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     )
   }
 
-  const submit = async () => {
+  const submit = async (answer?: string) => {
     if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
     // typed right before the tap, silently dropping the tail of the message.
-    const submittedDraft = draftRef.current
+    if (answer !== undefined && (draftRef.current.length > 0 || hasComposerContent)) return
+    const submittedDraft = answer ?? draftRef.current
     const rawText = submittedDraft.trim()
     const submittedReferences = stagedReferences
     const refPrefix = submittedReferences.map(item => item.mentionText.trim()).join(' ')
@@ -3019,17 +3023,19 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           )}
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
-          {replyOptions.length > 0 && !hasComposerContent && inputEditable && !panelOpen && (
-            <ScrollView horizontal keyboardShouldPersistTaps="always" style={{ flexGrow: 0 }}
-              contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.xs }}>
-              {replyOptions.map(option => (
-                <Pressable key={option} accessibilityRole="button"
-                  onPress={() => insertReviewPromptToComposer(option)}
-                  style={{ maxWidth: 260, minHeight: 44, justifyContent: 'center', padding: spacing.sm,
-                    backgroundColor: colors.primarySoft, borderRadius: 14, borderWidth: 1, borderColor: colors.border }}>
-                  <Text numberOfLines={3} style={{ color: colors.ink }}>{option}</Text>
-                </Pressable>
-              ))}
+          {replyQuestion && replyKey !== dismissedQuestion && !hasComposerContent && draft === '' && !trajectory && (
+            <ScrollView key={replyKey} keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: 0, maxHeight: height * 0.42 }}>
+              <QuestionForm questions={[replyQuestion]} onClose={() => setDismissedQuestion(replyKey)}
+                disabled={!sendReady || !inputEditable}
+                onAnswer={async (selected, custom) => {
+                  const live = useAppStore.getState()
+                  if (live.selectedSession?.sessionId !== session.sessionId) return
+                  const latest = codexReplyOptions(live.messages[session.sessionId] ?? [])
+                  if (!latest || JSON.stringify([memoryKey, latest]) !== replyKey) return
+                  const answer = custom[replyQuestion.id]?.trim() || selected[replyQuestion.id]?.[0]
+                  if (answer) await submit(answer)
+                }} />
             </ScrollView>
           )}
           <ComposerFocusGate disabled={composerExpanded}>
