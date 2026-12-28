@@ -278,6 +278,8 @@ describe('stock Go conversation follow', () => {
     })
     expect(await send(submit)).toMatchObject({ ok: false, error: { code: 'failed' } })
     expect(sent).not.toHaveBeenCalled()
+    expect(await send({ op: 'cancel', key: submit.key })).toMatchObject({ result: { outcome: 'unknown' } })
+    expect(mock.call.mock.calls.some(([call]) => (call as { method: string }).method === 'turn/interrupt')).toBe(false)
     const reader = host.pairedWatch(wrap({ key: submit.key }), new AbortController().signal)[Symbol.asyncIterator]()
     const page = (await reader.next()).value as { events: { type: string; id?: string }[] }
     expect(page).toMatchObject({ status: 'running' })
@@ -311,6 +313,104 @@ describe('stock Go conversation follow', () => {
     expect(next.mock.call).not.toHaveBeenCalled()
   })
 
+
+  it('holds an unresolved thread until the native end, even with a new ID and after reconnect', async () => {
+    vi.useFakeTimers()
+    const ledger = new CodexSubmissions()
+    const { mock, send, host } = fixture(ledger)
+    await send(attach)
+    const start = vi.fn(async (_params, dispatch) => {
+      dispatch()
+      throw Object.assign(new Error('timeout'), { code: 'CODEX_REQUEST_TIMEOUT' })
+    })
+    Object.assign(mock, { startHiveTurn: start })
+    const retry = { ...submit, input: { ...submit.input, clientMessageId: 'new' } }
+    const unknown = { ok: false, error: { code: 'submission-unknown' } }
+    const busy = { result: { accepted: false, reason: 'busy' } }
+    expect(await send(submit)).toMatchObject(unknown)
+    expect(await send(attach)).toMatchObject({ result: { status: 'running' } })
+    expect(await send(submit)).toMatchObject(unknown)
+    expect(await send(retry)).toMatchObject(busy)
+    expect(start).toHaveBeenCalledOnce()
+    vi.setSystemTime(Date.now() + 31 * 60_000)
+    const next = fixture(ledger)
+    await next.send(attach)
+    expect(await next.send(submit)).toMatchObject(unknown)
+    expect(await next.send(retry)).toMatchObject(busy)
+    expect(next.mock.call).not.toHaveBeenCalled()
+    const { streamId } = mock.openStream.mock.calls[0]![0]
+    host.consume({ streamId, frame: { method: 'turn/started', params: { turn: { id: 'late' } } } })
+    const end = (id: string) => host.consume({ streamId, frame: {
+      method: 'turn/completed', params: { turn: { id, status: 'completed' } },
+    } })
+    end('unrelated')
+    expect(await next.send(retry)).toMatchObject(busy)
+    end('late')
+    expect(await send(attach)).toMatchObject({ result: { status: 'idle' } })
+    expect(await next.send(submit)).toMatchObject(unknown)
+    expect(await next.send(retry)).toMatchObject({ result: { accepted: true } })
+  })
+
+  it('requires a new terminal history boundary when the original connection is gone', async () => {
+    const ledger = new CodexSubmissions()
+    const { mock, send, host } = fixture(ledger)
+    const page = (...ids: string[]) => goCodexThreadHistory({ id: 'chat', cwd: '/project',
+      turns: ids.map(id => ({ id, status: 'completed', items: [] })) }, 'chat')
+    mock.readHiveHistory.mockResolvedValue(page('before'))
+    await send(attach)
+    mock.call.mockResolvedValueOnce({ thread: { id: 'chat', cwd: '/project' } }).mockRejectedValueOnce(new Error('offline'))
+    expect(await send(submit)).toMatchObject({ error: { code: 'submission-unknown' } })
+    host.close()
+    const next = fixture(ledger)
+    const retry = { ...submit, input: { ...submit.input, clientMessageId: 'next' } }
+    for (const stale of [page('before'), page('older'), { ...page('before', 'new'), activeTurnId: 'new' }]) {
+      next.mock.readHiveHistory.mockResolvedValue(stale)
+      await next.send(attach)
+      expect(await next.send(retry)).toMatchObject({ result: { accepted: false } })
+    }
+    expect(next.mock.call).not.toHaveBeenCalled()
+    next.mock.readHiveHistory.mockResolvedValue(page('before', 'new'))
+    await next.send(attach)
+    expect(await next.send(retry)).toMatchObject({ result: { accepted: true } })
+  })
+
+  it('allows explicit retry after a definite upstream busy rejection', async () => {
+    const { mock, send } = fixture()
+    await send(attach)
+    mock.call.mockResolvedValueOnce({ thread: { id: 'chat', cwd: '/project' } })
+      .mockRejectedValueOnce(Object.assign(new Error('rejected'), { code: 'CODEX_THREAD_BUSY' }))
+    expect(await send(submit)).toMatchObject({ error: { code: 'failed' } })
+    expect(await send(attach)).toMatchObject({ result: { status: 'idle' } })
+    expect(await send(submit)).toMatchObject({ result: { accepted: true } })
+  })
+
+  it.each(['cwd', 'active', 'revoked', 'stream'])('releases only the failed promotion on %s and permits reattach', async why => {
+    const { mock, send, host } = fixture()
+    const original = await send(attach)
+    const release = vi.fn(async () => {})
+    const result = { thread: { id: 'chat', cwd: why === 'cwd' ? '/elsewhere' : '/project',
+      status: { type: why === 'active' ? 'active' : 'idle' } } }
+    Object.assign(mock, { resumeHiveThread: async () => {
+      if (why === 'revoked') await send({ op: 'close', key: submit.key })
+      return { result, release }
+    } })
+    if (why === 'stream') mock.openStream.mockRejectedValueOnce(new Error('stream'))
+    expect(await send(submit)).toMatchObject({ ok: false })
+    expect(release).toHaveBeenCalledOnce()
+    expect(mock.call).not.toHaveBeenCalled()
+    if (why !== 'stream') expect(mock.openStream).not.toHaveBeenCalled()
+    const fresh = await send(attach)
+    expect(fresh.ok).toBe(true)
+    if (why !== 'revoked') expect(fresh.result).toEqual(original.result)
+    const keep = vi.fn(async () => {})
+    Object.assign(mock, { resumeHiveThread: async () => ({
+      result: { thread: { id: 'chat', cwd: '/project' } }, release: keep,
+    }) })
+    expect(await send(submit)).toMatchObject({ result: { accepted: true } })
+    host.close()
+    expect(keep).not.toHaveBeenCalled()
+  })
+
   it('never retries unknown submissions across a reconnect, and scopes receipts by device', async () => {
     const ledger = new CodexSubmissions()
     const { mock, send } = fixture(ledger)
@@ -323,6 +423,8 @@ describe('stock Go conversation follow', () => {
     expect(next.mock.call).not.toHaveBeenCalled()
     const other = fixture(ledger, 'other')
     await other.send(attach)
-    expect(await other.send(submit)).toMatchObject({ result: { accepted: true } })
+    // Other devices see only thread contention, never this device's receipt.
+    expect(await other.send(submit)).toMatchObject({ result: { accepted: false, reason: 'busy' } })
+    expect(other.mock.call).not.toHaveBeenCalled()
   })
 })

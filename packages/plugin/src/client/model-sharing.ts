@@ -1,7 +1,7 @@
 import type { Translate } from '../client-locale.js'
 import { renderConnectionDetails } from './connection-details.js'
 import type { RemoteStatus } from './types.js'
-import { messageOf } from './presentation.js'
+import { connectionErrorMessage, messageOf } from './presentation.js'
 import { renderBodyPortal } from './portal.js'
 import type { ClientReact, PortalRenderer } from './types.js'
 
@@ -30,6 +30,7 @@ export interface ModelShareView {
       models?: Array<{ id: string; name: string }>
       outcome: 'registered' | 'disabled' | 'host-disabled' | 'no-models' | 'failed'
       error?: string
+      errorCode?: string
     }>
   }
   writable: boolean
@@ -68,13 +69,13 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const [view, setView] = React.useState<ModelShareView | undefined>(undefined)
     const [draftRows, setDraftRows] = React.useState<number[]>([])
     const nextDraftId = React.useRef(0)
-    const [borrowingOpen, setBorrowingOpen] = React.useState(false)
+    const [sharingOpen, setSharingOpen] = React.useState(false)
     const [detailHostId, setDetailHostId] = React.useState<string | undefined>(undefined)
     const [connections, setConnections] = React.useState<Record<string, Pick<RemoteStatus, 'connected' | 'transport' | 'network'> & { connecting?: boolean }>>({})
     const detailPanel = React.useRef<HTMLElement | null>(null)
     const detailTrigger = React.useRef<HTMLElement | null>(null)
     const [networkError, setNetworkError] = React.useState<string | undefined>(undefined)
-    const [busy, setBusy] = React.useState(false)
+    const [pendingWrites, setPendingWrites] = React.useState({ host: 0, borrower: 0 })
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
     // Renames are typed one route at a time. Keeping the in-flight text here
@@ -88,12 +89,13 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const viewRef = React.useRef<ModelShareView | undefined>(undefined)
     const queueRef = React.useRef<Promise<void>>(Promise.resolve())
 
-    const applyView = (next: ModelShareView): void => {
+    const applyView = (next: ModelShareView, resetDrafts = true): void => {
       viewRef.current = next
       setView(next)
-      if (next.peers.length === 0) setBorrowingOpen(false)
-      setConcurrencyDraft(undefined)
-      setNameDrafts({})
+      if (resetDrafts) {
+        setConcurrencyDraft(undefined)
+        setNameDrafts({})
+      }
     }
 
     const load = React.useCallback(async (): Promise<void> => {
@@ -128,7 +130,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     // Poll only while visible. This endpoint observes the existing connection
     // pool; it does not sync catalogs, contact the Server, or dial a Host.
     React.useEffect(() => {
-      if (!borrowingOpen || !available) return
+      if (!sharingOpen || !available || !view?.peers.length) return
       let stopped = false
       let timer: ReturnType<typeof setTimeout> | undefined
       const poll = async (): Promise<void> => {
@@ -144,7 +146,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
       }
       void poll()
       return () => { stopped = true; clearTimeout(timer) }
-    }, [available, borrowingOpen, control, detailHostId, t, view?.store])
+    }, [available, sharingOpen, control, detailHostId, t, view?.store, view?.peers.length])
 
     /**
      * Enqueue a mutation. `mutate` receives the latest saved store and returns
@@ -153,25 +155,24 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const enqueue = React.useCallback((
       mutate: (current: ModelShareView['store']) => ModelShareView['store'],
       onSaved?: () => void,
+      scope: 'host' | 'borrower' = 'host',
     ): void => {
       const current = viewRef.current
       if (current === undefined || !current.writable || !available) return
-      setBusy(true)
+      setPendingWrites(current => ({ ...current, [scope]: current[scope] + 1 }))
       setError(undefined)
       queueRef.current = queueRef.current.then(async () => {
         try {
           const expected = viewRef.current?.store ?? current.store
           const next = mutate(expected)
           const result = await control<ModelShareView>('modelshare.set', { store: next, expected })
-          applyView(result)
+          applyView(result, scope === 'host')
           onSaved?.()
         } catch (reason) {
           setError(messageOf(reason, t))
+        } finally {
+          setPendingWrites(current => ({ ...current, [scope]: current[scope] - 1 }))
         }
-      })
-      const pending = queueRef.current
-      void pending.then(() => {
-        if (queueRef.current === pending) setBusy(false)
       })
     }, [available, control, t])
 
@@ -180,7 +181,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     }
 
     const patchSources = (sources: ModelShareView['store']['borrower']['sources']): void => {
-      enqueue(current => ({ ...current, borrower: { ...current.borrower, sources } }))
+      enqueue(current => ({ ...current, borrower: { ...current.borrower, sources } }), undefined, 'borrower')
     }
 
     const label = (device: ModelShareView['peers'][number]): string =>
@@ -207,7 +208,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         case 'no-models':
           return { cls: ' isFailed', text: t('modelShareBorrowStatusPeerEmpty') }
         case 'failed':
-          return { cls: ' isFailed', text: t('modelShareBorrowStatusFailed', { reason: entry.error ?? '' }) }
+          return { cls: ' isFailed', text: connectionErrorMessage(entry.errorCode ?? '', t) }
         default:
           return undefined
       }
@@ -223,7 +224,8 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     }
 
     const { host, borrower } = view.store
-    const disabled = busy || !view.writable || !available
+    const disabled = pendingWrites.host > 0 || !view.writable || !available
+    const borrowerDisabled = pendingWrites.borrower > 0 || !view.writable || !available
 
     const localModels = new Map<string, { name: string; provider: string }>(view.localProviders.flatMap(provider => provider.models.map(model => [
       `${provider.id}${ROUTE_SEPARATOR}${model.id}`,
@@ -398,11 +400,11 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     /** Force an immediate resync of every borrowing source. */
     const refreshSources = (): void => {
       void control<ModelShareView>('modelshare.resync')
-        .then(next => applyView(next))
+        .then(next => applyView(next, false))
         .catch((reason: unknown) => setError(messageOf(reason, t)))
     }
 
-    const borrowingHeading = React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
+    const borrowingHeading = React.createElement('div', { className: 'dshRemoteAcpSummaryText dshRemoteBorrowHeading' },
       React.createElement('strong', null, t('modelShareBorrowing')),
       React.createElement('p', null, t('modelShareBorrowingHint')),
     )
@@ -415,7 +417,8 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         const status = borrowStatus(device.deviceId, source)
         const connection = connections[device.deviceId]
         const connected = source?.enabled === true && connection?.connected === true
-        const presenceLabel = connected ? t('connected') : device.online ? t('modelShareOnline') : t('modelShareOffline')
+        const failure = status?.cls === ' isFailed' ? status : undefined
+        const presenceLabel = failure?.text ?? (connected ? t('connected') : device.online ? t('modelShareOnline') : t('modelShareOffline'))
         const detailsOpen = detailHostId === device.deviceId
         const models = source?.enabled === true
           ? view.borrowerDiagnostics.sources.find(entry => entry.hostId === device.deviceId)?.models ?? []
@@ -429,7 +432,8 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
               React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
               connected ? React.createElement('button', {
                 type: 'button',
-                className: 'dshRemoteBorrowPresence isOnline dshRemoteBorrowStatusLink',
+                className: `dshRemoteBorrowPresence${failure ? ' isFailed' : ' isOnline'} dshRemoteBorrowStatusLink`,
+                title: presenceLabel,
                 'aria-label': `${t('connectionRouteTitle')} · ${device.name} · ${presenceLabel}`,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': detailsOpen,
@@ -439,8 +443,10 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                 },
               }, React.createElement('i', { 'aria-hidden': true }), React.createElement('span', null, presenceLabel))
                 : React.createElement('span', {
-                className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : ' isOffline'}`,
-              }, React.createElement('i', { 'aria-hidden': true }), presenceLabel),
+                className: `dshRemoteBorrowPresence${failure ? ' isFailed' : device.online ? ' isOnline' : ' isOffline'}`,
+                title: presenceLabel,
+                role: failure ? 'status' : undefined,
+              }, React.createElement('i', { 'aria-hidden': true }), React.createElement('span', null, presenceLabel)),
               models.length > 0
                 ? React.createElement('ul', {
                   className: 'dshRemoteModelShareLabels',
@@ -449,22 +455,21 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                 : null,
             ),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
-              source?.enabled === true
-                ? React.createElement('button', {
-                  type: 'button',
-                  className: 'dshRemoteAcpActionBtn',
-                  disabled,
-                  'aria-label': `${t('modelShareRefresh')}: ${label(device)}`,
-                  onClick: refreshSources,
-                }, t('modelShareRefresh'))
-                : null,
+              React.createElement('button', {
+                type: 'button',
+                className: `dshRemoteAcpActionBtn${source?.enabled === true ? '' : ' isPlaceholder'}`,
+                disabled: borrowerDisabled || source?.enabled !== true,
+                'aria-hidden': source?.enabled !== true ? true : undefined,
+                'aria-label': `${t('modelShareRefresh')}: ${label(device)}`,
+                onClick: refreshSources,
+              }, t('modelShareRefresh')),
               !device.online ? null : React.createElement('input', {
                 type: 'checkbox',
                 role: 'switch',
                 className: 'dshRemoteSwitch',
                 checked: source?.enabled ?? false,
                 'aria-checked': source?.enabled ?? false,
-                disabled,
+                disabled: borrowerDisabled,
                 'aria-label': `${t('modelShareBorrowFrom', { name: label(device) })}`,
                 onChange: () => {
                   // Enabling borrows everything this Host shares; there is no
@@ -482,7 +487,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
               }),
             ),
           ),
-          status !== undefined && (status.cls !== '' || models.length === 0)
+          status !== undefined && failure === undefined && models.length === 0
             ? React.createElement('p', {
               className: `dshRemoteAcpDiag${status.cls}`,
               role: status.cls === '' ? 'status' : 'alert',
@@ -517,7 +522,10 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
 
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },
       connectionDialog,
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting' },
+      React.createElement('details', {
+        className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
+        onToggle: (event: Event) => setSharingOpen((event.currentTarget as HTMLDetailsElement).open),
+      },
         React.createElement('summary', { className: 'dshRemoteModelShareHeading' },
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelSharing')),
@@ -529,19 +537,9 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
           ),
         ),
         lendingRows,
+        borrowingHeading,
+        borrowingRows,
       ),
-      borrowingRows === null
-        ? React.createElement('div', { className: 'dshRemoteAuthorizationSetting' }, borrowingHeading)
-        : React.createElement('details', {
-          className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
-          onToggle: (event: Event) => setBorrowingOpen((event.currentTarget as HTMLDetailsElement).open),
-        },
-          React.createElement('summary', null,
-            borrowingHeading,
-            React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' }, Chevron(React)),
-          ),
-          borrowingRows,
-        ),
       error !== undefined ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error) : null,
     )
   }

@@ -247,6 +247,7 @@ describe('pinned session persistence across Host reconnect (#627)', () => {
       flushPendingCursorFrames: vi.fn(),
       clearPendingMuxFrames: vi.fn(),
       offlineOnlySessionIds: new Set<string>(),
+      acpOlderHistory: new Map(),
       clearCompletedCodexTurns: vi.fn(),
       closeActiveCodexStream: vi.fn(async () => undefined),
       closeActiveCursorStream: vi.fn(async () => undefined),
@@ -310,7 +311,9 @@ describe('pinned session persistence across Host reconnect (#627)', () => {
     const scope = browseScope(state)
     expect(useBrowseMemory.getState().catalogs[scope]?.pinnedSessionIds).toEqual(['s-1'])
     // Disconnect immediately, without a manual save.
+    runtimeMock.acpOlderHistory.set('claude:s-1', [])
     await state.disconnect()
+    expect(runtimeMock.acpOlderHistory.size).toBe(0)
     expect(state.pinnedSessionIds).toEqual([])
     expect(await state.connectDevice(hostDevice)).toBe(true)
     expect(state.pinnedSessionIds).toEqual(['s-1'])

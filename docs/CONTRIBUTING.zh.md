@@ -178,6 +178,7 @@ node scripts/verify-packed-webrtc.mjs
   - 上游 `main` 的 `quality` 和 `plugin-package` 默认使用 GitHub 托管机器。手动运行可选 `linux_runner=self-hosted`，自动 push 可设置仓库变量 `CI_LINUX_RUNNER=self-hosted`。自托管机器需具备 `self-hosted`、`linux`、`x64` 标签并安装 ShellCheck 和 zip。
   - Android APK 默认由 GitHub 托管机器编译。仅手动运行上游 `main` 的 CI 并选择 `android_runner=haru-harmony` 时，开放时段内才使用 Haru。Haru 需安装 Android SDK 和对应 NDK，忙碌或离线时任务会排队。PR、其他分支、fork、变更检测、XFS 专项和 iOS 构建使用 GitHub 托管机器。
   - [Haru Android E2E](../.github/workflows/haru-e2e.yml) 自动验收和手动默认选用 `android_target=checkout`，从目标提交编译 APK，在一次性手机模拟器上运行并在结束后销毁，已有设备不参与。手动选 `physical` 仅接受已安装应用的在线真机，缺少真机时失败。手动选 `auto` 依次尝试已安装应用的真机、已安装应用的手机模拟器和一次性模拟器。已有设备只在临时用户下测试，不替换原 APK。报告区分设备类型和 APK 来源，模拟器通过不代表真机通过。
+    - 每次验收从 npm 官方 registry 按发布时间解析 `@deepseek-ai/dsh` 最近的两个不同版本（含预发布版），固定版本后串行运行两个独立 job；解析失败或不足两版时失败。两版使用同一 Remote 提交、隔离的 DSH runtime 与 `DSH_HOME`，分别完成全部验收及清理，一版失败不取消另一版。报告分别列出 DSH 版本，只有两版全部通过才算整体通过。
     - `runner=auto` 在带 `dsh-e2e` 标签的 Linux x64 自托管机器中调度。可用 `haru-harmony` 或 `ds-harness-wsl` 单独验收机器。先为 runner 服务账号配置已授权的 Codex CLI、`dsh-e2e` 技能和 ADB，指定机器跑通 `checkout` 后再添加共享标签。CLI 可位于服务 PATH、`~/.local/bin`、`$CODEX_HOME/bin`（默认 `~/.codex/bin`）或 nvm 默认 Node 目录。
     - 一次性模拟器依赖 Docker、KVM、已缓存的 `haru_android.py` 指定镜像和 ADB 公钥。用 Android SDK 的 `sdkmanager --sdk_root="$HOME/.cache/dsh-haru-android/sdk" 'system-images;android-35;default;x86_64'` 预装手机系统镜像。缺少可用设备或模拟器启动失败时，验收会报错。
   - 工作流在提交任务前检查北京时间。23:00 到次日 09:00，Linux CI 使用 GitHub 托管，Haru E2E 跳过设备验收，HarmonyOS HAP 构建会报告 runner 不可用。可在开放时段重跑失败的 HAP 任务。23:00 前已排队的自托管任务仍可能在 23:00 后分配。

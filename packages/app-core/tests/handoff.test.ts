@@ -153,7 +153,6 @@ import {
 import { strings as zhCN } from '../src/locales/i18n'
 import { browseKey, browseScope, flushBrowseMemory, getHandoffOrigin, hydrateBrowseMemory, recordHandoffOrigin, saveSessionMessagesSnapshot, useBrowseMemory } from '../src/services/browse-memory'
 import { deriveLegacyAttentionItems, useAttentionStore } from '../src/state/attention-store'
-import { storeAcpPagedMessages } from '../src/state/session-actions'
 import { useAppStore } from '../src/state/store'
 
 function msg(
@@ -781,7 +780,6 @@ describe('session-actions handoff integration', () => {
     online: true,
     trusted: true,
   }
-  const pagedAcpIds = new Set<string>()
   const originalSessionReadOnlyHistory = proxy.sessionReadOnlyHistory
 
   beforeEach(() => {
@@ -820,9 +818,6 @@ describe('session-actions handoff integration', () => {
     storage.loadHostGateway.mockResolvedValue(null)
     storage.saveHostGateway.mockResolvedValue(undefined)
     authenticate.mockResolvedValue({ api: { discoverHostGateway: vi.fn(async () => 'https://remote.example.com') }, credentials: { accessToken: 'synthetic' } })
-
-    for (const sid of pagedAcpIds) storeAcpPagedMessages(sid, [])
-    pagedAcpIds.clear()
 
     useBrowseMemory.setState({
       entries: {},
@@ -865,14 +860,13 @@ describe('session-actions handoff integration', () => {
         running: false,
         blank: false,
       }
-      pagedAcpIds.add(acpSession.sessionId)
       const events = Array.from({ length: 65 }, (_, idx) =>
         historyEvent(idx + 1, idx % 2 === 0 ? 'user' : 'assistant', `turn-${idx + 1}`),
       )
       acp.transferCall.mockResolvedValueOnce({ events })
 
       expect(await useAppStore.getState().openSession(acpSession)).toBe(true)
-      expect(useAppStore.getState().messages[acpSession.sessionId]).toHaveLength(60)
+      expect(useAppStore.getState().messages[acpSession.sessionId]).toHaveLength(64)
       expect(useAppStore.getState().historyHasMore).toBe(true)
 
       acp.transferCall.mockClear()
@@ -881,6 +875,43 @@ describe('session-actions handoff integration', () => {
       expect((loaded[0] as ChatMessage).text).toBe('turn-1')
       expect((loaded[64] as ChatMessage).text).toBe('turn-65')
       expect(acp.transferCall).not.toHaveBeenCalled()
+    })
+
+    it('drops buffered ACP pages when compact history invalidates the visible tail', async () => {
+      const session: RemoteSession = {
+        sessionId: 'claude:compact', nativeId: 'compact', backend: 'claude', updatedAt: 1, running: false, blank: false,
+      }
+      acp.transferCall.mockResolvedValueOnce({
+        events: Array.from({ length: 65 }, (_, i) => historyEvent(i + 1, 'user', 'row-' + (i + 1))),
+      })
+      const get = useAppStore.getState
+      expect(await get().openSession(session)).toBe(true)
+      expect(get().historyHasMore).toBe(true)
+      useAppStore.setState({ compactHistory: !get().compactHistory, connection: { ...get().connection, phase: 'offline' } })
+      await get().openSession({ ...session, sessionId: 'claude:other', nativeId: 'other' })
+      expect((await get().loadSessionHandoffItems(session)).at(-1)).toMatchObject({ text: 'row-65' })
+    })
+
+    it('isolates buffered ACP pages across accounts and Hosts sharing a native session ID', async () => {
+      const session: RemoteSession = {
+        sessionId: 'claude:shared', nativeId: 'shared', backend: 'claude',
+        updatedAt: 10, running: false, blank: false,
+      }
+      const events = Array.from({ length: 65 }, (_, i) => historyEvent(i + 1, 'user', 'original'))
+      const original = useAppStore.getState()
+      await runScenarios([
+        { name: 'account', config: { ...original.config!, account: 'bob' }, selectedDevice: defaultDevice },
+        { name: 'Host', config: original.config, selectedDevice: { ...defaultDevice, deviceId: 'other' } },
+      ].map(({ name, config, selectedDevice }) => ({
+        name, run: async () => {
+          useAppStore.setState(original)
+          acp.transferCall.mockResolvedValueOnce({ events })
+          expect(await useAppStore.getState().openSession(session)).toBe(true)
+          expect(useAppStore.getState().historyHasMore).toBe(true)
+          useAppStore.setState({ config, selectedDevice, messages: {}, connection: { ...original.connection, phase: 'offline' } })
+          expect(await useAppStore.getState().loadSessionHandoffItems(session)).toEqual([])
+        },
+      })))
     })
 
     it('uses sessionReadOnlyHistory for unloaded Harness sessions without disturbing active Codex stream or messages', async () => {

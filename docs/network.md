@@ -58,6 +58,10 @@ Client 与 Host 通过 HTTPS 完成：
 - 受 membership 保护的 identity key 查询；
 - 按 `connectionId` 获取短期 ICE/TURN 配置。
 
+Android 和 iOS 优先调用 `GET /api/v1/device-directory`。仅当旧 Server 明确返回 HTTP 404 且错误码为 `METHOD_NOT_FOUND` 或 `NOT_FOUND` 时，改用 `GET /api/v1/devices` 和逐台详情，详情缺少在线状态时再查 presence。目录不完整或授权信息不一致时保留原目录和信任记录。同一账号的并发自动刷新共享进行中的请求，成功后 3 秒内打开切换面板或收件箱复用结果。手动刷新跳过复用。切换账号或变更设备时清除复用状态。打开自动连接进度面板不会再次请求目录。
+
+冷启动时，凭据与当前 Server、账号和 Client 匹配后，已在本机信任的目标可与目录请求并行建连。优先恢复范围匹配的会话，其次使用上次 Host，最后使用唯一可信 Host。此时不依据上次保存的在线状态，也不把本地记录发布为实时目录。深链接及无明确目标的启动仍等待目录。网关授权、Host 信任检查和 Noise 身份校验照常进行。目录确认撤销、密钥变化或云授权暂停会中止对应连接，目录超时或在线状态变化不会单独导致断线。
+
 生产 Server 必须使用 HTTPS；只有 localhost 开发环境允许 HTTP。Token 放在认证 header 或请求体中，不能进入 URL、日志或 WebRTC signaling。
 
 自建 Server 如果运行在企业内网的非标准地址段，可以通过 Host 配置 `httpServerAllowlist`
@@ -170,6 +174,16 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 这套自动降级主要覆盖**连接建立阶段**。已建立连接在 Wi-Fi/移动网络切换、休眠唤醒或 DataChannel 关闭后的无缝迁移仍在完善；当前安全行为是关闭受影响的 Remote connection，再新建 transport 与 Noise channel，而不是在结果未知时把同一个 mutation 静默重发到另一条路径。
 
+### Host 并行获取 ICE 配置
+
+首次连接按普通流程选路。最近 30 分钟内成功完成认证的 LAN 连接可为同一 Server、双端设备身份及成员关系提供一次快连提示。桌面 Client 只在当前实例内保留最多 64 条。移动端按账号隔离，在安全存储中仅保存时间戳，自动模式确认 Wi-Fi 或以太网时才使用。时钟回拨或提示过期时忽略提示。
+
+快连仍经过 Server 授权、Host 本地信任校验和 Noise IK。三方都支持且网关明确选中后，两端跳过 ICE 配置请求，直接用本地候选协商。探测期间不并行发起 TURN。诊断中的 `fastLan` 为 `hit` 表示命中，为 `miss` 表示重新按普通流程连接，缺省表示未启用。未命中后即使回退连上 LAN，也要等下一次普通 LAN 成功才恢复提示。800 ms 仅限制探测阶段，回退还需重新鉴权与选路。
+
+Host 与网关协商 `transport.ice.prefetch.v1` 后，Host 在发送 `connect.accepted` 后立即为当前 WebRTC 连接请求 ICE 配置，与 Client 的请求并行。收到 Offer 时复用这一请求。仅当预取返回 `404 CONNECTION_NOT_FOUND`，且 Offer 已到达同一条仍在协商的连接时，重新按原流程读取一次。旧网关继续在 Offer 到达后获取配置。仅 Relay 的连接不预取。关闭或改走 Relay 时取消未完成的请求。
+
+Client 诊断中的 `controlReadyMs`、`acceptedMs`、`rtcReadyMs` 分别记录从当前控制连接开始到 hello.ack、connect.accepted 和 DataChannel 就绪的累计毫秒数。`clientIceMs` 和 Host 侧的 `hostIceMs` 是各自获取配置的耗时，可能重叠。`noiseReadyMs` 从发送第一步握手计至校验完成。`totalMs` 从客户端开始拨号计至安全通道就绪，包含拨号准备和选路。未执行的阶段省略。
+
 ### Node WebRTC 运行时回退
 
 默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。
@@ -208,7 +222,7 @@ Node Host 的控制连接和 Relay 数据连接按目标协议读取 `HTTP_PROXY
 
 ## 8. 断线与恢复
 
-Host 的 Control WebSocket 使用配置上限窗口内的 full jitter 重连（默认 0–30 秒）；WebRTC/Relay 控制恢复循环为 0–15 秒。单条逻辑 connection 断开时，Host 只清理对应的 Noise/RTC、pending RPC 与 stream，不影响其他已连接 Client。
+Host 的 Control WebSocket 从 `initialDelayMs` 开始指数退避，每次在当次窗口的 50%–100% 内随机等待，窗口不超过 `maxDelayMs`（默认依次 2–4、4–8、8–16、15–30 秒）；连续在线 5 秒才重置 Host 的退避计数；WebRTC/Relay 控制恢复循环为 0–15 秒。单条逻辑 connection 断开时，Host 只清理对应的 Noise/RTC、pending RPC 与 stream，不影响其他已连接 Client。
 
 业务连接断开后：
 
@@ -218,13 +232,13 @@ Host 的 Control WebSocket 使用配置上限窗口内的 full jitter 重连（�
 4. 再次连接时重新完成 membership/trust 校验、选路和 Noise 握手；
 5. 由官方 Harness UI 重开 stream 并重新读取 history baseline。
 
-Desktop Harness Remote 使用现有 `reconnect` 配置自动重建断开的连接：默认在最大延迟窗口内 full jitter，每次重新校验 membership、固定的 Host key、选路和 Noise 握手。恢复后通知官方 Connection 重开原生订阅，不刷新页面或重发 Prompt、审批、终端输入。退出 Remote、注销、切换 Host 或停止插件会取消等待和在途连接；身份/权限异常、加密校验失败及 `CONNECTION_REPLACED`（WebSocket 4003）停止自动恢复。`reconnect: false` 同时禁用此自动恢复。
+Desktop Harness Remote 使用现有 `reconnect` 配置自动重建断开的连接：从 `initialDelayMs` 开始指数扩大窗口至 `maxDelayMs`，每次在窗口的 50%–100% 内随机等待，每次重新校验 membership、固定的 Host key、选路和 Noise 握手。恢复后通知官方 Connection 重开原生订阅，不刷新页面或重发 Prompt、审批、终端输入。退出 Remote、注销、切换 Host 或停止插件会取消等待和在途连接；身份/权限异常、加密校验失败及 `CONNECTION_REPLACED`（WebSocket 4003）停止自动恢复。`reconnect: false` 同时禁用此自动恢复。
 
 移动端保留已选设备和会话，按当前代次恢复。手动断开、切换设备、需要重新认证或明确拒绝重试都会阻止旧连接自动恢复。
 
 - Android 仅对已连接过的设备复用前台服务、Headless JS 和唤醒锁，从进入后台恢复起，在第 5–20、75–105、185–215 秒各随机安排一次尝试。明确断网时暂停拨号，复网后可在 1–10 秒内提前使用前两次中的下一次，最后一次留给较晚上线的 Host。后台连续连接满 30 秒后再次断开，才开启新一轮预算。短暂上线不重置次数或延长截止时间。240 秒后不再发起后台尝试，已发起的请求按各自超时结束。预算耗尽后释放服务。
 - iOS 挂起期间不依赖定时器重连。两端回前台时恢复前台策略，若挂起前已断网则刷新网络状态，已有连接用加密请求复核。若拨号定时器迟到至少 10 秒，重新随机等待 1–10 秒，仍受原截止时间限制。
-- 自动模式下，前台确认 WebRTC 数据通道断开后，首次重连可立即使用 Relay。后续重试和手动连接按当前网络重新选路。普通网关故障首次重连和前台复网通常随机等待 1–9 秒。已连接过的设备在后续 1、3、8 秒档各增加 3–13 秒随机等待，其余普通退避档位在基准值上下 25% 内浮动。Host 明确离线时沿用专用随机退避。前台连续连接满 5 秒后重置普通退避，更短的连接至多保留一级退避。在线切网可以提前普通重试，不能推迟已排定的重试。
+- 自动模式下，前台确认 WebRTC 数据通道断开后，首次重连可立即使用 Relay。后续重试和手动连接按当前网络重新选路。已连接过的设备在前台遇到网关或 Host 离线时，首次等待 1–5 秒，后续窗口上限依次为 8、12、16、30、45、60、60 秒，在上限的 50%–100% 内随机等待；持续故障最终转为原有低频探测。明确断网后恢复网络仍等待 0.5–1.5 秒，明确 Host 离线时保留其当前阶梯，不重置预算。首次连接的重试与后台预算不变。前台连续连接满 5 秒后重置普通退避，更短的连接至多保留一级退避。在线切网可以提前普通重试，不能推迟已排定的重试。
 - Android 和 iOS 仅在拨号时选路。自动模式下，Wi-Fi 优先 LAN、P2P、TURN、Relay，蜂窝网络跳过 LAN。快速回退到 Relay 后，连接健康就继续使用，拨号失败则恢复完整选路。周期健康检查、回到前台或切换网络均不会主动升级已建立的通道。用户手动更改连接方式会重新拨号。
 - 打开会话时遇到可恢复的读取超时，先用只读加密请求检查连接。连接健康时只重试一次会话读取，连续两次探测失败才尝试重连。切换会话或设备后，旧检查结果失效。
 - 全局事件、控制订阅或当前会话跟随意外结束或遇到临时错误时，先用只读加密请求检查通道，健康时只重建中断的订阅。每类订阅在 60 秒内最多重建两次。达到上限或探测失败时交给连接恢复流程。身份、权限、协议错误和明确拒绝重试的错误会停止恢复。旧事件订阅的审批和问题不能在新订阅上代答。
@@ -258,6 +272,10 @@ Client 可以把当前模式显示为 `LAN`、`P2P`、`TURN`、`Relay` 或 `Disc
 这些诊断不得包含 token、私钥、Noise secret、Prompt、源码、工具输出或解密后的业务 payload。IP、candidate、连接时间和字节数本身仍属于敏感网络元数据，导出或上传日志前应脱敏。
 
 Android 和 iOS 的连接日志保留当前进程最近 500 条事件。排查恢复失败时，先看 `app-state` 与 `recovery` 的计划等待时间和定时器迟到时间，再看 `route` 的选路原因、实际网关 `gatewayHost` 和是否命中网关缓存 `gatewayCached`。`connect` 开始事件关联本次连接代次 `generation` 与拨号编号 `attempt`。这两个数字只在当前进程内有效，重试和健康检查事件中的 `attempt` 则是各自的尝试次数。
+
+冷启动的 `startup` 事件以应用导航器首次挂载为起点。`bootstrapMs` 包含本地设置和启动目录刷新，`autoConnectWaitMs` 记录进入自动连接界面的累计耗时，`startupToReadyMs` 记录连接就绪的累计耗时，不含原生启动和之后的历史消息加载。`devices` 中的 `credentialLoadMs` 包含等待凭据锁的时间，`directoryMs` 包含认证、目录请求和本地核对。`route` 中的 `gatewayResolveMs` 包含认证及网关缓存读取，`hostDescribeMs` 记录 Host 描述查询耗时。各项可能重叠，不能直接相加。
+
+独立 Relay 的 `handshake` 事件中，`relaySocketOpenMs` 记录创建 WebSocket 到打开的时间，`relayAttachMs` 记录从开始发送绑定请求到校验通过的时间。连接未完成时可结合 `relay-path` 判断停在哪一步。
 
 选中 Relay 后，`relay-path` 记录转发方式 `relayPath` 和端点 `relayHost`。独立节点（`node`）开始接入时记录 `starting`，校验 `relay.ready` 成功并完成传输选择后记录 `ready`。控制通道转发（`control`）直接记录 `ready`，端点与网关相同。LAN、P2P 或 TURN 成功时不会记录备用 Relay。传输就绪后，还要看 `connect` 和 `route` 是否就绪。
 

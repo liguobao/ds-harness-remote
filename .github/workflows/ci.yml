@@ -478,6 +478,12 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | sed -n '1,12p'
 
+      - name: Verify CryptoKit X25519 against RFC 7748
+        run: |
+          xcrun swiftc apps/ios/modules/remote-native/apple/RemoteX25519.swift \
+            apps/ios/tests/X25519Checks.swift -o "$RUNNER_TEMP/x25519-checks"
+          "$RUNNER_TEMP/x25519-checks"
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:

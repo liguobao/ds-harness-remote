@@ -54,7 +54,7 @@ export function workspaceVideoExtension(path: string, platform: string): string 
   if (platform === 'android' || (platform === 'ios' && ext !== 'webm' && ext !== 'mkv')) return ext
 }
 
-/** SVG and HTML are previewed as inert text; no renderer ever executes them. */
+/** SVG stays inert text. HTML stays UTF-8 text here; the viewer applies its own static-only renderer. */
 const TEXT_EXTENSIONS = new Set([
   'bat', 'c', 'cc', 'cfg', 'cmd', 'conf', 'cpp', 'cs', 'css', 'csv', 'cts', 'cxx',
   'fish', 'gql', 'go', 'graphql', 'h', 'hpp', 'htm', 'html', 'ini', 'java',
@@ -555,4 +555,21 @@ export function sanitizeOpenFileName(rawName: string): string {
 export function safeOpenMimeType(fileName: string): string {
   const ext = extensionOf(fileName)
   return ext && Object.hasOwn(SAFE_OPEN_MIME_TYPES, ext) ? SAFE_OPEN_MIME_TYPES[ext]! : 'application/octet-stream'
+}
+
+// Only for user-initiated ACTION_VIEW. Never use wildcard types for saving or preview.
+export async function androidViewerMimeType(
+  name: string,
+  lookup?: (extension: string) => Promise<string | null>,
+): Promise<string> {
+  const ext = extensionOf(name)
+  if (!ext) return '*/*'
+  if (ext === 'apk') return 'application/vnd.android.package-archive'
+  if (/^(?:html?|xhtml|svgz?)$/u.test(ext)) return 'application/octet-stream'
+  const system = await lookup?.(ext)
+  if (system && system !== 'application/octet-stream' && system !== 'application/vnd.android.package-archive') {
+    return system
+  }
+  const fallback = safeOpenMimeType(name)
+  return fallback === 'application/octet-stream' ? '*/*' : fallback
 }

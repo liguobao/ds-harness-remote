@@ -7,8 +7,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   RtcDataChannelTransport,
+  summarizeIceCandidate,
   type RtcPeerConnection,
   type RtcPeerConnectionFactory,
+  type RtcSignal,
   type RtcSessionDescriptionInit,
 } from '@ds-harness-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
@@ -26,6 +28,9 @@ import {
   buildWeriftFactory,
   detectBlockedHostAddresses,
   detectHostIpv4Candidates,
+  detectHostIpv6Candidates,
+  parseWindowsIpv4DefaultGatewayInterfaces,
+  shouldAdvertiseFilteredLocalCandidate,
   shouldUseWeriftForLinuxLibc,
   loadNodeRtcFactory,
   loadWeriftFactory,
@@ -67,6 +72,7 @@ class CapturingWeriftPeerConnection {
     CapturingWeriftPeerConnection.instances.push(this)
   }
 
+  setConfiguration(config: unknown): void { CapturingWeriftPeerConnection.configs.push(config) }
   createDataChannel(): never { throw new Error('not used') }
   async createOffer(): Promise<{ type: 'offer'; sdp: string }> { return { type: 'offer', sdp: 'v=0' } }
   async createAnswer(): Promise<{ type: 'answer'; sdp: string }> { return { type: 'answer', sdp: 'v=0' } }
@@ -409,6 +415,563 @@ describe('werift RTC backend', () => {
         expect(detectBlockedHostAddresses(interfaces, routes)).toEqual(new Set(allowed ? [other] : [ip, other]))
       },
     })))
+  })
+
+  it('parses Windows active IPv4 default-gateway interfaces across locales while ignoring TUN and persistent routes (#1165)', async () => {
+    const englishOutput = [
+      '===========================================================================',
+      'Interface List',
+      ' 15...00 15 5d 01 02 03 ......Hyper-V Virtual Ethernet Adapter #2',
+      '===========================================================================',
+      '',
+      'IPv4 Route Table',
+      '===========================================================================',
+      'Active Routes:',
+      'Network Destination        Netmask          Gateway       Interface  Metric',
+      '          0.0.0.0          0.0.0.0     192.168.50.1    192.168.50.21     25',
+      '          0.0.0.0          0.0.0.0         On-link       198.18.0.1      5',
+      '          0.0.0.0          0.0.0.0       198.18.0.2      198.18.0.1      6',
+      '          0.0.0.0          0.0.0.0       100.64.0.1      100.64.0.8     10',
+      '          0.0.0.0          0.0.0.0    192.168.50.21   192.168.50.21     15',
+      '          0.0.0.0          0.0.0.0        127.0.0.1       127.0.0.1    331',
+      '          0.0.0.0          0.0.0.0      169.254.0.1     169.254.1.2     50',
+      '     172.24.176.0    255.255.240.0         On-link     172.24.176.1    256',
+      '===========================================================================',
+      'Persistent Routes:',
+      '  Network Address          Netmask  Gateway Address  Metric',
+      '          0.0.0.0          0.0.0.0     192.168.99.1  Default',
+      '          0.0.0.0          0.0.0.0     192.168.99.1    192.168.99.2     1',
+      '===========================================================================',
+    ].join('\r\n')
+
+    const chineseMojibakeOutput = [
+      '===========================================================================',
+      '\ufffd\u043f\ufffd',
+      '===========================================================================',
+      'IPv4 \u8def\u7531\u8868',
+      '===========================================================================',
+      '\u6d3b\u52a8\u8def\u7531:',
+      '          0.0.0.0          0.0.0.0      192.168.1.1     192.168.1.10     35',
+      '          0.0.0.0          0.0.0.0     192.168.50.1    192.168.50.21     25',
+      '          0.0.0.0          0.0.0.0     192.168.50.2    192.168.50.21     45',
+      '          0.0.0.0          0.0.0.0        \u5728\u94fe\u8def\u4e0a       198.18.0.1      5',
+      '          0.0.0.0          0.0.0.0       En vinculo     192.168.88.1     10',
+      '    192.168.137.0    255.255.255.0        \u5728\u94fe\u8def\u4e0a    192.168.137.1    281',
+      '===========================================================================',
+      '\u6c38\u4e45\u8def\u7531:',
+      '          0.0.0.0          0.0.0.0     10.200.0.1       1',
+      '===========================================================================',
+    ].join('\n')
+
+    await runScenarios([
+      { name: 'English route table with TUN and persistent routes', input: englishOutput, expected: ['192.168.50.21'] },
+      { name: 'Chinese/mojibake multi-NIC route table sorted by lowest metric', input: chineseMojibakeOutput, expected: ['192.168.50.21', '192.168.1.10'] },
+      { name: 'Empty output fails closed', input: '', expected: [] },
+      { name: 'Persistent-only 4-column output fails closed', input: '0.0.0.0 0.0.0.0 192.168.1.1 1', expected: [] },
+    ].map(({ name, input, expected }) => ({
+      name,
+      run() {
+        expect(parseWindowsIpv4DefaultGatewayInterfaces(input)).toEqual(expected)
+      },
+    })))
+  })
+
+  it('distinguishes localized external vs internal Hyper-V switches via gateway routes across multi-NIC and TUN setups (#1165)', async () => {
+    await runScenarios([
+      {
+        name: 'localized external switch sole uplink under Mihomo TUN keeps IPv4 and IPv6',
+        interfaces: {
+          'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21'), ipv6('fe80::21')],
+          Mihomo: [ipv4('198.18.0.1'), ipv6('fd00:99::1')],
+          'vEthernet (WSL)': [ipv4('172.24.176.1')],
+        },
+        routed: ['192.168.50.21'],
+        expectedIpv4: ['192.168.50.21'],
+        expectedIpv6: ['240e:1234::21'],
+        mustAllowBlockedCheck: ['192.168.50.21', '240e:1234::21'],
+        mustBlock: ['198.18.0.1', 'fd00:99::1', '172.24.176.1'],
+      },
+      {
+        name: 'localized internal switch without gateway is strictly blocked even when sole adapter',
+        interfaces: {
+          'vEthernet (内部交换机)': [ipv4('192.168.137.1'), ipv6('240e:1234::99')],
+        },
+        routed: [],
+        expectedIpv4: [],
+        expectedIpv6: [],
+        mustAllowBlockedCheck: [],
+        mustBlock: ['192.168.137.1', '240e:1234::99'],
+      },
+      {
+        name: 'multi-NIC Wi-Fi + localized external switch + localized internal switch + WSL',
+        interfaces: {
+          'Wi-Fi': [ipv4('192.168.1.10'), ipv6('240e:1234::10')],
+          'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+          'vEthernet (内部交换机)': [ipv4('10.10.0.1'), ipv6('240e:1234::55')],
+          'vEthernet (WSL)': [ipv4('172.24.176.1')],
+        },
+        routed: ['192.168.50.21', '192.168.1.10'],
+        expectedIpv4: ['192.168.1.10', '192.168.50.21'],
+        expectedIpv6: ['240e:1234::10', '240e:1234::21'],
+        mustAllowBlockedCheck: ['192.168.50.21', '192.168.1.10', '240e:1234::21', '240e:1234::10'],
+        mustBlock: ['10.10.0.1', '240e:1234::55', '172.24.176.1'],
+      },
+      {
+        name: 'multi-NIC Ethernet + secondary External Switch without default gateway preserves both',
+        interfaces: {
+          Ethernet: [ipv4('192.168.1.10')],
+          'vEthernet (External Switch)': [ipv4('192.168.50.21')],
+          'vEthernet (Default Switch)': [ipv4('172.20.16.1')],
+        },
+        routed: ['192.168.1.10'],
+        expectedIpv4: ['192.168.1.10', '192.168.50.21'],
+        expectedIpv6: [],
+        mustAllowBlockedCheck: ['192.168.1.10', '192.168.50.21'],
+        mustBlock: ['172.20.16.1'],
+      },
+      {
+        name: 'sibling adapter with only APIPA/link-local/benchmark does not suppress gateway-verified external switch',
+        interfaces: {
+          'Ethernet 2': [ipv4('169.254.12.34'), ipv6('fe80::1234')],
+          unknownProxy: [ipv4('198.18.0.1')],
+          'vEthernet (物理网卡桥接)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+        },
+        routed: ['192.168.50.21'],
+        expectedIpv4: ['192.168.50.21'],
+        expectedIpv6: ['240e:1234::21'],
+        mustAllowBlockedCheck: ['192.168.50.21', '240e:1234::21'],
+        mustBlock: [],
+        mustFilterCandidate: ['198.18.0.1'],
+      },
+      {
+        name: 'named internal switches stay blocked even when present in routed list',
+        interfaces: {
+          'vEthernet (WSL)': [ipv4('172.24.176.1'), ipv6('240e:1234::88')],
+          'vEthernet (Internal Switch)': [ipv4('10.0.5.1'), ipv6('240e:1234::89')],
+        },
+        routed: ['172.24.176.1', '10.0.5.1'],
+        expectedIpv4: [],
+        expectedIpv6: [],
+        mustAllowBlockedCheck: [],
+        mustBlock: ['172.24.176.1', '240e:1234::88', '10.0.5.1', '240e:1234::89'],
+      },
+    ].map(row => ({
+      name: row.name,
+      run() {
+        expect(detectHostIpv4Candidates(row.interfaces, row.routed)).toEqual(row.expectedIpv4)
+        expect(detectHostIpv6Candidates(row.interfaces, row.routed)).toEqual(row.expectedIpv6)
+        const blocked = detectBlockedHostAddresses(row.interfaces, row.routed)
+        for (const ip of row.mustAllowBlockedCheck) expect(blocked.has(ip)).toBe(false)
+        for (const ip of row.mustBlock) expect(blocked.has(ip)).toBe(true)
+        for (const ip of row.mustFilterCandidate ?? []) {
+          expect(shouldAdvertiseFilteredLocalCandidate({
+            candidate: `candidate:1 1 udp 2130706431 ${ip} 5000 typ host generation 0`,
+          }, blocked)).toBe(false)
+        }
+      },
+    })))
+  })
+
+  it('uses gateway route discovery in loadNodeRtcFactory and refreshes filtered candidates on DHCP IP change (#1165)', async () => {
+    const allowedLine = 'candidate:1 1 udp 2130706431 192.168.50.21 5000 typ host generation 0'
+    const allowedIpv6Line = 'candidate:2 1 udp 2130706431 240e:1234::21 5001 typ host generation 0'
+    const internalSwitchLine = 'candidate:3 1 udp 2130706431 192.168.137.1 5002 typ host generation 0'
+    const tunLine = 'candidate:4 1 udp 2130706431 198.18.0.1 5003 typ host generation 0'
+    const updatedIpLine = 'candidate:5 1 udp 2130706431 10.20.30.40 5004 typ host generation 0'
+
+    const sdp = (lines: string[]) => ['v=0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', ...lines.map(l => `a=${l}`)].join('\r\n')
+
+    const makeRawFactory = (lines: () => string[]): RtcPeerConnectionFactory => ({
+      create() {
+        const pc: RtcPeerConnection = {
+          connectionState: 'new',
+          iceConnectionState: 'new',
+          iceGatheringState: 'new',
+          signalingState: 'stable',
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel() { throw new Error('not used') },
+          async createOffer() { return { type: 'offer', sdp: sdp(lines()) } },
+          async createAnswer() { return { type: 'answer', sdp: sdp(lines()) } },
+          async setLocalDescription() {},
+          async setRemoteDescription() {},
+          async addIceCandidate() {},
+          async getStats() { return [] },
+          close() {},
+        }
+        return pc
+      },
+    })
+
+    // 1. loadNodeRtcFactory resolves localized external switch via gateway detector without routeTargets
+    const prevBackend = process.env.DSH_REMOTE_WEBRTC_BACKEND
+    process.env.DSH_REMOTE_WEBRTC_BACKEND = 'werift'
+    vi.resetModules()
+    CapturingWeriftPeerConnection.configs = []
+    CapturingWeriftPeerConnection.instances = []
+    vi.doMock('werift', () => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
+    try {
+      const { loadNodeRtcFactory: loadFreshFactory } = await import('../src/werift-rtc.js')
+      const gatewayProbe = vi.fn(async () => ['192.168.50.21'])
+      const factory = await loadFreshFactory({
+        interfaces: {
+          'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+          'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+          Mihomo: [ipv4('198.18.0.1')],
+        },
+        detectGatewayHostIpv4Candidates: gatewayProbe,
+      })
+      expect(gatewayProbe).toHaveBeenCalledOnce()
+      expect(factory).toBeDefined()
+      factory!.create({ iceServers: [] })
+      const weriftConfig = CapturingWeriftPeerConnection.configs[0] as { iceAdditionalHostAddresses?: string[]; iceUseIpv6?: boolean }
+      expect(weriftConfig.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+      expect(weriftConfig.iceUseIpv6).toBe(true)
+    } finally {
+      if (prevBackend === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+      else process.env.DSH_REMOTE_WEBRTC_BACKEND = prevBackend
+      vi.doUnmock('werift')
+      vi.resetModules()
+    }
+
+    // 2. Real werift backend refreshes internal candidates, pair filter, IPv6 flag, and outer filter across
+    //    DHCP IP change, gateway changes with unchanged IP (TTL), probe timeout recovery, and late Hyper-V switch.
+    await runScenarios([
+      { name: 'werift DHCP IP change refreshes internal candidates, pair filter, and ICE forwarding' },
+      { name: 'unchanged IP refreshes after TTL when default gateway is removed and restored' },
+      { name: 'first route probe timeout recovers after bounded failure retry' },
+      { name: 'late-appearing Hyper-V external switch after Host initialization is discovered automatically' },
+      { name: 'native helper fallback to werift uses the latest refreshed route snapshot' },
+      { name: 'concurrent in-flight probe for signature A is not reused when interfaces change to signature B' },
+      { name: 'non-Hyper-V Windows multi-NIC host preserves baseline werift UDP route priority' },
+    ].map(({ name }) => ({
+      name,
+      run: async () => {
+        const prev = process.env.DSH_REMOTE_WEBRTC_BACKEND
+        const isNativeFallback = name.startsWith('native helper fallback')
+        const isConcurrentSignature = name.startsWith('concurrent in-flight probe')
+        const isNonHyperVMultiNic = name.startsWith('non-Hyper-V Windows multi-NIC')
+        if (isNativeFallback) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+        else process.env.DSH_REMOTE_WEBRTC_BACKEND = 'werift'
+
+        let helperDisabled = false
+        let udpRouteProbeCalls = 0
+        const platformSpy = isNonHyperVMultiNic ? vi.spyOn(process, 'platform', 'get').mockReturnValue('win32') : undefined
+        const nativeRawInstances: Array<{ createOffer: () => Promise<RtcSessionDescriptionInit> }> = []
+        CapturingWeriftPeerConnection.configs = []
+        CapturingWeriftPeerConnection.instances = []
+        vi.resetModules()
+        vi.doMock('werift', () => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
+        if (isNonHyperVMultiNic) {
+          vi.doMock('node:dgram', () => ({
+            createSocket: () => ({
+              once: () => undefined,
+              off: () => undefined,
+              connect: (_port: number, _host: string, cb?: () => void) => {
+                udpRouteProbeCalls += 1
+                cb?.()
+              },
+              address: () => ({ address: '192.168.1.50', family: 'IPv4', port: 54321 }),
+              close: () => undefined,
+            }),
+          }))
+        }
+        if (isNativeFallback) {
+          vi.doMock('../src/native-rtc-helper.js', () => ({
+            loadExternalNativeRtcFactory: vi.fn(async () => ({
+              create() {
+                const inst = {
+                  connectionState: 'new',
+                  iceConnectionState: 'new',
+                  iceGatheringState: 'new',
+                  signalingState: 'stable',
+                  onconnectionstatechange: null,
+                  oniceconnectionstatechange: null,
+                  onicegatheringstatechange: null,
+                  onicecandidate: null,
+                  ondatachannel: null,
+                  createDataChannel() { throw new Error('not used') },
+                  async createOffer() { return { type: 'offer' as const, sdp: 'v=0' } },
+                  async createAnswer() { return { type: 'answer' as const, sdp: 'v=0' } },
+                  async setLocalDescription() {},
+                  async setRemoteDescription() {},
+                  async addIceCandidate() {},
+                  async getStats() { return [] },
+                  close() {},
+                }
+                nativeRawInstances.push(inst)
+                return inst as unknown as RtcPeerConnection
+              },
+            })),
+            isExternalNativeRtcDisabled: () => helperDisabled,
+            externalNativeRtcFailureReason: () => 'helper-crashed',
+          }))
+        }
+
+        try {
+          const { loadNodeRtcFactory: loadFreshFactory } = await import('../src/werift-rtc.js')
+          let nowMs = 1_000
+          let currentInterfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined> = name.startsWith('late-appearing')
+            ? { Ethernet: [ipv4('192.168.1.10')] }
+            : isNonHyperVMultiNic
+              ? {
+                  eth0: [ipv4('192.168.1.10')],
+                  'Wi-Fi': [ipv4('192.168.1.50')],
+                }
+              : {
+                  'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+                  'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+                  Mihomo: [ipv4('198.18.0.1')],
+                }
+
+          let probeCalls = 0
+          let gatewayResult: { kind: 'ok'; ips: string[] } | { kind: 'throw' } =
+            name.startsWith('first route probe timeout')
+              ? { kind: 'throw' }
+              : { kind: 'ok', ips: ['192.168.50.21'] }
+          const pendingDeferredProbes: Array<(ips: string[]) => void> = []
+          let deferProbes = false
+
+          const gatewayProbe = vi.fn(async () => {
+            probeCalls += 1
+            if (deferProbes) {
+              return await new Promise<string[]>(resolve => { pendingDeferredProbes.push(resolve) })
+            }
+            if (gatewayResult.kind === 'throw') throw new Error('route.exe timeout')
+            return gatewayResult.ips
+          })
+
+          const factory = await loadFreshFactory({
+            readInterfaces: () => currentInterfaces,
+            detectGatewayHostIpv4Candidates: gatewayProbe,
+            ...(isNonHyperVMultiNic ? { routeTargets: ['https://server.example'] } : {}),
+            routeCacheTtlMs: 30_000,
+            routeFailureRetryMs: 2_000,
+            now: () => nowMs,
+          })
+          expect(factory).toBeDefined()
+
+          type WeriftCapturedConfig = {
+            iceAdditionalHostAddresses?: string[]
+            iceUseIpv6?: boolean
+            iceFilterCandidatePair?: (pair: { localCandidate?: { type?: string; host?: string } }) => boolean
+          }
+
+          if (name.startsWith('werift DHCP IP change')) {
+            expect(probeCalls).toBe(1)
+            const pc1 = factory!.create({ iceServers: [] })
+            await pc1.createOffer()
+            const cfg1 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfg1.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+            expect(cfg1.iceUseIpv6).toBe(true)
+            expect(cfg1.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(true)
+
+            // DHCP updates Hyper-V IPv4 + IPv6 immediately without waiting for TTL
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.20.30.40'), ipv6('240e:1234::40')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+              Mihomo: [ipv4('198.18.0.1')],
+            }
+            gatewayResult = { kind: 'ok', ips: ['10.20.30.40'] }
+
+            const pc2 = factory!.create({ iceServers: [] })
+            const emitted: Array<string | null> = []
+            pc2.onicecandidate = event => emitted.push(event.candidate?.candidate ?? null)
+            await pc2.createOffer()
+            expect(probeCalls).toBe(2)
+
+            const cfg2 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            const raw2 = CapturingWeriftPeerConnection.instances.at(-1)!
+            expect(cfg2.iceAdditionalHostAddresses).toEqual(['10.20.30.40', '240e:1234::40'])
+            expect(cfg2.iceUseIpv6).toBe(true)
+            expect(cfg2.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.20.30.40' } })).toBe(true)
+            expect(cfg2.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(false)
+            expect(cfg2.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.137.1' } })).toBe(false)
+
+            raw2.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: updatedIpLine }) } })
+            raw2.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: allowedLine }) } })
+            raw2.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: internalSwitchLine }) } })
+            expect(emitted).toEqual([updatedIpLine])
+          } else if (name.startsWith('unchanged IP refreshes after TTL')) {
+            expect(probeCalls).toBe(1)
+            // Gateway disappears while IP stays unchanged: cached within 30s TTL
+            gatewayResult = { kind: 'ok', ips: [] }
+            nowMs += 10_000
+            const pcCached = factory!.create({ iceServers: [] })
+            await pcCached.createOffer()
+            expect(probeCalls).toBe(1)
+            expect((CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig).iceAdditionalHostAddresses)
+              .toEqual(['192.168.50.21', '240e:1234::21'])
+
+            // Past 30s TTL: re-probes and revokes unrouted switch
+            nowMs += 25_000
+            const pcRevoked = factory!.create({ iceServers: [] })
+            await pcRevoked.createOffer()
+            expect(probeCalls).toBe(2)
+            const cfgRevoked = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgRevoked.iceAdditionalHostAddresses).toBeUndefined()
+            expect(cfgRevoked.iceUseIpv6).toBe(false)
+
+            // Gateway returns: recovers after short 2s retry window
+            gatewayResult = { kind: 'ok', ips: ['192.168.50.21'] }
+            nowMs += 2_500
+            const pcRestored = factory!.create({ iceServers: [] })
+            await pcRestored.createOffer()
+            expect(probeCalls).toBe(3)
+            const cfgRestored = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgRestored.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+            expect(cfgRestored.iceUseIpv6).toBe(true)
+          } else if (name.startsWith('first route probe timeout')) {
+            expect(probeCalls).toBe(1)
+            const pc1 = factory!.create({ iceServers: [] })
+            await pc1.createOffer()
+            expect((CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig).iceAdditionalHostAddresses)
+              .toBeUndefined()
+
+            // Within 2s retry cooldown: bounded, does not immediately re-probe
+            gatewayResult = { kind: 'ok', ips: ['192.168.50.21'] }
+            nowMs += 500
+            const pcCooldown = factory!.create({ iceServers: [] })
+            await pcCooldown.createOffer()
+            expect(probeCalls).toBe(1)
+
+            // Past 2s retry cooldown: recovers cleanly
+            nowMs += 2_000
+            const pcRecovered = factory!.create({ iceServers: [] })
+            await pcRecovered.createOffer()
+            expect(probeCalls).toBe(2)
+            const cfgRecovered = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgRecovered.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '240e:1234::21'])
+            expect(cfgRecovered.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(true)
+          } else if (name.startsWith('late-appearing Hyper-V')) {
+            // No Hyper-V switch at startup: zero gateway probes
+            expect(probeCalls).toBe(0)
+            const pc1 = factory!.create({ iceServers: [] })
+            await pc1.createOffer()
+            expect(probeCalls).toBe(0)
+
+            // Hyper-V external switch appears later
+            currentInterfaces = {
+              Ethernet: [ipv4('192.168.1.10')],
+              'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv6('240e:1234::21')],
+            }
+            const pc2 = factory!.create({ iceServers: [] })
+            await pc2.createOffer()
+            expect(probeCalls).toBe(1)
+            const cfg2 = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfg2.iceAdditionalHostAddresses).toEqual(['192.168.50.21', '192.168.1.10', '240e:1234::21'])
+            expect(cfg2.iceUseIpv6).toBe(true)
+          } else if (isConcurrentSignature) {
+            expect(probeCalls).toBe(1)
+            deferProbes = true
+
+            // Connection 1 sees signature A (10.10.10.1) and starts probe A (remains in flight)
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.10.10.1')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+            }
+            const pcA = factory!.create({ iceServers: [] })
+            const offerA = pcA.createOffer()
+            expect(probeCalls).toBe(2)
+            expect(pendingDeferredProbes).toHaveLength(1)
+
+            // Before probe A resolves, DHCP switches to signature B (10.20.30.40) and Connection 2 connects
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.20.30.40')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+            }
+            const pcB = factory!.create({ iceServers: [] })
+            const offerB = pcB.createOffer()
+            expect(probeCalls).toBe(3)
+            expect(pendingDeferredProbes).toHaveLength(2)
+
+            // Probe B resolves FIRST with 10.20.30.40
+            pendingDeferredProbes[1]!(['10.20.30.40'])
+            await offerB
+            const cfgB = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgB.iceAdditionalHostAddresses).toEqual(['10.20.30.40'])
+            expect(cfgB.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.20.30.40' } })).toBe(true)
+            expect(cfgB.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.10.10.1' } })).toBe(false)
+
+            // Late probe A resolves AFTER probe B — must not clobber signature B's cached routes
+            pendingDeferredProbes[0]!(['10.10.10.1'])
+            await offerA
+
+            deferProbes = false
+            const pcC = factory!.create({ iceServers: [] })
+            await pcC.createOffer()
+            expect(probeCalls).toBe(3)
+            const cfgC = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            expect(cfgC.iceAdditionalHostAddresses).toEqual(['10.20.30.40'])
+          } else if (isNonHyperVMultiNic) {
+            expect(probeCalls).toBe(0)
+            expect(udpRouteProbeCalls).toBe(1)
+            const pc = factory!.create({ iceServers: [] })
+            await pc.createOffer()
+            const cfg = CapturingWeriftPeerConnection.configs.at(-1) as WeriftCapturedConfig
+            // Wi-Fi (192.168.1.50) matched the UDP route probe so it must sort ahead of eth0 (192.168.1.10)
+            expect(cfg.iceAdditionalHostAddresses).toEqual(['192.168.1.50', '192.168.1.10'])
+          } else {
+            // Native helper initially active; DHCP changes IP before helper crashes and falls back to werift
+            expect(probeCalls).toBe(1)
+            const pcNative = factory!.create({ iceServers: [] })
+            await pcNative.createOffer()
+            expect(nativeRawInstances).toHaveLength(1)
+            expect(CapturingWeriftPeerConnection.configs).toHaveLength(0)
+
+            currentInterfaces = {
+              'vEthernet (外部交换机)': [ipv4('10.20.30.40'), ipv6('240e:1234::40')],
+              'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+            }
+            gatewayResult = { kind: 'ok', ips: ['10.20.30.40'] }
+            helperDisabled = true
+
+            const pcFallback = factory!.create({ iceServers: [] })
+            await pcFallback.createOffer()
+            expect(probeCalls).toBe(2)
+            expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
+            const cfgFallback = CapturingWeriftPeerConnection.configs[0] as WeriftCapturedConfig
+            expect(cfgFallback.iceAdditionalHostAddresses).toEqual(['10.20.30.40', '240e:1234::40'])
+            expect(cfgFallback.iceUseIpv6).toBe(true)
+            expect(cfgFallback.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '10.20.30.40' } })).toBe(true)
+            expect(cfgFallback.iceFilterCandidatePair?.({ localCandidate: { type: 'host', host: '192.168.50.21' } })).toBe(false)
+          }
+        } finally {
+          platformSpy?.mockRestore()
+          if (prev === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+          else process.env.DSH_REMOTE_WEBRTC_BACKEND = prev
+          vi.doUnmock('werift')
+          if (isNonHyperVMultiNic) vi.doUnmock('node:dgram')
+          if (isNativeFallback) vi.doUnmock('../src/native-rtc-helper.js')
+          vi.resetModules()
+        }
+      },
+    })))
+
+    // 3. Direct wrapLocalCandidateFilterFactory refresh callback compatibility
+    let currentRoutes = ['192.168.50.21']
+    const interfaces = {
+      'vEthernet (外部交换机)': [ipv4('192.168.50.21'), ipv4('10.20.30.40')],
+      'vEthernet (内部交换机)': [ipv4('192.168.137.1')],
+      Mihomo: [ipv4('198.18.0.1')],
+    }
+    const filteredFactory = wrapLocalCandidateFilterFactory(
+      makeRawFactory(() => [allowedLine, allowedIpv6Line, internalSwitchLine, tunLine, updatedIpLine]),
+      {
+        interfaces,
+        preferredHostIpv4Candidates: currentRoutes,
+        refreshPreferredHostIpv4Candidates: async () => currentRoutes,
+      },
+    )
+    const pc1 = filteredFactory.create({ iceServers: [] })
+    expect((await pc1.createOffer()).sdp).toBe(sdp([allowedLine, allowedIpv6Line]))
+
+    currentRoutes = ['10.20.30.40']
+    const pc2 = filteredFactory.create({ iceServers: [] })
+    expect((await pc2.createAnswer()).sdp).toBe(sdp([allowedIpv6Line, updatedIpLine]))
   })
 
   it('orders TURN urls for werift so TCP/TLS is not hidden behind UDP', () => {
@@ -846,7 +1409,7 @@ describe('werift RTC backend', () => {
       return
     }
     const factory = buildExternalNativeRtcFactory(process.execPath)
-    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'])
+    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'], forwardLoopback)
   }, 20_000)
 
   it('delivers many concurrent ordered frames without loss or reordering', async () => {
@@ -1167,22 +1730,40 @@ describe('werift RTC backend', () => {
   }, 20_000)
 })
 
+// Native ICE can prefer a public interface even when both helpers run on this
+// machine. Constrain the fixture's signaling to actual loopback host candidates.
+function forwardLoopback(peer: RtcDataChannelTransport, signal: RtcSignal): void {
+  const allowed = (candidate?: string) => {
+    const summary = summarizeIceCandidate({ candidate })
+    return summary.candidateType === 'host' && summary.addressScope === 'loopback'
+  }
+  if (signal.type === 'ice') {
+    if (allowed(signal.candidate.candidate)) peer.handleSignal(signal)
+    return
+  }
+  const sdp = signal.sdp.split(/\r?\n/)
+    .filter(line => !/^a=candidate:/i.test(line) || allowed(line.slice(2)))
+    .join('\r\n')
+  peer.handleSignal({ ...signal, sdp })
+}
+
 async function assertOrderedDataChannel(
   factory: RtcPeerConnectionFactory,
   payload: string,
   expectedTransports: readonly string[],
+  forward: (peer: RtcDataChannelTransport, signal: RtcSignal) => void = (peer, signal) => peer.handleSignal(signal),
 ): Promise<void> {
   const received: Uint8Array[] = []
   const initiator = new RtcDataChannelTransport({
     role: 'initiator',
     factory,
-    onSignal: signal => responder.handleSignal(signal),
+    onSignal: signal => forward(responder, signal),
     negotiateTimeoutMs: 8_000,
   })
   const responder = new RtcDataChannelTransport({
     role: 'responder',
     factory,
-    onSignal: signal => initiator.handleSignal(signal),
+    onSignal: signal => forward(initiator, signal),
     negotiateTimeoutMs: 8_000,
   })
   responder.onMessage(data => received.push(data))
@@ -1229,7 +1810,7 @@ function ipv6(address: string): NetworkInterfaceInfo {
   }
 }
 
-async function startUdpStunTestServer(respond: boolean): Promise<{ url: string; close: () => void }> {
+async function startUdpStunTestServer(respond: boolean | 'empty'): Promise<{ url: string; close: () => void }> {
   const socket = createSocket('udp4')
   await new Promise<void>((resolve, reject) => {
     socket.once('error', reject)
@@ -1239,9 +1820,17 @@ async function startUdpStunTestServer(respond: boolean): Promise<{ url: string; 
   if (respond) {
     socket.on('message', (message, remote) => {
       if (message.length < 20 || message.readUInt16BE(0) !== 0x0001) return
-      const response = Buffer.from(message.subarray(0, 20))
+      const response = Buffer.alloc(respond === 'empty' ? 20 : 32)
+      message.copy(response, 0, 0, 20)
       response.writeUInt16BE(0x0101, 0)
-      response.writeUInt16BE(0, 2)
+      response.writeUInt16BE(response.length - 20, 2)
+      if (respond !== 'empty') {
+        response.writeUInt16BE(0x0020, 20) // XOR-MAPPED-ADDRESS
+        response.writeUInt16BE(8, 22)
+        response[25] = 1
+        response.writeUInt16BE(remote.port ^ 0x2112, 26)
+        response.writeUInt32BE(0x7f000001 ^ 0x2112a442, 28)
+      }
       socket.send(response, remote.port, remote.address)
     })
   }
@@ -1297,7 +1886,52 @@ describe('werift STUN reachability fallback (#1116)', () => {
     }
   })
 
-  it('creates a werift peer after selecting a reachable STUN url', async () => {
+  it('gathers a real werift srflx candidate when only the second local STUN server responds', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const responder = await startUdpStunTestServer(true)
+    const factory = await loadWeriftFactory()
+    const pc = factory!.create({ iceServers: [{ urls: [silent.url, responder.url] }] })
+    let mapped = false
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate?.candidate?.includes(' typ srflx ')) mapped = true
+    }
+    try {
+      pc.createDataChannel('test')
+      await pc.setLocalDescription(await pc.createOffer())
+      expect(mapped).toBe(true)
+    } finally {
+      pc.close()
+      silent.close()
+      responder.close()
+    }
+  }, 10000)
+
+  it('ignores a Binding success without a mapped address', async () => {
+    const silent = await startUdpStunTestServer(false)
+    const empty = await startUdpStunTestServer('empty')
+    try {
+      const servers = [{ urls: [silent.url, empty.url] }]
+      expect(await resolveWeriftStunIceServers(servers, { timeoutMs: 100 })).toEqual(servers)
+    } finally {
+      silent.close()
+      empty.close()
+    }
+  })
+
+  it('never hands secure or TCP STUN to the UDP-only backend and preserves TURN credentials', () => {
+    CapturingWeriftPeerConnection.configs = []
+    const factory = buildWeriftFactory({ RTCPeerConnection: CapturingWeriftPeerConnection })
+    const turn = { urls: 'turns:turn.example.test:5349', username: 'user', credential: 'test' }
+    const pc = factory.create({ iceServers: [
+      { urls: ['STUNS:secure.example.test', 'stun:tcp.example.test?transport=tcp', 'stun:plain.example.test'] }, turn,
+    ] })
+    expect(CapturingWeriftPeerConnection.configs.at(-1)).toMatchObject({
+      iceServers: [{ urls: ['stun:plain.example.test'] }, turn],
+    })
+    pc.close()
+  })
+
+  it('creates the peer immediately and selects a reachable STUN server before gathering', async () => {
     const silent = await startUdpStunTestServer(false)
     const responder = await startUdpStunTestServer(true)
     CapturingWeriftPeerConnection.configs = []
@@ -1307,7 +1941,9 @@ describe('werift STUN reachability fallback (#1116)', () => {
         stunProbeTimeoutMs: 200,
       })
       const pc = factory.create({ iceServers: [{ urls: [silent.url, responder.url] }] })
-      await pc.createOffer()
+      expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
+      await pc.setLocalDescription(await pc.createOffer())
+      pc.close()
       const config = CapturingWeriftPeerConnection.configs.at(-1) as {
         iceServers?: Array<{ urls: string | string[] }>
       }
@@ -1417,7 +2053,7 @@ describe('werift STUN reachability fallback (#1116)', () => {
     }
   })
 
-  it('cancels pending STUN probes and skips peer creation when closed early', async () => {
+  it('cancels pending STUN probes and prevents gathering after close', async () => {
     const first = await startUdpStunTestServer(false)
     const second = await startUdpStunTestServer(false)
     CapturingWeriftPeerConnection.configs = []
@@ -1428,9 +2064,10 @@ describe('werift STUN reachability fallback (#1116)', () => {
         stunProbeTimeoutMs: 200,
       })
       const pc = factory.create({ iceServers: [{ urls: [first.url, second.url] }] })
+      const gathering = pc.setLocalDescription(await pc.createOffer())
       pc.close()
-      await sleep(350)
-      expect(CapturingWeriftPeerConnection.instances).toHaveLength(0)
+      await expect(gathering).rejects.toThrow('Peer connection closed')
+      expect(CapturingWeriftPeerConnection.configs).toHaveLength(1)
     } finally {
       first.close()
       second.close()

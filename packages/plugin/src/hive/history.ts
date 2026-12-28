@@ -22,6 +22,7 @@ export interface GoCodexHistory {
   revision?: number
   // Internal index only. Never add native turn identifiers to the Go wire events.
   promptTurns?: ReadonlyMap<number, string>
+  terminal?: { id: string; previous: string | null | undefined; kind: string }
 }
 
 // Native-page fallback for peers that lack the dedicated text projection.
@@ -59,21 +60,50 @@ function titleLine(value: unknown): string | undefined {
 // quoted examples, code fences and ordinary replies containing it are retained.
 const silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u
 
+function textContent(value: unknown, user: boolean): string {
+  if (typeof value === 'string') return value
+  return array(value).map(part => {
+    if (typeof part === 'string') return part
+    const block = record(part)
+    if (block.type !== 'text' && block.type !== 'input_text' && block.type !== 'output_text') return ''
+    const text = string(block.text) ?? ''
+    return user && !text.trim() ? string(block.content) ?? '' : text
+  }).filter(part => !user || part.trim()).join(user ? '\n' : '')
+}
+
 function visibleText(item: JsonRecord): string {
   if (item.type === 'agentMessage') {
     const moderation = record(item.moderation)
     const display = record(moderation.display)
     if (moderation.moderated === true || moderation.display != null && display.mode !== 'show') return ''
+    return string(item.text) ?? textContent(item.content ?? item.input, false)
   }
-  if (typeof item.text === 'string') return item.text
-  const content = item.content ?? item.input
-  if (typeof content === 'string') return content
-  return array(content).map(part => {
-    if (typeof part === 'string') return part
-    const block = record(part)
-    return block.type === 'text' || block.type === 'input_text' || block.type === 'output_text'
-      ? string(block.text) ?? '' : ''
-  }).join('')
+  for (const value of [item.content, item.input, string(item.text)]) {
+    const text = textContent(value, true)
+    if (text.trim()) return text
+  }
+  return ''
+}
+
+// Standalone desktop context stays visible with its native ID. A request
+// appended to the envelope still owns the phone receipt.
+function contextOnly(text: string): boolean {
+  let body = text.trim()
+  if (/^# AGENTS\.md instructions for [^\r\n]+\r?\n\s*<INSTRUCTIONS>/i.test(body)) {
+    const end = /<\/INSTRUCTIONS>/i.exec(body)
+    if (!end) return false
+    body = body.slice(end.index + end[0].length).trimStart()
+    if (!body) return true
+  }
+  if (/^<environment_context>/i.test(body)) {
+    const end = /<\/environment_context>/i.exec(body)
+    return !!end && end.index + end[0].length === body.length
+  }
+  if (/^#{1,3} (?:Context from my IDE|Files mentioned by the user):[ \t]*(?:\r?\n|$)/i.test(body)) {
+    return body.split(/\r?\n/).slice(1).every(line =>
+      !line.trim() || /^(?:#{1,3} (?:Active file|Open tabs|Selected text):|- |Image attachment: )/i.test(line))
+  }
+  return /^Automation: [^\r\n]+\r?\nAutomation ID: [^\r\n]+(?:\r?\nAutomation memory: [^\r\n]+)?(?:\r?\nLast run: [^\r\n]+)?$/i.test(body)
 }
 
 // Keep item identity and position for writer replay reconciliation. Only
@@ -118,6 +148,7 @@ export function goCodexThreadHistory(
   let turn = 0
   let activeTurnId: string | undefined
   const promptTurns = new Map<number, string>()
+  let terminal: GoCodexHistory['terminal']
   let title = limit === undefined ? titleLine(thread.name) ?? titleLine(thread.preview) : undefined
   for (const rawTurn of thread.turns) {
     const current = record(rawTurn)
@@ -126,21 +157,22 @@ export function goCodexThreadHistory(
     const running = current.status === 'inProgress' || current.status === 'running'
     const turnId = string(current.id)
     if (running) activeTurnId = turnId
-    let sawPrompt = false
+    let awaitingPrompt = true
     events.push({ type: 'turn.start', seq: events.length + 1, time, turn, origin: 'user' })
     for (const [index, rawItem] of array(current.items).entries()) {
       const item = record(rawItem)
       const user = item.type === 'userMessage'
-      // Only the initial user item can represent turn/start. A steer must
-      // not inherit its ID if the initial item is invisible or trimmed.
-      const prompt = user && !sawPrompt
-      if (user) sawPrompt = true
       if (!user && item.type !== 'agentMessage') continue
       const text = visibleText(item)
       if (!text || (!user && silentHeartbeat.test(text))) continue
       if (limit === undefined && user && !title) title = titleLine(text)
       const id = string(item.id) || 'history-' + (string(current.id) || turn) + '-' + index
-      if (prompt && turnId) promptTurns.set(events.length + 1, turnId)
+      // Decide before slicing the preview. Once the prompt or a reply is
+      // visible, a later steer can never take the original receipt.
+      if (awaitingPrompt && (!user || !contextOnly(text))) {
+        awaitingPrompt = false
+        if (user && turnId) promptTurns.set(events.length + 1, turnId)
+      }
       const itemTime = normalizeTime(item.createdAt) || time
       for (const [part, body] of messageParts(text, splitLarge).entries()) {
         const base = { seq: events.length + 1, time: itemTime, turn }
@@ -150,15 +182,22 @@ export function goCodexThreadHistory(
     if (running) continue
     const kind = current.status === 'failed' || current.error != null ? 'failed'
       : ['interrupted', 'cancelled', 'canceled', 'aborted'].includes(String(current.status)) ? 'cancelled' : 'completed'
+    if (turn === thread.turns.length && turnId &&
+      ['completed', 'failed', 'interrupted', 'cancelled', 'canceled', 'aborted'].includes(String(current.status))) {
+      const previous = turn === 1 ? null : string(record(thread.turns[turn - 2]).id)
+      terminal = { id: turnId, previous, kind }
+    }
     events.push({ type: 'turn.end', seq: events.length + 1, turn, reason: { kind },
       time: normalizeTime(current.updatedAt) || normalizeTime(current.completedAt) || time })
   }
   const bounded = boundedText(events, limit)
-  const floor = events.length - bounded.events.length
-  if (limit !== undefined && floor) for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq)
-  return withEarlier({ ...bounded, promptTurns, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
+  if (limit !== undefined && bounded.hasEarlier) {
+    const first = Number(bounded.events[0]?.seq ?? events.length + 1)
+    for (const seq of promptTurns.keys()) if (seq < first) promptTurns.delete(seq)
+  }
+  return withEarlier({ ...bounded, promptTurns, terminal, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
     ...(typeof thread.updatedAt === 'number' && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {}),
-    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, floor) : undefined, title)
+    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, events.length - bounded.events.length) : undefined, title)
 }
 
 // Go clears a pending send only after observing its original ID. Restore it
@@ -233,6 +272,16 @@ function messageEvent(base: JsonRecord, user: boolean, id: string, text: string)
 }
 
 function boundedText(events: JsonRecord[], limit?: number) {
+  // Previews have no cursor. Empty completed turns must not fill an entire
+  // window and hide older messages. Keep native seq values and active starts,
+  // and leave the contiguous direct replay (including its backfill) intact.
+  if (limit !== undefined && events.length > 1000) {
+    events = events.filter((event, i) => {
+      if (event.type === 'turn.start') return events[i + 1]?.type !== 'turn.end' || events[i + 1]?.turn !== event.turn
+      if (event.type === 'turn.end') return events[i - 1]?.type !== 'turn.start' || events[i - 1]?.turn !== event.turn
+      return true
+    })
+  }
   // Leave room for host.state and feed envelopes in the 1 MiB replay buffer.
   let bytes = 2
   let start = events.length

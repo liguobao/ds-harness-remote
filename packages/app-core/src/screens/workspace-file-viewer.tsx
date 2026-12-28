@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   Modal,
-  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -13,11 +13,13 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
+import { checkExport, downloads, openAndroidDownload, saveWorkspaceDownload } from './workspace-download'
+import { useDownloadTasks } from '../state/download-tasks'
 import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
-import { ChevronLeft, Copy, Download, ExternalLink, MoreHorizontal, Play, RefreshCw, TextSelect, X } from 'lucide-react-native'
+import { ChevronLeft, Code, Copy, Download, ExternalLink, MoreHorizontal, Play, RefreshCw, TextSelect, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
@@ -26,11 +28,13 @@ import { chatImageErrorKey } from '../services/chat-image-error'
 import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
 import { orphanedVideo, playWorkspaceVideo, resolveStagedVideo, VideoUnavailable, type StagedVideo } from '../services/workspace-video'
 import {
-  cacheDownload, downloadScope, DownloadUnavailable, currentAndroidExport, recordAndroidExport, resolveDownload, workspaceDownloadRef,
-  type DownloadRef, type OfficeCopy,
+  cacheDownload, downloadScope, DownloadUnavailable, recordAndroidExport, resolveDownload, workspaceDownloadRef,
+  type DownloadRef, type LocalDownload, type OfficeCopy,
 } from '../services/download-cache'
 import type { WorkspaceFileStat } from '../services/session-tools'
 import { PdfPreview } from './pdf-preview'
+import { HtmlPreview } from './html-preview'
+import { htmlSourceChunks, isHtmlPreviewPath, tryHtmlPreview } from '../services/html-preview'
 import {
   classifyWorkspaceFile,
   loadWorkspaceDownload,
@@ -55,25 +59,18 @@ import { Alert } from '../ui/alert'
 import { AnimatedEllipsisLabel } from '../ui/animated-ellipsis'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
-import { MarkdownLinkProvider, NativeMarkdown, markdownPlainText } from '../ui/markdown'
+import { MarkdownLinkProvider, NativeMarkdown, markdownFilePath, markdownPlainText, openSafeExternalUrl } from '../ui/markdown'
 import { SelectableText, TextSelectionScopeProvider, clearActiveAndroidSelectionScope } from '../ui/selectable-text'
 import { IosFileActions, iosFileActionLabel } from '../ui/ios-file-actions'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 
-const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
-  supported: boolean
-  chooseVideoPlayer?(uri: string, mimeType: string, title: string): Promise<void>
-  hasPriorExport?(name: string, bytes: number): Promise<boolean>
-  prepare(source: string, name: string): Promise<string>
-  finish(uri: string, publish: boolean): Promise<void>
-} | undefined
-
 const NOTICE_DISMISS_MS = 2500
 const OPEN_CACHE_PREFIX = 'workspace-open-'
 const STALE_OPEN_CACHE_MS = 10 * 60_000
 const PROGRESS_TRACK_HEIGHT = 6
+const progressFont = Platform.OS === 'android' ? 'monospace' : monoFontFamily
 
 async function copyLocalFile(
   source: LocalFile, target: LocalFile, signal: AbortSignal,
@@ -136,6 +133,7 @@ async function sweepStaleOpenTempFiles(maxAgeMs = STALE_OPEN_CACHE_MS): Promise<
 
 type FileSourceProps = {
   offline?: boolean
+  savedFile?: { local: LocalDownload; uri?: string }
   botFile?: { ref: DownloadRef; onRefresh?: () => void }
 }
 
@@ -143,9 +141,11 @@ export function WorkspaceFileViewer({
   sessionId,
   file,
   offline,
+  savedFile,
   botFile,
   leadingMode,
   onLeadingPress,
+  onOpenFile,
   onOpenDirectory,
   menuOpen: controlledMenuOpen,
   onMenuOpenChange,
@@ -156,6 +156,7 @@ export function WorkspaceFileViewer({
   file: string
   leadingMode: 'close' | 'back'
   onLeadingPress: () => void
+  onOpenFile?: (path: string) => void
   onOpenDirectory?: (dirPath: string) => void
   menuOpen?: boolean
   onMenuOpenChange?: (open: boolean) => void
@@ -164,7 +165,7 @@ export function WorkspaceFileViewer({
 }) {
   const { colors, scheme, highContrast } = useTheme()
   const insets = useSafeAreaInsets()
-  const { width: windowWidth, fontScale } = useWindowDimensions()
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
   const [text, setText] = useState<string>()
   const [binary, setBinary] = useState<Awaited<ReturnType<typeof loadWorkspacePreview>>>()
   const [loading, setLoading] = useState(true)
@@ -176,14 +177,20 @@ export function WorkspaceFileViewer({
   const [originalOnly, setOriginalOnly] = useState(false)
   const officeCopy = useRef<OfficeCopy | undefined>(undefined)
   const [selectingText, setSelectingText] = useState(false)
+  const [htmlSource, setHtmlSource] = useState(false)
+  const sourceScrollY = useRef(0)
   const [fileBytes, setFileBytes] = useState<number>()
-  const [downloading, setDownloading] = useState(false)
-  const [opening, setOpening] = useState<'external' | 'video'>()
+  const [preparing, setDownloading] = useState(false)
+  const downloadKey = workspaceDownloadRef(scope, sessionId, file)?.key
+  const activeDownload = useDownloadTasks(state => state.tasks.find(item => item.ref.key === downloadKey && item.state === 'running'))
+  const downloading = preparing || !!activeDownload
+  const [opening, setOpening] = useState<'open' | 'choose' | 'video'>()
   const [videoFailed, setVideoFailed] = useState(false)
   const stagedVideo = useRef<StagedVideo | undefined>(undefined)
-  const sharing = opening !== undefined
   const [iosDestination, setIosDestination] = useState<IosFileDestination>()
-  const [transferProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
+  const sharing = opening !== undefined || iosDestination !== undefined
+  const [localProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
+  const transferProgress = activeDownload ?? localProgress
   const [uncontrolledMenuOpen, setUncontrolledMenuOpen] = useState(false)
   const [uncontrolledRailOpen, setUncontrolledRailOpen] = useState(false)
   const downloadController = useRef<AbortController | undefined>(undefined)
@@ -218,15 +225,27 @@ export function WorkspaceFileViewer({
   const canPlay = workspaceVideoExtension(file, Platform.OS) !== undefined
   const safeName = sanitizeOpenFileName(filename)
   const openMime = safeOpenMimeType(safeName)
-  const choosePlayer = openMime.startsWith('video/') && downloads?.chooseVideoPlayer
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
-  const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload))
+  const html = isHtmlPreviewPath(file)
+  const previewHtml = useMemo(() => html && text !== undefined ? tryHtmlPreview(text) : undefined, [html, text])
+  const sourceChunks = useMemo(() => html && text !== undefined && previewHtml === undefined
+    ? htmlSourceChunks(text) : undefined, [html, text, previewHtml])
+  const showingSource = html ? htmlSource || !!sourceChunks : selectingText
+  const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload, stats.maxUploadBytes))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
+  const openLinkedFile = useCallback((path: string) => {
+    if (path !== file) onOpenFile?.(path)
+  }, [file, onOpenFile])
+  const openMarkdownLink = useCallback((href: string) => {
+    if (openSafeExternalUrl(href)) return
+    const path = markdownFilePath(href, file)
+    if (path) openLinkedFile(path)
+  }, [file, openLinkedFile])
   const botRef = botFile?.ref
   const forceRefresh = useRef(false)
   const source = useCallback(async (signal: AbortSignal, refresh = false) => {
-    const remote = offline || botRef ? undefined : requireSessionTools(sessionId)
+    const remote = savedFile || offline || botRef ? undefined : requireSessionTools(sessionId)
     const ref = botRef ?? workspaceDownloadRef(scope, sessionId, file)
     // Only structured, content-addressed journal attachments are immutable.
     // A matching path in Markdown alone is not an attachment reference.
@@ -249,13 +268,14 @@ export function WorkspaceFileViewer({
         }
       }
     }
-    const { local: cached, changed } = refresh && remote ? {} : await resolveDownload(ref, remoteStat)
+    const { local: cached, changed } = savedFile ? { local: savedFile.local, changed: false }
+      : refresh && remote ? {} : await resolveDownload(ref, remoteStat)
     // After a disconnect, the last explicit save may predate the video we just played.
     const local = video && cached && !sameFileIdentity(video.stat, cached.stat) ? undefined : cached
     if (signal.aborted || scope !== downloadScope(useAppStore.getState()) || (botRef && botRef.scope !== scope)) throw new DownloadUnavailable()
     if (!local && !remote && !video) throw new DownloadUnavailable()
     return { ref, local, changed, remote, video }
-  }, [scope, sessionId, file, offline, botRef])
+  }, [scope, sessionId, file, offline, botRef, savedFile])
 
   const showNotice = useCallback((message: string) => {
     setNotice(message)
@@ -266,6 +286,22 @@ export function WorkspaceFileViewer({
     }, NOTICE_DISMISS_MS)
   }, [])
 
+  // Observe terminal transitions even when a small download finishes between renders.
+  useEffect(() => {
+    if (!ios || !downloadKey || savedFile || botFile) return
+    return useDownloadTasks.subscribe(({ tasks }, previous) => {
+      const task = tasks.find(item => item.ref.key === downloadKey)
+      if (!task || task.state === 'running' || !previous.tasks.some(item =>
+        item.controller === task.controller && item.state === 'running')) return
+      if (task.state === 'finished') {
+        setCopyStatus('localCopy')
+        showNotice(t.tools.savedToInbox)
+      } else {
+        showNotice(task.error ?? t.tools.fileReadFailed)
+      }
+    })
+  }, [ios, downloadKey, savedFile, botFile, showNotice])
+
   useEffect(() => {
     void sweepStaleOpenTempFiles()
     return () => {
@@ -275,6 +311,11 @@ export function WorkspaceFileViewer({
       }
     }
   }, [])
+
+  useEffect(() => {
+    setHtmlSource(false)
+    sourceScrollY.current = 0
+  }, [sessionId, file, scope])
 
   useEffect(() => {
     setMenuOpen(false)
@@ -370,7 +411,7 @@ export function WorkspaceFileViewer({
         setError({
           message: e instanceof DownloadUnavailable ? t.tools.noLocalCopy
             : imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
-            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
+            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e, 'file'),
           retryable: !isOutsideWorkspaceError(e),
           previewUnavailable: code === WORKSPACE_PREVIEW_TOO_LARGE || code === WORKSPACE_PREVIEW_INVALID
             || code === WORKSPACE_PREVIEW_UNSUPPORTED || (kind === 'office' && isUnsupportedSessionTool(code))
@@ -459,7 +500,7 @@ export function WorkspaceFileViewer({
       if (!signal.aborted) {
         const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
         Alert.alert(iosFileActionLabel[destination], isPhotosPermissionDenied(error) ? t.tools.photosPermissionDenied
-          : code === WORKSPACE_PREVIEW_TOO_LARGE ? t.tools.downloadTooLarge : sessionToolsError(error))
+          : code === WORKSPACE_PREVIEW_TOO_LARGE ? t.tools.downloadTooLarge : sessionToolsError(error, 'file'))
       }
     } finally {
       if (shareController.current === controller) {
@@ -480,29 +521,27 @@ export function WorkspaceFileViewer({
       stat = await remote.statFile(sessionId, file, signal)
       return stat
     }
-    const exported = await currentAndroidExport(ref, currentStat, signal)
-    if (signal.aborted) return
-    // External previews create no public copy. Only warn before saving a possible duplicate.
-    if (saving && !exported && downloads?.supported && downloads.hasPriorExport) {
-      const size = (await currentStat()).bytes
-      if (size !== undefined && await downloads.hasPriorExport(filename, size)) {
-        if (signal.aborted) return
-        const repeat = await new Promise<boolean>(resolve => Alert.alert(t.tools.download, t.tools.confirmRedownload, [
-          { text: t.common.cancel, style: 'cancel', onPress: () => resolve(false) },
-          { text: t.tools.redownload, onPress: () => resolve(true) },
-        ], { onDismiss: () => resolve(false) }))
-        if (!repeat || signal.aborted) return
-      }
-    }
+    const exported = await checkExport(ref, currentStat, filename, signal, saving)
+    if (exported === false) return
     return { resolved, exported }
   }
 
   const download = async () => {
-    if (Platform.OS !== 'android' || tooLargeToSave || downloadController.current || shareController.current) return
-    if (pendingCopy.current) {
+    if ((!ios && Platform.OS !== 'android') || iosDestination || tooLargeToSave || downloading || downloadController.current || shareController.current) return
+    if (!ios && pendingCopy.current) {
       showNotice(t.tools.downloaded)
       return
     }
+    const ref = workspaceDownloadRef(scope, sessionId, file)
+    if (ref && !offline && !botFile && (ios || (downloads?.supported && !stagedVideo.current))) {
+      const session = useAppStore.getState().sessions.find(item => item.sessionId === sessionId)
+      void saveWorkspaceDownload({
+        ref, sessionId, path: file, filename, totalBytes: fileBytes,
+        backend: session?.backend ?? (sessionId.startsWith('codex:') ? 'codex' : 'harness'),
+      }, source, officeCopy.current)
+      return
+    }
+    if (ios) return
     const controller = new AbortController()
     downloadController.current = controller
     setDownloading(true)
@@ -558,14 +597,14 @@ export function WorkspaceFileViewer({
           t.tools.download,
           typeof e === 'object' && e !== null && 'code' in e && e.code === 'workspace-preview/too-large'
             ? t.tools.downloadTooLarge
-            : sessionToolsError(e),
+            : sessionToolsError(e, 'file'),
         )
       }
     } finally {
       try {
         if (temporary?.exists) temporary.delete()
       } catch (e) {
-        if (!controller.signal.aborted) Alert.alert(t.tools.download, sessionToolsError(e))
+        if (!controller.signal.aborted) Alert.alert(t.tools.download, sessionToolsError(e, 'file'))
       }
       if (uri) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {})
       if (downloadController.current === controller) {
@@ -576,8 +615,9 @@ export function WorkspaceFileViewer({
     }
   }
 
-  const openFile = async (action: 'video' | 'external') => {
-    if ((action === 'external' && Platform.OS !== 'android') || tooLargeToSave || shareController.current || downloadController.current) return
+  const openLabels = { open: t.tools.openDownload, choose: t.tools.openExternal, video: t.tools.playVideo }
+  const openFile = async (action: keyof typeof openLabels) => {
+    if ((action !== 'video' && Platform.OS !== 'android') || tooLargeToSave || shareController.current || downloadController.current) return
     setMenuOpen(false)
     const controller = new AbortController()
     shareController.current = controller
@@ -602,6 +642,10 @@ export function WorkspaceFileViewer({
         if (!controller.signal.aborted) setVideoFailed(false)
         return
       }
+      if (savedFile?.uri) {
+        await openAndroidDownload(savedFile.uri, safeName, controller.signal, action)
+        return
+      }
       await sweepStaleOpenTempFiles()
       const selection = await androidSource(controller.signal, false)
       if (!selection || controller.signal.aborted) return
@@ -616,32 +660,21 @@ export function WorkspaceFileViewer({
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {
-        if (choosePlayer) {
-          await choosePlayer(contentUri, openMime, t.tools.openExternal)
-        } else {
-          const IntentLauncher = await import('expo-intent-launcher')
-          if (controller.signal.aborted) return
-          await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-            data: contentUri,
-            // Read-only grant (`FLAG_GRANT_READ_URI_PERMISSION`); never pass write flags.
-            flags: 1,
-            type: openMime,
-          })
-        }
+        await openAndroidDownload(contentUri, safeName, controller.signal, action)
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
         temporary = undefined
       } catch {
-        if (!controller.signal.aborted) Alert.alert(t.tools.openExternal, t.tools.openExternalUnavailable)
+        if (!controller.signal.aborted) Alert.alert(openLabels[action], t.tools.openExternalUnavailable)
       }
     } catch (e) {
       if (!controller.signal.aborted) {
         if (action === 'video' && e instanceof VideoUnavailable) setVideoFailed(true)
         Alert.alert(
-          action === 'video' ? t.tools.playVideo : t.tools.openExternal,
+          openLabels[action],
           e instanceof VideoUnavailable ? t.tools.videoPlaybackFailed
             : typeof e === 'object' && e !== null && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
             ? t.tools.downloadTooLarge
-            : sessionToolsError(e),
+            : sessionToolsError(e, 'file'),
         )
       }
     } finally {
@@ -655,6 +688,13 @@ export function WorkspaceFileViewer({
       }
     }
   }
+
+  const autoPlayed = useRef(false)
+  useEffect(() => {
+    if (!savedFile || !canPlay || loading || error || autoPlayed.current) return
+    autoPlayed.current = true
+    void openFile('video')
+  }, [savedFile, canPlay, loading, error, openFile])
 
   const copyPath = async () => {
     setMenuOpen(false)
@@ -675,25 +715,38 @@ export function WorkspaceFileViewer({
   }
 
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
-  const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
+  const canDownloadToInbox = ios && !!downloadKey && !offline && !botFile && !savedFile
+  const refreshDisabled = loading || downloading || sharing || (!!botFile && !botFile.onRefresh)
   const showFileActions = !loading && error === undefined && (kind === 'unsupported' || kind === 'video' || originalOnly)
+  const defaultAction = kind === 'unsupported' ? 'open' : 'choose'
   const externalAction = Platform.OS === 'android' && !tooLargeToSave && (
-    <Button label={t.tools.openExternal} icon={ExternalLink} variant="secondary"
+    <Button label={openLabels[defaultAction]} icon={ExternalLink} variant="secondary"
       disabled={sharing || downloading}
-      loading={opening === 'external'}
-      onPress={() => void openFile('external')} />
+      loading={opening === defaultAction}
+      onPress={() => void openFile(defaultAction)} />
   )
   const copyNotice = copyStatus && copyStatus !== 'staged' && !loading && !error && (
     <Text style={[styles.caption, { color: colors.muted }]}>{t.tools[copyStatus]}</Text>
   )
   // Keep the centered file card still when progress appears or the byte count changes width.
   const progress = (
-    <View style={[styles.progressSlot, { minHeight: PROGRESS_TRACK_HEIGHT + spacing.xs + Math.ceil(type.small.lineHeight * fontScale) }]}>
-      {transferProgress ? (
-        <FileTransferProgress {...transferProgress}
-          label={opening === 'video' ? t.tools.playVideo : opening === 'external' ? t.tools.openExternal
-            : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
-      ) : showFileActions && copyNotice}
+    <View style={styles.progressSlot}>
+      <View style={[styles.progressSlot, { minHeight: PROGRESS_TRACK_HEIGHT + spacing.xs + Math.ceil(type.small.lineHeight * fontScale) }]}>
+        {transferProgress ? (
+          <FileTransferProgress {...transferProgress}
+            label={opening ? openLabels[opening]
+              : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
+        ) : showFileActions && copyNotice}
+      </View>
+      {(canDownloadToInbox || activeDownload || (showFileActions && !ios)) && (
+        <Text
+          accessibilityElementsHidden={!activeDownload}
+          importantForAccessibility={activeDownload ? 'auto' : 'no'}
+          style={[styles.downloadHint, { color: colors.muted, opacity: activeDownload ? 1 : 0 }]}
+        >
+          {t.tools.backgroundDownloadHint}
+        </Text>
+      )}
     </View>
   )
   const headerBar = (
@@ -734,7 +787,7 @@ export function WorkspaceFileViewer({
                   {error.message}
                 </Text>
                 {error.retryable && <Button label={t.tools.retry} disabled={refreshDisabled} onPress={() => setRevision(v => v + 1)} />}
-                {error.previewUnavailable && externalAction}
+                {(savedFile || error.previewUnavailable) && externalAction}
               </View>
             )}
 
@@ -752,27 +805,32 @@ export function WorkspaceFileViewer({
                   {filename}
                 </Text>
                 {formattedSize && <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{formattedSize}</Text>}
-                {canPlay && !tooLargeToSave ? (
-                  <Button label={t.tools.playVideo} icon={Play}
-                    disabled={downloading || sharing || iosDestination !== undefined}
-                    loading={opening === 'video'}
-                    onPress={() => void openFile('video')} />
-                ) : (
+                {(!canPlay || tooLargeToSave) && (
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
                     {tooLargeToSave ? t.tools.downloadTooLarge : t.tools.previewUnsupported}
                   </Text>
                 )}
-                {(!canPlay || videoFailed) && externalAction}
-                {Platform.OS === 'android' && (
-                  <Button
-                    label={t.tools.download}
-                    loadingLabel={t.tools.downloading}
-                    icon={Download}
-                    variant={canPlay ? 'secondary' : 'primary'}
-                    disabled={tooLargeToSave || sharing || downloading}
-                    loading={downloading}
-                    onPress={() => void download()}
-                  />
+                {(Platform.OS === 'android' || (canPlay && !tooLargeToSave)) && (
+                  <View style={Platform.OS === 'android' ? styles.androidFileActions : undefined}>
+                    {canPlay && !tooLargeToSave && (
+                      <Button label={t.tools.playVideo} icon={Play}
+                        disabled={downloading || sharing}
+                        loading={opening === 'video'}
+                        onPress={() => void openFile('video')} />
+                    )}
+                    {(!canPlay || videoFailed) && externalAction}
+                    {Platform.OS === 'android' && !savedFile && (
+                      <Button
+                        label={t.tools.download}
+                        loadingLabel={t.tools.downloading}
+                        icon={Download}
+                        variant={canPlay ? 'secondary' : 'primary'}
+                        disabled={tooLargeToSave || sharing || downloading}
+                        loading={downloading}
+                        onPress={() => void download()}
+                      />
+                    )}
+                  </View>
                 )}
                 {!ios && progress}
               </ScrollView>
@@ -781,23 +839,51 @@ export function WorkspaceFileViewer({
             {!loading && error === undefined && text !== undefined && (
               <View style={[styles.textContainer, { paddingTop: headerHeight + spacing.xs }]}>
                 <View style={styles.textActions}>
-                  <Pressable
+                  {sourceChunks ? <Text style={{ color: colors.ink }}>{t.tools.viewSource}</Text> : <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ selected: selectingText }}
-                    onPress={() => setSelectingText(value => !value)}
+                    accessibilityState={{ selected: showingSource }}
+                    onPress={() => {
+                      if (html) setHtmlSource(value => !value)
+                      else setSelectingText(value => !value)
+                    }}
                     style={styles.textAction}
                   >
-                    <TextSelect size={18} color={colors.ink} />
-                    <Text style={{ color: colors.ink }}>{selectingText ? t.tools.textPreview : t.messageActions.selectText}</Text>
-                  </Pressable>
+                    {html && !showingSource
+                      ? <Code size={18} color={colors.ink} />
+                      : <TextSelect size={18} color={colors.ink} />}
+                    <Text style={{ color: colors.ink }}>
+                      {showingSource ? t.tools.textPreview : html ? t.tools.viewSource : t.messageActions.selectText}
+                    </Text>
+                  </Pressable>}
                   <IconButton label={t.tools.copyContent} icon={Copy} onPress={() => void copyContent()} />
                 </View>
                 <Text style={[styles.caption, { color: colors.muted }]}>
-                  {selectingText ? t.tools.selectionHint : t.tools.readOnly}
+                  {sourceChunks ? t.tools.htmlSourceOnly : showingSource ? t.tools.selectionHint : html ? t.tools.htmlPreviewHint : t.tools.readOnly}
                 </Text>
-                {selectingText ? (
+                {sourceChunks ? (
+                  <FlatList
+                    style={styles.flex}
+                    data={sourceChunks}
+                    keyExtractor={(_, index) => String(index)}
+                    initialNumToRender={2}
+                    maxToRenderPerBatch={2}
+                    windowSize={3}
+                    contentContainerStyle={{ paddingBottom: insets.bottom }}
+                    renderItem={({ item }) => <Text selectable style={[styles.code, { color: colors.ink }]}>{item}</Text>}
+                  />
+                ) : html && htmlSource ? (
+                  <ScrollView
+                    contentOffset={{ x: 0, y: sourceScrollY.current }}
+                    onScroll={event => { sourceScrollY.current = Math.max(0, event.nativeEvent.contentOffset.y) }}
+                    scrollEventThrottle={16}
+                    contentContainerStyle={{ paddingBottom: insets.bottom }}
+                  >
+                    <Text selectable accessibilityLabel={filename} style={[styles.code, { color: colors.ink }]}>{text}</Text>
+                  </ScrollView>
+                ) : !html && selectingText ? (
                   <TextInput
                     selectionColor={colors.selectionBg}
+                    cursorColor={colors.focusRing ?? colors.primary}
                     key={`${sessionId}:${file}:${revision}`}
                     accessibilityLabel={filename}
                     value={text}
@@ -809,6 +895,8 @@ export function WorkspaceFileViewer({
                     textAlignVertical="top"
                     style={[styles.flex, styles.code, { color: colors.ink, paddingBottom: Math.max(spacing.md, insets.bottom) }]}
                   />
+                ) : previewHtml !== undefined ? (
+                  <HtmlPreview key={`${sessionId}:${file}:${revision}`} html={previewHtml} label={filename} />
                 ) : <ScrollView
                   style={styles.flex}
                   contentContainerStyle={[
@@ -817,9 +905,12 @@ export function WorkspaceFileViewer({
                   ]}
                 >
                   {markdown ? (
-                    <MarkdownLinkProvider>
+                    <MarkdownLinkProvider
+                      onLinkPress={onOpenFile ? openMarkdownLink : undefined}
+                      onFilePress={onOpenFile ? openLinkedFile : undefined}
+                    >
                       <TextSelectionScopeProvider rawText={text} getPlainText={markdownPlainText}>
-                        <NativeMarkdown text={text} sourceFile={file} />
+                        <NativeMarkdown text={text} sourceFile={file} suppressReferencedFiles={!onOpenFile} />
                       </TextSelectionScopeProvider>
                     </MarkdownLinkProvider>
                   ) : (
@@ -871,10 +962,11 @@ export function WorkspaceFileViewer({
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{t.tools.downloadTooLarge}</Text>
                 )}
                 {ios && (
-                  <IosFileActions image={kind === 'image'} busy={iosDestination} disabled={tooLargeToSave || sharing}
+                  <IosFileActions image={kind === 'image'} busy={iosDestination} downloading={downloading} disabled={tooLargeToSave || sharing || downloading}
+                    onDownload={canDownloadToInbox ? () => void download() : undefined}
                     onExport={destination => void exportFile(destination)} />
                 )}
-                {downloading && (
+                {!ios && downloading && (
                   <Text style={[styles.unsupportedBody, { color: colors.ink }]}>
                     <AnimatedEllipsisLabel label={t.tools.downloading} />
                   </Text>
@@ -894,12 +986,13 @@ export function WorkspaceFileViewer({
             style={[styles.menuBackdrop, { backgroundColor: colors.menuDismiss }]}
             onPress={() => setMenuOpen(false)}
           />
-          <View
+          <ScrollView
             style={[
               styles.menuCard,
               floatingShadow(colors, 'high'),
               {
                 top: insets.top + 58,
+                maxHeight: windowHeight - insets.top - insets.bottom - 68,
                 right: spacing.md,
                 width: Math.min(286, windowWidth - spacing.md * 2),
                 backgroundColor: colors.elevated,
@@ -935,7 +1028,23 @@ export function WorkspaceFileViewer({
               </Pressable>
             )}
 
-            {!ios && (
+            {Platform.OS === 'android' && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={tooLargeToSave || downloading || sharing}
+                onPress={() => void openFile('choose')}
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  pressed && { backgroundColor: colors.surfaceStrong },
+                  (tooLargeToSave || downloading || sharing) && styles.menuRowDisabled,
+                ]}
+              >
+                <ExternalLink size={18} color={colors.ink} strokeWidth={1.9} />
+                <Text style={[styles.menuRowText, { color: colors.ink }]}>{t.tools.openExternal}</Text>
+              </Pressable>
+            )}
+
+            {!ios && !savedFile && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={downloading ? t.tools.downloading : t.tools.download}
@@ -992,7 +1101,7 @@ export function WorkspaceFileViewer({
               <RefreshCw size={18} color={colors.ink} strokeWidth={1.9} />
               <Text style={[styles.menuRowText, { color: colors.ink }]}>{t.tools.refresh}</Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </View>
       )}
 
@@ -1017,9 +1126,16 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
   const { colors } = useTheme()
   const percent = totalBytes === undefined ? undefined
     : totalBytes === 0 ? 100 : Math.floor(receivedBytes / totalBytes * 100)
-  const received = formatSubmittedFileSize(receivedBytes) ?? '0 B'
-  const total = totalBytes === undefined ? undefined : formatSubmittedFileSize(totalBytes) ?? '0 B'
-  const value = total === undefined ? received : `${received} / ${total}`
+  // Keep the decimal point and unit aligned as progress advances.
+  const size = totalBytes ?? receivedBytes
+  const unit = size >= 1024 ** 3 ? 'GB' : size >= 1024 ** 2 ? 'MB' : size >= 1024 ? 'KB' : 'B'
+  const divisor = { GB: 1024 ** 3, MB: 1024 ** 2, KB: 1024, B: 1 }[unit]
+  const formatProgress = (bytes: number) => `${(bytes / divisor).toFixed(unit === 'B' ? 0 : 2)} ${unit}`
+  const received = formatProgress(receivedBytes)
+  const total = totalBytes === undefined ? undefined : formatProgress(totalBytes)
+  // Reserve the final digit count so the whole line scales consistently on narrow screens.
+  const value = total === undefined ? received
+    : `${received.padStart(total.length)} / ${total}`
   return (
     <View
       style={styles.progress}
@@ -1031,14 +1147,12 @@ function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDow
         <View style={{ width: `${percent ?? 0}%`, height: '100%', backgroundColor: colors.progressDone ?? colors.primaryStrong ?? colors.primary }} />
       </View>
       <View style={styles.progressValues}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted, textAlign: 'right' }]}>
-          {received}
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted }]}>
+          {value}
         </Text>
-        {total !== undefined && <>
-          <Text style={[type.small, { color: colors.muted }]}> / </Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted }]}>{total}</Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressPercent, { color: colors.muted }]}>{percent}%</Text>
-        </>}
+        {percent !== undefined && (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressPercent, { color: colors.muted }]}>{String(percent).padStart(3)}%</Text>
+        )}
       </View>
     </View>
   )
@@ -1049,6 +1163,7 @@ export function FileViewerModal({
   sessionId,
   file,
   offline,
+  savedFile,
   botFile,
   onClose,
   onDismiss,
@@ -1061,15 +1176,19 @@ export function FileViewerModal({
   onDismiss?: () => void
   onOpenDirectory?: (dirPath: string) => void
 }) {
+  const [linkedFiles, setLinkedFiles] = useState<string[]>([])
+  const openFile = useCallback((next: string) => setLinkedFiles(stack => [...stack, next]), [])
+  const goBack = linkedFiles.length ? () => setLinkedFiles(stack => stack.slice(0, -1)) : onClose
   const [menuOpen, setMenuOpen] = useState(false)
   const [railOpen, setRailOpen] = useState(false)
 
   useEffect(() => {
+    setLinkedFiles([])
     if (!visible) {
       setMenuOpen(false)
       setRailOpen(false)
     }
-  }, [visible, file])
+  }, [visible, file, sessionId])
 
   const showing = visible && Boolean(file)
   const hadShownRef = useRef(false)
@@ -1085,7 +1204,7 @@ export function FileViewerModal({
       setRailOpen(false)
       return
     }
-    onClose()
+    goBack()
   }
 
   return (
@@ -1109,10 +1228,12 @@ export function FileViewerModal({
           <WorkspaceFileViewer
             sessionId={sessionId}
             offline={offline}
+            savedFile={savedFile}
             botFile={botFile}
-            file={file}
-            leadingMode="close"
-            onLeadingPress={onClose}
+            file={linkedFiles.at(-1) ?? file}
+            onOpenFile={offline || savedFile || botFile ? undefined : openFile}
+            leadingMode={linkedFiles.length ? 'back' : 'close'}
+            onLeadingPress={goBack}
             onOpenDirectory={onOpenDirectory}
             menuOpen={menuOpen}
             onMenuOpenChange={setMenuOpen}
@@ -1129,6 +1250,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   body: { flex: 1 },
+  androidFileActions: {
+    width: '100%',
+    maxWidth: 240,
+    gap: spacing.md,
+  },
   centerState: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -1149,12 +1275,13 @@ const styles = StyleSheet.create({
   },
   progressFooter: { gap: spacing.sm, alignItems: 'center', padding: spacing.md },
   progressOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  downloadHint: { ...type.small, textAlign: 'center', marginTop: spacing.sm },
   progressSlot: { width: '100%', maxWidth: 320, alignItems: 'center', justifyContent: 'center' },
   progress: { width: '100%', gap: spacing.xs },
   progressTrack: { height: PROGRESS_TRACK_HEIGHT, borderRadius: PROGRESS_TRACK_HEIGHT / 2, overflow: 'hidden' },
   progressValues: { flexDirection: 'row', alignItems: 'center' },
-  progressNumber: { ...type.small, flex: 2, fontVariant: ['tabular-nums'] },
-  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  progressNumber: { ...type.small, flex: 4, fontFamily: progressFont },
+  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontFamily: progressFont },
   textContainer: { flex: 1 },
   textActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
   textAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },

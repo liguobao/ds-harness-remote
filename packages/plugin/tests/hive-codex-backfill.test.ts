@@ -55,6 +55,93 @@ describe('private Go history backfill', () => {
     expect(goCodexThreadHistory({ ...thread, name: long }, 'thread').title).toBe('x'.repeat(255))
   })
 
+  it('recovers multiline requests from text blocks without including images or tools', () => {
+    const items = [
+      { ...prompt(''), content: [
+        { type: 'text', content: 'First line' }, { type: 'input_text', text: '', content: '  second line' },
+        { type: 'image', text: 'private', content: 'private' }, { type: 'text', text: '' },
+        { type: 'tool-result', content: 'private' }, { type: 'output_text', text: 'last line' },
+      ] },
+      { ...prompt('  '), content: [], input: ['next', { type: 'text', text: 'line' }] },
+      { ...prompt('fallback'), content: [{ type: 'image', text: 'private' }] },
+      { ...prompt(''), content: 'plain' },
+    ]
+    const projected = items.map(goTextItem)
+    expect(JSON.stringify(projected)).not.toContain('private')
+    const direct = goCodexThreadHistory({ ...header, turns: [{ id: 'turn', items }] }, 'thread')
+    const replay = goCodexThreadHistory({ ...header, turns: [{ id: 'turn', items: projected }] }, 'thread')
+    expect(replay.events).toEqual(direct.events)
+    expect(replay.title).toBe('First line')
+    expect(replay.events.filter(e => e.anchor).map(e => e.text)).toEqual([
+      'First line\n  second line\nlast line', 'next\nline', 'fallback', 'plain',
+    ])
+  })
+
+  it('restores only the request ID after standalone context and empty input, even in a trimmed preview', () => {
+    const context = [
+      '<environment_context>private</environment_context>',
+      '# AGENTS.md instructions for /private\n<INSTRUCTIONS>private</INSTRUCTIONS>',
+      '# Context from my IDE:\n\n## Open tabs:\n- file.ts',
+      'Automation: status\nAutomation ID: internal',
+    ]
+    const items = [
+      ...context.map((text, i) => ({ ...prompt(text), id: 'context-' + i })),
+      prompt(''), { type: 'userMessage', content: [{ type: 'image', url: 'private' }] },
+      { ...prompt('Fix this list'), id: 'native' }, { ...prompt('steer'), id: 'steer' },
+    ].map(goTextItem)
+    const thread = { ...header, turns: [{ id: 'turn', items }] }
+    const messages = (limit?: number) => restorePromptIds(goCodexThreadHistory(thread, 'thread', undefined, limit),
+      new Map([['turn', 'phone']])).events.filter(e => e.type === 'user.message')
+    expect(messages().map(e => e.text)).toEqual([...context, 'Fix this list', 'steer'])
+    expect(messages().map(e => e.id)).toEqual(['context-0', 'context-1', 'context-2', 'context-3', 'phone', 'steer'])
+    expect(messages(2)[0]).toMatchObject({ id: 'phone', anchor: 'phone', text: 'Fix this list' })
+    expect(messages(1)[0]).toMatchObject({ id: 'steer', anchor: 'steer' })
+  })
+
+  it('keeps a request with embedded context eligible and never relabels later steers', () => {
+    const context = '<environment_context>info</environment_context>'
+    const turns = [
+      { id: 'wrapped', items: [prompt(context + '\nPlease help'), prompt('later')] },
+      { id: 'ide', items: [prompt('# Context from my IDE:\n## My request for Codex:\nFix it'), prompt('later')] },
+      { id: 'mixed', items: [prompt(context + '\nMy real request\n' + context), prompt('later')] },
+      { id: 'empty', items: [prompt(' '), prompt(context), answer('working'), prompt('later')] },
+    ]
+    const history = restorePromptIds(goCodexThreadHistory({ ...header, turns }, 'thread'),
+      new Map(turns.map(t => [t.id, 'phone-' + t.id])))
+    expect(history.events.filter(e => e.type === 'user.message').map(e => e.id)).toEqual([
+      'phone-wrapped', 'history-wrapped-1', 'phone-ide', 'history-ide-1',
+      'phone-mixed', 'history-mixed-1', 'history-empty-1', 'history-empty-3',
+    ])
+  })
+
+  it('previews earlier messages past hundreds of empty turns without trimming a direct replay', () => {
+    const turns = [
+      { id: 'older', items: [prompt('older')] },
+      { id: 'latest', items: [prompt('request'), answer('response')] },
+      ...Array.from({ length: 501 }, (_, i) => ({
+        id: 'tool-' + i, status: 'completed', items: [{ type: 'commandExecution', aggregatedOutput: 'private' }],
+      })),
+      { id: 'active', status: 'running', items: [] },
+    ]
+    const read = (limit?: number) => restorePromptIds(goCodexThreadHistory({ ...header, turns }, 'thread', undefined, limit, true),
+      new Map([['older', 'phone-old'], ['latest', 'phone-new']]))
+    const preview = read(2)
+    expect(preview).toMatchObject({ seq: 1010, turn: 504, hasEarlier: true, activeTurnId: 'active' })
+    expect(preview.events.length).toBeLessThanOrEqual(1000)
+    expect(preview.events.filter(e => e.anchor).map(e => [e.seq, e.anchor])).toEqual([[5, 'phone-new'], [6, 'history-latest-1']])
+    expect(preview.events.at(-1)).toMatchObject({ type: 'turn.start', seq: 1010, turn: 504 })
+    expect(preview.earlierEvents).toBeUndefined()
+    expect(preview.promptTurns?.has(2)).toBe(false)
+    const wider = read(3)
+    expect(wider.hasEarlier).toBe(false)
+    expect(wider.events[1]).toMatchObject({ seq: 2, anchor: 'phone-old' })
+    const full = read()
+    expect(full.events).toHaveLength(1000)
+    expect(full.earlierEvents).toHaveLength(10)
+    expect(full.earlierEvents![4]).toMatchObject({ seq: 5, id: 'phone-new' })
+    expect([...full.earlierEvents!, ...full.events].every((event, i) => event.seq === i + 1)).toBe(true)
+  })
+
   it('keeps all 20,000+ events across turn pages but never serializes the earlier part', async () => {
     let pages = 0
     const source = reader(async (method, params) => {

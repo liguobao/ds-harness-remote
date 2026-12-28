@@ -5,7 +5,7 @@ import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Laptop, MessageSquareText, Monitor, Pencil, Server, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react-native'
-import { requireConnectionRpc, useAppStore } from '../state/store'
+import { getConnectionGeneration, loadDeviceDescriptor, requireConnectionRpc, useAppStore } from '../state/store'
 import { loadHostConnectionExpanded, saveHostConnectionExpanded } from '../services/storage'
 import { DshWebScreen } from './dsh-web-screen'
 import { shouldPollSessionStatus } from '../state/session-catalog-commands'
@@ -69,7 +69,7 @@ export function useLiveSessionStatus(enabled = true): void {
   }, [phase, enabled, hostSessionEvents])
 }
 
-const connectionStages = ['authenticating', 'transport', 'secure', 'loading'] as const satisfies readonly ConnectionStage[]
+const connectionStages = ['authenticating', 'transport', 'secure'] as const satisfies readonly ConnectionStage[]
 const CONNECTION_STUCK_MS = 3000
 
 export function ConnectionScreen({ device, onBack, onConnected, manual = false, embedded = false }: {
@@ -103,7 +103,7 @@ export function ConnectionScreen({ device, onBack, onConnected, manual = false, 
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const { landscape, compactHeight } = useResponsiveLayout()
+  const { contentMaxWidth, landscape, compactHeight } = useResponsiveLayout()
   // The hero is the first block of a ScrollView; a compact landscape window
   // wastes its scarce height on the old 40/32dp padding pair.
   const compactHero = landscape || compactHeight
@@ -203,6 +203,7 @@ export function ConnectionScreen({ device, onBack, onConnected, manual = false, 
         </View>
       )}
       <Screen fill>
+        <View style={[styles.contentColumn, { maxWidth: contentMaxWidth, flexGrow: 1 }]}>
         <View style={[styles.connectionHero, compactHero && styles.connectionHeroCompact, embedded && styles.connectionHeroEmbedded]}>
           {!embedded && <ConnectionHero
             secured={currentIndex > connectionStages.indexOf('secure')}
@@ -279,12 +280,14 @@ export function ConnectionScreen({ device, onBack, onConnected, manual = false, 
         )}
         {embedded && showBack && <Button label={zhCN.common.back} variant="secondary" onPress={cancel} />}
         {!embedded && <View style={styles.connectionBottomSpace} />}
+        </View>
       </Screen>
     </View>
   )
 }
 
-export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, onOpenMembershipPlan }: {
+export function DeviceDetailScreen({ active, device, onBack, onConnect, onWorkspaces, onOpenMembershipPlan }: {
+  active: boolean
   device: RemoteDevice
   onBack: () => void
   onConnect: () => void
@@ -313,12 +316,16 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   const [web, setWeb] = useState<{ rpc: ReturnType<typeof requireConnectionRpc>; port?: number }>()
   const isSelected = selected?.deviceId === device.deviceId
   const isConnected = isSelected && connection.phase === 'connected'
+  const generation = active && isConnected ? getConnectionGeneration() : undefined
+  useEffect(() => {
+    if (generation !== undefined) void loadDeviceDescriptor(device.deviceId).catch(() => undefined)
+  }, [device.deviceId, generation])
   const webAvailable = isConnected && requireConnectionRpc().supportsDshWeb
   const serviceAvailable = isConnected && requireConnectionRpc().supportsDshWebService
   const [webPorts, setWebPorts] = useState<number[]>([])
   useEffect(() => {
     setWebPorts([])
-    if (!serviceAvailable) return
+    if (!active || !serviceAvailable) return
     const stop = new AbortController()
     void requireConnectionRpc()('loopback.call', { op: 'describe' }, stop.signal).then(result => {
       if (stop.signal.aborted) return
@@ -326,7 +333,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
       if (parsed.success) setWebPorts(parsed.data.ports)
     }).catch(() => undefined)
     return () => stop.abort()
-  }, [serviceAvailable, device.deviceId])
+  }, [active, serviceAvailable, device.deviceId])
   useEffect(() => {
     if (!isConnected) setWeb(undefined)
   }, [isConnected])
@@ -340,15 +347,14 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   }
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  // Read-only diagnostics stay a readable column on wide landscape displays.
-  const { contentMaxWidth, landscape } = useResponsiveLayout()
+  const { contentMaxWidth } = useResponsiveLayout()
 
   return (
     <View style={styles.flex}>
       {web && isConnected && <DshWebScreen rpc={web.rpc} port={web.port} hostName={device.name} onClose={() => setWeb(undefined)} />}
       <BlurHeaderFrame header={<TopBar title={zhCN.devices.title} onBack={onBack} />}>
         <Screen>
-          <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
+          <View style={[styles.contentColumn, { maxWidth: contentMaxWidth }]}>
             <View style={styles.deviceHero}>
               <View style={styles.deviceIcon}>{(() => { const PlatformIcon = platformIcon(device.platform); return <PlatformIcon size={28} color={colors.muted} strokeWidth={1.8} /> })()}</View>
               <View style={styles.deviceHeroCopy}>
@@ -416,7 +422,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                       <View style={styles.contentCounts}>
                         <View style={styles.contentCount}><Text style={styles.contentCountValue}>{workspaces.length}</Text><Text style={styles.contentCountLabel}>{zhCN.devices.workspaces}</Text></View>
                         <View style={styles.contentCountDivider} />
-                        <View style={styles.contentCount}><Text style={styles.contentCountValue}>{descriptor?.attachedSessions ?? 0}</Text><Text style={styles.contentCountLabel}>{zhCN.devices.conversations}</Text></View>
+                        <View style={styles.contentCount}><Text style={styles.contentCountValue}>{descriptor?.attachedSessions ?? zhCN.common.unavailable}</Text><Text style={styles.contentCountLabel}>{zhCN.devices.conversations}</Text></View>
                       </View>
                     </View>
 
@@ -610,8 +616,6 @@ function probeTransportForMode(mode: string | undefined): ConnectionProbeTranspo
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
-  // Reading cap applied by the info screens only in landscape; portrait and
-  // phone widths stay below the cap.
   contentColumn: { width: '100%', alignSelf: 'center' },
   pageHeading: { paddingTop: spacing.xxl, paddingBottom: spacing.md, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { ...type.title, color: colors.ink },

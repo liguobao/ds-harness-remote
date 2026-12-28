@@ -2,14 +2,6 @@ import { installRemoteUploadCarrier, type UploadService } from './remote-upload-
 import { renderBodyPortal } from './client/portal.js'
 import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
-import {
-  installComposerKeyHandler,
-  parseComposerKeyMode,
-  readStoredComposerKeyMode,
-  writeStoredComposerKeyMode,
-  type ComposerKeyMode,
-  type ComposerKeyPreference,
-} from './client/composer-keys.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, coalesceControlReads, unwrapControlResult } from './client/control-result.js'
@@ -35,6 +27,7 @@ import type {
   UiWorkspaceClientServiceLike,
   WorkspacesClientServiceLike,
 } from './client/types.js'
+import { followCodexLocale, type CommandLocaleSource } from './client/codex-command-locale.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
@@ -73,9 +66,10 @@ const isHostcTunnel = (() => {
   }
 })()
 const originalPluginFetch = window.fetch
-const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown; dshDesktop?: unknown }
 const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
   || desktopWindow.__TAURI__ !== undefined
+  || desktopWindow.dshDesktop !== undefined
   || (typeof document !== 'undefined'
     && typeof document.documentElement?.hasAttribute === 'function'
     && document.documentElement.hasAttribute('data-windows-titlebar'))
@@ -348,9 +342,8 @@ window.__ModuleLoader__.load({
       get<T = unknown>(name: string): T | undefined
       workspaces: WorkspacesClientServiceLike
       sessions: SessionsClientServiceLike
-      locale: {
+      locale: CommandLocaleSource & {
         bind(namespace: string): Translate
-        getLocale(): { active: 'zh' | 'en' }
         register(namespace: string, dictionaries: { zh: typeof zh; en: typeof en } & Record<string, Record<LocaleKey, string>>): () => void
       }
       slots: {
@@ -387,22 +380,6 @@ window.__ModuleLoader__.load({
           if (style === sidebarEntryStyle) return
           sidebarEntryStyle = style
           for (const listener of sidebarEntryListeners) listener()
-        },
-      }
-      let composerKeyMode: ComposerKeyMode = readStoredComposerKeyMode()
-      const composerKeyListeners = new Set<() => void>()
-      const composerKeys: ComposerKeyPreference | undefined = isDesktopShell ? undefined : {
-        read: () => composerKeyMode,
-        subscribe: listener => {
-          composerKeyListeners.add(listener)
-          return () => { composerKeyListeners.delete(listener) }
-        },
-        publish: mode => {
-          const next = parseComposerKeyMode(mode)
-          if (next === composerKeyMode) return
-          composerKeyMode = next
-          writeStoredComposerKeyMode(next)
-          for (const listener of [...composerKeyListeners]) listener()
         },
       }
       let taskNotificationsEnabled = true
@@ -493,6 +470,10 @@ window.__ModuleLoader__.load({
             console.warn('ds-harness-remote: status event stream unavailable, polling status instead:', reason)
           },
         })
+      if (!isHostcTunnel) {
+        ctx.effect(() => followCodexLocale(ctx.locale, statusFeed, locale => control('codex.commands.locale', { locale })),
+          'ds-harness-remote: Codex command language')
+      }
       ctx.inject(['fileUpload'], uploadContext => {
         const service = uploadContext.get<UploadService>('fileUpload')
         if (service === undefined || isHostcTunnel || typeof originalPluginFetch !== 'function') return
@@ -616,9 +597,6 @@ window.__ModuleLoader__.load({
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
-      if (composerKeys !== undefined) {
-        ctx.effect(() => installComposerKeyHandler(composerKeys), 'ds-harness-remote: composer keys')
-      }
       ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
       if (!isHostcTunnel) {
@@ -702,7 +680,7 @@ window.__ModuleLoader__.load({
               return () => { pluginNavigationListeners.delete(listener) }
             },
           },
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           portal,
         }),
@@ -722,11 +700,10 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           onSignIn: openRemote,
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           remoteTools,
           taskNotifications,
-          composerKeys,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -739,11 +716,10 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           onSignIn: openRemote,
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           remoteTools,
           taskNotifications,
-          composerKeys,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's

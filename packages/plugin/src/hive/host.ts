@@ -21,7 +21,7 @@ import type { HiveChange } from './settings.js'
 
 import { DraftDelivery } from '../codex/visible-drafts.js'
 import { archivedCodexPrefix, CodexObservers } from './codex-observers.js'
-import { CodexSubmissions, SubmissionUnknown } from './codex-submissions.js'
+import { CodexSubmissions, SubmissionUnknown, type Submission } from './codex-submissions.js'
 
 const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
@@ -96,7 +96,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'resumeHiveThread'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -183,6 +183,9 @@ class Session {
   pendingSubmit = false
   busy = false
   turnId?: string
+  lastTerminal?: string | null
+  submission?: Submission
+  observing = false
   attempt?: string
 
   constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
@@ -190,7 +193,7 @@ class Session {
     // live incarnation distinct for feed subscriptions and cancellation.
     this.key = hiveSessionKey.parse(agent.id + '/' + sessionId)
     this.instanceId = agent.id === 'dsh' ? this.key : agent.id + '/' + hiveId()
-    this.feed = feeds.id + '/s/' + this.instanceId
+    this.feed = feeds.id + '/s/' + (agent.id === 'dsh' ? this.instanceId : randomUUID())
   }
 
   get canBypass() {
@@ -210,6 +213,11 @@ class Session {
       if (this.syntheticBypass && id === (this.nativeMode ?? 'default')) return true
       return !this.busy && !this.pendingSubmit && !this.approvals.size
     })
+  }
+
+  attachment() {
+    if (this.agent.id !== 'dsh') this.feeds.allowAttachment(this.feed)
+    return this.view()
   }
 
   view() {
@@ -311,13 +319,15 @@ class Session {
       this.state()
     } else if (method === 'turn/started') {
       if (!this.busy) {
+        if (this.replay) this.observing = true
         this.busy = true
         this.turn++
         this.emit('turn.start', { origin: 'user' })
         this.state()
       }
       this.turnId = turnId
-    } else if (method.endsWith('/requestApproval') && typeof params.requestHandle === 'string') {
+      if (this.submission && turnId) this.submission.nativeId = turnId
+    } else if (!this.observing && method.endsWith('/requestApproval') && typeof params.requestHandle === 'string') {
       this.permission(params.requestHandle, params.command ?? params.path ?? params.reason, params.itemId, method)
     } else if (method === 'serverRequest/resolved' && typeof params.requestHandle === 'string') {
       if (this.approvals.delete(params.requestHandle)) this.emit('permission.settled', { requestId: params.requestHandle, outcome: 'cancelled' })
@@ -329,6 +339,8 @@ class Session {
         this.message(string(item.id) ?? this.attempt ?? String(this.turn), item.text)
       }
     } else if (method === 'turn/completed' && this.busy) {
+      if (this.submission && (!turnId || turnId === this.submission.previous)) return
+      this.lastTerminal = turnId
       this.finish(turn.status === 'completed' ? 'completed' : turn.status === 'interrupted' ? 'cancelled' : 'failed')
     }
   }
@@ -371,7 +383,7 @@ export class HiveHost {
     )
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text))
     this.observers = new CodexObservers(this.feeds,
-      (id, cwd) => this.codexHistory(id, cwd),
+      (id, cwd, check) => this.codexHistory(id, cwd, undefined, false, false, check),
       threadId => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }),
       this.peer.probeHiveDesktop?.bind(this.peer))
   }
@@ -502,6 +514,25 @@ export class HiveHost {
     }))
     const here = { id: this.feeds.id, name: 'Remote', agents: this.agents() }
     this.feeds.append(this.feeds.id + '/hive', { here: { ...here, sessions } }, 'here', { here: { ...here, sessions: [] } })
+  }
+
+  // The transport checks capacity immediately before publishing. If other
+  // downloads hold both slots, use the existing inline protocol for this
+  // private snapshot without restarting the watch or re-reading history.
+  inlineSnapshot(value: unknown) {
+    const snapshot = record(value)
+    if (!this.directGo || !Array.isArray(snapshot.events) || !string(snapshot.key) || !string(snapshot.instanceId)) return
+    const pages = ownerPages([], snapshot.events, MAX_SECURE_MESSAGE_BYTES - 256 * 1024)
+    const signal = this.ownerLifetime.signal
+    return (function *() {
+      let first = true
+      for (const events of pages) {
+        if (signal.aborted) return
+        yield first ? { ...snapshot, events }
+          : { op: 'events', events, activeTurn: snapshot.activeTurn, instanceId: snapshot.instanceId }
+        first = false
+      }
+    })()
   }
 
   private readonly ownerLifetime = new AbortController()
@@ -643,6 +674,10 @@ export class HiveHost {
       const busy = session.busy
       const mode = session.mode
       session.frame(data.frame.method, record(data.frame.params))
+      if (busy && !session.busy && session.submission) {
+        this.submissions.complete(session.key, session.submission)
+        session.submission = undefined
+      }
       if (session.mode !== mode || session.busy !== busy || pending !== session.approvals.size) this.publish()
     } else this.forget(session)
     return true
@@ -802,15 +837,29 @@ export class HiveHost {
     return goAcpHistory(page, workspacePath)
   }
 
-  private async codexHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false, room = false) {
+  private async codexHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false, room = false, check?: () => void) {
     const key = 'codex/' + threadId
     if (threadId.startsWith(archivedCodexPrefix)) {
       if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1') throw new Error('unavailable')
       threadId = threadId.slice(archivedCodexPrefix.length)
     }
     if (this.directGo && !room && this.peer.readHiveHistory) {
-      const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume)
-      if (this.closed || !this.directGo) throw new Error('closed')
+      const current = () => {
+        if (this.closed || !this.directGo) throw new Error('closed')
+        check?.()
+      }
+      const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume, current)
+      current()
+      if (limit === undefined && !history.historyOnly && !history.activeTurnId && history.terminal) {
+        const attempt = this.submissions.reconcile(key, history.terminal)
+        const live = this.sessions.get(key)
+        if (attempt && live?.submission === attempt && live.busy) {
+          live.lastTerminal = history.terminal.id
+          live.submission = undefined
+          live.finish(history.terminal.kind)
+          this.publish()
+        }
+      }
       return restorePromptIds(history, this.submissions.promptIds(this.peerDeviceId, key))
     }
     const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit ?? 100, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
@@ -826,6 +875,7 @@ export class HiveHost {
     }
     if (this.closed || this.opening) throw new Error('busy')
     this.opening = true
+    let releaseResume: (() => Promise<void>) | undefined
     try {
       let result: unknown
       let history: ReturnType<typeof goCodexHistory | typeof goAcpHistory> | undefined
@@ -850,10 +900,16 @@ export class HiveHost {
           const loaded = record(await this.acp!.call({ method: 'session/load', params: { backend: agent.acp, sessionId } }))
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
         } else {
-          history = await this.codexHistory(sessionId, target.cwd, undefined, true, forRoom)
+          history = await this.codexHistory(sessionId, target.cwd, undefined, true, forRoom, () => {
+            if (claim && !claim.current()) throw new Error('scope-changed')
+          })
           if (history.historyOnly || ((forRoom || this.directGo || claim) && history.activeTurnId)) throw new Error('busy')
           if (claim && (!this.directGo || !claim.current() || history.cwd !== claim.cwd)) throw new Error('scope-changed')
-          result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
+          if (claim && this.peer.resumeHiveThread) {
+            const resumed = await this.peer.resumeHiveThread(sessionId)
+            releaseResume = resumed.release
+            result = resumed.result
+          } else result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
         }
       } else if (agent.id === 'dsh') {
         const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
@@ -911,6 +967,8 @@ export class HiveHost {
         for (const event of history.events) this.feeds.append(session.feed, event)
       }
       if (!forRoom && this.directGo && agent.id === 'codex') {
+        session.observing = !!claim
+        session.lastTerminal = !history || !history.turn ? null : 'terminal' in history ? history.terminal?.id : undefined
         session.title = history && 'title' in history ? string(history.title) : undefined
         session.replay = history
           ? [...('earlierEvents' in history ? array(history.earlierEvents) : []), ...history.events]
@@ -931,7 +989,10 @@ export class HiveHost {
         } else if (agent.acp) {
           this.streams.set('session:' + session.sessionId, session)
           await this.acp!.openStream({ streamId: session.streamId, sessionId: session.sessionId })
-        } else await this.peer.openStream({ streamId: session.streamId, threadId: session.sessionId })
+        } else {
+          await this.peer.openStream({ streamId: session.streamId, threadId: session.sessionId })
+          releaseResume = undefined // closeStream now owns the subscription.
+        }
         if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
         // A new room thread must confirm full access on creation. Never retry
         // an ambiguous elevation through thread/resume.
@@ -962,7 +1023,10 @@ export class HiveHost {
         this.publish()
       }
       return session
-    } finally { this.opening = false }
+    } finally {
+      await releaseResume?.().catch(() => {})
+      this.opening = false
+    }
   }
 
   async call(payload: unknown, logger?: SafeLogger): Promise<
@@ -983,7 +1047,7 @@ export class HiveHost {
     try {
       const req = parsed.data.args.request
       if (this.directGo && req.op === 'submit' && req.key.startsWith('codex/')) {
-        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.dispatch(req, undefined, true))
+        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, attempt => this.dispatch(req, undefined, attempt))
         return { ok: true, result }
       }
       return { ok: true, result: await this.dispatch(req) }
@@ -1006,7 +1070,7 @@ export class HiveHost {
     }
   }
 
-  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat, trackedSubmit = false): Promise<unknown> {
+  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat, trackedSubmit?: Submission): Promise<unknown> {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
       // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
@@ -1061,7 +1125,7 @@ export class HiveHost {
       return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) }
     }
     if (req.op === 'open') {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).view()
+      return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment()
     }
     if (req.op === 'room-open') {
       if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
@@ -1182,7 +1246,14 @@ export class HiveHost {
       return { mode: session.mode, synthetic: session.syntheticBypass }
     }
     if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
-    if (req.op === 'attach') return session.view()
+    if (req.op === 'attach') {
+      // A reconnect may reattach to the same writer after missing its end.
+      if (session.submission?.unknown && this.directGo) {
+        await this.codexHistory(threadId, session.cwd)
+        if (this.sessions.get(req.key) !== session) throw new NotLive()
+      }
+      return session.attachment()
+    }
     if (req.op === 'submit') {
       const { clientMessageId, text } = req.input
       if (session.busy || session.pendingSubmit || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
@@ -1194,6 +1265,11 @@ export class HiveHost {
       let turn = session.turn
       const announce = () => {
         dispatched = true
+        if (trackedSubmit) {
+          trackedSubmit.previous = session.lastTerminal
+          session.submission = trackedSubmit
+          session.observing = false
+        }
         session.pendingSubmit = false
         session.busy = true
         turn = ++session.turn
@@ -1237,18 +1313,23 @@ export class HiveHost {
           session.pendingSubmit = false
           throw error
         }
+        // A timeout or connection loss is not proof of failure, even before
+        // turn/started. Keep the live turn and the shared thread reservation.
+        const refused = record(error).code === 'CODEX_THREAD_BUSY'
+        if (trackedSubmit && (!refused || session.turnId)) throw new SubmissionUnknown()
         if (session.busy && session.turn === turn && !session.turnId) {
+          session.submission = undefined
+          session.submitted.delete(clientMessageId)
           session.finish('failed')
           this.publish()
         }
-        if (trackedSubmit) throw new SubmissionUnknown()
         throw error
       }
     }
     if (req.op === 'cancel') {
       if (req.target && (req.target.instanceId !== session.instanceId || req.target.turnToken !== session.turn)) return { outcome: 'unknown' }
       if (session.native) return { outcome: await session.native.cancel() ? 'requested' : 'unknown' }
-      if (!session.turnId) {
+      if (session.observing || !session.turnId) {
         return { outcome: 'unknown' }
       }
       if (backend) await this.acp!.call({ method: 'session/cancel', params: { sessionId: threadId } })
@@ -1256,6 +1337,7 @@ export class HiveHost {
       return { outcome: 'requested' }
     }
     if (req.op === 'permission' || req.op === 'ask-answer') {
+      if (session.observing) throw new Error('unknown-approval')
       const requestHandle = req.op === 'permission' ? req.requestId
         : Array.from(session.approvals).find(([, ask]) => ask.id === req.ask)?.[0]
       const chosen = req.op === 'permission' ? req.decision.kind : req.option

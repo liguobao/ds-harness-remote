@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ANDROID_CLIENT_VERSION, RemoteServerApi } from '../src/services/api'
+import { reconcileTrustedDevices } from '../src/services/device-directory'
 import { connectionLogEntries } from '../src/services/connection-log'
 import type { DeviceIdentity } from '../src/types'
 
@@ -13,16 +14,74 @@ const identity: DeviceIdentity = {
 }
 
 describe('Remote Server API compatibility', () => {
+  it('reconciles a complete directory in one request without replacing pins or removing suspended hosts', async () => {
+    const host = { deviceId: 'h', name: 'Host', platform: 'linux', role: 'host' as const, membershipId: 'm',
+      identityKey: 'A'.repeat(43), online: true, trusted: true }
+    const changed = { ...host, deviceId: 'changed' }
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+      items: [host, { ...changed, identityKey: 'B'.repeat(43) }], unavailableDeviceIds: ['expired'],
+    }))
+    const result = await reconcileTrustedDevices(new RemoteServerApi('https://server.example', 'test', fetcher),
+      [host, changed, { ...host, deviceId: 'expired' }, { ...host, deviceId: 'revoked' }])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher.mock.calls[0]?.[0]).toBe('https://server.example/api/v1/device-directory')
+    expect(result.devices).toMatchObject([{ deviceId: 'h', trusted: true, online: true }])
+    expect(result.keyMismatchDeviceIds).toEqual(['changed'])
+    expect(result.missingTrustedDeviceIds).toEqual(['revoked'])
+  })
+
+  it('propagates directory failures without requesting legacy endpoints', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('', { status: 404 }))
+      .mockResolvedValueOnce(new Response('', { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ items: [{}], unavailableDeviceIds: [] }))
+    const api = new RemoteServerApi('https://server.example', 'test', fetcher)
+    await expect(reconcileTrustedDevices(api, [])).rejects.toMatchObject({ status: 404 })
+    await expect(reconcileTrustedDevices(api, [])).rejects.toMatchObject({ status: 403 })
+    await expect(reconcileTrustedDevices(api, [])).rejects.toThrow()
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(Array(3).fill('https://server.example/api/v1/device-directory'))
+  })
+
   it('aborts ongoing directory reads when a refresh is replaced', async () => {
     const controller = new AbortController()
     const fetcher = vi.fn<typeof fetch>((_, init) => new Promise((_, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new Error('cancelled')))
     }))
     const api = new RemoteServerApi('https://server.example', 'test', fetcher)
-    const reads = [api.listDevices(controller.signal), api.deviceFor('host', controller.signal), api.getPresence('host', controller.signal)]
+    const reads = [api.deviceDirectory(controller.signal), api.deviceFor('host', controller.signal), api.getPresence('host', controller.signal)]
     controller.abort()
     await Promise.all(reads.map(read => expect(read).rejects.toThrow('cancelled')))
     expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the request deadline and cancellation active while reading a response body', async () => {
+    await runScenarios(['timeout', 'cancel'].map(mode => ({ name: mode, run: async () => {
+      vi.useFakeTimers()
+      const controller = new AbortController()
+      let body!: ReadableStreamDefaultController<Uint8Array>
+      const fetcher = vi.fn<typeof fetch>(async (_, init) => new Response(new ReadableStream({
+        start(stream) {
+          body = stream
+          init?.signal?.addEventListener('abort', () => stream.error(new DOMException('Aborted', 'AbortError')), { once: true })
+        },
+      })))
+      try {
+        const api = new RemoteServerApi('https://server.example', 'test', fetcher, 100)
+        let failure: unknown
+        const read = api.deviceDirectory(controller.signal).catch(error => { failure = error })
+        await vi.advanceTimersByTimeAsync(1)
+        if (mode === 'cancel') controller.abort()
+        await vi.advanceTimersByTimeAsync(100)
+        expect(failure).toMatchObject(mode === 'timeout'
+          ? { code: 'CONNECTION_FAILED', retryable: true }
+          : { name: 'AbortError' })
+        await read
+        expect(fetcher).toHaveBeenCalledOnce()
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        body?.error(new Error('test cleanup'))
+        vi.useRealTimers()
+      }
+    } })))
   })
 
   it('keeps routing failures and slow device reads without filling the log with fast presence reads', async () => {

@@ -118,12 +118,20 @@ import {
   shouldCommitDrawerOpen,
   shouldStartSwipeLeftToClose,
   shouldStartSwipeRightToOpen,
+  shouldTranslateOverlayChat,
 } from '../src/lib/gesture-swipe-rules'
 import { useOverlayDrawerMotionController } from '../src/screens/host-sessions-drawer/use-drawer-overlay-motion'
 import { isDrawerHostHidden } from '../src/screens/bot/popover-menu'
 import { DRAWER_MAX_WIDTH, resolveOverlayDrawerWidth } from '../src/ui/responsive'
 
 describe('drawer interactive swipe rules', () => {
+  it('only translates the overlay chat while the drawer is open or dragged', () => {
+    expect(shouldTranslateOverlayChat(false, false, false)).toBe(false)
+    expect(shouldTranslateOverlayChat(false, true, false)).toBe(true)
+    expect(shouldTranslateOverlayChat(false, false, true)).toBe(true)
+    expect(shouldTranslateOverlayChat(true, false, true)).toBe(false)
+  })
+
   it('claims right-swipe open gestures from the left edge without intercepting vertical scroll or trajectory mode', async () => {
     await runScenarios([
       {

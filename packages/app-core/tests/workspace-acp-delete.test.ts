@@ -192,6 +192,60 @@ afterEach(() => {
 })
 
 describe('Issue #447 ACP workspace management and persistence', () => {
+  it('keeps each session’s confirmed permissions when refreshing ACP summaries', async () => {
+    const modules = await loadModules()
+    const path = '/host/project'
+    await runScenarios(['manual', 'background'].map(name => ({ name, run: async () => {
+      const harness = createStoreHarness(modules, { rootPath: path, hostRoots: [{ path }] })
+      const session = modules.cursor.createAcpSession({ backend: 'claude', acpSessionId: 'active', cwd: path })
+      const permissions = modules.cursor.acpPermissionsValue('danger-full-access')
+      const active = { ...session, projections: { values: { permissions } } }
+      harness.set({ sessions: [active], selectedSession: active })
+      harness.setHostSessions('claude', path, [
+        { conversationId: 'active', title: 'Updated', updatedAt: 2 },
+        { conversationId: 'other', title: 'Other', updatedAt: 1 },
+      ])
+
+      if (name === 'manual') await harness.actions.refreshWorkspaces('claude')
+      else await harness.runtime.refreshClaudeCatalog()
+
+      const { selectedSession, sessions } = harness.get()
+      expect(selectedSession).toMatchObject({ title: 'Updated', projections: { values: { permissions } } })
+      expect(sessions.find(item => item.sessionId === active.sessionId)?.projections?.values?.permissions).toEqual(permissions)
+      expect(sessions.find(item => item.sessionId === 'claude:other')?.projections?.values?.permissions)
+        .toEqual(modules.cursor.acpPermissionsValue('workspace-write'))
+    } })))
+  })
+
+  it('keeps the newest OpenCode snapshot across manual and background refreshes', async () => {
+    const modules = await loadModules()
+    await runScenarios(['manual', 'background'].map(name => ({ name, run: async () => {
+      const path = '/tmp/proj'
+      const harness = createStoreHarness(modules, { rootPath: path, hostRoots: [{ path }] })
+      const manual = () => harness.actions.refreshWorkspaces('opencode')
+      const background = () => harness.runtime.refreshOpencodeCatalog()
+      let release!: () => void
+      const blocked = new Promise<void>(resolve => { release = resolve })
+      let reads = 0
+      harness.set({ pinnedSessionIds: ['opencode:p'] })
+      harness.acpClient.call.mockImplementation(async method => {
+        if (method === 'dsh/workspaceList') return [{ path }]
+        const stale = ++reads === 1
+        if (stale) await blocked
+        return { items: [{ conversationId: 'p', title: stale ? 'old' : 'new', updatedAt: 1234 }], pinnedSessionIds: stale ? ['p'] : [] }
+      })
+      const first = name === 'manual' ? manual() : background()
+      await vi.waitFor(() => expect(reads).toBe(1))
+      await (name === 'manual' ? background() : manual())
+      expect(harness.get().pinnedSessionIds).toEqual([])
+      release()
+      await first
+      expect(harness.get().pinnedSessionIds).toEqual([])
+      expect(harness.get().sessions.find(item => item.sessionId === 'opencode:p')?.title).toBe('new')
+      expect(harness.get().workspaceCatalog?.loading).toBe(false)
+    } })))
+  })
+
   it('enables workspace manage actions for harness and every ACP backend, keeping codex read-only', async () => {
     const modules = await loadModules()
     for (const backend of ALL_BACKENDS) {

@@ -1,8 +1,9 @@
 import {
   HARNESS_API_TRANSFER_CHUNK_BYTES, MEMBER_RELAY_UPLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
+  WORKSPACE_DOWNLOAD_WINDOW, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
-  workspaceDownloadDescriptorSchema, workspaceUploadMaxBytes,
+  workspaceDownloadDescriptorSchema, workspaceUploadMaxBytes, parseWorkspaceUploadRelayMaxBytes,
 } from '@ds-harness-remote/protocol'
 import type { RemoteClientCore } from './index.js'
 import { RemoteGatewayError } from './remote-gateway.js'
@@ -25,18 +26,22 @@ function invalid() {
 export class WorkspaceDownloads {
   readonly binary: boolean
   readonly office: boolean
+  private readonly windowed: boolean
   private readonly member: boolean
+  private readonly maxUploadBytes?: number
   private readonly chunkBytes?: number
 
   constructor(private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'>, capabilities: readonly string[]) {
+    this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY)
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
+    this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities)
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY)
     this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
     if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY)) this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES
   }
 
   maxBytes() {
-    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member)
+    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member, this.maxUploadBytes)
   }
 
   async render(request: Request, office: Office, timeoutMs: number) {
@@ -60,22 +65,40 @@ export class WorkspaceDownloads {
       if (expectedBytes !== undefined && total !== expectedBytes) throw new RemoteGatewayError('WORKSPACE_CHANGED', 'File size changed.')
     }
     check(expectedBytes ?? 0)
+    const direct = () => {
+      const mode = this.client.getStats().mode
+      return mode === 'LAN' || mode === 'P2P'
+    }
+    const window = this.windowed && direct() ? WORKSPACE_DOWNLOAD_WINDOW : undefined
     const opened = await this.client.rpc<{ transferId?: unknown }>('workspace.download.open', {
-      sessionId, path, ...(this.chunkBytes && { chunkBytes: this.chunkBytes }), ...(render && { office: render.office }),
+      sessionId, path, ...(window && { window }), ...(this.chunkBytes && { chunkBytes: this.chunkBytes }), ...(render && { office: render.office }),
     }, signal, render && { timeoutMs: render.timeoutMs })
     const id = workspaceDownloadDescriptorSchema.shape.transferId.safeParse(opened?.transferId)
     if (!id.success) throw invalid()
     const transferId = id.data
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    signal?.addEventListener('abort', cancel, { once: true })
     try {
       const parsed = workspaceDownloadDescriptorSchema.safeParse(opened)
       if (!parsed.success) throw invalid()
       const { totalBytes, chunkBytes, office } = parsed.data
-      if (chunkBytes !== this.chunkBytes || Boolean(office) !== Boolean(render) || (office && !totalBytes)) throw invalid()
+      if (parsed.data.window !== window || chunkBytes !== this.chunkBytes || Boolean(office) !== Boolean(render) || (office && !totalBytes)) throw invalid()
       const step = chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES
       check(totalBytes)
+      const fetchChunk = (index: number) => this.client.rpc<Record<string, unknown>>(
+        'workspace.download.chunk', { transferId, index }, controller.signal,
+      ).then(chunk => ({ chunk }), (error: unknown) => ({ error }))
+      const pending: ReturnType<typeof fetchChunk>[] = []
+      let next = 0
       for (let offset = 0, index = 0; offset < totalBytes; index += 1) {
         check(totalBytes)
-        const chunk = await this.client.rpc<Record<string, unknown>>('workspace.download.chunk', { transferId, index }, signal)
+        // Refill only after the previous write. Drain outstanding reads if the carrier changes.
+        const capacity = window && direct() ? window : 1
+        while (pending.length < capacity && next * step < totalBytes) pending.push(fetchChunk(next++))
+        const result = await pending.shift()!
+        if ('error' in result) throw result.error
+        const { chunk } = result
         check(totalBytes)
         if (chunk?.kind !== 'workspace.binary.chunk' || chunk.transferId !== transferId || chunk.index !== index
           || !(chunk.data instanceof Uint8Array) || chunk.data.byteLength !== Math.min(step, totalBytes - offset)) throw invalid()
@@ -85,6 +108,8 @@ export class WorkspaceDownloads {
       check(totalBytes)
       return office
     } finally {
+      signal?.removeEventListener('abort', cancel)
+      cancel()
       await this.client.rpc('workspace.download.close', { transferId }, undefined, { timeoutMs: 5000 }).catch(() => undefined)
     }
   }

@@ -255,14 +255,6 @@ CodeX/ACP 保留独立数据面，Desktop 内存投影统一使用 Typert。
 
 目前是 TestFlight 内测，未公开上架，入口见 [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20)。
 
-**远程模式下侧边栏插件为什么和直接打开 Host 不一样？**
-
-Harness 界面和侧边栏插件由你打开 Harness 的本机加载。切换到远端 Host 后，标准的 Harness 工作区、会话和插件管理调用会转发到该 Host，但不会加载 Host 上的插件前端。本机插件已登记的额外 Typert/HTTP 接口仅在 Host 授权后转发到远端，未授权会失败且不会回落到本机路由；未登记的 HTTP 路由、`dynamicCordisRunner` 与桌面操作仍留在本机。要像「最近活动」这样的侧边栏插件在远程连接时显示，需要在本机也启用它。只在本机运行的入口仍会显示，因为它们确实作用于本机。
-
-**Web 输入框可以改 Enter 发送键吗？**
-
-可以。在 Web 端的 **插件 → Remote 设置 → Web 输入框按键** 中选择 Enter 发送、Enter 换行（Ctrl/Cmd+Enter 发送）或 Ctrl/Cmd+Enter 换行。该设置保存在当前浏览器，只影响当前设备。
-
 **和 frp、内网穿透或远程桌面有什么不同？**
 
 通用端口映射使用Server TCP转发流量，流量需要从Server经过一道，受限于Server端的带宽瓶颈。
@@ -307,6 +299,7 @@ DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件�
 
 - 友情链接：[DSH Go](https://github.com/ccch1mneyyy/dsh-go) — 把 DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。「已适配 Remote。」
 - 友情链接：[dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)（终端优先的 Harness 客户端，Remote Host 使用独立 `ds-harness-remote-tui` 组合包）
+- 友情链接：[Agent Share](https://github.com/AkaraChen/agent-share) — 在本机 DSH 工作区使用另一台电脑上的 Claude Code 或 Codex。
 - 友情链接：[akazwz/hostc](https://github.com/akazwz/hostc) Localhost, anywhere. One command gives your dev server a public HTTPS URL, with WebSockets and hot reload. Free, no account, runs on Cloudflare Workers.
 - 友情链接：[LINUX DO 社区](https://linux.do/)
 - 友情链接：[赛博刘看山](https://kanshan.r2049.cn/)

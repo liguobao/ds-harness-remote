@@ -76,6 +76,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
   const unpinSession = useStoreGateSelector(useAppStore, state => state.unpinSession, gate)
   const renameSession = useStoreGateSelector(useAppStore, state => state.renameSession, gate)
   const forkSession = useStoreGateSelector(useAppStore, state => state.forkSession, gate)
+  const opencodeArchiveSupported = useStoreGateSelector(useAppStore, state => state.opencodeArchiveSupported, gate)
   const archiveSession = useStoreGateSelector(useAppStore, state => state.archiveSession, gate)
   const unarchiveSession = useStoreGateSelector(useAppStore, state => state.unarchiveSession, gate)
   const loadArchivedSessions = useStoreGateSelector(useAppStore, state => state.loadArchivedSessions, gate)
@@ -168,6 +169,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
     unpinSession,
     renameSession,
     forkSession,
+    opencodeArchiveSupported,
     archiveSession,
     unarchiveSession,
     loadArchivedSessions,

@@ -7,6 +7,8 @@ import {
 } from '../virtual-history-pagination.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import type { CodexAutoTitles } from './auto-title.js'
+import { CODEX_THREAD_LIST_SOURCE_KINDS } from './thread-pages.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
 import { findImageBlock, findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
@@ -39,6 +41,7 @@ import {
 } from './workspace-authority.js'
 
 export interface CodexRpcContext {
+  titles?: CodexAutoTitles
   hasPeer: (connectionId: string) => boolean
   getPeer: (connectionId: string) => CodexPeerBridge | undefined
   getPeerDeviceId: (connectionId: string) => string
@@ -62,12 +65,20 @@ export interface CodexRpcContext {
   turnDiff?: TurnDiffLifecycleObserver
 }
 
+// Host-only lifecycle hooks. They never come from the RPC envelope.
+export interface CodexCallHooks {
+  onTurnDispatch?: () => void
+  onThreadResumed?: () => void
+}
+
+type CodexCallScope = CodexCallHooks & { authorized: boolean }
+
 export type CodexRpcHandler = (
   ctx: CodexRpcContext,
   connectionId: string,
   params: Record<string, unknown>,
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean; onTurnDispatch?: () => void },
+  diagnosticScope: CodexCallScope,
 ) => Promise<unknown>
 
 async function authorizeThread(
@@ -248,13 +259,41 @@ async function handleThreadList(
   _connectionId: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', params)) as {
+  const requestedSourceKinds = params.sourceKinds
+  // Never add useStateDbOnly here: callers retry without it on older servers,
+  // and that withdrawn parameter must stay withdrawn. Default only the
+  // lineage filter, while projectless chats keep using the caller's omission.
+  const filledSourceKinds = requestedSourceKinds === undefined
+  const upstreamParams = filledSourceKinds
+    ? { ...params, sourceKinds: [...CODEX_THREAD_LIST_SOURCE_KINDS] }
+    : params
+  let upstreamResult: unknown
+  try {
+    upstreamResult = await ctx.callUpstream('thread/list', upstreamParams)
+  } catch (error) {
+    // ctx.callUpstream always surfaces plugin RpcErrors (domain maps
+    // App Server errors via mapAppServerError). CODEX_UPSTREAM_ERROR
+    // cannot say which parameter an older App Server rejected. Only
+    // withdraw the lineage default this handler filled; caller-explicit
+    // sourceKinds (and any useStateDbOnly choice, whose withdrawal the
+    // caller owns) is never rewritten here. The withdrawal applies on
+    // every page so a peer paginating an omitted filter sees one
+    // consistent view.
+    if (!filledSourceKinds || !(error instanceof RpcError) || error.code !== 'CODEX_UPSTREAM_ERROR') throw error
+    upstreamResult = await ctx.callUpstream('thread/list', params)
+  }
+  const result = sanitizeThreadList(upstreamResult) as {
     data: Record<string, unknown>[]
   }
+  // Passing the full default lineage set is equivalent to omitting the filter;
+  // only a narrower subset asks to exclude projectless chats.
+  const requestsEveryLineage = requestedSourceKinds === undefined
+    || (Array.isArray(requestedSourceKinds)
+      && CODEX_THREAD_LIST_SOURCE_KINDS.every(kind => requestedSourceKinds.includes(kind)))
   return filterThreadListByWorkspaceAuthority(
     result,
     await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
-    ctx.workspaceAuthority.includeProjectless && params.archived !== true && params.sourceKinds === undefined,
+    ctx.workspaceAuthority.includeProjectless && params.archived !== true && requestsEveryLineage,
   )
 }
 
@@ -287,6 +326,7 @@ async function handleThreadStart(
   }
   if (attached) ctx.threadLifecycle.retainDraft(createdId, connectionId)
   ctx.rememberPermission(createdId, result)
+  ctx.titles?.track(connectionId, result)
   return result
 }
 
@@ -315,6 +355,28 @@ async function handleThreadRead(
     }
   }
   return sanitizeCodexThreadReadResult(result)
+}
+
+// The client cannot supply a directory or request a cache refresh. Never return
+// skill paths, dependency metadata, instructions or upstream diagnostics.
+const handleSkills: CodexRpcHandler = async (ctx, connectionId, params, assertCurrent, scope) => {
+  const { cwd } = await authorizeThread(ctx, connectionId, params.threadId as string, assertCurrent, scope)
+  assertCurrent()
+  if (!cwd) throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Missing authorized workspace.')
+  const result = await ctx.callUpstream('skills/list', { cwds: [cwd] })
+  assertCurrent()
+  const entry = isRecord(result) && Array.isArray(result.data)
+    ? result.data.find(row => isRecord(row) && row.cwd === cwd) : undefined
+  if (!isRecord(entry) || !Array.isArray(entry.skills)) {
+    throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex skills response.')
+  }
+  const names = new Set<string>()
+  for (const skill of entry.skills) {
+    if (isRecord(skill) && skill.enabled === true && typeof skill.name === 'string'
+      && /^[\p{L}\p{N}_.:-]{1,128}$/u.test(skill.name)) names.add(skill.name)
+    if (names.size > 200) break
+  }
+  return { names: [...names].slice(0, 200), truncated: names.size > 200 }
 }
 
 async function handleThreadGoal(
@@ -419,11 +481,34 @@ async function handleThreadResume(
   connectionId: string,
   params: Record<string, unknown>,
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean },
+  diagnosticScope: CodexCallScope,
 ): Promise<unknown> {
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  if (params.restoreLastConfirmed === true) {
+    const snapshot = ctx.getPermissionSnapshot(threadId)
+    const preset = snapshot.lastConfirmedPermissionPreset
+    const status = allowedThread.thread.status
+    if (snapshot.permissionPreset !== null || !preset || !isRecord(status) || status.type !== 'notLoaded'
+      || ctx.threadLifecycle.isActive(threadId) || ctx.getThreadGoalActive(threadId)
+      || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+      return { thread: allowedThread.thread }
+    }
+    // Resume once with the Host's own policy. Never force a settings change on a loaded thread.
+    const result = await ctx.callUpstream('thread/resume', {
+      threadId,
+      ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+      ...codexThreadPermissionParams(codexPermission({ threadId }, preset)),
+      excludeTurns: true,
+    })
+    assertCurrent()
+    if (extractThread(result)?.id !== threadId) throw new RpcError('CODEX_INVALID_RESPONSE', 'Unexpected resumed thread.')
+    await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+    assertCurrent()
+    ctx.rememberPermission(threadId, result)
+    return result
+  }
   if (params.permissionPreset !== undefined) {
     const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
     if (owner !== undefined && owner.connectionId !== connectionId) {
@@ -454,6 +539,8 @@ async function handleThreadResume(
     }
     throw mapAppServerError(error)
   }
+  // The native subscription exists even if the following scope check fails.
+  diagnosticScope.onThreadResumed?.()
   assertCurrent()
   await ctx.workspaceAuthority.assertResultThreadAllowed(result)
   assertCurrent()
@@ -511,6 +598,10 @@ async function handleThreadSimpleMutation(
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  if (method === 'thread/name/set' || method === 'thread/archive') {
+    await ctx.titles?.cancel(threadId)
+    assertCurrent()
+  }
   // Archive can unload a draft immediately, after which goal/get fails.
   // Check the goal now. use() defers unloading until this RPC settles, and
   // an unsuccessful archive leaves the creator's draft retention intact.
@@ -541,9 +632,13 @@ async function handleTurnStart(
   connectionId: string,
   params: Record<string, unknown>,
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean; onTurnDispatch?: () => void },
+  diagnosticScope: CodexCallScope,
+  method: 'turn/start' | 'review/start' | 'thread/compact/start' = 'turn/start',
 ): Promise<unknown> {
   const threadId = params.threadId as string
+  const dispatch = method === 'turn/start' ? diagnosticScope.onTurnDispatch : undefined
+  // A prior timeout can retain the thread even after history reconciles it.
+  const wasActive = dispatch && ctx.threadLifecycle.isActive(threadId)
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
   if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
@@ -554,7 +649,21 @@ async function handleTurnStart(
     }
     throw new RpcError('CODEX_THREAD_BUSY', 'Resolve pending CodeX approvals before starting a new turn.')
   }
-  const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/start')
+  if (method !== 'turn/start' || dispatch) {
+    const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
+    if (owner && owner.connectionId !== connectionId && owner.peerDeviceId !== ctx.getPeerDeviceId(connectionId)) {
+      throw new RpcError('CODEX_TURN_OWNED', 'Another Remote connection owns the active Codex turn.')
+    }
+    const status = allowedThread.thread.status
+    if (owner || (isRecord(status) && status.type === 'active')) {
+      throw new RpcError('CODEX_THREAD_BUSY', 'Wait for the active Codex turn to finish.')
+    }
+  }
+  // During baseline capture an unrelated desktop turn may start and request
+  // approvals. Never publish a Go writer for a message that is still waiting
+  // on the dispatch guard. Other commands keep their existing reservation.
+  const claimStart = () => ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/start')
+  let claim = dispatch ? undefined : claimStart()
   const finishStart = ctx.threadLifecycle.starting(threadId)
   try {
     const permission = codexPermission(params)
@@ -562,35 +671,57 @@ async function handleTurnStart(
     assertCurrent()
     let result: unknown
     try {
-      const request = {
-        ...permission.params,
-        ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
-        ...codexTurnPermissionParams(permission, allowedThread.cwd),
+      const upstream = method === 'review/start'
+        ? { threadId, target: { type: 'uncommittedChanges' }, delivery: 'inline' }
+        : method === 'thread/compact/start' ? { threadId } : {
+          ...permission.params,
+          ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+          ...codexTurnPermissionParams(permission, allowedThread.cwd),
+        }
+      if (dispatch) {
+        if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+          throw new RpcError('CODEX_THREAD_BUSY', 'Resolve pending CodeX approvals before starting a new turn.')
+        }
+        // No await between the claim, synchronous guard and submission. A
+        // refusal rolls back only this claim, never a replacement writer.
+        claim = claimStart()
+        // Native activity is recorded before the asynchronous Hive delivery.
+        if (!wasActive && ctx.threadLifecycle.isActive(threadId)) {
+          throw new RpcError('CODEX_THREAD_BUSY', 'Wait for the active Codex turn to finish.')
+        }
+        dispatch()
       }
-      // All local checks have passed. Once handed to the App Server, a
-      // timeout or a disappearing connection cannot prove non-delivery.
-      diagnosticScope.onTurnDispatch?.()
-      result = await ctx.callUpstream('turn/start', request)
+      result = await ctx.callUpstream(method, upstream)
     } catch (error) {
       assertCurrent()
       throw error
     }
+    const startedTurnId = extractTurnId(result)
+    if (method !== 'turn/start' && (!isRecord(result)
+      || (method === 'review/start' && (result.reviewThreadId !== threadId || !startedTurnId)))) {
+      throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex command response.')
+    }
     finishStart(true)
     assertCurrent()
     ctx.threadLifecycle.endDraft(threadId)
-    const startedTurnId = extractTurnId(result)
     ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId)
     ctx.approvalsAndTurns.armTurnWatchdog(threadId)
     ctx.attention?.onSessionRunning(ctx.attentionSessionInfo(threadId))
     ctx.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId)
+    if (method === 'turn/start') ctx.titles?.schedule(connectionId, threadId, params, allowedThread)
     if (params.permissionPreset !== undefined) {
       await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd))
+    }
+    if (method !== 'turn/start') {
+      return { started: true }
     }
     return result
   } catch (error) {
     finishStart(errorCode(error) === 'CODEX_REQUEST_TIMEOUT')
-    if (claim.claimed) {
-      ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, true)
+    if (claim?.claimed) {
+      // A concurrent desktop turn owns its own diff lifecycle.
+      const endDiff = !dispatch || !ctx.threadLifecycle.isActive(threadId)
+      ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, endDiff)
     }
     throw mapAppServerError(error)
   }
@@ -680,6 +811,9 @@ const CODEX_RPC_HANDLERS: Record<AllowedCodexAppMethod, CodexRpcHandler> = {
   'thread/unsubscribe': handleThreadUnsubscribe,
 
   // Turn Mutation
+  'dsh/skills': handleSkills,
+  'thread/compact/start': (...args) => handleTurnStart(...args, 'thread/compact/start'),
+  'review/start': (...args) => handleTurnStart(...args, 'review/start'),
   'turn/start': handleTurnStart,
   'turn/steer': handleTurnSteer,
   'turn/interrupt': handleTurnInterrupt,
@@ -690,7 +824,7 @@ export async function dispatchCodexRpcCall(
   connectionId: string,
   call: { method: AllowedCodexAppMethod; params: Record<string, unknown> },
   assertCurrent: () => void,
-  diagnosticScope: { authorized: boolean; onTurnDispatch?: () => void },
+  diagnosticScope: CodexCallScope,
 ): Promise<unknown> {
   assertCurrent()
   return CODEX_RPC_HANDLERS[call.method](ctx, connectionId, call.params, assertCurrent, diagnosticScope)

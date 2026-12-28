@@ -40,7 +40,9 @@ type Download = {
   index: number
   chunkBytes: number
   touchedAt: number
-  reading: boolean
+  window: number
+  pending: number
+  tail: Promise<void>
 }
 
 export class WorkspaceDownloadPeer {
@@ -56,7 +58,7 @@ export class WorkspaceDownloadPeer {
 
   async open(input: unknown) {
     if (this.closed) throw new RpcError('TRANSPORT_CLOSED', 'The download connection is closed.')
-    const { sessionId, path, chunkBytes, office } = workspaceDownloadOpenSchema.parse(input)
+    const { sessionId, path, chunkBytes, window, office } = workspaceDownloadOpenSchema.parse(input)
     this.prune()
     if (this.opening + this.active.size >= MAX_ACTIVE_TRANSFERS_PER_DIRECTION) {
       throw new RpcError('RATE_LIMITED', 'Too many workspace downloads are active.')
@@ -84,13 +86,14 @@ export class WorkspaceDownloadPeer {
       const transferId = randomUUID()
       if (totalBytes > 0) {
         const download: Download = {
-          args, file, pdf, index: 0, chunkBytes: chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES, touchedAt: Date.now(), reading: false,
+          args, file, pdf, index: 0, chunkBytes: chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES, touchedAt: Date.now(),
+          window: window ?? 1, pending: 0, tail: Promise.resolve(),
         }
         this.active.set(transferId, download)
         // A converted PDF owns a buffer even when the client abandons the open request.
         if (pdf) download.timer = setTimeout(() => this.release(transferId), TRANSFER_IDLE_MS).unref()
       }
-      return { transferId, totalBytes, ...(chunkBytes === undefined ? {} : { chunkBytes }), ...(metadata && { office: metadata }) }
+      return { transferId, totalBytes, ...(window && { window }), ...(chunkBytes === undefined ? {} : { chunkBytes }), ...(metadata && { office: metadata }) }
     } finally {
       this.opening -= 1
     }
@@ -101,12 +104,21 @@ export class WorkspaceDownloadPeer {
     this.prune()
     const download = this.active.get(transferId)
     if (!download) throw new RpcError('TRANSFER_NOT_FOUND', 'The workspace download is no longer active.')
-    if (download.reading) throw new RpcError('RATE_LIMITED', 'A workspace download chunk is already pending.')
-    download.reading = true
+    if (download.pending >= download.window) throw new RpcError('RATE_LIMITED', 'Workspace download window is full.')
+    if (index !== download.index + download.pending) {
+      this.release(transferId)
+      throw new RpcError('INVALID_MESSAGE', 'Unexpected workspace download chunk index.')
+    }
+    // Reserve in arrival order. Only one gateway read per transfer may run at a time.
+    download.pending += 1
+    const previous = download.tail
+    let finish!: () => void
+    download.tail = new Promise<void>(resolve => { finish = resolve })
     try {
+      await previous
+      if (this.active.get(transferId) !== download) throw new RpcError('TRANSFER_NOT_FOUND', 'The workspace download was closed.')
       const total = download.pdf?.byteLength ?? download.file.bytes
       this.checkSize(total)
-      if (index !== download.index) throw new RpcError('INVALID_MESSAGE', 'Unexpected workspace download chunk index.')
       const offset = index * download.chunkBytes
       const length = Math.min(download.chunkBytes, total - offset)
       const last = offset + length === total
@@ -134,7 +146,8 @@ export class WorkspaceDownloadPeer {
       this.release(transferId)
       throw error
     } finally {
-      download.reading = false
+      download.pending -= 1
+      finish()
     }
   }
 
@@ -161,7 +174,7 @@ export class WorkspaceDownloadPeer {
   private prune(): void {
     const now = Date.now()
     for (const [id, download] of this.active) {
-      if (!download.reading && now - download.touchedAt >= TRANSFER_IDLE_MS) this.release(id)
+      if (!download.pending && now - download.touchedAt >= TRANSFER_IDLE_MS) this.release(id)
     }
   }
 }

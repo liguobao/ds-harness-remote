@@ -5,7 +5,7 @@ import type { goCodexHistory } from './history.js'
 import type { DesktopActivity } from '../codex/desktop-activity.js'
 
 type History = ReturnType<typeof goCodexHistory>
-type Reader = (id: string, cwd?: string) => Promise<History>
+type Reader = (id: string, cwd?: string, check?: () => void) => Promise<History>
 type Revision = (id: string) => Promise<unknown>
 
 export const archivedCodexPrefix = 'archived:'
@@ -157,8 +157,11 @@ export class CodexObservers {
       // A reattach is an explicit refresh, even when the phone has a cached
       // transcript. Never serve another device's copy or reuse a stale grant.
       const started = Date.now()
-      const history = await this.read(id, row?.cwd)
-      if (this.closed || (row && this.rows.get(key) !== row)) throw new Error('closed')
+      const check = () => {
+        if (this.closed || (row && this.rows.get(key) !== row)) throw new Error('closed')
+      }
+      const history = await this.read(id, row?.cwd, check)
+      check()
       const cwd = history.cwd || '~'
       const archived = id.startsWith(archivedCodexPrefix)
       if (!row) {
@@ -173,6 +176,7 @@ export class CodexObservers {
       row.readMs = Math.max(0, Date.now() - started)
       row.errors = row.quiet = row.quietReads = 0
       this.schedule(row, row.desktopActivity ? 400 : 1500)
+      this.feeds.allowAttachment(row.feed)
       return view(row)
     } catch (error) {
       if (row) this.drop(row.key)
@@ -234,6 +238,7 @@ export class CodexObservers {
 
   private async poll(row: Observer) {
     const current = () => !this.closed && this.rows.get(row.key) === row && !row.promoting
+    const check = () => { if (!current()) throw new Error('stale-observer') }
     if (!current()) return
     if (!this.feeds.watched(row.feed)) {
       if (Date.now() - row.lastReader >= lingerMs) this.drop(row.key)
@@ -277,7 +282,7 @@ export class CodexObservers {
       }
       if (row.refreshPending) {
         const started = Date.now()
-        const history = await this.read(row.id, row.cwd)
+        const history = await this.read(row.id, row.cwd, check)
         if (!canPublish()) return
         this.apply(row, history, 'poll')
         row.readMs = Math.max(0, Date.now() - started)
@@ -297,7 +302,7 @@ export class CodexObservers {
       let changed = false
       if (full) {
         const started = Date.now()
-        const history = await this.read(row.id, row.cwd)
+        const history = await this.read(row.id, row.cwd, check)
         if (!canPublish()) return
         changed = this.apply(row, history, 'poll')
         row.readMs = Math.max(0, Date.now() - started)

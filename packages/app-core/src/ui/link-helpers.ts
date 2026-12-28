@@ -143,6 +143,12 @@ export function sanitizeAndValidateHref(rawHref: string): SanitizeResult {
 
   const protocol = `${schemeMatch[1]!.toLowerCase()}:`
 
+  if (protocol === 'sandbox:') {
+    return parseDshFileLink(candidate)
+      ? { safeHref: candidate.slice(protocol.length), isBlocked: false }
+      : { safeHref: null, isBlocked: true, reason: 'malformed_uri' }
+  }
+
   if (BLOCKED_PROTOCOLS.has(protocol) || !ALLOWED_ALL_PROTOCOLS.has(protocol)) {
     return { safeHref: null, isBlocked: true, reason: 'unsafe_protocol', protocol }
   }
@@ -389,7 +395,8 @@ export function classifyMarkdownLink(href: string, text: string): MarkdownLinkIn
   }
 
   // 4. 会话文件引用优先于纯文本角标匹配
-  const fileParsed = parseDshFileLink(trimmedHref)
+  const hostFile = trimmedHref.startsWith('file:///') ? markdownFilePath(trimmedHref) : undefined
+  const fileParsed: DshParsedFileLink | undefined = hostFile ? { path: hostFile } : parseDshFileLink(trimmedHref)
   if (fileParsed) {
     const iconKind = classifyDshLinkPath(fileParsed.path)
     return {
@@ -539,6 +546,9 @@ export function decodeSessionMentionUri(href: string): string | undefined {
 
 export function createMarkdownParser(): MarkdownIt {
   const parser = new MarkdownIt({ html: false, linkify: true, breaks: true })
+  // Only Host file references are actionable. The external URL opener still rejects file:.
+  const validate = parser.validateLink
+  parser.validateLink = href => validate(href) || (href.startsWith('file:///') && !!markdownFilePath(href))
   installMath(parser)
   return parser
 }

@@ -615,7 +615,14 @@ const zhTW = {
   },
   tools: {
     download: '儲存到手機',
+    downloadFile: '下載',
+    savedToInbox: '已下載到收件匣',
+    inboxSaveFailed: '無法儲存至收件匣，請嘗試透過「分享」儲存至「檔案」。',
+    backgroundDownloadHint: '正在背景下載，可在收件匣查看進度。',
     downloading: '儲存中…',
+    openDownload: '開啟檔案',
+    removeDownloadRecord: '移除下載記錄',
+    shareDownloadFailed: '無法分享此檔案',
     savedToDownloads: '已儲存至下載資料夾',
     confirmRedownload: "下載資料夾已有同名、同大小的檔案，無法確認版本。要再下載一份嗎？",
     redownload: "重新下載",
@@ -700,6 +707,9 @@ const zhTW = {
     videoPlaybackFailed: '無法播放此影片。檔案可能已損毀，或裝置不支援此格式。',
     textPreviewTooLarge: '檔案超過 8 MiB，無法在應用程式內預覽。可下載原始檔。',
     previewTooLarge: '檔案超過預覽限制。PDF 最多 32 MiB，Office 原始檔最多 50 MiB。',
+    fileNotFound: '找不到檔案，可能已被移動或刪除。',
+    fileAccessDenied: '沒有權限存取此檔案，請在電腦上檢查存取權限。',
+    fileReadFailed: '無法讀取此檔案，請在電腦上檢查檔案狀態。',
     fileOutsideWorkspace: '此檔案不在主機允許讀取的範圍內。',
     accessDenied: 'Host 拒絕了此會話的訪問，請檢查電腦端的授權。',
     previewChanged: '檔案在讀取期間發生變化，請重新整理後重試。',
@@ -733,6 +743,9 @@ const zhTW = {
     copyContent: "複製全文",
     textPreview: "返回預覽",
     selectionHint: "長按並拖動選取範圍複製；Markdown 顯示原文。",
+    viewSource: "查看原始碼",
+    htmlSourceOnly: "此 HTML 檔案較大或結構複雜，僅顯示原始碼。",
+    htmlPreviewHint: "靜態預覽：已停用腳本、表單、外鏈和外部資源。",
     copyPath: '複製路徑',
     pathCopied: '已複製路徑',
     pdfThumbnails: '頁面縮圖',
@@ -1087,13 +1100,13 @@ const zhTW = {
 
      openHostSessions: '開啟當前主機的對話列表',
     quickCheckChanges: '檢查改動', quickCheckChangesPrompt: '檢查當前程式碼改動並指出問題。', quickCommit: '提交程式碼', quickCommitPrompt: '檢查當前改動並直接提交程式碼，不要再詢問確認。', quickViewScreenshot: '檢視截圖', quickViewScreenshotPrompt: '檢視最新截圖並檢查介面問題。',
-    fullAccessTitle: '開啟完全訪問許可權？', fullAccessBody: '開啟後，DeepSeek Harness 可以直接修改檔案和執行命令。只建議在你信任當前任務時使用。', codexFullAccessTitle: '允許 Codex 完全訪問電腦？', codexFullAccessBody: '開啟後，Codex 可訪問電腦上的全部檔案，並在後續回合中不再逐次請求命令或檔案修改確認。只建議在你完全信任當前任務時使用。', enable: '開啟完全訪問', stop: '停止回覆', selectModel: '選擇模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作許可權',  reconnect: '重新連線當前對話', reconnecting: '正在恢復當前對話…', offline: '裝置連線已斷開，點選此處重新連線。', offlineNotice: '離線唯讀模式，連線至電腦後自動同步', offlineSendBlocked: '連線恢復後才能傳送', syncingHistory: '正在同步最新訊息…',  hostOperation: (name: string) => `${name}（電腦端）`,
+    fullAccessTitle: '開啟完全訪問許可權？', fullAccessBody: '開啟後，DeepSeek Harness 可以直接修改檔案和執行命令。只建議在你信任當前任務時使用。', codexFullAccessTitle: '允許 Codex 完全訪問電腦？', codexFullAccessBody: '開啟後，Codex 可訪問電腦上的全部檔案，並在後續回合中不再逐次請求命令或檔案修改確認。只建議在你完全信任當前任務時使用。', enable: '開啟完全訪問', stop: '停止回覆', selectModel: '選擇模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作許可權',  reconnect: '重新連線當前對話', reconnecting: '重新連線中…', offline: '裝置連線已斷開，點選此處重新連線。', offlineNotice: '離線唯讀模式，連線至電腦後自動同步', offlineSendBlocked: '連線恢復後才能傳送', syncingHistory: '同步中…',  hostOperation: (name: string) => `${name}（電腦端）`,
     completeTurn: '繼續載入本輪',
     olderPage: '載入更早的 60 則',
     loadingHistory: '正在載入歷史訊息',
       older: '檢視更早的訊息', jumpToLatest: '回到最新訊息', messageLabel: '給 DeepSeek Harness 發訊息', codexMessageLabel: '給 Codex 發訊息', cursorMessageLabel: '給 Cursor 發訊息', piMessageLabel: '給 Pi 發訊息', antigravityMessageLabel: '給 Antigravity 發訊息', opencodeMessageLabel: '給 OpenCode 發訊息', claudeMessageLabel: '給 Claude 發訊息',
     hermesMessageLabel: '給 Hermes 發訊息', kimiMessageLabel: '給 Kimi 發訊息', copilotMessageLabel: '給 Copilot 發訊息', placeholder: '輸入訊息…', codexPlaceholder: '給 Codex 安排任務…', cursorPlaceholder: '給 Cursor 安排任務…', piPlaceholder: '給 Pi 安排任務…', antigravityPlaceholder: '給 Antigravity 安排任務…', opencodePlaceholder: '給 OpenCode 安排任務…', claudePlaceholder: '給 Claude 安排任務…',
-    hermesPlaceholder: '給 Hermes 安排任務…', kimiPlaceholder: '給 Kimi 安排任務…', copilotPlaceholder: '給 Copilot 安排任務…', send: '傳送', draftLong: (count: number) => `已輸入 ${count.toLocaleString()} 字元`, draftTooLongTitle: '訊息過長', draftTooLong: (max: number) => `訊息最多 ${max.toLocaleString()} 字元，請精簡後再傳送`, uploadingFile: (name: string) => `正在上傳 ${name}…`, uploadingFileProgress: (name: string, percent: number) => `正在上傳 ${name}（${percent}%）…`, cancelUpload: '取消', fileSizeUnavailable: (name: string) => `無法取得 ${name} 的真實檔案大小。`, fileTooLargeForTransport: (name: string, max: string, direct: boolean) => direct ? `「${name}」超過直連傳輸上限（${max}）。` : `「${name}」超過目前中繼傳輸上限（${max}）。透過 Relay 或 TURN 上傳時，一般使用者每個檔案最多 20 MiB，支援會員額度的連線最多 100 MiB。切換區域網路或 P2P 直連最高支援 1 GiB。`, removeFile: (name: string) => `移除檔案「${name}」`, unnamedFile: '移除檔案',  uploadFileFailed: (name: string, reason?: string) => `檔案 ${name} 上傳失敗${reason ? `（${reason}）` : ''}`, uploadUnavailable: '目前工作階段暫不支援上傳檔案', queueTitle: (count: number) => `排隊中 ${count} 條訊息`, queuePending: '等待執行', queueSteer: '插隊', subagentsTitle: (count: number) => `子任務 · ${count}`, teamTitle: (count: number) => `智慧體團隊 · ${count}`, agentTeam: '智慧體協作', teamTaskPending: '待辦', teamTaskInProgress: '進行中', teamTaskCompleted: '已完成', teamPhaseProvisioning: '準備中', teamPhaseFailed: '失敗', teamMoreTasks: (count: number) => `另有 ${count - 1} 個任務`, teamIdle: '空閒', teamLead: '負責人', queueRemove: '移出佇列', resendImageMissing: '圖片需重新新增後再傳送', sendFailed: '傳送失敗', sendUnconfirmed: '傳送結果未確認', sendCanceled: '已取消', resendConfirm: '這條訊息的傳送結果未確認。再次傳送可能被執行兩次，確定重試嗎？', resend: '重新傳送', questionCustomPlaceholder: '補充你的回答…', addImages: '新增圖片', removeQuote: '移除引用', expandQuote: '展開引用', collapseQuote: '收起引用',  removeImage: (name: string) => `移除圖片“${name}”`, unnamedImage: '圖片', imageLimitTitle: '無法新增圖片', tooManyImages: (max: number) => `每條訊息最多新增 ${max} 張圖片。`, unsupportedImage: (name: string) => `“${name}”的格式不受支援，請選擇 PNG、JPEG、WebP 或 GIF 圖片。`, imageTooLarge: (name: string, max: string) => `“${name}”超過單張圖片 ${max} 的限制。`, imagesTooLarge: (max: string) => `這些圖片合計超過 ${max} 的限制。`, imageDimensionsTooLarge: (name: string, max: number) => `“${name}”的寬或高超過 ${max} 畫素。`, imagePixelsTooLarge: (name: string) => `“${name}”的畫素數量超過限制。`, imagePickerFailedTitle: '無法讀取圖片', imagePickerFailedBody: '請選擇 PNG、JPEG、WebP 或 GIF 圖片後重試。', imageSaveFailed: '圖片儲存失敗', policyHint: '對話全程加密，遠端操作受 DeepSeek Harness 許可權控制。', codexPolicyHint: '對話全程加密，遠端操作受 Codex 許可權控制。', cursorPolicyHint: '對話全程加密，遠端操作受 Cursor ACP 許可權控制；當前僅支援文字訊息。', piPolicyHint: '對話全程加密，遠端操作受 Pi ACP 許可權控制；當前僅支援文字訊息。', antigravityPolicyHint: '訊息全程加密。圖片存入電腦端私有臨時快取，由 AGY 圖片工具讀取。', opencodePolicyHint: '訊息全程加密，遠端操作受 OpenCode ACP 許可權控制。', claudePolicyHint: '訊息全程加密，遠端操作受 Claude ACP 許可權控制。',
+    hermesPlaceholder: '給 Hermes 安排任務…', kimiPlaceholder: '給 Kimi 安排任務…', copilotPlaceholder: '給 Copilot 安排任務…', send: '傳送', draftLong: (count: number) => `已輸入 ${count.toLocaleString()} 字元`, draftTooLongTitle: '訊息過長', draftTooLong: (max: number) => `訊息最多 ${max.toLocaleString()} 字元，請精簡後再傳送`, uploadingFile: (name: string) => `正在上傳 ${name}…`, uploadingFileProgress: (name: string, percent: number) => `正在上傳 ${name}（${percent}%）…`, cancelUpload: '取消', fileSizeUnavailable: (name: string) => `無法取得 ${name} 的真實檔案大小。`, fileTooLargeForTransport: (name: string, max: string, direct: boolean, relayTiers = true) => direct ? `「${name}」超過直連傳輸上限（${max}）。` : `「${name}」超過目前中繼傳輸上限（${max}）。${relayTiers ? '透過 Relay 或 TURN 上傳時，一般使用者每個檔案最多 20 MiB，支援會員額度的連線最多 100 MiB。切換區域網路或 P2P 直連最高支援 1 GiB。' : ''}`, removeFile: (name: string) => `移除檔案「${name}」`, unnamedFile: '移除檔案',  uploadFileFailed: (name: string, reason?: string) => `檔案 ${name} 上傳失敗${reason ? `（${reason}）` : ''}`, uploadUnavailable: '目前工作階段暫不支援上傳檔案', queueTitle: (count: number) => `排隊中 ${count} 條訊息`, queuePending: '等待執行', queueSteer: '插隊', subagentsTitle: (count: number) => `子任務 · ${count}`, teamTitle: (count: number) => `智慧體團隊 · ${count}`, agentTeam: '智慧體協作', teamTaskPending: '待辦', teamTaskInProgress: '進行中', teamTaskCompleted: '已完成', teamPhaseProvisioning: '準備中', teamPhaseFailed: '失敗', teamMoreTasks: (count: number) => `另有 ${count - 1} 個任務`, teamIdle: '空閒', teamLead: '負責人', queueRemove: '移出佇列', resendImageMissing: '圖片需重新新增後再傳送', sendFailed: '傳送失敗', sendUnconfirmed: '傳送結果未確認', sendCanceled: '已取消', resendConfirm: '這條訊息的傳送結果未確認。再次傳送可能被執行兩次，確定重試嗎？', resend: '重新傳送', questionCustomPlaceholder: '補充你的回答…', addImages: '新增圖片', removeQuote: '移除引用', expandQuote: '展開引用', collapseQuote: '收起引用',  removeImage: (name: string) => `移除圖片“${name}”`, unnamedImage: '圖片', imageLimitTitle: '無法新增圖片', tooManyImages: (max: number) => `每條訊息最多新增 ${max} 張圖片。`, unsupportedImage: (name: string) => `“${name}”的格式不受支援，請選擇 PNG、JPEG、WebP 或 GIF 圖片。`, imageTooLarge: (name: string, max: string) => `“${name}”超過單張圖片 ${max} 的限制。`, imagesTooLarge: (max: string) => `這些圖片合計超過 ${max} 的限制。`, imageDimensionsTooLarge: (name: string, max: number) => `“${name}”的寬或高超過 ${max} 畫素。`, imagePixelsTooLarge: (name: string) => `“${name}”的畫素數量超過限制。`, imagePickerFailedTitle: '無法讀取圖片', imagePickerFailedBody: '請選擇 PNG、JPEG、WebP 或 GIF 圖片後重試。', imageSaveFailed: '圖片儲存失敗', policyHint: '對話全程加密，遠端操作受 DeepSeek Harness 許可權控制。', codexPolicyHint: '對話全程加密，遠端操作受 Codex 許可權控制。', cursorPolicyHint: '對話全程加密，遠端操作受 Cursor ACP 許可權控制；當前僅支援文字訊息。', piPolicyHint: '對話全程加密，遠端操作受 Pi ACP 許可權控制；當前僅支援文字訊息。', antigravityPolicyHint: '訊息全程加密。圖片存入電腦端私有臨時快取，由 AGY 圖片工具讀取。', opencodePolicyHint: '訊息全程加密，遠端操作受 OpenCode ACP 許可權控制。', claudePolicyHint: '訊息全程加密，遠端操作受 Claude ACP 許可權控制。',
     hermesPolicyHint: '訊息全程加密，遠端操作受 Hermes ACP 許可權控制。', kimiPolicyHint: '訊息全程加密，遠端操作受 Kimi ACP 許可權控制。', copilotPolicyHint: '訊息全程加密，遠端操作受 Copilot ACP 逐次許可權確認與主機設定控制；當前僅支援文字訊息。', you: '你', system: '系統', turnFailed: '本輪執行失敗', modelRetry: (progress: string) => `正在重試模型請求（${progress}）`, generating: '深度求索中',      codexGenerating: '正在思考', cursorGenerating: '正在思考', piGenerating: '正在思考', antigravityGenerating: '正在思考', opencodeGenerating: '正在思考', claudeGenerating: '正在思考',
     shareFailedTitle: '無法承接分享',
     shareItemSkipped: (name: string) => `無法新增「${name}」，已跳過。`,
@@ -1167,6 +1180,11 @@ const zhTW = {
     feature: "查看任務樹、進度、定期報告與討論。啟用後預設取代待辦，產生報告可能額外消耗 Token。",
   },
   sessionActivity: {
+    editGoal: "編輯目標",
+    saveGoal: "儲存目標",
+    resumeGoal: "繼續目標",
+    pauseGoal: "暫停目標",
+    goalUpdateFailed: "目標操作未完成，請檢查連線和目前目標狀態後再試。",
     relatedFiles: "相關檔案",
     todos: "待辦",
     taskChecklist: "任務進度清單",
@@ -1298,7 +1316,7 @@ const zhTW = {
     autoConnectDetail: '關閉後，啟動時停留在裝置清單',
   },
   attention: {
-    title: '待處理收件匣',
+    title: '收件匣',
     markAllRead: '全部標為已讀',
     sectionAttention: '待處理',
     sectionFinished: '已完成',
@@ -1327,10 +1345,10 @@ const zhTW = {
     hostSnapshotStale: '歷史快取快照（該主機有新動態，切換後同步最新）',
     hostSnapshotCleared: '伺服器顯示該主機目前無待處理或執行中任務。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `待處理收件匣，${urgent} 項緊急，共 ${total} 項`
+      ? `收件匣，${urgent} 項緊急，共 ${total} 項`
       : total > 0
-        ? `待處理收件匣，共 ${total} 項進行中`
-        : '待處理收件匣',
+        ? `收件匣，共 ${total} 項進行中`
+        : '收件匣',
   },
   errors: {
     CURSOR_SESSION_OWNED: '另一部裝置正在控制此對話。你仍可查看記錄。若要在這裡繼續，請先從另一部裝置中斷與主機的連線，再重新開啟對話。',
@@ -1343,6 +1361,7 @@ const zhTW = {
     OPENCODE_REQUEST_TIMEOUT: 'OpenCode 回應超時。請確認它在電腦端正常執行後重試。',
     OPENCODE_ACP_EXITED: '電腦端的 OpenCode 意外結束。請重新開啟對話，或重新啟動主機外掛。',
     OPENCODE_CLOSED: '電腦端的 OpenCode 已關閉。請重新連線後重試。',
+    OPENCODE_ARCHIVE_UNAVAILABLE: '目前的 OpenCode 連線方式不支援原生封存。請檢查電腦端 OpenCode 版本與啟動參數。',
     OPENCODE_UNAVAILABLE: '這臺裝置上的 OpenCode 當前不可用。請確認電腦端已啟用並正在執行 OpenCode。',
     OPENCODE_BINARY_UNAVAILABLE: '無法在電腦端啟動 OpenCode CLI。請檢查安裝與環境設定。',
     ACP_HISTORY_TOO_LARGE: '這段對話歷史超出遠端傳輸上限。請重新整理對話列表，或開始新對話。',

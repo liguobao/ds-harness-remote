@@ -27,7 +27,7 @@ describe('syntax-highlight tokenizer and partitioner', () => {
   it('covers all 9 SyntaxTokenKind values and preserves lossless round-tripping', async () => {
     const sample = [
       '// header comment',
-      'const value: CustomType = obj.prop + compute(42, "ok");',
+      'const value: CustomType = obj.prop + compute(42, "https://example.invalid");',
     ].join('\n')
 
     const tokens = highlightCode(sample, 'ts')
@@ -77,7 +77,7 @@ describe('syntax-highlight tokenizer and partitioner', () => {
       },
       {
         name: 'string token',
-        run: () => expect(tokens).toContainEqual({ kind: 'string', text: '"ok"' }),
+        run: () => expect(tokens).toContainEqual({ kind: 'string', text: '"https://example.invalid"' }),
       },
       {
         name: 'operator token',

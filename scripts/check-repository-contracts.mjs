@@ -103,6 +103,7 @@ export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
   ['packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'Antigravity sqlite3 CLI read fallback'],
   // Host runtime, terminal & network/RTC probes
   ['packages/plugin/src/ipv6-on-link.ts', 'Linux on-link IPv6 route/neighbor verification'],
+  ['packages/plugin/src/windows-gateway-routes.ts', 'Windows read-only IPv4 default-gateway route verification'],
   ['packages/plugin/src/native-rtc-helper.ts', 'Isolated external native WebRTC helper probe'],
   ['packages/plugin/src/remote-terminal-provider.ts', 'Validated candidate shell terminal spawner'],
   // Git inspection & worktree route guard

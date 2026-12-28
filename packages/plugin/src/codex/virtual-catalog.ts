@@ -1,6 +1,8 @@
+import { virtualWorkspaceEnvironment } from '../virtual-harness-core.js'
+export { virtualWorkspaceEnvironment as nativeEnvironment } from '../virtual-harness-core.js'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { deriveCodexCwdWorkspaces, projectCodexThread } from '@ds-harness-remote/client-core'
-import { codexThreadPages } from './thread-pages.js'
+import { codexHistoryPages } from './thread-pages.js'
 import type { CodexClientLike, JsonRecord } from './virtual-values.js'
 import { array, basename, errorCode, finiteNumber, isoTime, normalizeTime, record, string } from './virtual-values.js'
 
@@ -56,6 +58,7 @@ interface CodexDirectoryListing {
 }
 
 export interface CatalogState {
+  nativeProjects: boolean
   threads: JsonRecord[]
   sessions: DisplaySession[]
   projects: CodexProject[]
@@ -88,8 +91,22 @@ export interface CodexModelDirectory {
 export async function discoverCodexVirtualWorkspaces(
   client: CodexClientLike,
   signal?: AbortSignal,
+  order: 'source' | 'recent' = 'source',
 ): Promise<CodexVirtualWorkspaceView[]> {
-  return (await loadCatalog(client, signal)).workspaces
+  const { workspaces, projects, sessions } = await loadCatalog(client, signal)
+  if (order === 'source') return workspaces
+  // The native view fills missing project dates with the current time.
+  // Use the original catalog times so discovery itself never counts as activity.
+  const activity = new Map(projects.map(project => [
+    codexProjectWorkspaceId(project.id), project.updatedAt || project.createdAt,
+  ]))
+  const times = new Map(sessions.map(session => [session.id, session.updatedAt || session.createdAt]))
+  for (const workspace of workspaces) {
+    let latest = activity.get(workspace.workspaceId) ?? 0
+    for (const id of workspace.sessionIds) latest = Math.max(latest, times.get(id) ?? 0)
+    activity.set(workspace.workspaceId, latest)
+  }
+  return workspaces.sort((a, b) => (activity.get(b.workspaceId) ?? 0) - (activity.get(a.workspaceId) ?? 0))
 }
 
 export async function loadCatalog(
@@ -144,6 +161,7 @@ export async function loadCatalog(
     .filter(session => visibleSessionIds.has(session.id))
 
   return {
+    nativeProjects: projectsResult.length > 0,
     threads: visibleThreads,
     sessions,
     projects,
@@ -153,7 +171,7 @@ export async function loadCatalog(
 
 async function loadCodexThreads(client: CodexClientLike, signal?: AbortSignal): Promise<JsonRecord[]> {
   const threads: JsonRecord[] = []
-  for await (const page of codexThreadPages(params => client.request('thread/list', params, signal))) {
+  for await (const page of codexHistoryPages(params => client.request('thread/list', params, signal))) {
     for (const thread of page) {
       if (string(thread.id) !== undefined) threads.push(thread)
     }
@@ -245,9 +263,9 @@ export async function loadModelDirectory(client: CodexClientLike, signal?: Abort
   }
 }
 
-export function nativeWorkspace(view: CodexVirtualWorkspaceView): Omit<CodexVirtualWorkspaceView, 'sessionCount'> {
+export function nativeWorkspace(view: CodexVirtualWorkspaceView): Omit<CodexVirtualWorkspaceView, 'sessionCount'> & { defaultEnvironmentId: string } {
   const { sessionCount: _sessionCount, ...workspace } = view
-  return workspace
+  return { ...workspace, defaultEnvironmentId: virtualWorkspaceEnvironment(view).environmentId }
 }
 
 export function nativeVisibleWorkspaces(catalog: CatalogState, selectedWorkspaceId?: string): CodexVirtualWorkspaceView[] {

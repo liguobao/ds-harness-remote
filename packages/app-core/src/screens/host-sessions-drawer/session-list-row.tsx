@@ -1,14 +1,53 @@
-import { memo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { memo, useEffect, useRef } from 'react'
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native'
+import { LoaderCircle } from 'lucide-react-native'
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
-import { spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
+import { nestedSessionIndent, sessionIconSize } from './styles'
 import type { DrawerStyles } from './types'
+
+const RunningRing = memo(function RunningRing({
+  color,
+  strokeWidth,
+}: {
+  color: string
+  strokeWidth: number
+}) {
+  const spin = useRef(new Animated.Value(0)).current
+
+  useEffect(() => {
+    spin.setValue(0)
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    )
+    loop.start()
+    return () => {
+      loop.stop()
+    }
+  }, [spin])
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  })
+
+  return (
+    <Animated.View style={{ transform: [{ rotate }] }}>
+      <LoaderCircle size={sessionIconSize} color={color} strokeWidth={strokeWidth} />
+    </Animated.View>
+  )
+})
 
 export interface SessionListRowProps {
   item: RemoteSession
@@ -22,6 +61,7 @@ export interface SessionListRowProps {
   isFirstInCard: boolean
   isLastInCard: boolean
   attentionStatus?: AttentionStatus
+  animateRunning: boolean
   scheme: Parameters<typeof attentionStatusVisual>[2]
   isPinned: boolean
   isArchived: boolean
@@ -54,6 +94,7 @@ export const SessionListRow = memo(function SessionListRow({
   isFirstInCard,
   isLastInCard,
   attentionStatus,
+  animateRunning,
   scheme,
   isPinned,
   isArchived,
@@ -75,6 +116,7 @@ export const SessionListRow = memo(function SessionListRow({
 }: SessionListRowProps) {
   const { highContrast } = useTheme()
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
+  const strokeWidth = highContrast ? 2.8 : 2.2
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
     isSelected && styles.sessionTextSelected,
@@ -104,7 +146,7 @@ export const SessionListRow = memo(function SessionListRow({
         outlinedGroup && isFirstInCard && styles.groupedSessionTop,
         outlinedGroup && isLastInCard && styles.groupedSessionBottom,
         isLastInCard && styles.sessionRowCardBottom,
-        depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
+        depth > 0 && { paddingLeft: styles.sessionRow.paddingLeft + nestedSessionIndent(depth) },
         isSelected && styles.sessionRowSelected,
         pressed && styles.pressedBg,
         isDragging && styles.sessionRowDragging,
@@ -113,7 +155,9 @@ export const SessionListRow = memo(function SessionListRow({
       ]}
     >
       <View style={styles.statusIndicatorSlot}>
-        {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
+        {status && (animateRunning
+          ? <RunningRing color={status.fg} strokeWidth={strokeWidth} />
+          : <status.Icon size={sessionIconSize} color={status.fg} strokeWidth={strokeWidth} />)}
       </View>
       <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}

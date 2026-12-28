@@ -35,6 +35,7 @@ import {
   normalizeHelloTimeoutMs,
   normalizeMaxFramesPerSec,
   parseAttentionWebhookUrl,
+  parseMaxUploadBytes,
 } from './config.js'
 
 export interface DevicePairingConfig {
@@ -53,6 +54,8 @@ export interface Config {
   trustedProxyIps?: readonly string[]
   helloTimeoutMs?: number
   webrtcFallbackTimeoutMs?: number
+  maxUploadBytes?: number
+  webrtcEnabled?: boolean
   heartbeatIntervalMs?: number
   heartbeatDisconnectMs?: number
   forceTerminateGraceMs?: number
@@ -60,6 +63,7 @@ export interface Config {
   logLevel?: LogLevel
   ice?: IceConfig
   p2p?: { enabled: boolean; history?: P2pHistory }
+  refreshPolicy?: import('./config.js').RefreshPolicy
   devicePairing?: boolean | DevicePairingConfig
   attentionWebhookUrl?: string
   attentionWebhookOptions?: Omit<AttentionWebhookOptions, 'logger'>
@@ -99,6 +103,7 @@ export {
   normalizeForceTerminateGraceMs,
   normalizeMaxFramesPerSec,
   parseAttentionWebhookUrl,
+  parseMaxUploadBytes,
   HELLO_TIMEOUT_MS_RANGE,
   HEARTBEAT_INTERVAL_MS_RANGE,
   HEARTBEAT_DISCONNECT_MS_MAX,
@@ -198,7 +203,7 @@ export function createRemoteServer(config: Config) {
     ? { enabled: config.devicePairing }
     : (config.devicePairing ?? {})
   const pairingEnabled = pairingCfg.enabled !== false
-  const store = new Store(config.dataFile, config.account.trim(), config.password, pairingEnabled)
+  const store = new Store(config.dataFile, config.account.trim(), config.password, pairingEnabled, config.refreshPolicy)
   const assets = readAssets()
   const sessions = new Map<string, number>()
   const limits = new Map<string, { count: number; until: number }>()
@@ -264,6 +269,8 @@ export function createRemoteServer(config: Config) {
     p2p,
     ...timing,
     webrtcFallbackTimeoutMs: config.webrtcFallbackTimeoutMs,
+    maxUploadBytes: config.maxUploadBytes,
+    webrtcEnabled: config.webrtcEnabled,
     maxFramesPerSec: normalizeMaxFramesPerSec(config.maxFramesPerSec),
     logLevel: config.logLevel,
     logger: logger.child('gateway'),
@@ -403,7 +410,7 @@ export function createRemoteServer(config: Config) {
       sessions.delete(hash(token(req))); res.setHeader('Set-Cookie', cookie('', 0)); json(res, 200, { status: 'ok' }); return
     }
     if (method === 'GET' && path === '/api/v1/account/devices') {
-      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: 'webrtc' }); return
+      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: gateway.webrtcEnabled ? 'webrtc' : 'relay' }); return
     }
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {
@@ -485,6 +492,13 @@ export function createRemoteServer(config: Config) {
       if (!connectionId || connectionId.length > 128) throw new ApiError('INVALID_MESSAGE')
       if (!gateway.authorizeIce(source.descriptor.deviceId, connectionId)) throw new ApiError('CONNECTION_NOT_FOUND', 404)
       json(res, 200, { iceServers: buildIceServers(ice, source.descriptor.deviceId) }); return
+    }
+    if (method === 'GET' && path === '/api/v1/device-directory') {
+      const source = deviceAuth(req)
+      const items = store.listVisibleHosts(source.descriptor.deviceId)
+        .map(({ device, membershipId }) => descriptor(device, membershipId))
+      // Self-hosted memberships can be revoked, but cannot be temporarily suspended.
+      json(res, 200, { items, unavailableDeviceIds: [] }); return
     }
     if (method === 'GET' && path === '/api/v1/devices') {
       const source = deviceAuth(req)

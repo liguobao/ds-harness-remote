@@ -85,7 +85,12 @@ export class CodexPeerBridge {
   // Private Host callback, never a field in a client-supplied request.
   async startHiveTurn(params: unknown, onDispatch: () => void): Promise<unknown> {
     this.requireOpen()
-    return this.domain.call(this.context.connectionId, { method: 'turn/start', params }, onDispatch)
+    return this.domain.call(this.context.connectionId, { method: 'turn/start', params }, { onTurnDispatch: onDispatch })
+  }
+
+  async resumeHiveThread(threadId: string) {
+    this.requireOpen()
+    return this.domain.resumeHiveThread(this.context.connectionId, this, threadId)
   }
 
   async hiveRevision(threadId: string) {
@@ -102,9 +107,9 @@ export class CodexPeerBridge {
     return activity
   }
 
-  async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false) {
+  async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false, check?: () => void) {
     this.requireOpen()
-    const history = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd, limit, prepareResume)
+    const history = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd, limit, prepareResume, check)
     this.requireOpen()
     return history
   }

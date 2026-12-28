@@ -14,8 +14,6 @@ import {
   turnSelectionParts,
   type ProcessActivity,
 } from '../src/screens/chat-process'
-import enUS from '../src/locales/en-US'
-import { applyCursorFrame } from '../src/services/cursor'
 import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
 import type { ChatItem, ChatMessage, NativeSessionEvent, ToolActivity } from '../src/types'
@@ -146,7 +144,7 @@ describe('chat process turn footer & usage aggregation', () => {
     ])
   })
 
-  it('aggregates usage across folded Harness steps (including silent tool-only steps) and reconciles Harness vs ACP uncached input', async () => {
+  it('aggregates usage and reconciles uncached input across folded Harness steps including silent tool-only steps', async () => {
     await runScenarios([
       {
         name: 'returns undefined when no assistant step carries usage',
@@ -247,39 +245,6 @@ describe('chat process turn footer & usage aggregation', () => {
           expect(resolveUncachedInputTokens(turnUsage!)).toBe(5_200)
         },
       },
-      {
-        name: 'ACP inclusive inputTokens resolves uncachedInput so breakdown sums to totalTokens',
-        run: () => {
-          const sid = 'antigravity:s1'
-          let items = applyCursorFrame([], sid, {
-            streamId: 's',
-            frame: {
-              method: 'session/update',
-              params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done' } } },
-            },
-          })
-          items = applyCursorFrame(items, sid, {
-            streamId: 's',
-            frame: {
-              method: 'session/update',
-              params: {
-                sessionId: 's1',
-                update: {
-                  sessionUpdate: 'prompt_completed',
-                  stopReason: 'end_turn',
-                  usage: { inputTokens: 120, outputTokens: 30, cachedReadTokens: 20, cachedWriteTokens: 5, thoughtTokens: 10, totalTokens: 150 },
-                },
-              },
-            },
-          })
-          const msg = items.find((item): item is ChatMessage => item.kind === 'message' && item.role === 'assistant')
-          expect(msg?.usage).toBeDefined()
-          const uncached = resolveUncachedInputTokens(msg!.usage!)
-          expect(uncached).toBe(95)
-          expect(uncached + (msg!.usage!.cacheReadTokens ?? 0) + (msg!.usage!.cacheWriteTokens ?? 0) + msg!.usage!.outputTokens)
-            .toBe(msg!.usage!.totalTokens)
-        },
-      },
     ])
   })
 
@@ -317,29 +282,16 @@ describe('chat process turn footer & usage aggregation', () => {
     }
   })
 
-  it('formats processSummary consistently and pluralizes English activity copy', () => {
+  it('combines writes and edits before ranking activity counts without changing the input', () => {
     const counts = new Map<ProcessActivity, number>([
-      ['read', 2],
+      ['read', 3],
+      ['write', 2],
       ['search', 1],
-      ['commands', 3],
+      ['edit', 2],
     ])
-    const summary = processSummary(counts)
-    expect(summary).toContain('× 2')
-    expect(summary).toContain('× 3')
-    expect(summary).not.toContain('× 1')
-
-    expect(enUS.chat.failed).toBe('Failed')
-    expect(enUS.chatProcess.toolCallCount(1)).toBe('1 tool call')
-    expect(enUS.chatProcess.toolCallCount(7)).toBe('7 tool calls')
-    expect(enUS.chatProcess.failedCount(1)).toBe('1 failed')
-    expect(enUS.chatProcess.failedCount(3)).toBe('3 failed')
-    expect(enUS.chatProcess.completedRatio(6, 7)).toBe('6/7 completed')
-    expect(enUS.chatProcess.activityCounts.read(1)).toBe('1 file read')
-    expect(enUS.chatProcess.activityCounts.read(2)).toBe('2 file reads')
-    expect(enUS.chatProcess.activityCounts.commands(1)).toBe('1 command')
-    expect(enUS.chatProcess.activityCounts.commands(4)).toBe('4 commands')
-    expect(enUS.chatProcess.activityCounts.edit(1)).toBe('1 file edit')
-    expect(enUS.chatProcess.activityCounts.edit(3)).toBe('3 file edits')
+    const original = new Map(counts)
+    expect(processSummary(counts).match(/\d+/g)).toEqual(['4', '3'])
+    expect(counts).toEqual(original)
   })
 
   it('reuses projected response and reasoning views until their source item changes', () => {

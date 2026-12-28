@@ -146,19 +146,38 @@ export class CodexHistoryReader {
       // Turn item pages are independent once the turn page is available. Fetch
       // them together to avoid making a long history wait for every prior turn;
       // Promise.all preserves the upstream turn order in the resulting array.
-      const pageTurns = await Promise.all(result.data.map(async rawTurn => {
+      // A Go scan has no item page cap. Stop siblings before starting a
+      // compatibility fallback, even if the same peer is still connected.
+      const stopped = new AbortController()
+      const itemScan = scan && {
+        project: scan.project,
+        check() {
+          stopped.signal.throwIfAborted()
+          scan.check()
+        },
+      }
+      const reads = result.data.map(async rawTurn => {
         if (!isRecord(rawTurn) || typeof rawTurn.id !== 'string' || rawTurn.id.length === 0
           || rawTurn.itemsView === 'full' && !Array.isArray(rawTurn.items)) {
           throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid history Turn.')
         }
         const inlineFull = rawTurn.itemsView === 'full'
           || rawTurn.itemsView === undefined && itemsView === 'full' && Array.isArray(rawTurn.items)
-        const items = inlineFull ? rawTurn.items as unknown[] : await this.readThreadItems(threadId, rawTurn.id, scan)
+        const items = inlineFull ? rawTurn.items as unknown[] : await this.readThreadItems(threadId, rawTurn.id, itemScan)
         if (items.some(item => !isRecord(item))) {
           throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid history Item.')
         }
         return { ...rawTurn, items: inlineFull && scan ? items.map(item => scan.project(item as Record<string, unknown>)) : items }
-      }))
+      })
+      const pageTurns = await Promise.all(reads).catch(async error => {
+        if (scan) {
+          stopped.abort(error)
+          await Promise.allSettled(reads)
+          scan.check()
+        }
+        throw error
+      })
+      scan?.check()
       turns.push(...pageTurns)
       if (cursor === undefined) return turns
     }

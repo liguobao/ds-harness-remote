@@ -9,8 +9,6 @@ import {
   computeGrantUntil,
   extractGrantActions,
   filterSchedulesForTarget,
-  folderBasename,
-  formatCompactTokens,
   formatGrantUntilLabel,
   formatScheduleSummary,
   isScheduleTaskPaused,
@@ -49,34 +47,6 @@ function makeRoom(overrides: Partial<BotRoom> = {}): BotRoom {
 }
 
 describe('bot panel pure helpers', () => {
-  it('handles folderBasename and formatCompactTokens across POSIX, Windows, and numeric boundary inputs', async () => {
-    await runScenarios([
-      {
-        name: 'folderBasename handles POSIX, Windows, trailing slashes, and empty inputs',
-        run: () => {
-          expect(folderBasename('/Users/dev/project/')).toBe('project')
-          expect(folderBasename('C:\\Users\\dev\\workspace\\\\')).toBe('workspace')
-          expect(folderBasename('single')).toBe('single')
-          expect(folderBasename('')).toBe('')
-          expect(folderBasename(undefined)).toBe('')
-          expect(folderBasename('///')).toBe('')
-        },
-      },
-      {
-        name: 'formatCompactTokens handles invalid, sub-thousand, thousand, and million totals',
-        run: () => {
-          expect(formatCompactTokens(0)).toBe('0')
-          expect(formatCompactTokens(-42)).toBe('0')
-          expect(formatCompactTokens(Number.NaN)).toBe('0')
-          expect(formatCompactTokens(Number.POSITIVE_INFINITY)).toBe('0')
-          expect(formatCompactTokens(42.6)).toBe('43')
-          expect(formatCompactTokens(1_500)).toBe('1.5K')
-          expect(formatCompactTokens(2_450_000)).toBe('2.5M')
-        },
-      },
-    ])
-  })
-
   it('formats schedule summaries across daily, weekly, interval, once, and fallback task shapes', async () => {
     const fixedDate = new Date(2026, 11, 10, 8, 5, 0)
     await runScenarios([

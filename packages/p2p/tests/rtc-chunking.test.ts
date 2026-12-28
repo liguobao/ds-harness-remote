@@ -116,13 +116,31 @@ afterEach(cleanupScenario1)
   it('round-trips 100 consecutive large messages without id collisions', () => {
     const encoder = new RtcChunkCodec()
     const decoder = new RtcChunkCodec()
+    const ids = new Set<number>()
     for (let message = 0; message < 100; message += 1) {
       const original = bytes(48 * 1024 + message)
-      const parts = encoder.encode(original).map(frame => decoder.decode(frame))
-      const reassembled = parts.filter((part): part is Uint8Array => part !== undefined)
-      expect(reassembled).toHaveLength(1)
-      expect(reassembled[0]).toEqual(original)
+      const frames = encoder.encode(original)
+      const first = frames[0]!
+      ids.add(new DataView(first.buffer, first.byteOffset, first.byteLength).getUint32(4))
+      const results = frames.map(frame => decoder.decode(frame)).filter(part => part !== undefined)
+      expect(results).toHaveLength(1)
+      expect(Buffer.compare(results[0]!, original)).toBe(0)
     }
+    expect(ids.size).toBe(100)
+  })
+
+  it('keeps interleaved messages distinct when the second finishes first', () => {
+    const encoder = new RtcChunkCodec()
+    const decoder = new RtcChunkCodec()
+    const first = new Uint8Array(RTC_CHUNK_PAYLOAD_BYTES + 1).fill(1)
+    const second = new Uint8Array(RTC_CHUNK_PAYLOAD_BYTES + 2).fill(2)
+    const [a0, a1] = encoder.encode(first)
+    const [b0, b1] = encoder.encode(second)
+
+    expect(decoder.decode(a0!)).toBeUndefined()
+    expect(decoder.decode(b0!)).toBeUndefined()
+    expect(decoder.decode(b1!)).toEqual(second)
+    expect(decoder.decode(a1!)).toEqual(first)
   })
 
   it('is bidirectional: two codecs reassemble each other across both directions', () => {

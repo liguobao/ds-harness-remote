@@ -16,6 +16,7 @@ import {
 } from '@ds-harness-remote/webrtc'
 import { connectionLog } from './connection-log'
 import { strings } from '../locales/i18n'
+import { nativeX25519 } from './native-x25519'
 import { nativeChaChaDecryptor, nativeChaChaEncryptor } from './native-chacha-poly'
 import type { DeviceIdentity, RemoteDevice } from '../types'
 
@@ -104,22 +105,24 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     }
     connectionLog('handshake', { phase: 'starting' })
     this.onHandshakeStarting?.()
-    const noise = new NoiseIkSession({
-      role: 'initiator',
-      encryptChaChaPoly: nativeChaChaEncryptor(),
-      decryptChaChaPoly: nativeChaChaDecryptor(),
-      localPrivateKey: this.identity.privateKey,
-      localPublicKey: this.identity.publicKey,
-      remotePublicKey: this.host.identityKey,
-      prologue: createNoisePrologue(info.connectionId, this.host.deviceId, this.identity.deviceId),
-    })
-    this.noise = noise
+    let noise: NoiseIkSession | undefined
     try {
+      noise = new NoiseIkSession({
+        x25519: nativeX25519(),
+        role: 'initiator',
+        encryptChaChaPoly: nativeChaChaEncryptor(),
+        decryptChaChaPoly: nativeChaChaDecryptor(),
+        localPrivateKey: this.identity.privateKey,
+        localPublicKey: this.identity.publicKey,
+        remotePublicKey: this.host.identityKey,
+        prologue: createNoisePrologue(info.connectionId, this.host.deviceId, this.identity.deviceId),
+      })
+      this.noise = noise
       await waitForResponder(this.inner, noise)
       this.inner.markSecureReady?.()
       connectionLog('handshake', { phase: 'ready' })
     } catch (error) {
-      noise.destroy()
+      noise?.destroy()
       this.noise = undefined
       await this.inner.close()
       throw error
@@ -434,8 +437,10 @@ async function waitForResponder(inner: SecureHandshakeTransport, noise: NoiseIkS
       if (error === undefined) resolve()
       else reject(error)
     }
-    void inner.sendHandshake(1, noise.writeHandshake()).catch(error => {
+    try {
+      void inner.sendHandshake(1, noise.writeHandshake()).catch(error => finish(error instanceof Error ? error : new Error(strings.runtime.secureHandshakeFailed)))
+    } catch (error) {
       finish(error instanceof Error ? error : new Error(strings.runtime.secureHandshakeFailed))
-    })
+    }
   })
 }

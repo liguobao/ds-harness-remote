@@ -18,7 +18,7 @@ term.onResize(size=>send({type:'resize',...size}));
 window.receive = message => {
  if(message.type==='write'){if(message.reset)term.reset();term.write(message.data,()=>send({type:'ack',id:message.id}));}
  if(message.type==='enabled')term.options.disableStdin=!message.value;
- if(message.type==='focus')term.focus();
+ if(message.type==='focus'){term.blur();term.focus();}
  if(message.type==='theme'){
    document.body.style.background=message.background;
    // ANSI colors can be used as either foreground or background. Let xterm

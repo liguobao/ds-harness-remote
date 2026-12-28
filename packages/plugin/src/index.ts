@@ -508,11 +508,12 @@ async function activate(
         ),
         schedule,
         () => ({
-          query: ctx.get('sessionQuery', false) as TransferServices['query'],
-          sessions: ctx.get('sessions', false) as TransferServices['sessions'],
-          persistence: ctx.get('sessionPersistence', false) as TransferServices['persistence'],
-          workspaces: ctx.get('workspaceRegistry', false) as TransferServices['workspaces'],
-        }),
+          query: ctx.get('sessionQuery', false),
+          sessions: ctx.get('sessions', false),
+          sessionData: ctx.get('sessionData', false),
+          persistence: ctx.get('sessionPersistence', false),
+          workspaces: ctx.get('workspaceRegistry', false),
+        }) as TransferServices,
         () => resolveDshWebRuntime(ctx, rootContext(ctx)),
         undefined,
         ref => {
@@ -725,7 +726,7 @@ async function activate(
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false
       liveModelShareEnabled = current.modelShare.enabled
-      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants, current.dsBotEnabled)
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist, current.remoteRpcPluginGrants, current.dsBotEnabled, current.agentShareEnabled)
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare()
         return

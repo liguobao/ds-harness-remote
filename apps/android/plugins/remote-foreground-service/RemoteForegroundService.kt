@@ -357,9 +357,13 @@ class RemoteForegroundService : Service() {
           .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (Build.VERSION.SDK_INT >= 36) {
-          builder.setRequestPromotedOngoing(true)
+          // Xiaomi Android 17 renders promoted notification text almost white on
+          // a white card, even with setColor/setColorized overrides. Keep the
+          // standard system template and ongoing lifecycle on that platform.
+          val promotedOngoing = !(Build.VERSION.SDK_INT == 37 && Build.MANUFACTURER.equals("xiaomi", true))
+          builder.setRequestPromotedOngoing(promotedOngoing)
           // The promoted chip is what Fluid Cloud shows: the conversation, not the host name.
-          if (!timed) builder.setShortCriticalText(safeTitle)
+          if (promotedOngoing && !timed) builder.setShortCriticalText(safeTitle)
           if (task.summary.isNotBlank()) {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(listOf(displayStatus, task.summary)
               .filter { it.isNotBlank() }.joinToString("\n")))
