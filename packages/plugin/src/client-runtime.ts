@@ -836,7 +836,7 @@ export class ClientModeRuntime {
         }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote),
         view.history, remote.features, view.order)
         virtual = codex
-        await codex.selectWorkspace(workspaceId, activeSignal)
+        workspace = await codex.selectWorkspace(workspaceId, activeSignal)
       } else {
         if (!hasAcpFeature(remote.features, backend)) {
           throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
@@ -1590,6 +1590,59 @@ export class ClientModeRuntime {
   ): Promise<Record<string, unknown>> {
     const trimmedPath = path.trim()
     if (trimmedPath === '') throw new ClientModeError('INVALID_MESSAGE', 'A CodeX project directory is required.')
+    if (this.config.sessionAggregation?.enabled === true) {
+      const epoch = this.federationEpoch
+      const sourceAbort = this.federationAbort.signal
+      const targetEpoch = this.federationTargetEpoch(targetDeviceId)
+      const targetSignal = this.federationTargetSignal(targetDeviceId)
+      const callerSignal = signal ?? this.sessionLifetime.signal
+      return await this.enqueueFederationMutation(async () => {
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
+        const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal])
+        let workspaceId: string | undefined
+        await this.withToolRemote(targetDeviceId, activeSignal, async (remote, callSignal) => {
+          await this.refreshRemoteFeatures(remote)
+          callSignal.throwIfAborted()
+          if (!remote.features.codex) {
+            throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
+          }
+          this.assertLocalHarnessCarrierAvailable()
+          const result = record(await new CodexRemoteClient(remote.client).request('project/create', {
+            name: remoteWorkspaceTitle(trimmedPath),
+            roots: [{ path: trimmedPath }],
+            idempotencyKey: uuidV7(),
+          }, callSignal))
+          const project = record(result.project)
+          if (typeof project.id !== 'string' || project.id.length === 0) {
+            throw new ClientModeError('INVALID_MESSAGE', 'The Host returned an invalid CodeX project.')
+          }
+          workspaceId = codexProjectWorkspaceId(project.id)
+        })
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
+        activeSignal.throwIfAborted()
+        if (workspaceId === undefined) {
+          throw new ClientModeError('INVALID_MESSAGE', 'The Host returned an invalid CodeX project.')
+        }
+        const created = await this.createFederatedVirtual(targetDeviceId, 'codex', workspaceId, activeSignal)
+        try {
+          this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
+          activeSignal.throwIfAborted()
+          const { entry } = created
+          const key = this.federatedVirtualKey(targetDeviceId, 'codex', entry.workspaceId)
+          if (this.federatedVirtuals.has(key)) {
+            await this.discardFederatedVirtual(entry)
+          } else {
+            this.federatedVirtuals.set(key, entry)
+            this.federation.add(key, entry.remote.target.name, [entry.workspaceId], true)
+          }
+          this.logger.info('codex virtual workspace created', { targetDeviceId: shortId(entry.remote.target.deviceId) })
+          return { ...this.status(), workspace: created.workspace }
+        } catch (error) {
+          await this.discardFederatedVirtual(created.entry)
+          throw error
+        }
+      })
+    }
     const remote = await this.ensureConnected(targetDeviceId, signal)
     await this.refreshRemoteFeatures(remote)
     if (!remote.features.codex) {
@@ -1792,17 +1845,24 @@ export class ClientModeRuntime {
     await this.enqueueFederationMutation(async () => {
       this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
       const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal])
+      let createdWorkspaceId: string | undefined
       await this.withToolRemote(targetDeviceId, activeSignal, async (remote, callSignal) => {
         this.assertRemoteCompatible(remote)
         if (createWorkspacePath !== undefined) {
-          await this.remoteTypertGateway(remote).invoke({
+          const created = await this.remoteTypertGateway(remote).invoke({
             namespace: 'workspace', method: 'create', args: { request: { path: createWorkspacePath } }, signal: callSignal,
-          })
+          }) as { workspace?: unknown }
+          createdWorkspaceId = workspaceRecordId(created.workspace)
         }
         callSignal.throwIfAborted()
         this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch)
-        this.federation.add(remote.target.deviceId, remote.target.name)
-        this.federation.setWorkspaceSelection(remote.target.deviceId, undefined)
+        const currentSelection = this.federation.workspaceSelection(remote.target.deviceId)
+        // Adding a Workspace to an already filtered Host extends the filter;
+        // it must not reset an existing subset selection back to "all".
+        const nextSelection = currentSelection === undefined || createdWorkspaceId === undefined
+          ? currentSelection
+          : [...new Set([...currentSelection, createdWorkspaceId])]
+        this.federation.add(remote.target.deviceId, remote.target.name, nextSelection)
       })
     })
     this.logger.info('Remote Host added to the local Session view', { targetDeviceId: shortId(targetDeviceId) })

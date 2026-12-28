@@ -86,6 +86,8 @@ describe('federated remote Session section', () => {
 
   it('uses authoritative Workspace membership instead of cwd spelling', () => {
     expect(workspacePathKey('D:\\Work\\Demo\\')).toBe(workspacePathKey('d:/work/demo'))
+    expect(workspacePathKey('C:\\')).toBe(workspacePathKey('c:/'))
+    expect(workspacePathKey('C:\\')).toBe('c:')
     const sessions = {
       phase: 'ready',
       ids: ['remote~host-a~one', 'remote~host-a~two', 'remote~host-a~three'],

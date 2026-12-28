@@ -8,7 +8,7 @@ import { IdentityStore } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
 import type { ClientServerApi } from '../src/server-api.js'
 import type { TypertGatewayRequest, TypertRpcResult } from '../src/typert-gateway-contract.js'
-import { CodexVirtualHarness } from '../src/codex/virtual-harness.js'
+import { CodexVirtualHarness, codexProjectWorkspaceId } from '../src/codex/virtual-harness.js'
 import { AcpVirtualHarness } from '../src/acp/virtual-harness.js'
 
 const directories: string[] = []
@@ -620,5 +620,91 @@ describe('federated native Sessions in ClientModeRuntime', () => {
         content: [{ type: 'file', receiptId: 'receipt-1' }, { type: 'text', text: ' summarize' }],
       },
     })
+  })
+
+  it('keeps an existing DSH Workspace filter when creating a new DSH Workspace in aggregation', async () => {
+    const { runtime, rpc } = await setup(true)
+    await runtime.applyFederatedSelection('host-b', ['ws-remote'], [], new AbortController().signal)
+    vi.mocked(rpc).mockImplementation(async (method: string, request?: { endpoint?: string }) => {
+      if (method === 'harness.remote.call' && (request as { endpoint?: string }).endpoint === 'workspace/create') {
+        return { ok: true, value: { created: true, workspace: {
+          workspaceId: 'ws-new', path: '/srv/new', title: 'New', sessionIds: [], createdAt: '', updatedAt: '',
+        } } }
+      }
+      throw new Error(`unexpected Remote RPC ${method} ${request?.endpoint ?? ''}`)
+    })
+    await runtime.openRemoteWorkspace('host-b', '/srv/new')
+    expect(runtime.status().federatedDshWorkspaces).toEqual({ 'host-b': ['ws-remote', 'ws-new'] })
+  })
+
+  it('creates a Codex workspace inside the aggregation mutation queue and keeps the window local', async () => {
+    const { runtime, remote, rpc } = await setup(true)
+    remote.features.codex = true
+    const probe = (runtime as unknown as { featureProbePromises: Map<object, Promise<unknown>> }).featureProbePromises
+    probe.set(remote.client, Promise.resolve(remote.features))
+    const expectedId = codexProjectWorkspaceId('p-new')
+    const fake = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => ({ workspaceId, title: 'New', path: '/srv/new', sessionIds: [] })),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const factory = vi.spyOn(CodexVirtualHarness, 'remote').mockReturnValue(fake as never)
+    vi.mocked(rpc).mockImplementation(async (method: string, request?: { endpoint?: string }) => {
+      if (method === 'codex.app.call'
+        && (request as { method?: string } | undefined)?.method === 'project/create') return { project: { id: 'p-new' } }
+      throw new Error(`unexpected Remote RPC ${method}`)
+    })
+    try {
+      const created = await runtime.createCodexWorkspace('host-b', '/srv/new')
+      expect(created.mode).toBe('local')
+      expect(created.connected).toBe(false)
+      expect(fake.selectWorkspace).toHaveBeenCalledWith(expectedId, expect.any(AbortSignal))
+      expect(runtime.status().federatedWorkspaces).toEqual([
+        { targetDeviceId: 'host-b', backend: 'codex', workspaceId: expectedId },
+      ])
+      await runtime.applyFederatedSelection('host-b', [], [], new AbortController().signal)
+    } finally {
+      factory.mockRestore()
+    }
+  })
+
+  it('cancels a pending Codex workspace creation when federation is cleared', async () => {
+    const { runtime, remote, rpc } = await setup(true)
+    remote.features.codex = true
+    const probe = (runtime as unknown as { featureProbePromises: Map<object, Promise<unknown>> }).featureProbePromises
+    probe.set(remote.client, Promise.resolve(remote.features))
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const fake = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => ({ workspaceId, title: 'New' })),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const factory = vi.spyOn(CodexVirtualHarness, 'remote').mockReturnValue(fake as never)
+    vi.mocked(rpc).mockImplementation(async (method: string, request?: { endpoint?: string }) => {
+      if (method === 'codex.app.call'
+        && (request as { method?: string } | undefined)?.method === 'project/create') {
+        await gate
+        return { project: { id: 'p-new' } }
+      }
+      throw new Error(`unexpected Remote RPC ${method}`)
+    })
+    try {
+      const creating = runtime.createCodexWorkspace('host-b', '/srv/new')
+      await vi.waitFor(() => expect(vi.mocked(rpc).mock.calls.some(([method, request]) =>
+        method === 'codex.app.call' && (request as { method?: string } | undefined)?.method === 'project/create')).toBe(true))
+      runtime.clearFederatedHosts()
+      release()
+      await expect(creating).rejects.toMatchObject({ code: 'CANCELLED' })
+      expect(runtime.status().federatedWorkspaces).toEqual([])
+      expect(fake.selectWorkspace).not.toHaveBeenCalled()
+    } finally {
+      release()
+      factory.mockRestore()
+    }
   })
 })

@@ -10291,6 +10291,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 ) : null : React.createElement(
                   "section",
                   { className: "dshRemoteBrowser", "aria-label": t("chooseDirectory") },
+                  federationEditing ? React.createElement(
+                    "div",
+                    { className: "dshRemoteNotice dshRemoteFederationPickerHint" },
+                    React.createElement("strong", null, t("federatedOptionalTitle")),
+                    React.createElement("p", null, t("federatedOptionalHint"))
+                  ) : null,
                   React.createElement(
                     "div",
                     { className: "dshRemoteWorkspaceLists", ref: workspaceLists, key: addingWorkspace ? "folders" : "workspaces", onClickCapture: handleFederationChoiceClick },
@@ -11051,8 +11057,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return encodeURIComponent(hostId).replace(/~/g, "%7E");
   }
   function workspacePathKey(path) {
-    let normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
-    return /^(?:[A-Za-z]:\/|\/\/)/.test(normalized) ? normalized.toLowerCase() : normalized;
+    let slashed = path.replace(/\\/g, "/"), windowsPath = /^(?:[A-Za-z]:\/|\/\/)/.test(slashed), normalized = slashed.replace(/\/+$/u, "") || (slashed.startsWith("/") ? "/" : "");
+    return windowsPath ? normalized.toLowerCase() : normalized;
   }
   function parseFederatedSessionId(sessionId) {
     if (!sessionId.startsWith(FEDERATED_PREFIX)) return;

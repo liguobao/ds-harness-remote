@@ -160,8 +160,12 @@ export function remoteSessionTools(resolve: () => Pick<ClientModeRuntime, 'runSe
       }, [...Object.keys(session), 'operationId', 'preset']),
     },
     remote_send_message: {
-      description: 'Send user-authorized text to a Harness or ACP session. Harness queues it; ACP requires idle. Accepted confirms dispatch. Never resend automatically on timeout or unknown. Deduplication ends when the local runtime/account resets.',
-      parameters: object({ ...agentSession, operationId: operation, message: { ...string, description: 'Task-only text, 1–65536 characters.' } }, [...Object.keys(agentSession), 'operationId', 'message']),
+      description: 'Send user-authorized text to a Harness or ACP session. Harness queues by default; ACP requires idle and does not support steer. Accepted confirms dispatch. Never resend automatically on timeout or unknown. Deduplication ends when the local runtime/account resets.',
+      parameters: object({
+        ...agentSession, operationId: operation,
+        message: { ...string, description: 'Task-only text, 1–65536 characters.' },
+        mode: { type: 'string', enum: ['queue', 'steer'], description: 'Default queue. Use steer only when the user explicitly asks to guide an ongoing Harness turn at its next step without cancelling it.' },
+      }, [...Object.keys(agentSession), 'operationId', 'message']),
     },
     remote_interrupt_session: {
       description: 'Request cancellation of the current turn at the user’s request. Edits and queued messages remain. Check status with read/wait. Never retry blindly.',

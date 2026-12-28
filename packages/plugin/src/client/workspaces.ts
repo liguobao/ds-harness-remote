@@ -2058,6 +2058,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                         onClick: () => void logoutRemote(),
                       }, t('exitRemoteAccount'))))) : null)
                 : React.createElement('section', { className: 'dshRemoteBrowser', 'aria-label': t('chooseDirectory') },
+                  federationEditing ? React.createElement('div', { className: 'dshRemoteNotice dshRemoteFederationPickerHint' },
+                    React.createElement('strong', null, t('federatedOptionalTitle')),
+                    React.createElement('p', null, t('federatedOptionalHint'))) : null,
                   React.createElement('div', { className: 'dshRemoteWorkspaceLists', ref: workspaceLists, key: addingWorkspace ? 'folders' : 'workspaces', onClickCapture: handleFederationChoiceClick },
                     React.createElement('div', { className: 'dshRemoteSectionHeading dshRemoteWorkspaceHeading' },
                       React.createElement('strong', null, addingWorkspace

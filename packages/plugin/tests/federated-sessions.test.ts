@@ -913,14 +913,18 @@ describe('FederatedSessions', () => {
     const { federation, transport } = setupRemote()
     federation.setWorkspaceSelection('host-b', ['ws-remote'])
     const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    let searchPayload: unknown
     vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
-      if (endpoint === 'session/searchStream') return streamOf(
+      if (endpoint === 'session/searchStream') {
+        searchPayload = payload
+        return streamOf(
         { type: 'matches', items: [
           { sessionId: 's-remote', snippet: 'remote hit', title: 'Remote' },
           { sessionId: 's-other', snippet: 'unchecked hit' },
         ] },
         { type: 'done', available: true, complete: true, hasMore: false },
-      )
+        )
+      }
       if (originalOpen === undefined) throw new Error('Missing original open implementation.')
       return await originalOpen(deviceId, endpoint, payload, signal)
     })
@@ -929,7 +933,7 @@ describe('FederatedSessions', () => {
       { type: 'done', available: true, complete: true, hasMore: false },
     )
     const stream = await federation.open('session/searchStream', {
-      args: { request: { query: 'hit' } },
+      args: { request: { query: 'hit', seen: ['s-local', remoteId('s-seen'), 'remote~host-c~s-other'] } },
     }, new AbortController().signal, async () => local)
     const frames: unknown[] = []
     for await (const frame of stream!) frames.push(frame)
@@ -940,6 +944,7 @@ describe('FederatedSessions', () => {
       ] },
       { type: 'done', available: true, complete: true, hasMore: false },
     ])
+    expect(searchPayload).toEqual({ args: { request: { query: 'hit', seen: ['s-seen'] } } })
   })
 
   it('does not rewrite ID-like fields inside opaque tool payloads and projections', async () => {
@@ -992,5 +997,130 @@ describe('FederatedSessions', () => {
       sessionId: 's-remote',
       content: [{ type: 'text', text: 'hi' }, { type: 'json', data: { sessionId: 's-1', workspaceId: 'ws-1' } }],
     })
+  })
+
+  it('skips a malformed added event without ending the Host event producer', async () => {
+    const { federation, transport } = setupRemote()
+    vi.mocked(transport.open).mockImplementation(async (_deviceId, endpoint) => {
+      if (endpoint !== '$events') return streamOf()
+      return streamOf(
+        { type: 'ready', clientId: 'remote-client-malformed' },
+        { type: 'emit', event: 'api-session/added', args: [null] },
+        { type: 'emit', event: 'api-session/status', args: ['s-remote', true] },
+      )
+    })
+    const localReady = { type: 'ready', clientId: 'local-client' }
+    const stream = await federation.open('$events', { args: {} }, new AbortController().signal,
+      async () => streamOf(localReady))
+    const frames: unknown[] = []
+    for await (const frame of stream!) frames.push(frame)
+    expect(frames).toEqual([
+      localReady,
+      { type: 'emit', event: 'api-session/status', args: [remoteId('s-remote'), true] },
+    ])
+  })
+
+  it('forwards a new ungrouped Session event on a filtered Host after refreshing membership', async () => {
+    const { federation, transport } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    let includeNew = false
+    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) => {
+      if (request.namespace === 'session' && request.method === 'list') {
+        return { items: [
+          { sessionId: 's-remote', updatedAt: 200, running: false, blank: false, agentAvailable: true },
+          ...(includeNew ? [{ sessionId: 's-new', updatedAt: 500, running: false, blank: false, agentAvailable: true }] : []),
+        ] }
+      }
+      return {}
+    })
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    includeNew = true
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === '$events') return streamOf(
+        { type: 'ready', clientId: 'remote-client-orphan' },
+        { type: 'emit', event: 'api-session/added', args: [{ sessionId: 's-new', updatedAt: 500, blank: false }] },
+        { type: 'waterfall', event: 'approval/request', eventId: 'evt-orphan', agentId: 's-new',
+          request: { sessionId: 's-new', toolName: 'bash' } },
+      )
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const localReady = { type: 'ready', clientId: 'local-client' }
+    const stream = await federation.open('$events', { args: {} }, new AbortController().signal,
+      async () => streamOf(localReady))
+    const frames: unknown[] = []
+    for await (const frame of stream!) frames.push(frame)
+    expect(frames).toEqual([
+      localReady,
+      { type: 'emit', event: 'api-session/added', args: [expect.objectContaining({ sessionId: remoteId('s-new') })] },
+      { type: 'waterfall', event: 'approval/request', eventId: remoteId('evt-orphan'), agentId: remoteId('s-new'),
+        request: { sessionId: remoteId('s-new'), toolName: 'bash' } },
+    ])
+  })
+
+  it('keeps all local Session rows when federated rows reach the list row cap', async () => {
+    const { federation, transport } = setupRemote()
+    const localItems = Array.from({ length: 2_048 }, (_, index) => ({
+      sessionId: `local-${index}`, updatedAt: index, running: false, blank: false, agentAvailable: true,
+    }))
+    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) => {
+      if (request.namespace === 'session' && request.method === 'list') {
+        return { items: Array.from({ length: 20 }, (_, index) => ({
+          sessionId: `remote-${index}`, updatedAt: 10_000 + index, running: false, blank: false, agentAvailable: true,
+        })) }
+      }
+      return {}
+    })
+    const result = await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: localItems }))
+    const items = (result.value as { items: Array<{ sessionId: string }> }).items
+    expect(items).toHaveLength(2_068)
+    expect(items.filter(item => item.sessionId.startsWith('local-'))).toHaveLength(2_048)
+    expect(items.filter(item => !item.sessionId.startsWith('local-'))).toHaveLength(20)
+  })
+
+  it('routes $events/result through Gateway invoke as well as carrier dispatch', async () => {
+    const { federation, transport } = setupRemote()
+    const signal = new AbortController().signal
+    const localReady = { type: 'ready', clientId: 'local-client' }
+    const stream = await federation.open('$events', { args: {} }, signal, async () => streamOf(localReady))
+    for await (const _frame of stream!) { /* Register the waterfall route. */ }
+    const localInvoke = vi.fn(async () => ({ called: 'local' }))
+    await expect(federation.invoke({
+      namespace: '$events', method: 'result', signal,
+      args: { clientId: 'local-client', eventId: remoteId('evt-approval'),
+        outcome: { kind: 'result', value: 'allow' } },
+    }, localInvoke)).resolves.toEqual({ handled: true, value: undefined })
+    expect(localInvoke).not.toHaveBeenCalled()
+    expect(transport.dispatch).toHaveBeenCalledWith('host-b', '$events/result', {
+      args: { clientId: 'remote-client-1', eventId: 'evt-approval',
+        outcome: { kind: 'result', value: 'allow' } },
+    }, signal)
+  })
+
+  it('fails a merged event stream whose stalled consumer exceeds the queue budget', async () => {
+    const { federation, transport } = setupRemote()
+    vi.mocked(transport.open).mockImplementation(async (_deviceId, endpoint) => {
+      if (endpoint !== '$events') return streamOf()
+      return streamOf(
+        { type: 'ready', clientId: 'remote-client-busy' },
+        ...Array.from({ length: 300 }, (_, index) => ({
+          type: 'emit', event: 'api-session/status', args: ['s-remote', index % 2 === 0],
+        })),
+      )
+    })
+    const stream = await federation.open('$events', { args: {} }, new AbortController().signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    const iterator = stream![Symbol.asyncIterator]()
+    await expect(iterator.next()).resolves.toMatchObject({
+      done: false, value: { type: 'ready', clientId: 'local-client' },
+    })
+    await expect(iterator.next()).resolves.toMatchObject({ done: false })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await expect(iterator.next()).rejects.toMatchObject({ code: 'TRANSPORT_CLOSED' })
   })
 })

@@ -58,8 +58,12 @@ interface RoutedIds {
 
 const SCOPED_ID_PREFIX = 'remote~'
 const FEDERATION_CATALOG_TIMEOUT_MS = 8_000
+const FEDERATION_WORKSPACE_REFRESH_WAIT_MS = 1_000
 const FEDERATION_REFRESH_COOLDOWN_MS = 15_000
 const SESSION_LIST_MAX_ROWS = 2_048
+const EVENT_QUEUE_MAX_FRAMES = 256
+const EVENT_QUEUE_MAX_BYTES = 4 * 1024 * 1024
+const eventQueueEncoder = new TextEncoder()
 const ARRAY_ID_FIELDS = new Set([
   'sessionIds', 'archivedSessionIds', 'pinnedSessionIds', 'workspaceIds', 'agentIds',
 ])
@@ -264,6 +268,7 @@ function mapRemoteEventFrame(
       return undefined
     }
     if (value.event === 'api-session/added') {
+      if (!isRecord(value.args[0])) return undefined
       const summary = mapSessionSummary(value.args[0], host)
       if (allowed !== undefined && (typeof summary.sessionId !== 'string' || !allowed.has(summary.sessionId))) {
         return undefined
@@ -313,15 +318,31 @@ interface QueueWaiter<T> {
 }
 
 class AsyncQueue<T> {
-  private readonly values: T[] = []
+  private readonly values: Array<{ value: T; bytes: number }> = []
   private readonly waiters: Array<QueueWaiter<T>> = []
   private ended = false
   private failure: unknown
+  private bytes = 0
 
   push(value: T): void {
+    if (this.ended) return
     const waiter = this.waiters.shift()
     if (waiter !== undefined) waiter.resolve({ done: false, value })
-    else this.values.push(value)
+    else {
+      const bytes = eventQueueEncoder.encode(JSON.stringify(value) ?? '').byteLength
+      if (this.values.length >= EVENT_QUEUE_MAX_FRAMES || this.bytes + bytes > EVENT_QUEUE_MAX_BYTES) {
+        this.values.length = 0
+        this.bytes = 0
+        this.fail(new ClientModeError(
+          'TRANSPORT_CLOSED',
+          'Federated Remote event stream consumer is too slow; reopen Remote sessions to recover.',
+          true,
+        ))
+        return
+      }
+      this.bytes += bytes
+      this.values.push({ value, bytes })
+    }
   }
 
   end(): void {
@@ -336,8 +357,11 @@ class AsyncQueue<T> {
   }
 
   async next(): Promise<IteratorResult<T>> {
-    const value = this.values.shift()
-    if (value !== undefined) return { done: false, value }
+    const entry = this.values.shift()
+    if (entry !== undefined) {
+      this.bytes = Math.max(0, this.bytes - entry.bytes)
+      return { done: false, value: entry.value }
+    }
     if (this.failure !== undefined) throw this.failure
     if (this.ended) return { done: true, value: undefined }
     return await new Promise<IteratorResult<T>>((resolve, reject) => {
@@ -678,13 +702,24 @@ export class FederatedSessions {
     if (sessionId === undefined) return
     const allowed = this.allowedSessionIds(host)
     if (allowed === undefined || allowed.has(scopedId(host, sessionId))) return
+    const deadlineSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS),
+    ])
     try {
-      await this.refreshWorkspaces(host, AbortSignal.any([
-        signal,
-        AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS),
-      ]))
+      await this.refreshWorkspaces(host, deadlineSignal)
     } catch (error) {
       this.report('events-workspace-membership', host, error)
+      return
+    }
+    try {
+      // A new ungrouped Session is not in workspaces[].sessionIds. Refresh
+      // the Session list too so the authoritative orphan set can include it.
+      await this.refreshSessions(host, deadlineSignal)
+      const catalog = this.catalogs.get(host.deviceId)
+      if (catalog !== undefined) this.accountOrphanSessions(catalog, host)
+    } catch (error) {
+      this.report('events-session-membership', host, error)
     }
   }
 
@@ -747,13 +782,16 @@ export class FederatedSessions {
   private mergeSessionList(local: unknown): unknown {
     const localPayload = isRecord(local) && Array.isArray(local.items) ? local.items : undefined
     if (localPayload === undefined) return local
-    const items = [...localPayload, ...this.remoteSessions()]
-    items.sort((left, right) => {
+    const newestFirst = (left: unknown, right: unknown): number => {
       const a = isRecord(left) && typeof left.updatedAt === 'number' ? left.updatedAt : 0
       const b = isRecord(right) && typeof right.updatedAt === 'number' ? right.updatedAt : 0
       return b - a
-    })
-    return { ...(isRecord(local) ? local : {}), items: items.slice(0, SESSION_LIST_MAX_ROWS) }
+    }
+    // The local list is already capped at 2048 rows by the Host/Client. Give
+    // federated rows their own budget and never truncate local Sessions.
+    const remoteItems = [...this.remoteSessions()].sort(newestFirst).slice(0, SESSION_LIST_MAX_ROWS)
+    const items = [...localPayload, ...remoteItems].sort(newestFirst)
+    return { ...(isRecord(local) ? local : {}), items }
   }
 
   private async mergeSearch(local: unknown, query: string, signal: AbortSignal): Promise<unknown> {
@@ -795,7 +833,9 @@ export class FederatedSessions {
     if (!Array.isArray(request.seen)) return payload
     const seen = request.seen.flatMap(value => {
       if (typeof value !== 'string') return []
-      if (!value.startsWith(SCOPED_ID_PREFIX)) return [value]
+      // Local IDs are not valid in a remote Host's namespace. Only forward
+      // IDs already scoped to this Host, translated back to its native form.
+      if (!value.startsWith(SCOPED_ID_PREFIX)) return []
       return value.startsWith(host.prefix) ? [nativeId(host, value)] : []
     })
     return { ...payload, args: { ...payload.args, request: { ...request, seen } } }
@@ -869,6 +909,20 @@ export class FederatedSessions {
   async invoke(request: TypertGatewayRequest, localInvoke: (request: TypertGatewayRequest) => Promise<unknown>): Promise<{ handled: boolean; value?: unknown }> {
     if (!this.active) return { handled: false }
     const endpoint = `${request.namespace}/${request.method}`
+    if (endpoint === '$events/result') {
+      const result = await this.dispatchEventResult({
+        args: request.args,
+      }, request.signal ?? new AbortController().signal)
+      if (result === undefined) return { handled: false }
+      if (!result.ok) {
+        throw Object.assign(new Error(result.error.message), {
+          isDSHRemoteError: true as const,
+          code: result.error.code,
+          details: result.error.details,
+        })
+      }
+      return { handled: true, value: result.value }
+    }
     if (endpoint === 'session/list') {
       const local = await localInvoke(request)
       await this.refreshSessionRows(request.signal ?? new AbortController().signal)
@@ -945,7 +999,13 @@ export class FederatedSessions {
   ): Promise<AsyncIterable<unknown> | undefined> {
     if (!this.active) return undefined
     if (endpoint === 'workspace/follow') {
-      await this.refreshAll(signal)
+      // Do not hold the local workspace baseline for an unreachable Host's
+      // eight-second catalog timeout. Spend at most one second warming the
+      // cached federation view, then return the local stream.
+      await this.refreshAll(AbortSignal.any([
+        signal,
+        AbortSignal.timeout(FEDERATION_WORKSPACE_REFRESH_WAIT_MS),
+      ]))
       const local = await localOpen()
       return this.projectWorkspaceStream(local)
     }
@@ -1071,8 +1131,16 @@ export class FederatedSessions {
                 || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break
               const fresh = this.sources.get(host.deviceId)
               if (fresh === undefined) break
-              const mapped = mapRemoteEventFrame(frame, fresh, remoteClientId, this.eventRoutes,
-                this.allowedSessionIds(fresh))
+              let mapped: unknown
+              try {
+                mapped = mapRemoteEventFrame(frame, fresh, remoteClientId, this.eventRoutes,
+                  this.allowedSessionIds(fresh))
+              } catch (error) {
+                // One malformed frame must not permanently end this Host's
+                // event producer; skip it and keep forwarding later events.
+                this.report('events-frame', fresh, error)
+                continue
+              }
               if (mapped !== undefined) queue.push(mapped)
             }
           } catch (error) {

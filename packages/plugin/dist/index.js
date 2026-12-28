@@ -97531,8 +97531,12 @@ function isRecord11(value) {
 // packages/plugin/src/federated-sessions.ts
 var SCOPED_ID_PREFIX = "remote~";
 var FEDERATION_CATALOG_TIMEOUT_MS = 8e3;
+var FEDERATION_WORKSPACE_REFRESH_WAIT_MS = 1e3;
 var FEDERATION_REFRESH_COOLDOWN_MS = 15e3;
 var SESSION_LIST_MAX_ROWS = 2048;
+var EVENT_QUEUE_MAX_FRAMES = 256;
+var EVENT_QUEUE_MAX_BYTES = 4 * 1024 * 1024;
+var eventQueueEncoder = new TextEncoder();
 var ARRAY_ID_FIELDS = /* @__PURE__ */ new Set([
   "sessionIds",
   "archivedSessionIds",
@@ -97719,6 +97723,7 @@ function mapRemoteEventFrame(value, host, remoteClientId, routes, allowed) {
       return void 0;
     }
     if (value.event === "api-session/added") {
+      if (!isRecord12(value.args[0])) return void 0;
       const summary3 = mapSessionSummary(value.args[0], host);
       if (allowed !== void 0 && (typeof summary3.sessionId !== "string" || !allowed.has(summary3.sessionId))) {
         return void 0;
@@ -97762,10 +97767,26 @@ var AsyncQueue = class {
   waiters = [];
   ended = false;
   failure;
+  bytes = 0;
   push(value) {
+    if (this.ended) return;
     const waiter = this.waiters.shift();
     if (waiter !== void 0) waiter.resolve({ done: false, value });
-    else this.values.push(value);
+    else {
+      const bytes = eventQueueEncoder.encode(JSON.stringify(value) ?? "").byteLength;
+      if (this.values.length >= EVENT_QUEUE_MAX_FRAMES || this.bytes + bytes > EVENT_QUEUE_MAX_BYTES) {
+        this.values.length = 0;
+        this.bytes = 0;
+        this.fail(new ClientModeError(
+          "TRANSPORT_CLOSED",
+          "Federated Remote event stream consumer is too slow; reopen Remote sessions to recover.",
+          true
+        ));
+        return;
+      }
+      this.bytes += bytes;
+      this.values.push({ value, bytes });
+    }
   }
   end() {
     this.ended = true;
@@ -97777,8 +97798,11 @@ var AsyncQueue = class {
     for (const waiter of this.waiters.splice(0)) waiter.reject(error62);
   }
   async next() {
-    const value = this.values.shift();
-    if (value !== void 0) return { done: false, value };
+    const entry2 = this.values.shift();
+    if (entry2 !== void 0) {
+      this.bytes = Math.max(0, this.bytes - entry2.bytes);
+      return { done: false, value: entry2.value };
+    }
     if (this.failure !== void 0) throw this.failure;
     if (this.ended) return { done: true, value: void 0 };
     return await new Promise((resolve13, reject) => {
@@ -98093,13 +98117,22 @@ var FederatedSessions = class {
     if (sessionId === void 0) return;
     const allowed = this.allowedSessionIds(host);
     if (allowed === void 0 || allowed.has(scopedId(host, sessionId))) return;
+    const deadlineSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)
+    ]);
     try {
-      await this.refreshWorkspaces(host, AbortSignal.any([
-        signal,
-        AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)
-      ]));
+      await this.refreshWorkspaces(host, deadlineSignal);
     } catch (error62) {
       this.report("events-workspace-membership", host, error62);
+      return;
+    }
+    try {
+      await this.refreshSessions(host, deadlineSignal);
+      const catalog = this.catalogs.get(host.deviceId);
+      if (catalog !== void 0) this.accountOrphanSessions(catalog, host);
+    } catch (error62) {
+      this.report("events-session-membership", host, error62);
     }
   }
   remoteSessions() {
@@ -98141,13 +98174,14 @@ var FederatedSessions = class {
   mergeSessionList(local) {
     const localPayload = isRecord12(local) && Array.isArray(local.items) ? local.items : void 0;
     if (localPayload === void 0) return local;
-    const items = [...localPayload, ...this.remoteSessions()];
-    items.sort((left, right) => {
+    const newestFirst = (left, right) => {
       const a = isRecord12(left) && typeof left.updatedAt === "number" ? left.updatedAt : 0;
       const b = isRecord12(right) && typeof right.updatedAt === "number" ? right.updatedAt : 0;
       return b - a;
-    });
-    return { ...isRecord12(local) ? local : {}, items: items.slice(0, SESSION_LIST_MAX_ROWS) };
+    };
+    const remoteItems = [...this.remoteSessions()].sort(newestFirst).slice(0, SESSION_LIST_MAX_ROWS);
+    const items = [...localPayload, ...remoteItems].sort(newestFirst);
+    return { ...isRecord12(local) ? local : {}, items };
   }
   async mergeSearch(local, query, signal) {
     if (!isRecord12(local) || !Array.isArray(local.items)) return local;
@@ -98190,7 +98224,7 @@ var FederatedSessions = class {
     if (!Array.isArray(request2.seen)) return payload;
     const seen = request2.seen.flatMap((value) => {
       if (typeof value !== "string") return [];
-      if (!value.startsWith(SCOPED_ID_PREFIX)) return [value];
+      if (!value.startsWith(SCOPED_ID_PREFIX)) return [];
       return value.startsWith(host.prefix) ? [nativeId(host, value)] : [];
     });
     return { ...payload, args: { ...payload.args, request: { ...request2, seen } } };
@@ -98259,6 +98293,20 @@ var FederatedSessions = class {
   async invoke(request2, localInvoke) {
     if (!this.active) return { handled: false };
     const endpoint = `${request2.namespace}/${request2.method}`;
+    if (endpoint === "$events/result") {
+      const result = await this.dispatchEventResult({
+        args: request2.args
+      }, request2.signal ?? new AbortController().signal);
+      if (result === void 0) return { handled: false };
+      if (!result.ok) {
+        throw Object.assign(new Error(result.error.message), {
+          isDSHRemoteError: true,
+          code: result.error.code,
+          details: result.error.details
+        });
+      }
+      return { handled: true, value: result.value };
+    }
     if (endpoint === "session/list") {
       const local = await localInvoke(request2);
       await this.refreshSessionRows(request2.signal ?? new AbortController().signal);
@@ -98317,7 +98365,10 @@ var FederatedSessions = class {
   async open(endpoint, payload, signal, localOpen) {
     if (!this.active) return void 0;
     if (endpoint === "workspace/follow") {
-      await this.refreshAll(signal);
+      await this.refreshAll(AbortSignal.any([
+        signal,
+        AbortSignal.timeout(FEDERATION_WORKSPACE_REFRESH_WAIT_MS)
+      ]));
       const local = await localOpen();
       return this.projectWorkspaceStream(local);
     }
@@ -98434,13 +98485,19 @@ var FederatedSessions = class {
               if (lifetime2.aborted || sourceLifetime.signal.aborted || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break;
               const fresh = this.sources.get(host.deviceId);
               if (fresh === void 0) break;
-              const mapped = mapRemoteEventFrame(
-                frame,
-                fresh,
-                remoteClientId,
-                this.eventRoutes,
-                this.allowedSessionIds(fresh)
-              );
+              let mapped;
+              try {
+                mapped = mapRemoteEventFrame(
+                  frame,
+                  fresh,
+                  remoteClientId,
+                  this.eventRoutes,
+                  this.allowedSessionIds(fresh)
+                );
+              } catch (error62) {
+                this.report("events-frame", fresh, error62);
+                continue;
+              }
               if (mapped !== void 0) queue.push(mapped);
             }
           } catch (error62) {
@@ -98644,7 +98701,14 @@ var sessionToolInputs = {
     cutout: external_exports.boolean().optional()
   }),
   remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
-  remote_send_message: session.extend({ operationId, message: external_exports.string().min(1).max(64 * 1024).refine((value) => value.trim().length > 0) }),
+  remote_send_message: session.extend({
+    operationId,
+    message: external_exports.string().min(1).max(64 * 1024).refine((value) => value.trim().length > 0),
+    mode: external_exports.enum(["queue", "steer"]).default("queue")
+  }).refine((args) => args.backend === "harness" || args.mode !== "steer", {
+    message: "ACP_STEER_UNSUPPORTED: Only Harness sessions support steer.",
+    path: ["mode"]
+  }),
   remote_interrupt_session: session.extend({ operationId }),
   remote_wait_sessions: external_exports.object({ targets: external_exports.array(session).min(1).max(8), timeoutMs: external_exports.number().int().min(0).max(6e4).default(3e4) }).strict(),
   remote_get_operation: external_exports.object({ operationId }).strict()
@@ -98946,6 +99010,7 @@ var RemoteSessionTools = class {
       args.workspaceId,
       args.sessionId ?? null,
       args.message ?? null,
+      args.mode ?? null,
       args.preset ?? null
     ])).digest("hex");
     const old = this.ledger.get(args.operationId);
@@ -99052,7 +99117,7 @@ var RemoteSessionTools = class {
             return;
           }
           const endpoint = operation === "remote_send_message" ? "session/prompt" : "session/cancel";
-          const request2 = operation === "remote_send_message" ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: "queue", content: [{ type: "text", text: args.message }] } : { sessionId: args.sessionId };
+          const request2 = operation === "remote_send_message" ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: args.mode, content: [{ type: "text", text: args.message }] } : { sessionId: args.sessionId };
           dispatched = true;
           const result = await gateway.dispatch(endpoint, { args: { request: request2 } }, active2);
           if (!result.ok) {
@@ -110020,7 +110085,7 @@ var ClientModeRuntime = class {
           view.order
         );
         virtual = codex;
-        await codex.selectWorkspace(workspaceId, activeSignal);
+        workspace2 = await codex.selectWorkspace(workspaceId, activeSignal);
       } else {
         if (!hasAcpFeature(remote.features, backend)) {
           throw new ClientModeError("FEATURE_NOT_SUPPORTED", `The selected Host does not provide ${backend} workspaces.`);
@@ -110709,6 +110774,59 @@ var ClientModeRuntime = class {
   async createCodexWorkspace(targetDeviceId, path, signal) {
     const trimmedPath = path.trim();
     if (trimmedPath === "") throw new ClientModeError("INVALID_MESSAGE", "A CodeX project directory is required.");
+    if (this.config.sessionAggregation?.enabled === true) {
+      const epoch = this.federationEpoch;
+      const sourceAbort = this.federationAbort.signal;
+      const targetEpoch = this.federationTargetEpoch(targetDeviceId);
+      const targetSignal = this.federationTargetSignal(targetDeviceId);
+      const callerSignal = signal ?? this.sessionLifetime.signal;
+      return await this.enqueueFederationMutation(async () => {
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch);
+        const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal]);
+        let workspaceId;
+        await this.withToolRemote(targetDeviceId, activeSignal, async (remote2, callSignal) => {
+          await this.refreshRemoteFeatures(remote2);
+          callSignal.throwIfAborted();
+          if (!remote2.features.codex) {
+            throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
+          }
+          this.assertLocalHarnessCarrierAvailable();
+          const result2 = record4(await new CodexRemoteClient(remote2.client).request("project/create", {
+            name: remoteWorkspaceTitle(trimmedPath),
+            roots: [{ path: trimmedPath }],
+            idempotencyKey: uuidV7()
+          }, callSignal));
+          const project3 = record4(result2.project);
+          if (typeof project3.id !== "string" || project3.id.length === 0) {
+            throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
+          }
+          workspaceId = codexProjectWorkspaceId(project3.id);
+        });
+        this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch);
+        activeSignal.throwIfAborted();
+        if (workspaceId === void 0) {
+          throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
+        }
+        const created = await this.createFederatedVirtual(targetDeviceId, "codex", workspaceId, activeSignal);
+        try {
+          this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch);
+          activeSignal.throwIfAborted();
+          const { entry: entry2 } = created;
+          const key = this.federatedVirtualKey(targetDeviceId, "codex", entry2.workspaceId);
+          if (this.federatedVirtuals.has(key)) {
+            await this.discardFederatedVirtual(entry2);
+          } else {
+            this.federatedVirtuals.set(key, entry2);
+            this.federation.add(key, entry2.remote.target.name, [entry2.workspaceId], true);
+          }
+          this.logger.info("codex virtual workspace created", { targetDeviceId: shortId(entry2.remote.target.deviceId) });
+          return { ...this.status(), workspace: created.workspace };
+        } catch (error62) {
+          await this.discardFederatedVirtual(created.entry);
+          throw error62;
+        }
+      });
+    }
     const remote = await this.ensureConnected(targetDeviceId, signal);
     await this.refreshRemoteFeatures(remote);
     if (!remote.features.codex) {
@@ -110893,20 +111011,23 @@ var ClientModeRuntime = class {
     await this.enqueueFederationMutation(async () => {
       this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch);
       const activeSignal = AbortSignal.any([callerSignal, sourceAbort, targetSignal, this.sessionLifetime.signal]);
+      let createdWorkspaceId;
       await this.withToolRemote(targetDeviceId, activeSignal, async (remote, callSignal) => {
         this.assertRemoteCompatible(remote);
         if (createWorkspacePath !== void 0) {
-          await this.remoteTypertGateway(remote).invoke({
+          const created = await this.remoteTypertGateway(remote).invoke({
             namespace: "workspace",
             method: "create",
             args: { request: { path: createWorkspacePath } },
             signal: callSignal
           });
+          createdWorkspaceId = workspaceRecordId(created.workspace);
         }
         callSignal.throwIfAborted();
         this.assertFederationCurrent(epoch, sourceAbort, targetDeviceId, targetEpoch);
-        this.federation.add(remote.target.deviceId, remote.target.name);
-        this.federation.setWorkspaceSelection(remote.target.deviceId, void 0);
+        const currentSelection = this.federation.workspaceSelection(remote.target.deviceId);
+        const nextSelection = currentSelection === void 0 || createdWorkspaceId === void 0 ? currentSelection : [.../* @__PURE__ */ new Set([...currentSelection, createdWorkspaceId])];
+        this.federation.add(remote.target.deviceId, remote.target.name, nextSelection);
       });
     });
     this.logger.info("Remote Host added to the local Session view", { targetDeviceId: shortId(targetDeviceId) });
@@ -146912,8 +147033,13 @@ function remoteSessionTools(resolve13) {
       }, [...Object.keys(session2), "operationId", "preset"])
     },
     remote_send_message: {
-      description: "Send user-authorized text to a Harness or ACP session. Harness queues it; ACP requires idle. Accepted confirms dispatch. Never resend automatically on timeout or unknown. Deduplication ends when the local runtime/account resets.",
-      parameters: object5({ ...agentSession, operationId: operation, message: { ...string7, description: "Task-only text, 1\u201365536 characters." } }, [...Object.keys(agentSession), "operationId", "message"])
+      description: "Send user-authorized text to a Harness or ACP session. Harness queues by default; ACP requires idle and does not support steer. Accepted confirms dispatch. Never resend automatically on timeout or unknown. Deduplication ends when the local runtime/account resets.",
+      parameters: object5({
+        ...agentSession,
+        operationId: operation,
+        message: { ...string7, description: "Task-only text, 1\u201365536 characters." },
+        mode: { type: "string", enum: ["queue", "steer"], description: "Default queue. Use steer only when the user explicitly asks to guide an ongoing Harness turn at its next step without cancelling it." }
+      }, [...Object.keys(agentSession), "operationId", "message"])
     },
     remote_interrupt_session: {
       description: "Request cancellation of the current turn at the user\u2019s request. Edits and queued messages remain. Check status with read/wait. Never retry blindly.",

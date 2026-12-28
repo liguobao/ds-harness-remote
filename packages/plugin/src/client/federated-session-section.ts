@@ -90,8 +90,10 @@ function encodedFederatedHostId(hostId: string): string {
 
 /** Compare project paths without separator or trailing-slash differences; Windows paths are case-insensitive. */
 export function workspacePathKey(path: string): string {
-  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '')
-  return /^(?:[A-Za-z]:\/|\/\/)/.test(normalized) ? normalized.toLowerCase() : normalized
+  const slashed = path.replace(/\\/g, '/')
+  const windowsPath = /^(?:[A-Za-z]:\/|\/\/)/.test(slashed)
+  const normalized = slashed.replace(/\/+$/u, '') || (slashed.startsWith('/') ? '/' : '')
+  return windowsPath ? normalized.toLowerCase() : normalized
 }
 
 /** Parse a composite Session id into its physical Host and native Session ids. */
