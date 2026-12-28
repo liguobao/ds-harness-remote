@@ -1,3 +1,4 @@
+import { codexReplyOptions } from './chat/codex-reply-options'
 import { useAttentionStore } from '../state/attention-store'
 import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
@@ -1439,6 +1440,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return { transcript, approval, approvalCount: messages.length - transcript.length }
   }, [messages, session?.sessionId])
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
+  const replyOptions = useMemo(
+    () => session?.backend === 'codex' ? codexReplyOptions(messages) : [],
+    [messages, session?.backend],
+  )
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
@@ -3005,6 +3010,19 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           )}
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
+          {replyOptions.length > 0 && !hasComposerContent && inputEditable && !panelOpen && (
+            <ScrollView horizontal keyboardShouldPersistTaps="always" style={{ flexGrow: 0 }}
+              contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.xs }}>
+              {replyOptions.map(option => (
+                <Pressable key={option} accessibilityRole="button"
+                  onPress={() => insertReviewPromptToComposer(option)}
+                  style={{ maxWidth: 260, minHeight: 44, justifyContent: 'center', padding: spacing.sm,
+                    backgroundColor: colors.primarySoft, borderRadius: 14, borderWidth: 1, borderColor: colors.border }}>
+                  <Text numberOfLines={3} style={{ color: colors.ink }}>{option}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
               // Remounting on session/expand changes resets the display
