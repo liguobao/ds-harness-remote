@@ -97457,7 +97457,14 @@ var sessionToolInputs = {
     cutout: external_exports.boolean().optional()
   }),
   remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
-  remote_send_message: session.extend({ operationId, message: external_exports.string().min(1).max(64 * 1024).refine((value) => value.trim().length > 0) }),
+  remote_send_message: session.extend({
+    operationId,
+    message: external_exports.string().min(1).max(64 * 1024).refine((value) => value.trim().length > 0),
+    mode: external_exports.enum(["queue", "steer"]).default("queue")
+  }).refine((args) => args.backend === "harness" || args.mode !== "steer", {
+    message: "ACP_STEER_UNSUPPORTED: Only Harness sessions support steer.",
+    path: ["mode"]
+  }),
   remote_interrupt_session: session.extend({ operationId }),
   remote_wait_sessions: external_exports.object({ targets: external_exports.array(session).min(1).max(8), timeoutMs: external_exports.number().int().min(0).max(6e4).default(3e4) }).strict(),
   remote_get_operation: external_exports.object({ operationId }).strict()
@@ -97759,6 +97766,7 @@ var RemoteSessionTools = class {
       args.workspaceId,
       args.sessionId ?? null,
       args.message ?? null,
+      args.mode ?? null,
       args.preset ?? null
     ])).digest("hex");
     const old = this.ledger.get(args.operationId);
@@ -97865,7 +97873,7 @@ var RemoteSessionTools = class {
             return;
           }
           const endpoint = operation === "remote_send_message" ? "session/prompt" : "session/cancel";
-          const request2 = operation === "remote_send_message" ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: "queue", content: [{ type: "text", text: args.message }] } : { sessionId: args.sessionId };
+          const request2 = operation === "remote_send_message" ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: args.mode, content: [{ type: "text", text: args.message }] } : { sessionId: args.sessionId };
           dispatched = true;
           const result = await gateway.dispatch(endpoint, { args: { request: request2 } }, active2);
           if (!result.ok) {
@@ -145439,8 +145447,13 @@ function remoteSessionTools(resolve13) {
       }, [...Object.keys(session2), "operationId", "preset"])
     },
     remote_send_message: {
-      description: "Send user-authorized text to a Harness or ACP session. Harness queues it; ACP requires idle. Accepted confirms dispatch. Never resend automatically on timeout or unknown. Deduplication ends when the local runtime/account resets.",
-      parameters: object5({ ...agentSession, operationId: operation, message: { ...string7, description: "Task-only text, 1\u201365536 characters." } }, [...Object.keys(agentSession), "operationId", "message"])
+      description: "Send user-authorized text to a Harness or ACP session. Harness queues by default; ACP requires idle and does not support steer. Accepted confirms dispatch. Never resend automatically on timeout or unknown. Deduplication ends when the local runtime/account resets.",
+      parameters: object5({
+        ...agentSession,
+        operationId: operation,
+        message: { ...string7, description: "Task-only text, 1\u201365536 characters." },
+        mode: { type: "string", enum: ["queue", "steer"], description: "Default queue. Use steer only when the user explicitly asks to guide an ongoing Harness turn at its next step without cancelling it." }
+      }, [...Object.keys(agentSession), "operationId", "message"])
     },
     remote_interrupt_session: {
       description: "Request cancellation of the current turn at the user\u2019s request. Edits and queued messages remain. Check status with read/wait. Never retry blindly.",
