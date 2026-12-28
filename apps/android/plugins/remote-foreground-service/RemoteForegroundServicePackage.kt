@@ -13,6 +13,7 @@ class RemoteForegroundServicePackage : ReactPackage {
     RemoteShareIntentModule(reactContext),
     RemoteKeyboardInsetsModule(reactContext),
     RemoteHardwareEnterModule(reactContext),
+    RemoteSystemBarsModule(reactContext),
   )
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()

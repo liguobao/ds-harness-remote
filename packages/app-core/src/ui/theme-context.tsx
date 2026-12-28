@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
-import { useColorScheme } from 'react-native'
+import { NativeModules, Platform, useColorScheme } from 'react-native'
 import * as SystemUI from 'expo-system-ui'
 import { useAppStore } from '../state/store'
 import {
@@ -34,6 +34,16 @@ const ThemeContext = createContext<Theme>({
   systemHighContrastResolved: true,
 })
 
+type SystemBarsNativeModule = {
+  setNavigationBarAppearance?: (lightAppearance: boolean, backgroundColor: string) => Promise<void>
+}
+
+function androidSystemBars(): SystemBarsNativeModule | undefined {
+  if (Platform.OS !== 'android') return undefined
+  const mod = NativeModules?.DshRemoteSystemBars as SystemBarsNativeModule | undefined
+  return mod && typeof mod.setNavigationBarAppearance === 'function' ? mod : undefined
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const themePreference = useAppStore(state => state.themePreference)
   const appearance = useAppStore(state => state.chatAppearance)
@@ -58,7 +68,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (typeof SystemUI?.setBackgroundColorAsync === 'function') {
       void SystemUI.setBackgroundColorAsync(value.colors.background).catch(() => {})
     }
-  }, [value.colors.background])
+    // Edge-to-edge derives the navigation-bar appearance from the system
+    // night mode at startup; when the in-app theme diverges from the
+    // system, sync the gesture handle / navigation icons to the resolved
+    // scheme so no mismatched light/dark band appears.
+    void androidSystemBars()
+      ?.setNavigationBarAppearance?.(scheme === 'light', value.colors.background)
+      ?.catch(() => {})
+  }, [value.colors.background, scheme])
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
