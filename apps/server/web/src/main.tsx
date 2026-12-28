@@ -6,6 +6,7 @@ import { ThemeProvider, useColorTheme } from './theme'
 import { LoginPanel } from './LoginPanel'
 import { DevicesPage } from './DevicesPage'
 import { HomePage } from './HomePage'
+import { deviceRoute, replaceWithLogin } from './device-route'
 import { api, RequestError, type Account } from './api'
 import 'antd/dist/reset.css'
 import './upstream.css'
@@ -22,8 +23,7 @@ function App() {
   const [account, setAccount] = useState<Account | null>()
   const [error, setError] = useState<string>()
   const [pathname, setPath] = useState(() => window.location.pathname)
-  // The workbench links to /app/hosts; self-hosted servers use the same device page and login guard.
-  const path = pathname === '/app/hosts' ? '/app/remote' : pathname
+  const path = deviceRoute(pathname, account === null)
   // Keep route state and URL in sync without dispatching popstate: dispatching synchronously makes
   // React commit the route change separately, so an auth transition can render an intermediate
   // unauthenticated route and the guard below bounces /app/remote back to /app/login.
@@ -44,11 +44,12 @@ function App() {
       setAccount(null)
     })
   }, [])
-  // These Ant Design tokens are retained from the upstream App.tsx ConfigProvider.
   useEffect(() => {
     if (justLoggedIn.current) { justLoggedIn.current = false; return }
-    if (account === null && path === '/app/remote') go('/app/login')
-  }, [account, path, go])
+    if (path === '/app/login' && pathname !== path && window.location.pathname === pathname) {
+      replaceWithLogin(window.history, setPath)
+    }
+  }, [pathname, path, account])
   const login = useCallback((next: Account) => { justLoggedIn.current = true; setAccount(next); go('/app/remote') }, [go])
   const content = account === undefined
     ? <div className="route-loading auth-route-loading" role="status">正在检查登录状态…</div>
