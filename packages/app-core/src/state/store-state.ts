@@ -1,5 +1,6 @@
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { HandoffPacket } from '../lib/handoff-context'
+import type { ProbeNetwork } from '../lib/network-route'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
 import type { AccountMembership, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'
 import type {
@@ -206,7 +207,7 @@ export interface AppState {
   syncHarnessCatalog(): Promise<void>
   loadArchivedSessions(): Promise<void>
   refreshConnectionNetworkDetails(): Promise<void>
-  resumeConnection(reason?: 'route-change' | 'network-restored' | 'foreground'): Promise<void>
+  resumeConnection(reason?: 'route-change' | 'network-restored' | 'foreground', networkType?: ProbeNetwork): Promise<void>
   trustDevice(device: RemoteDevice): Promise<boolean>
   forgetDevice(deviceId: string): Promise<boolean>
   renameDevice(deviceId: string, name: string): Promise<boolean>
@@ -229,7 +230,7 @@ export interface AppState {
   loadSessionHandoffItems(session: RemoteSession): Promise<ChatItem[]>
   handoffSession(params: HandoffSessionParams): Promise<HandoffSessionResult>
   forkSession(sessionId: string, backend?: RemoteSession['backend'], lastTurnId?: string, messageId?: string): Promise<RemoteSession | undefined>
-  archiveSession(sessionId: string): Promise<boolean>
+  archiveSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   unarchiveSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   pinSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   unpinSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>

@@ -44,6 +44,7 @@ import {
   CodexVirtualHarness,
   discoverCodexVirtualWorkspaces,
 } from './codex/virtual-harness.js'
+import { CodexManualOrder } from './codex/virtual-order.js'
 import { codexImageDimensions } from './codex/codex-image-codec.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostWebServerLike } from './control-route.js'
@@ -65,7 +66,7 @@ import { FederatedSessions } from './federated-sessions.js'
 import { RemoteSessionTools, type SessionToolOperation } from './remote-session-tools.js'
 import type { AccountVerification, OAuthProvider } from './server-api.js'
 import { ClientServerApi } from './server-api.js'
-import type { TypertGatewayLike } from './typert-gateway-contract.js'
+import type { RemoteTypertGatewayTarget, TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
@@ -238,6 +239,7 @@ export class ClientModeRuntime {
   private connected?: ConnectedRemote
   private readonly attentionFollow: ClientAttentionFollow
   private pendingWorkspaceSelection?: RemoteWorkspaceSelection
+  private codexCommandLocale = 'en'
   private codexVirtual?: CodexVirtualHarness
   private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string }
   private readonly codexOpenedSessions = new Map<string, string>()
@@ -247,8 +249,8 @@ export class ClientModeRuntime {
   private readonly acpOpenedSessions = new Map<string, string>()
   private acpVirtualBackend = 'cursor'
   private readonly remoteHistoryCaches = new Map<string, RemoteSessionHistoryCache>()
-  private readonly codexHistoryCaches = new Map<string, CodexSessionHistoryCache>()
-  private readonly acpHistoryCaches = new Map<string, AcpSessionHistoryCache>()
+  private readonly codexViews = new Map<string, { history: CodexSessionHistoryCache; order: CodexManualOrder }>()
+  private readonly acpViews = new Map<string, { history: AcpSessionHistoryCache; sessionOrders: Map<string, string[]> }>()
   /** Selected non-DSH Workspaces bridged into the local Session view. */
   private readonly federatedVirtuals = new Map<string, FederatedVirtualEntry>()
   private federationEpoch = 0
@@ -585,6 +587,10 @@ export class ClientModeRuntime {
       listRemoteWorkspaces: (...args) => owner.listRemoteWorkspaces(...args),
       listCodexWorkspaces: (...args) => owner.listCodexWorkspaces(...args),
       openRemoteWorkspace: (...args) => owner.openRemoteWorkspace(...args),
+      setCodexCommandLocale: locale => {
+        owner.codexCommandLocale = locale
+        owner.codexVirtual?.setCommandLocale(locale)
+      },
       openCodexWorkspace: (...args) => owner.openCodexWorkspace(...args),
       createCodexWorkspace: (...args) => owner.createCodexWorkspace(...args),
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
@@ -616,21 +622,25 @@ export class ClientModeRuntime {
     this.attentionFollow = new ClientAttentionFollow(logger)
     this.federation = new FederatedSessions({
       invoke: async (deviceId, request) => {
-        const virtual = this.federatedVirtuals.get(deviceId)?.gateway
-        if (virtual !== undefined) return await virtual.invoke({ ...request, signal: request.signal ?? this.sessionLifetime.signal })
+        const entry = this.federatedVirtuals.get(deviceId)
+        if (entry !== undefined) {
+          return await this.federatedVirtualTarget(entry).invoke({
+            ...request, signal: request.signal ?? this.sessionLifetime.signal,
+          })
+        }
         return await this.withToolRemote(
           deviceId,
           request.signal ?? this.sessionLifetime.signal,
-          async (remote, activeSignal) => await this.remoteTypertGateway(remote).invoke({ ...request, signal: activeSignal }),
+          async (remote, activeSignal) => await this.federatedRemoteTarget(remote).invoke({ ...request, signal: activeSignal }),
         )
       },
       dispatch: async (deviceId, endpoint, payload, signal) => {
-        const virtual = this.federatedVirtuals.get(deviceId)?.gateway
-        if (virtual !== undefined) return await virtual.dispatch(endpoint, payload, signal)
+        const entry = this.federatedVirtuals.get(deviceId)
+        if (entry !== undefined) return await this.federatedVirtualTarget(entry).dispatch(endpoint, payload, signal)
         return await this.withToolRemote(
           deviceId,
           signal,
-          async (remote, activeSignal) => await this.remoteTypertGateway(remote).dispatch(endpoint, payload, activeSignal),
+          async (remote, activeSignal) => await this.federatedRemoteTarget(remote).dispatch(endpoint, payload, activeSignal),
         )
       },
       open: async (deviceId, endpoint, payload, signal) => await this.openFederatedStream(deviceId, endpoint, payload, signal),
@@ -657,9 +667,9 @@ export class ClientModeRuntime {
       const activeSignal = AbortSignal.any([signal, self.sessionLifetime.signal])
       self.assertHostAuthorizationForDeviceDiscovery()
       if (self.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
-      const virtual = self.federatedVirtuals.get(deviceId)?.gateway
-      if (virtual !== undefined) {
-        const stream = await virtual.open(endpoint, payload, activeSignal)
+      const entry = self.federatedVirtuals.get(deviceId)
+      if (entry !== undefined) {
+        const stream = await self.federatedVirtualTarget(entry).open(endpoint, payload, activeSignal)
         for await (const frame of stream) {
           if (activeSignal.aborted) break
           yield frame
@@ -668,7 +678,7 @@ export class ClientModeRuntime {
       }
       const remote = await self.acquirePeerRemote(deviceId, activeSignal, { foreground: false, leaseKind: 'tool' })
       try {
-        const stream = await self.remoteTypertGateway(remote).open(endpoint, payload, activeSignal)
+        const stream = await self.federatedRemoteTarget(remote).open(endpoint, payload, activeSignal)
         for await (const frame of stream) {
           if (activeSignal.aborted) break
           yield frame
@@ -677,6 +687,25 @@ export class ClientModeRuntime {
         self.releaseToolLease(remote)
       }
     })()
+  }
+
+  private federatedRemoteTarget(remote: ConnectedRemote): RemoteTypertGatewayTarget {
+    const gateway = this.remoteTypertGateway(remote)
+    return withLocalMentions(hasWorkspaceLocation(remote.harnessVersion) ? gateway : legacyDesktopTarget(gateway))
+  }
+
+  private federatedVirtualTarget(entry: FederatedVirtualEntry): RemoteTypertGatewayTarget {
+    const virtual = entry.gateway
+    return withLocalMentions(legacyDesktopTarget(virtual), {
+      remote: entry.remote,
+      resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
+      assertCurrent: () => {
+        if (this.closed || this.sessionLifetime.signal.aborted
+          || ![...this.federatedVirtuals.values()].includes(entry)) {
+          throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected remote workspace changed.')
+        }
+      },
+    })
   }
 
   async start(): Promise<void> {
@@ -801,23 +830,26 @@ export class ClientModeRuntime {
         if (remote.features.codex !== true) {
           throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
         }
+        const view = this.codexView(remote.target.deviceId)
         const codex = CodexVirtualHarness.remote(remote.client, {
           deviceId: remote.target.deviceId, name: remote.target.name,
-        }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId))
+        }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote),
+        view.history, remote.features, view.order)
         virtual = codex
         await codex.selectWorkspace(workspaceId, activeSignal)
       } else {
         if (!hasAcpFeature(remote.features, backend)) {
           throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
         }
+        const view = this.acpView(remote.target.deviceId, backend)
         const acp = AcpVirtualHarness.remote(remote.client, {
           deviceId: remote.target.deviceId, name: remote.target.name,
-        }, backend, remoteAcpCapabilities(remote.features), this.remoteTypertGateway(remote), this.acpHistoryCache(remote.target.deviceId, backend))
+        }, backend, remoteAcpCapabilities(remote.features), this.remoteTypertGateway(remote), view.history, view.sessionOrders)
         virtual = acp
         if (createPath === undefined) {
-          await acp.selectWorkspace(workspaceId)
+          await acp.selectWorkspace(workspaceId, activeSignal)
         } else {
-          workspace = await acp.selectOrCreateWorkspace(createPath)
+          workspace = await acp.selectOrCreateWorkspace(createPath, undefined, activeSignal)
           resolvedWorkspaceId = (workspace as { workspaceId: string }).workspaceId
         }
       }
@@ -948,6 +980,9 @@ export class ClientModeRuntime {
   }
 
   removeFederatedWorkspace(targetDeviceId: string, backend: string, workspaceId: string): Record<string, unknown> {
+    // Removing is a selection change: any add/apply for this Host still in
+    // flight must not commit after this point.
+    this.invalidateFederationTarget(targetDeviceId)
     const key = this.federatedVirtualKey(targetDeviceId, backend, workspaceId)
     this.closeFederatedVirtual(key)
     const selection = this.federation.workspaceSelection(targetDeviceId)
@@ -1480,7 +1515,9 @@ export class ClientModeRuntime {
     if (!remote.features.codex) {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
     }
-    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, 'recent')
+    const workspaces = await discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, 'recent')
+    this.codexViews.get(targetDeviceId)?.order.apply(workspaces)
+    return workspaces
   }
 
   async openCodexWorkspace(
@@ -1507,10 +1544,11 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
     }
     this.assertLocalHarnessCarrierAvailable()
+    const view = this.codexView(remote.target.deviceId)
     const virtual = CodexVirtualHarness.remote(remote.client, {
       deviceId: remote.target.deviceId,
       name: remote.target.name,
-    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId))
+    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), view.history, remote.features, view.order)
     try {
       let workspace: CodexVirtualWorkspaceView
       try {
@@ -1527,6 +1565,7 @@ export class ClientModeRuntime {
       const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId])
       const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey))
       assertCurrent()
+      virtual.setCommandLocale(this.codexCommandLocale)
       this.codexVirtual = virtual
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId }
       this.selectVirtualTarget(virtual, remote)
@@ -1600,6 +1639,7 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
     }
     this.assertLocalHarnessCarrierAvailable()
+    const view = this.acpView(remote.target.deviceId, backend)
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -1609,12 +1649,12 @@ export class ClientModeRuntime {
       backend,
       remoteAcpCapabilities(remote.features),
       this.remoteTypertGateway(remote),
-      this.acpHistoryCache(remote.target.deviceId, backend),
+      view.history, view.sessionOrders,
     )
     let workspace: AcpVirtualWorkspaceView
     try {
       try {
-        workspace = await virtual.selectWorkspace(workspaceId)
+        workspace = await virtual.selectWorkspace(workspaceId, signal)
       } catch {
         this.assertRemoteCurrent(remote, signal)
         throw new ClientModeError('WORKSPACE_NOT_FOUND', `The selected ${backend} workspace is no longer available.`)
@@ -1691,6 +1731,7 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
     }
     this.assertLocalHarnessCarrierAvailable()
+    const view = this.acpView(remote.target.deviceId, backend)
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -1700,10 +1741,10 @@ export class ClientModeRuntime {
       backend,
       remoteAcpCapabilities(remote.features),
       this.remoteTypertGateway(remote),
-      this.acpHistoryCache(remote.target.deviceId, backend),
+      view.history, view.sessionOrders,
     )
     try {
-      const workspace = await virtual.selectOrCreateWorkspace(trimmedPath)
+      const workspace = await virtual.selectOrCreateWorkspace(trimmedPath, undefined, signal)
       this.assertRemoteCurrent(remote, signal)
       await this.closeCodexVirtual()
       this.assertRemoteCurrent(remote, signal)
@@ -1930,48 +1971,40 @@ export class ClientModeRuntime {
     return cache
   }
 
-  private codexHistoryCache(deviceId: string): CodexSessionHistoryCache {
-    let cache = this.codexHistoryCaches.get(deviceId)
-    if (cache === undefined) {
-      cache = new CodexSessionHistoryCache()
-    } else {
-      this.codexHistoryCaches.delete(deviceId)
-    }
-    this.codexHistoryCaches.set(deviceId, cache)
-    while (this.codexHistoryCaches.size > 16) {
-      const oldest = this.codexHistoryCaches.keys().next().value
+  private codexView(deviceId: string) {
+    const view = this.codexViews.get(deviceId) ?? { history: new CodexSessionHistoryCache(), order: new CodexManualOrder() }
+    this.codexViews.delete(deviceId)
+    this.codexViews.set(deviceId, view)
+    while (this.codexViews.size > 16) {
+      const oldest = this.codexViews.keys().next().value
       if (oldest === undefined) break
-      this.codexHistoryCaches.get(oldest)?.clear()
-      this.codexHistoryCaches.delete(oldest)
+      this.codexViews.get(oldest)?.history.clear()
+      this.codexViews.delete(oldest)
     }
-    return cache
+    return view
   }
 
-  private acpHistoryCache(deviceId: string, backend: string): AcpSessionHistoryCache {
-    const key = `${deviceId}:${backend}`
-    let cache = this.acpHistoryCaches.get(key)
-    if (cache === undefined) {
-      cache = new AcpSessionHistoryCache()
-    } else {
-      this.acpHistoryCaches.delete(key)
-    }
-    this.acpHistoryCaches.set(key, cache)
-    while (this.acpHistoryCaches.size > 32) {
-      const oldest = this.acpHistoryCaches.keys().next().value
+  private acpView(deviceId: string, backend: string) {
+    const key = JSON.stringify([deviceId, backend])
+    const view = this.acpViews.get(key) ?? { history: new AcpSessionHistoryCache(), sessionOrders: new Map<string, string[]>() }
+    this.acpViews.delete(key)
+    this.acpViews.set(key, view)
+    while (this.acpViews.size > 32) {
+      const oldest = this.acpViews.keys().next().value
       if (oldest === undefined) break
-      this.acpHistoryCaches.get(oldest)?.clear()
-      this.acpHistoryCaches.delete(oldest)
+      this.acpViews.get(oldest)?.history.clear()
+      this.acpViews.delete(oldest)
     }
-    return cache
+    return view
   }
 
   private clearHistoryCaches(): void {
     for (const cache of this.remoteHistoryCaches.values()) cache.clear()
-    for (const cache of this.codexHistoryCaches.values()) cache.clear()
-    for (const cache of this.acpHistoryCaches.values()) cache.clear()
+    for (const view of this.codexViews.values()) view.history.clear()
+    for (const view of this.acpViews.values()) view.history.clear()
     this.remoteHistoryCaches.clear()
-    this.codexHistoryCaches.clear()
-    this.acpHistoryCaches.clear()
+    this.codexViews.clear()
+    this.acpViews.clear()
   }
 
   private selectVirtualTarget(virtual: CodexVirtualHarness | AcpVirtualHarness, remote: ConnectedRemote): void {

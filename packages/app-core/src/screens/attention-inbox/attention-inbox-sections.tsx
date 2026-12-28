@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { DownloadRow } from './download-row'
+import type { DownloadTask } from '../../state/download-tasks'
 import { ChevronRight, Clock } from 'lucide-react-native'
 import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { resolveAttentionBackendIdentity } from '../../lib/attention-backend'
@@ -20,6 +22,7 @@ export interface AttentionInboxSection {
   key: string
   title: string
   data: AttentionItem[]
+  downloads: DownloadTask[]
 }
 
 export function DetachedCountdownChip({
@@ -234,14 +237,17 @@ export function AttentionInboxSections({
         <View key={section.key} style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionHeader}>{section.title}</Text>
-            <Text style={styles.sectionCountText}>{section.data.length}</Text>
+            <Text style={styles.sectionCountText}>{section.data.length + section.downloads.length}</Text>
           </View>
           <View style={[styles.sectionCard, disabled && styles.sectionCardMuted]}>
+            {section.downloads.map((task, idx) => (
+              <DownloadRow key={task.ref.key} task={task} first={idx === 0} styles={styles} />
+            ))}
             {section.data.map((item, idx) => (
               <AttentionInboxItemRow
                 key={item.id}
                 item={item}
-                first={idx === 0}
+                first={idx === 0 && !section.downloads.length}
                 disabled={disabled}
                 onPress={() => onPressItem(item)}
                 colors={colors}

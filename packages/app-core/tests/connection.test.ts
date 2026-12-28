@@ -2,7 +2,9 @@ vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RemoteClientError } from '@ds-harness-remote/client-core'
-import { connectionLogEntries } from '../src/services/connection-log'
+import { probeNetwork, resumeProbeTimeoutMs } from '../src/lib/network-route'
+import { checkCarrierHealth } from '../src/services/connection-recovery'
+import { connectionLogEntries, subscribeConnectionLog } from '../src/services/connection-log'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 class FakeCore {
@@ -623,12 +625,39 @@ afterEach(async () => {
     } finally { warn.mockRestore() }
   })
 
+  it('bounds foreground reads by access network and carrier even with continuous one-way traffic', async () => {
+    const cases: [string, string, number[]][] = [
+      ['wifi', 'LAN', [2000, 2000, 2000]],
+      ['ethernet', 'P2P', [3000, 3000, 3000]],
+      ['wifi', 'P2P', [3000, 3000, 3000]],
+      ['cellular', 'P2P', [5000, 5000, 2000]],
+      ['vpn', 'LAN', [5000, 5000, 2000]],
+      ['unknown', 'P2P', [5000, 5000, 2000]],
+      ['wifi', 'TURN', [6000, 6000]],
+      ['cellular', 'Relay', [6000, 6000]],
+    ]
+    await runScenarios(cases.map(([network, mode, budgets]) => ({
+      name: network + ' ' + mode, run: async () => {
+        const connection = new AndroidRemoteConnection()
+        await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+        const rpc = vi.spyOn(testState.cores[0]!, 'rpc').mockImplementation(async () => {
+          testState.received++
+          throw new RemoteClientError('RPC_TIMEOUT', 'timeout')
+        })
+        const timeout = resumeProbeTimeoutMs(probeNetwork(network), mode)
+        expect(await checkCarrierHealth(connection, () => true, false, timeout)).toEqual({ healthy: false, attempt: 2 })
+        expect(rpc.mock.calls.map(call => call[3]?.timeoutMs)).toEqual(budgets)
+        expect(rpc.mock.calls.every(call => call[0] === 'harness.transport.describe')).toBe(true)
+        await connection.close()
+      },
+    })), prepareScenario1)
+  })
+
   it('allows only one extra bounded round trip on authenticated progress during a confirmation timeout', async () => {
     await runScenarios(['silent', 'one-way', 'recovered', 'rejected'].map(outcome => ({ name: outcome, run: async () => {
       vi.useFakeTimers()
       const connection = new AndroidRemoteConnection()
       const closed = vi.fn()
-      const start = connectionLogEntries().length
       await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, { onClose: closed })
       const rpc = vi.spyOn(testState.cores[0]!, 'rpc').mockImplementation(async () => {
         if (outcome !== 'silent') testState.received++
@@ -636,12 +665,14 @@ afterEach(async () => {
         if (outcome === 'rejected') throw new Error('METHOD_NOT_FOUND')
         throw new RemoteClientError('RPC_TIMEOUT', 'private data')
       })
-      await vi.advanceTimersByTimeAsync(30_000)
+      const lines: string[] = []
+      const unsubscribe = subscribeConnectionLog(line => lines.push(line))
+      try { await vi.advanceTimersByTimeAsync(30_000) } finally { unsubscribe() }
       const extended = outcome === 'one-way' || outcome === 'recovered'
       expect(rpc).toHaveBeenCalledTimes(extended ? 3 : 2)
       if (extended) expect(rpc.mock.calls[2]![3]).toEqual({ timeoutMs: 3_000 })
       expect(closed).toHaveBeenCalledTimes(outcome === 'recovered' ? 0 : 1)
-      const log = connectionLogEntries().slice(start).join()
+      const log = lines.join()
       expect(log.includes('authenticated-progress')).toBe(extended)
       expect(log).not.toContain('private data')
       await connection.close()

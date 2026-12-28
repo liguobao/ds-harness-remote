@@ -30,6 +30,13 @@ describe('ACP image transfer', () => {
     } })))
   })
 
+  it('rejects a missing workspace order receipt without replaying the mutation', async () => {
+    const rpc = vi.fn(async () => ({}))
+    const client = new AgentAcpClient({ rpc } as never)
+    await expect(client.reorderWorkspaces('cursor', ['/b', '/a'])).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+    expect(rpc).toHaveBeenCalledOnce()
+  })
+
   it('requires archive capability and the exact OpenCode confirmation', async () => {
     const confirmed = { backend: 'opencode', sessionId: 'ses_1', archived: true }
     const rpc = vi.fn(async () => confirmed)

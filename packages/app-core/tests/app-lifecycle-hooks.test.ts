@@ -492,7 +492,7 @@ describe('useAppLifecycle', () => {
       expect(mocks.appState.resumeConnection).not.toHaveBeenCalled()
       vi.advanceTimersByTime(250)
       expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
-      expect(mocks.appState.resumeConnection).toHaveBeenCalledWith('route-change')
+      expect(mocks.appState.resumeConnection).toHaveBeenCalledWith('route-change', 'wifi')
       expect(mocks.appState.reconnect).not.toHaveBeenCalled()
       netListener({ type: 'cellular', isConnected: true })
       mocks.getConnectionGeneration.mockReturnValueOnce(2)
@@ -506,6 +506,7 @@ describe('useAppLifecycle', () => {
     for (const listener of mocks.appStateListeners) listener('active')
     await flushMicrotasks()
     expect(mocks.appState.resumeConnection).toHaveBeenCalledTimes(2)
+    expect(mocks.appState.resumeConnection).toHaveBeenLastCalledWith('foreground', 'cellular')
     expect(mocks.botTeamState.refreshLive).toHaveBeenCalledWith({ forceFull: true })
 
     // Reauth redirect sends user back to server when on chat.

@@ -1656,6 +1656,59 @@ describe('CodexRemoteDomain', () => {
     })), cleanupScenario1)
   })
 
+  it('confines native commands to the authorized thread and never accepts paths or review targets', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const peer = domain.createPeer({ connectionId: 'first', peerDeviceId: 'one' }, async () => undefined)!
+    const other = domain.createPeer({ connectionId: 'second', peerDeviceId: 'two' }, async () => undefined)!
+    const threadId = 'allowed-thread'
+    const original = app.call.bind(app)
+    let invalid = true
+    app.call = async (method, params) => {
+      if (invalid && method === 'review/start') return { turn: { id: 'review' }, reviewThreadId: 'wrong' }
+      if (invalid && method === 'thread/compact/start') return null
+      if (method === 'skills/list') {
+        expect(params).toEqual({ cwds: [root] })
+        return { data: [{ cwd: root, skills: [
+          { name: 'enabled', enabled: true, path: 'private' },
+          { name: 'disabled', enabled: false }, { name: '/private', enabled: true },
+        ] }] }
+      }
+      if (method === 'review/start') {
+        expect(params).toEqual({ threadId, target: { type: 'uncommittedChanges' }, delivery: 'inline' })
+        return { turn: { id: 'review' }, reviewThreadId: threadId }
+      }
+      if (method === 'thread/compact/start') {
+        expect(params).toEqual({ threadId })
+        return {}
+      }
+      return original(method, params)
+    }
+    try {
+      await runScenarios(['review/start', 'thread/compact/start', 'dsh/skills'].map(method => ({
+        name: method,
+        run: async () => {
+          await expect(peer.call({ method, params: { threadId: 'unprojected-thread' } })).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+          await expect(peer.call({ method, params: { threadId, cwd: root } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+        },
+      })))
+      await expect(peer.call({ method: 'review/start', params: { threadId, target: { type: 'custom' } } }))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(peer.call({ method: 'dsh/skills', params: { threadId } })).resolves.toEqual({ names: ['enabled'], truncated: false })
+      await expect(peer.call({ method: 'review/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
+      await expect(peer.call({ method: 'thread/compact/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
+      invalid = false
+      await expect(peer.call({ method: 'review/start', params: { threadId } })).resolves.toEqual({ started: true })
+      await expect(peer.call({ method: 'thread/compact/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_THREAD_BUSY' })
+      await expect(other.call({ method: 'thread/compact/start', params: { threadId } })).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      app.emit({ kind: 'notification', method: 'turn/completed', params: { threadId, turn: { id: 'review' } } })
+      await flush()
+      await expect(peer.call({ method: 'thread/compact/start', params: { threadId } })).resolves.toEqual({ started: true })
+    } finally { await domain.close() }
+  })
+
   it('authorizes goal RPCs and delivers full goal state only to the matching thread stream', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)

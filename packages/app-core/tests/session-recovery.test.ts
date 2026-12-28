@@ -323,16 +323,32 @@ describe('Host-confirmed Harness archive recovery', () => {
   })
 })
 
+it('routes drawer archives to the confirmed native backend and rejects stale targets', async () => {
+  const thread = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }
+  const open = { ...session, backend: 'opencode' as const, sessionId: 'opencode:ses_1', acpSessionId: 'ses_1' }
+  useAppStore.setState({ sessions: [session, thread, open], opencodeArchiveSupported: false })
+  const { archiveSession } = useAppStore.getState()
+  expect(await archiveSession('missing', 'codex')).toBe(false)
+  expect(await archiveSession(session.sessionId, 'codex')).toBe(false)
+  expect(await archiveSession(open.sessionId, 'opencode')).toBe(false)
+  expect(acp.archiveSession).not.toHaveBeenCalled()
+  expect(proxy.workspaceArchiveSession).not.toHaveBeenCalled()
+  codex.request.mockResolvedValueOnce({})
+  expect(await archiveSession(thread.sessionId, 'codex')).toBe(true)
+  expect(codex.request).toHaveBeenCalledWith('thread/archive', { threadId: 'thread-1' })
+  expect(useAppStore.getState().sessions).toEqual([session, open])
+})
+
 describe('OpenCode native archive confirmation', () => {
   it('updates only after native success and preserves state on rejection or retired connections', async () => {
     await runScenarios(['success', 'rejected', 'late-success', 'late-error'].map(name => ({ name, run: async () => {
       const current = { ...session, backend: 'opencode' as const, sessionId: 'opencode:ses_1', acpSessionId: 'ses_1' }
       const workspace = { workspaceId: 'opencode:cwd:fixture', title: 'Project', path: '/project', backend: 'opencode' as const,
         sessionIds: [current.sessionId], createdAt: '', updatedAt: '' }
-      useAppStore.setState({ sessions: [current], selectedSession: current, workspaces: [workspace], messages: { [current.sessionId]: [] } })
+      useAppStore.setState({ sessions: [current], selectedSession: current, workspaces: [workspace], opencodeArchiveSupported: true, messages: { [current.sessionId]: [] } })
       let resolve!: () => void, reject!: (error: Error) => void
       acp.archiveSession.mockImplementation(() => new Promise<void>((yes, no) => { resolve = yes; reject = no }))
-      const pending = useAppStore.getState().archiveSession(current.sessionId)
+      const pending = useAppStore.getState().archiveSession(current.sessionId, 'opencode')
       expect(acp.archiveSession).toHaveBeenCalledWith('ses_1', 'opencode')
       expect(useAppStore.getState().sessions).toEqual([current])
       if (name.startsWith('late')) {
@@ -1765,13 +1781,22 @@ describe('session restore state machine', () => {
       await useAppStore.getState().disconnect()
     }
   })
+  it('keeps a P2P connection when a cellular response takes longer than the Wi-Fi budget', async () => {
+    useAppStore.setState({ connection: { phase: 'connected', stats: { mode: 'P2P', connected: true } } })
+    transport.checkHealth.mockImplementationOnce(async (timeoutMs: number) => timeoutMs >= 4_000)
+    await useAppStore.getState().resumeConnection('foreground', 'cellular')
+    expect(transport.checkHealth.mock.calls).toEqual([[5_000, { fresh: false }]])
+    expect(transport.connect).not.toHaveBeenCalled()
+    expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+  })
+
   it('probes a handoff before reconnecting and ignores superseded checks', async () => {
     await runScenarios(['healthy', 'dead', 'superseded', 'background'].map(outcome => ({ name: outcome, run: async () => {
       useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
       let finish!: (healthy: boolean) => void
       transport.checkHealth.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
       const previous = useAppStore.getState().resumeConnection('route-change')
-      expect(transport.checkHealth).toHaveBeenCalledWith(2_000, { fresh: true })
+      expect(transport.checkHealth).toHaveBeenCalledWith(6_000, { fresh: true })
       expect(transport.connect).not.toHaveBeenCalled()
       if (outcome === 'superseded') await useAppStore.getState().resumeConnection('route-change')
       if (outcome === 'background') network.active = false
@@ -1804,9 +1829,9 @@ describe('session restore state machine', () => {
           useAppStore.setState({ selectedDevice: { deviceId: 'host' } as never, config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
           transport.checkHealth.mockResolvedValue(healthy)
           await useAppStore.getState().resumeConnection()
-          // Resume probes must not fall back to the periodic 5s budget.
+          // Relay gets its own budget even when NetInfo has no snapshot.
           expect(transport.checkHealth).toHaveBeenCalled()
-          expect(transport.checkHealth.mock.calls.every(([timeoutMs]) => timeoutMs === 2_000)).toBe(true)
+          expect(transport.checkHealth.mock.calls.every(([timeoutMs]) => timeoutMs === 6_000)).toBe(true)
           expect(transport.connect).toHaveBeenCalledTimes(healthy ? 0 : 1)
           expect(proxy.sessionHistory).toHaveBeenCalledTimes(healthy ? 0 : 1)
         },

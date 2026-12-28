@@ -1488,6 +1488,11 @@ Host 不写入文件。
   返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
   `chunkBytes:1048576` 并验证 Host 在描述符中确认该值。未请求时使用 512 KiB，描述符维持原格式。
   每连接最多两个下载。空文件无需读块。
+- Host 声明 `workspace.download.window.4.v1` 时，LAN/P2P 客户端可在 open 请求中增加
+  `window:4`，描述符必须原样确认。未协商时保持单块串行。协商后客户端按递增索引
+  连续请求最多四块（含等待写入的块，最多 4 MiB 原始数据），按序写完一块再补一块。
+  离开直连时停止预取，排空后串行读取。Host 每个下载最多接受四个未完成读取，
+  超窗拒绝，按序逐块访问网关，关闭或失败后丢弃排队请求。失败不重开下载。
 - `workspace.download.chunk` 接收 `{transferId,index}`，顺序读取不超过已协商块大小的原始
   字节，使用同一二进制响应格式。Host 每块复核路径、文件版本、范围和当前传输额度，
   最后一块发出前再次查询文件版本。变更、额度不足或乱序时终止。完成、断线或
@@ -1516,9 +1521,9 @@ Harness `0.1.6-alpha.2` 原生侧栏通过现有 `harness.remote.*` carrier 传�
 Remote Host 对所有原生 Harness 版本的 `workspaceFiles/list` / `workspaceFiles/changes` 统一以物理工作区为边界，仅转发解析到工作区内的规范路径（包括 Harness 0.2.3-alpha.3 起上游目录树可跟随外部链接的场景，以及旧版 Host 忽略非目录目标边界的场景）。原生 `workspaceFiles/read*`（含 `readRelated`）、`stat`
 与非消息附件的 `officeKit/render` / `officeToPdf/render` 可读取会话工作区中的普通文件。POSIX Host 还允许按绝对路径读取 `/tmp` 中的文件（macOS 也接受 `/private/tmp`）。
 原生 Harness、ACP 和 Codex 的文件只读权限独立于执行预设。Web 和 App 使用当前会话请求预览或下载，由 Host 校验授权。
-已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。POSIX Host 也允许按绝对路径读取 `/mnt/data/` 下的普通文件。
-工作区外的读取范围限于该主目录、上述 POSIX 临时目录和 `/mnt/data/`，
-拒绝隐藏路径、系统和应用数据目录、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
+已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。POSIX Host 也允许按绝对路径读取 `/mnt/data/` 下的普通文件；Windows Host 还允许按绝对路径读取非系统/非主目录数据盘（如 `D:\`、`E:\`）中的普通文件（系统盘与主目录所在盘仍限于用户主目录）。
+工作区外的读取范围限于该主目录、上述 POSIX 临时目录、`/mnt/data/` 及 Windows 非系统数据盘，
+拒绝隐藏路径、系统和应用数据目录（含 Windows 数据盘顶层系统/程序/回收站目录）、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
 Host 在每次文件读取和原文件下载分块时重新校验会话、工作区和路径。各入口沿用原有大小限制。
 路径包含性以 `realpath` 后的规范根目录计算。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
 `rpc.error.details.reason` 中携带稳定的安全分类（`scope-missing`、`authority-unavailable`、`root-invalid`、
@@ -1749,10 +1754,14 @@ Android Client 可在相同 capability 探测后直接消费该 `codex.app.*` ca
 `codex.app.call` envelope 为 `{ "method": string, "params": unknown }`，但它不是通用 JSON-RPC
 代理。Host 编译期 allowlist 仅包含 `account/read`、`model/list`、`project/list`、`project/create`、`project/update`、`project/move`、`project/delete`、`thread/list`、
 `thread/read`、`dsh/sessionHistory`、`dsh/directoryList`、`thread/start`、`thread/resume`、`thread/fork`、
-`thread/name/set`、`thread/goal/get|set|clear`、`thread/archive`、`thread/unarchive`、`thread/unsubscribe`、`turn/start`、
+`thread/compact/start`、`review/start`、`dsh/skills`、`thread/name/set`、`thread/goal/get|set|clear`、`thread/archive`、`thread/unarchive`、`thread/unsubscribe`、`turn/start`、
 `turn/steer` 与 `turn/interrupt`，且每个 params 都必须通过严格 schema。`thread/delete`、
 `thread/shellCommand`、`thread/inject_items`、`thread/rollback`、background terminal、
 `command/*`、`process/*`、`config/*`、登录写接口和未显式列出的实验 API 一律返回 `METHOD_NOT_ALLOWED`。
+
+Host 通过 `codex.commands.v1` 声明压缩、审查和技能查询能力。三种请求都只接受已授权的 `{ threadId }`。
+压缩和审查复用启动 Turn 的审批、归属和并发检查，仅返回 `{ started: true }`，不代表操作已完成。
+审查固定在当前线程检查未提交改动。技能查询由 Host 绑定工作目录，返回 `{ names: string[], truncated: boolean }`，最多 200 个已启用的技能名。
 
 Host 通过 `codex.project.manage.v1` 声明项目管理能力。重命名仅接受 projectId 和 name，排序接受 projectId 和 beforeProjectId（null 表示末尾），移除仅接受 projectId。源项目和排序目标均须在 Host 可见项目列表内。
 
@@ -2366,7 +2375,7 @@ resolved by the Host; they are never looked up as Harness agents. The Host obtai
 the current CodeX thread `cwd`, creates an independent workspace-file scope and
 terminal context per thread, and applies the same path normalization, realpath,
 symlink, size, terminal ownership, and Remote settings checks as Harness sessions.
-CodeX directory and terminal scopes stay within the thread workspace. Authorized sessions can also read ordinary files by absolute path under the Host user’s home and POSIX temporary directory, subject to the protected path checks, independently of execution permissions. Invalid, ended, or
+CodeX directory and terminal scopes stay within the thread workspace. Authorized sessions can also read ordinary files by absolute path under the Host user’s home, POSIX temporary directory, `/mnt/data/`, or non-system Windows data drives, subject to the protected path checks, independently of execution permissions. Invalid, ended, or
 cwd-less threads return stable `CODEX_SESSION_INVALID`, `CODEX_THREAD_UNAVAILABLE`,
 or `CODEX_WORKSPACE_UNAVAILABLE` errors. Server transport only forwards encrypted
 RPC and does not perform this mapping or authorization.

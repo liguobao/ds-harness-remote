@@ -1907,6 +1907,7 @@ If a code was sent, recover the original submission without changing it.`,
     federatedUnpinSession: "Unpin session",
     federatedIdle: "Idle",
     federatedRunning: "Running",
+    federatedActionFailed: "Could not complete that remote session action. Check the connection and try again.",
     federatedOptionalTitle: "Workspaces to sync",
     federatedOptionalHint: "DSH workspaces are checked by default. Check any other workspace to include it too. Selections take effect only when you confirm at the bottom.",
     federationApply: "Sync selected workspaces",
@@ -2421,7 +2422,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryCompact: "\u7B80\u6D01",
     sidebarEntrySaved: "\u4FA7\u680F\u5165\u53E3\u6837\u5F0F\u5DF2\u4FDD\u5B58\u3002",
     taskNotifications: "\u684C\u9762\u4EFB\u52A1\u63D0\u9192",
-    taskNotificationsHint: "\u4EFB\u52A1\u5F85\u786E\u8BA4\u6216\u7ED3\u675F\u65F6\u63D0\u9192\u3002\u8FDC\u7A0B\u4EFB\u52A1\u9700\u4FDD\u6301\u8FDE\u63A5\u3002",
+    taskNotificationsHint: "\u5F85\u786E\u8BA4\u6216\u7ED3\u675F\u65F6\u63D0\u9192\uFF0C\u8FDC\u7A0B\u9700\u4FDD\u6301\u8FDE\u63A5\u3002",
     taskNotificationsSaved: "\u4EFB\u52A1\u63D0\u9192\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     taskNotifyCompleted: "\u4EFB\u52A1\u5DF2\u5B8C\u6210",
     taskNotifyFailed: "\u4EFB\u52A1\u6267\u884C\u5931\u8D25",
@@ -2444,6 +2445,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     federatedUnpinSession: "\u53D6\u6D88\u7F6E\u9876",
     federatedIdle: "\u7A7A\u95F2",
     federatedRunning: "\u8FD0\u884C\u4E2D",
+    federatedActionFailed: "\u65E0\u6CD5\u5B8C\u6210\u8BE5\u8FDC\u7AEF\u4F1A\u8BDD\u64CD\u4F5C\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
     federatedOptionalTitle: "\u540C\u6B65\u7684\u5DE5\u4F5C\u533A",
     federatedOptionalHint: "DSH \u5DE5\u4F5C\u533A\u9ED8\u8BA4\u5168\u90E8\u52FE\u9009\u3002\u4E5F\u53EF\u4EE5\u52FE\u9009 Codex \u7B49\u5176\u4ED6\u5DE5\u4F5C\u533A\uFF1B\u52FE\u9009\u4E0D\u4F1A\u7ACB\u5373\u8FDE\u63A5\uFF0C\u70B9\u51FB\u5E95\u90E8\u6309\u94AE\u540E\u7EDF\u4E00\u540C\u6B65\u3002",
     federationApply: "\u540C\u6B65\u6240\u9009\u5DE5\u4F5C\u533A",
@@ -2746,7 +2748,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpAvailable: "ACP \u53EF\u7528",
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
     hiveTitle: "\u8702\u7A9D\u6A21\u5F0F",
-    hiveHint: "\u9002\u914D DSH Go \u8702\u7A9D Agent\u3002\u5F00\u542F\u540E\u8BF7\u5728\u624B\u673A\u4E0A\u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    hiveHint: "\u5F00\u542F\u540E\u8BF7\u5728 DSH Go \u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
     hiveList: "\u5F53\u524D\u8702\u7A9D\u5217\u8868",
     hiveMembers: "{count} \u4F4D\u6210\u5458",
     hiveRemote: "\u8FDC\u7AEF\u6210\u5458",
@@ -2981,6 +2983,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     federatedUnpinSession: "\u041E\u0442\u043A\u0440\u0435\u043F\u0438\u0442\u044C \u0441\u0435\u0430\u043D\u0441",
     federatedIdle: "\u0421\u0432\u043E\u0431\u043E\u0434\u0435\u043D",
     federatedRunning: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
+    federatedActionFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0441 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u043C \u0441\u0435\u0430\u043D\u0441\u043E\u043C. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
     federatedOptionalTitle: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u0443\u0435\u043C\u044B\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
     federatedOptionalHint: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 DSH \u043E\u0442\u043C\u0435\u0447\u0435\u043D\u044B \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E. \u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u0434\u0440\u0443\u0433\u0438\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438, \u0447\u0442\u043E\u0431\u044B \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0438\u0445. \u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043F\u0440\u0438\u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043D\u0430\u0436\u0430\u0442\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u0438 \u0432\u043D\u0438\u0437\u0443.",
     federationApply: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
@@ -3518,6 +3521,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     federatedUnpinSession: "\u0412\u0456\u0434\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441",
     federatedIdle: "\u0412\u0456\u043B\u044C\u043D\u0438\u0439",
     federatedRunning: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F",
+    federatedActionFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u043A\u043E\u043D\u0430\u0442\u0438 \u0434\u0456\u044E \u0437 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u043C \u0441\u0435\u0430\u043D\u0441\u043E\u043C. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0437\u02BC\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0439 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0441\u043F\u0440\u043E\u0431\u0443.",
     federatedOptionalTitle: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u043E\u0432\u0430\u043D\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
     federatedOptionalHint: "\u0420\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456 DSH \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u0456 \u0437\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C. \u041F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \u0456\u043D\u0448\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456, \u0449\u043E\u0431 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0438 \u0457\u0445. \u0417\u043C\u0456\u043D\u0438 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0443\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0441\u043B\u044F \u043D\u0430\u0442\u0438\u0441\u043A\u0430\u043D\u043D\u044F \u043A\u043D\u043E\u043F\u043A\u0438 \u0432\u043D\u0438\u0437\u0443.",
     federationApply: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u0443\u0432\u0430\u0442\u0438 \u0432\u0438\u0431\u0440\u0430\u043D\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
@@ -8441,6 +8445,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteFederatedSessionsHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;padding:0 8px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-weight:500}",
       ".dshRemoteFederatedSessionsCount{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font-weight:400;font-variant-numeric:tabular-nums}",
       ".dshRemoteFederatedSessionsEmpty{margin:2px 8px 4px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font-size:12px;line-height:1.5}",
+      ".dshRemoteFederatedSessionsError{margin:2px 8px 6px;color:var(--dsw-alias-label-danger,var(--dsw-alias-label-secondary));font-size:12px;line-height:1.5}",
       ".dshRemoteFederatedSessionList{display:flex;flex-direction:column;gap:2px;max-height:min(42vh,360px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}",
       ".dshRemoteFederatedProject{display:flex;flex-direction:column;gap:1px}",
       ".dshRemoteFederatedProjectHeader{box-sizing:border-box;display:flex;align-items:center;gap:5px;width:100%;height:30px;min-height:30px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer}",
@@ -8464,6 +8469,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteFederatedRowAction:hover,.dshRemoteFederatedRowAction:focus-visible{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);outline:none}",
       ".dshRemoteFederatedRowAction:focus-visible{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}",
       ".dshRemoteFederatedRowAction.isPinned{color:var(--dsw-alias-brand-primary)}",
+      ".dshRemoteFederatedRowAction:disabled{opacity:.45;cursor:default}",
       "@media(hover:none){.dshRemoteFederatedSessionRow .dshRemoteFederatedRowActions{display:inline-flex}.dshRemoteFederatedSessionRow>.dshRemoteFederatedSessionDevice{display:none}}",
       ".dshRemoteFederatedSessionHoverCard{width:300px;max-width:calc(100vw - 16px);box-sizing:border-box;z-index:1000;padding:14px 16px 13px;border:1px solid rgba(255,255,255,.08);border-radius:16px;background:#202020;color:#f5f5f5;box-shadow:0 12px 32px rgba(0,0,0,.24);pointer-events:none;font-size:13px;line-height:1.45}",
       ".dshRemoteFederatedSessionHoverTitle{display:block;font-size:15px;font-weight:600;color:#f5f5f5;overflow-wrap:anywhere}",
@@ -8689,6 +8695,29 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     });
     return observe(statusFeed.getSnapshot()), () => {
       disposed = !0, unsubscribeStatus(), unsubscribePreference(), closeNotices();
+    };
+  }
+
+  // packages/plugin/src/client/codex-command-locale.ts
+  init_page_globals();
+  function followCodexLocale(locale, status, send) {
+    let applied, sending = !1, disposed = !1, current = () => status.getSnapshot()?.backend === "codex" ? locale.getLocale().active : void 0, sync = () => {
+      if (disposed || sending) return;
+      let language = current();
+      if (!language) {
+        applied = void 0;
+        return;
+      }
+      language !== applied && (sending = !0, send(language).then(() => {
+        applied = language;
+      }, () => {
+        applied = void 0;
+      }).finally(() => {
+        sending = !1, !disposed && current() !== language && sync();
+      }));
+    }, offStatus = status.subscribe(sync), offLocale = locale.subscribe?.(sync);
+    return sync(), () => {
+      disposed = !0, offLocale?.(), offStatus();
     };
   }
 
@@ -9524,7 +9553,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           onClick
         }, label);
       }
-      let visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), federationEditing = selectedHost !== void 0 && status?.sessionAggregation === !0 && !addingWorkspace, connectedDshSelection = selectedHost === void 0 ? void 0 : status?.federatedDshWorkspaces?.[selectedHost.deviceId], hostFederated = selectedHost !== void 0 && (status?.federatedHosts ?? []).some((host) => host.deviceId === selectedHost.deviceId), initialDshSelection = hostFederated ? connectedDshSelection ?? workspaces.map((workspace) => workspace.workspaceId) : workspaces.map((workspace) => workspace.workspaceId), initialOptionalSelection = (status?.federatedWorkspaces ?? []).filter((workspace) => workspace.targetDeviceId === selectedHost?.deviceId && workspace.backend !== "harness").map((workspace) => `${workspace.backend}\0${workspace.workspaceId}`), selectedDshWorkspaceIds = draftDshWorkspaceIds ?? initialDshSelection, selectedOptionalWorkspaceKeys = draftOptionalWorkspaceKeys ?? initialOptionalSelection, selectedDshSet = new Set(selectedDshWorkspaceIds), selectedOptionalSet = new Set(selectedOptionalWorkspaceKeys), toggleFederatedWorkspace = (backend, workspaceId) => {
+      let visibleFolders = directory?.entries.filter((entry2) => !entry2.hidden) ?? [], visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), federationEditing = selectedHost !== void 0 && status?.sessionAggregation === !0 && !addingWorkspace, connectedDshSelection = selectedHost === void 0 ? void 0 : status?.federatedDshWorkspaces?.[selectedHost.deviceId], hostFederatedNative = selectedHost !== void 0 && (status?.federatedHosts ?? []).some((host) => host.deviceId === selectedHost.deviceId), hostFederatedVirtual = selectedHost !== void 0 && ((status?.federatedWorkspaces ?? []).some((workspace) => workspace.targetDeviceId === selectedHost.deviceId) || (status?.federatedHosts ?? []).some((host) => host.virtual === !0 && host.deviceId.startsWith(`${selectedHost.deviceId}#virtual#`))), hostFederated = hostFederatedNative || hostFederatedVirtual, initialDshSelection = hostFederated ? connectedDshSelection ?? (hostFederatedNative ? workspaces.map((workspace) => workspace.workspaceId) : []) : workspaces.map((workspace) => workspace.workspaceId), initialOptionalSelection = (status?.federatedWorkspaces ?? []).filter((workspace) => workspace.targetDeviceId === selectedHost?.deviceId && workspace.backend !== "harness").map((workspace) => `${workspace.backend}\0${workspace.workspaceId}`), selectedDshWorkspaceIds = draftDshWorkspaceIds ?? initialDshSelection, selectedOptionalWorkspaceKeys = draftOptionalWorkspaceKeys ?? initialOptionalSelection, selectedDshSet = new Set(selectedDshWorkspaceIds), selectedOptionalSet = new Set(selectedOptionalWorkspaceKeys), toggleFederatedWorkspace = (backend, workspaceId) => {
         if (selectedHost === void 0 || busy) return;
         if (backend === "harness") {
           let next2 = new Set(selectedDshWorkspaceIds);
@@ -11190,7 +11219,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createFederatedSessionSection(React, portal) {
     return function(props) {
-      let [anchor, setAnchor] = React.useState(null), [hovered, setHovered] = React.useState(void 0), [collapsed, setCollapsed] = React.useState(() => readCollapsedGroups()), status = React.useSyncExternalStore(
+      let [anchor, setAnchor] = React.useState(null), [hovered, setHovered] = React.useState(void 0), [collapsed, setCollapsed] = React.useState(() => readCollapsedGroups()), [pendingAction, setPendingAction] = React.useState(void 0), [actionFailed, setActionFailed] = React.useState(!1), status = React.useSyncExternalStore(
         (listener) => props.statusFeed.subscribe(() => listener()),
         () => props.statusFeed.getSnapshot()
       ), sessions = React.useSyncExternalStore(
@@ -11271,10 +11300,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           });
         },
         onBlur: () => setHovered(void 0)
-      }), runAction = (action) => {
-        action !== void 0 && Promise.resolve().then(action).catch((reason) => {
-          console.warn("ds-harness-remote: remote Session action failed:", reason);
-        });
+      }), runAction = (key, action) => {
+        action === void 0 || pendingAction !== void 0 || (setActionFailed(!1), setPendingAction(key), Promise.resolve().then(action).catch((reason) => {
+          console.warn("ds-harness-remote: remote Session action failed:", reason), setActionFailed(!0);
+        }).finally(() => {
+          setPendingAction((current) => current === key ? void 0 : current);
+        }));
       }, renderRow = (row) => React.createElement(
         "div",
         {
@@ -11298,6 +11329,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             className: "dshRemoteFederatedRowAction",
             title: t("federatedMoreActions"),
             "aria-label": t("federatedMoreActions"),
+            disabled: props.openSessionMenu === void 0 || pendingAction !== void 0,
             onClick: (event) => {
               event.stopPropagation();
               let rect = event.currentTarget.getBoundingClientRect();
@@ -11312,8 +11344,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             className: "dshRemoteFederatedRowAction",
             title: t("federatedArchiveSession"),
             "aria-label": t("federatedArchiveSession"),
+            disabled: props.archiveSession === void 0 || pendingAction !== void 0,
             onClick: (event) => {
-              event.stopPropagation(), runAction(() => props.archiveSession?.(row.sessionId));
+              event.stopPropagation(), runAction(`archive:${row.sessionId}`, props.archiveSession === void 0 ? void 0 : () => props.archiveSession(row.sessionId));
             }
           }, archiveIcon(React)),
           React.createElement("button", {
@@ -11322,10 +11355,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             title: t(pinned.has(row.sessionId) ? "federatedUnpinSession" : "federatedPinSession"),
             "aria-label": t(pinned.has(row.sessionId) ? "federatedUnpinSession" : "federatedPinSession"),
             "aria-pressed": pinned.has(row.sessionId),
+            disabled: props.setPinned === void 0 || pendingAction !== void 0,
             onClick: (event) => {
               event.stopPropagation();
               let next = !pinned.has(row.sessionId);
-              runAction(() => props.setPinned?.(row.sessionId, next));
+              runAction(`pin:${row.sessionId}`, props.setPinned === void 0 ? void 0 : () => props.setPinned(row.sessionId, next));
             }
           }, pinIcon(React, pinned.has(row.sessionId)))
         )
@@ -11362,6 +11396,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           React.createElement("span", null, t("federatedSectionTitle")),
           React.createElement("span", { className: "dshRemoteFederatedSessionsCount" }, t("federatedSectionCount", { count: String(rows.length) }))
         ),
+        actionFailed ? React.createElement("p", { className: "dshRemoteFederatedSessionsError", role: "alert" }, t("federatedActionFailed")) : null,
         rows.length === 0 ? React.createElement("p", { className: "dshRemoteFederatedSessionsEmpty" }, t("federatedSectionEmpty")) : React.createElement("div", { className: "dshRemoteFederatedSessionList" }, ...groups.map(renderGroup))
       ), hoveredRow = hovered === void 0 ? void 0 : rows.find((row) => row.sessionId === hovered.row.sessionId), hoverCard = hovered === void 0 || hoveredRow === void 0 ? void 0 : portal(React.createElement(
         "div",
@@ -12170,7 +12205,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             console.warn("ds-harness-remote: status event stream unavailable, polling status instead:", reason);
           }
         });
-        ctx.inject(["fileUpload"], (uploadContext) => {
+        isHostcTunnel || ctx.effect(
+          () => followCodexLocale(ctx.locale, statusFeed, (locale) => control("codex.commands.locale", { locale })),
+          "ds-harness-remote: Codex command language"
+        ), ctx.inject(["fileUpload"], (uploadContext) => {
           let service = uploadContext.get("fileUpload");
           service === void 0 || isHostcTunnel || typeof originalPluginFetch != "function" || uploadContext.effect(
             () => installRemoteUploadCarrier(service, statusFeed, originalPluginFetch.bind(page), pageDocument.baseURI, t),

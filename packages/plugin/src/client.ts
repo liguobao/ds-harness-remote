@@ -27,6 +27,7 @@ import type {
   UiWorkspaceClientServiceLike,
   WorkspacesClientServiceLike,
 } from './client/types.js'
+import { followCodexLocale, type CommandLocaleSource } from './client/codex-command-locale.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
 import { createFederatedSessionSection } from './client/federated-session-section.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
@@ -343,9 +344,8 @@ window.__ModuleLoader__.load({
       get<T = unknown>(name: string): T | undefined
       workspaces: WorkspacesClientServiceLike
       sessions: SessionsClientServiceLike
-      locale: {
+      locale: CommandLocaleSource & {
         bind(namespace: string): Translate
-        getLocale(): { active: 'zh' | 'en' }
         register(namespace: string, dictionaries: { zh: typeof zh; en: typeof en } & Record<string, Record<LocaleKey, string>>): () => void
       }
       slots: {
@@ -472,6 +472,10 @@ window.__ModuleLoader__.load({
             console.warn('ds-harness-remote: status event stream unavailable, polling status instead:', reason)
           },
         })
+      if (!isHostcTunnel) {
+        ctx.effect(() => followCodexLocale(ctx.locale, statusFeed, locale => control('codex.commands.locale', { locale })),
+          'ds-harness-remote: Codex command language')
+      }
       ctx.inject(['fileUpload'], uploadContext => {
         const service = uploadContext.get<UploadService>('fileUpload')
         if (service === undefined || isHostcTunnel || typeof originalPluginFetch !== 'function') return

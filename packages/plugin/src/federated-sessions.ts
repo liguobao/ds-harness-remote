@@ -1,4 +1,5 @@
 import { openRemoteTerminal } from './terminal-carrier-compat.js'
+import { ClientModeError } from './client-runtime-contract.js'
 import type {
   RemoteTypertGatewayTarget,
   TypertGatewayRequest,
@@ -68,6 +69,15 @@ const ID_FIELDS = new Set([
   'agentId', 'parentAgentId', 'childAgentId', 'builtAgentId', 'workspaceId',
   'beforeWorkspaceId', 'requestedWorkspaceId', 'workspaceFileScopeId',
 ])
+/**
+ * These fields carry user data or opaque model/tool values. Their nested ID-like
+ * keys are content, not protocol references and must not be rewritten.
+ */
+const OPAQUE_VALUE_FIELDS = new Set([
+  'content', 'input', 'output', 'result', 'arguments', 'messages', 'parts',
+  'projections', 'values', 'assistantStream',
+])
+const ROUTING_FIELDS_ARE_OPAQUE = new Set([...OPAQUE_VALUE_FIELDS, 'data'])
 const REMOTE_EVENT_EMITS = new Set([
   'api-session/added', 'api-session/removed', 'api-session/status',
   'api-session/activity', 'api-session/error',
@@ -125,9 +135,51 @@ function mapValue(
   let changed = false
   const mapped: JsonRecord = {}
   for (const [childKey, child] of Object.entries(value)) {
-    const next = mapValue(child, childKey, mapString)
+    const next = OPAQUE_VALUE_FIELDS.has(childKey)
+      ? child
+      : childKey === 'data'
+        ? mapDataFields(child, mapString)
+        : mapValue(child, childKey, mapString)
     if (next !== child) changed = true
     mapped[childKey] = next
+  }
+  return changed ? mapped : value
+}
+
+/** Map only direct IDs in a protocol event's data; its nested payload is user content. */
+function mapDataFields(value: unknown, mapString: (value: string, key: string) => string): unknown {
+  if (!isRecord(value)) return value
+  let changed = false
+  const mapped: JsonRecord = {}
+  for (const [key, child] of Object.entries(value)) {
+    let next = child
+    if (typeof child === 'string' && ID_FIELDS.has(key)) next = mapString(child, key)
+    else if (Array.isArray(child) && ARRAY_ID_FIELDS.has(key)) {
+      const values = child.map(item => typeof item === 'string' ? mapString(item, key) : item)
+      if (values.some((item, index) => item !== child[index])) next = values
+    }
+    if (next !== child) changed = true
+    mapped[key] = next
+  }
+  return changed ? mapped : value
+}
+
+/** Scope a waterfall/history-level request object without descending into tool payloads. */
+function mapDirectIds(value: unknown, host: FederatedHost, inward: boolean): unknown {
+  if (!isRecord(value)) return mapPayload(value, undefined, host, inward)
+  let changed = false
+  const mapped: JsonRecord = {}
+  for (const [key, child] of Object.entries(value)) {
+    let next = child
+    if (typeof child === 'string' && ID_FIELDS.has(key)) {
+      next = inward ? scopedId(host, child) : nativeId(host, child)
+    } else if (Array.isArray(child) && ARRAY_ID_FIELDS.has(key)) {
+      const values = child.map(item => typeof item === 'string'
+        ? (inward ? scopedId(host, item) : nativeId(host, item)) : item)
+      if (values.some((item, index) => item !== child[index])) next = values
+    }
+    if (next !== child) changed = true
+    mapped[key] = next
   }
   return changed ? mapped : value
 }
@@ -148,6 +200,33 @@ function mapSessionSummary(value: unknown, host: FederatedHost): JsonRecord {
   return record(mapPayload(value, undefined, host, true), 'The remote Host returned an invalid Session summary.')
 }
 
+function searchHitSessionId(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined
+  if (typeof value.sessionId === 'string') return value.sessionId
+  if (typeof value.id === 'string') return value.id
+  if (!isRecord(value.session)) return undefined
+  return typeof value.session.sessionId === 'string'
+    ? value.session.sessionId
+    : typeof value.session.id === 'string' ? value.session.id : undefined
+}
+
+/** Preserve all supported search-row shapes (sessionId, id, session.sessionId, session.id). */
+function mapSearchHit(value: unknown, host: FederatedHost): JsonRecord | undefined {
+  const native = searchHitSessionId(value)
+  if (native === undefined) return undefined
+  const mappedValue = mapPayload(value, undefined, host, true)
+  if (!isRecord(mappedValue)) return undefined
+  const mapped: JsonRecord = { ...mappedValue }
+  if (isRecord(value) && typeof value.id === 'string') mapped.id = scopedId(host, value.id)
+  if (isRecord(value) && isRecord(value.session)) {
+    const session: JsonRecord = isRecord(mapped.session) ? { ...mapped.session } : {}
+    if (typeof value.session.id === 'string') session.id = scopedId(host, value.session.id)
+    mapped.session = session
+  }
+  if (typeof mapped.sessionId !== 'string') mapped.sessionId = scopedId(host, native)
+  return mapped
+}
+
 function mapSessionFrame(value: unknown, host: FederatedHost): unknown {
   if (!Array.isArray(value) && !isRecord(value)) return value
   const mapped = mapPayload(value, undefined, host, true)
@@ -158,6 +237,18 @@ function mapSessionFrame(value: unknown, host: FederatedHost): unknown {
     next = { ...next, header: { ...header, id: scopedId(host, header.id) } }
   }
   return next
+}
+
+/** Native Session identity named by a forwarded list event, if any. */
+function eventSessionId(value: unknown): string | undefined {
+  if (!isRecord(value) || typeof value.type !== 'string') return undefined
+  if (value.type === 'waterfall') return typeof value.agentId === 'string' ? value.agentId : undefined
+  if (value.type !== 'emit' || typeof value.event !== 'string' || !Array.isArray(value.args)) return undefined
+  if (value.event === 'api-session/added') {
+    return isRecord(value.args[0]) && typeof value.args[0].sessionId === 'string' ? value.args[0].sessionId : undefined
+  }
+  if (REMOTE_EVENT_EMITS.has(value.event) && typeof value.args[0] === 'string') return value.args[0]
+  return undefined
 }
 
 function mapRemoteEventFrame(
@@ -205,7 +296,7 @@ function mapRemoteEventFrame(
       ...value,
       eventId,
       agentId,
-      request: mapPayload(value.request, undefined, host, true),
+      request: mapDirectIds(value.request, host, true),
     }
   }
   if (value.type === 'cancel' && typeof value.eventId === 'string') {
@@ -394,17 +485,17 @@ export class FederatedSessions {
   }
 
   private findHost(value: unknown): RoutedIds | undefined {
-    let found: RoutedIds | undefined
+    const matchedHosts = new Map<string, FederatedHost>()
+    let matchedId: string | undefined
     const visit = (item: unknown, key?: string): void => {
-      if (found !== undefined) return
       if (typeof item === 'string') {
         if (key === undefined) return
         const isId = ID_FIELDS.has(key) || (ARRAY_ID_FIELDS.has(key) && typeof item === 'string')
         if (!isId) return
         for (const host of this.sources.values()) {
           if (item.startsWith(host.prefix)) {
-            found = { host, matched: item }
-            return
+            if (matchedId === undefined) matchedId = item
+            matchedHosts.set(host.deviceId, host)
           }
         }
         return
@@ -419,13 +510,18 @@ export class FederatedSessions {
       }
       if (!isRecord(item)) return
       for (const [childKey, child] of Object.entries(item)) {
+        if (ROUTING_FIELDS_ARE_OPAQUE.has(childKey)) continue
         if (ID_FIELDS.has(childKey) || ARRAY_ID_FIELDS.has(childKey) || isRecord(child) || Array.isArray(child)) {
           visit(child, childKey)
         }
       }
     }
     visit(value)
-    return found
+    if (matchedHosts.size > 1) {
+      throw new ClientModeError('INVALID_MESSAGE', 'A federated request cannot combine identifiers from multiple Hosts.')
+    }
+    const host = matchedHosts.values().next().value
+    return matchedId === undefined || host === undefined ? undefined : { host, matched: matchedId }
   }
 
   private async refreshSessions(host: FederatedHost, signal: AbortSignal): Promise<void> {
@@ -439,7 +535,6 @@ export class FederatedSessions {
     if (catalog === undefined) return
     catalog.sessions = items.map((item: unknown) => mapSessionSummary(item, host))
     catalog.sessionsLoaded = true
-    this.accountOrphanSessions(catalog, host)
   }
 
   /**
@@ -517,17 +612,23 @@ export class FederatedSessions {
     await Promise.allSettled([...this.sources.values()].map(async host => {
       if ((this.refreshBlockedUntil.get(host.deviceId) ?? 0) > Date.now()) return
       const catalogSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)])
-      const results = await Promise.allSettled([
-        this.refreshSessions(host, catalogSignal),
-        this.refreshWorkspaces(host, catalogSignal),
-      ])
       let failed = false
-      for (const result of results) {
-        if (result.status === 'rejected') {
-          failed = true
-          this.report('refresh-catalog', host, result.reason)
-        }
+      let membershipReady = false
+      try {
+        await this.refreshWorkspaces(host, catalogSignal)
+        membershipReady = this.catalogs.get(host.deviceId)?.workspacesLoaded === true
+      } catch (error) {
+        failed = true
+        this.report('refresh-workspaces', host, error)
       }
+      try {
+        await this.refreshSessions(host, catalogSignal)
+      } catch (error) {
+        failed = true
+        this.report('refresh-sessions', host, error)
+      }
+      const catalog = this.catalogs.get(host.deviceId)
+      if (catalog !== undefined && membershipReady) this.accountOrphanSessions(catalog, host)
       if (failed && !signal.aborted) this.refreshBlockedUntil.set(host.deviceId, Date.now() + FEDERATION_REFRESH_COOLDOWN_MS)
       else this.refreshBlockedUntil.delete(host.deviceId)
     }))
@@ -539,15 +640,21 @@ export class FederatedSessions {
       let failed = false
       try {
         const catalog = this.catalogs.get(host.deviceId)
-        if (catalog !== undefined && !catalog.workspacesLoaded) {
+        let membershipReady = catalog?.workspacesLoaded === true
+        if (catalog !== undefined && (!catalog.workspacesLoaded
+          || (host.workspaceIds !== undefined && host.virtual !== true))) {
           try {
             await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
+            membershipReady = true
           } catch (error) {
             failed = true
+            membershipReady = false
             this.report('list-workspaces', host, error)
           }
         }
         await this.refreshSessions(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
+        const current = this.catalogs.get(host.deviceId)
+        if (current !== undefined && membershipReady) this.accountOrphanSessions(current, host)
       } catch (error) {
         failed = true
         this.report('list-sessions', host, error)
@@ -555,6 +662,30 @@ export class FederatedSessions {
       if (failed && !signal.aborted) this.refreshBlockedUntil.set(host.deviceId, Date.now() + FEDERATION_REFRESH_COOLDOWN_MS)
       else this.refreshBlockedUntil.delete(host.deviceId)
     }))
+  }
+
+  /**
+   * A filtered native Host can emit events for a Session created after its
+   * Membership baseline was cached. Refresh that baseline before deciding
+   * whether the Session belongs to one of the checked Workspaces.
+   */
+  private async refreshMembershipForEvent(host: FederatedHost, frame: unknown, signal: AbortSignal): Promise<void> {
+    if (host.virtual === true || host.workspaceIds === undefined) return
+    if (!isRecord(frame)) return
+    const added = frame.type === 'emit' && frame.event === 'api-session/added'
+    if (!added && frame.type !== 'waterfall') return
+    const sessionId = eventSessionId(frame)
+    if (sessionId === undefined) return
+    const allowed = this.allowedSessionIds(host)
+    if (allowed === undefined || allowed.has(scopedId(host, sessionId))) return
+    try {
+      await this.refreshWorkspaces(host, AbortSignal.any([
+        signal,
+        AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS),
+      ]))
+    } catch (error) {
+      this.report('events-workspace-membership', host, error)
+    }
   }
 
   private remoteSessions(): JsonRecord[] {
@@ -572,18 +703,35 @@ export class FederatedSessions {
   }
 
   private allowedSessionIds(host: FederatedHost): Set<string> | undefined {
-    if (host.workspaceIds === undefined && host.virtual !== true) return undefined
+    // A virtual Harness projects exactly one checked Workspace and only emits
+    // Sessions from that Workspace. Its own workspace.sessionIds snapshot can
+    // lag behind new conversations, so do not use it as a whitelist.
+    if (host.virtual === true || host.workspaceIds === undefined) return undefined
     // A filtered source must fail closed until its Workspace baseline is
     // available. Callers that need a complete first Session list load that
     // baseline first (see refreshSessionRows).
-    if (this.catalogs.get(host.deviceId)?.workspacesLoaded !== true) return new Set<string>()
+    const catalog = this.catalogs.get(host.deviceId)
+    if (catalog?.workspacesLoaded !== true) return new Set<string>()
     const selection = host.workspaceIds
     const allowed = new Set<string>()
-    for (const workspace of this.catalogs.get(host.deviceId)?.workspaces ?? []) {
+    const accounted = new Set<string>()
+    for (const workspace of catalog.workspaces) {
+      const sourceIds = Array.isArray(workspace.sourceSessionIds)
+        ? workspace.sourceSessionIds
+        : Array.isArray(workspace.sessionIds) ? workspace.sessionIds : []
+      for (const id of sourceIds) if (typeof id === 'string') accounted.add(id)
       if (typeof workspace.workspaceId !== 'string'
         || (selection !== undefined && !selection.has(nativeId(host, workspace.workspaceId)))) continue
-      if (!Array.isArray(workspace.sessionIds)) continue
-      for (const id of workspace.sessionIds) if (typeof id === 'string') allowed.add(id)
+      for (const id of sourceIds) if (typeof id === 'string') allowed.add(id)
+    }
+    // An explicitly empty DSH selection means "project no native DSH Sessions
+    // from this Host"; it must not pull in every ungrouped Session.
+    if (selection.size === 0) return allowed
+    // Ungrouped Sessions are not owned by an unchecked Workspace and still
+    // belong in the Remote section. Use the original membership (not the
+    // accounting-only sessionIds mutated by accountOrphanSessions) above.
+    for (const session of catalog.sessions) {
+      if (typeof session.sessionId === 'string' && !accounted.has(session.sessionId)) allowed.add(session.sessionId)
     }
     return allowed
   }
@@ -614,15 +762,21 @@ export class FederatedSessions {
     let hasMore = local.hasMore === true
     await Promise.all([...this.sources.values()].map(async host => {
       try {
+        if (host.workspaceIds !== undefined && host.virtual !== true) {
+          try {
+            await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
+          } catch (error) {
+            this.report('search-workspaces', host, error)
+          }
+        }
         const remote = await this.transport.invoke(host.deviceId, {
           namespace: 'session', method: 'search', args: { request: { query } }, signal,
         })
         if (!isRecord(remote) || !Array.isArray(remote.items)) return
         const allowed = this.allowedSessionIds(host)
         for (const item of remote.items) {
-          if (!isRecord(item) || typeof item.sessionId !== 'string') continue
-          const mapped = mapPayload(item, undefined, host, true)
-          if (!isRecord(mapped) || typeof mapped.sessionId !== 'string') continue
+          const mapped = mapSearchHit(item, host)
+          if (mapped === undefined || typeof mapped.sessionId !== 'string') continue
           if (allowed !== undefined && !allowed.has(mapped.sessionId)) continue
           items.push(mapped)
         }
@@ -632,6 +786,83 @@ export class FederatedSessions {
       }
     }))
     return { ...local, items, hasMore }
+  }
+
+  /** Restrict a broadcast search's seen list to references owned by its Host. */
+  private searchStreamPayload(host: FederatedHost, payload: unknown): unknown {
+    if (!isRecord(payload) || !isRecord(payload.args) || !isRecord(payload.args.request)) return payload
+    const request = payload.args.request
+    if (!Array.isArray(request.seen)) return payload
+    const seen = request.seen.flatMap(value => {
+      if (typeof value !== 'string') return []
+      if (!value.startsWith(SCOPED_ID_PREFIX)) return [value]
+      return value.startsWith(host.prefix) ? [nativeId(host, value)] : []
+    })
+    return { ...payload, args: { ...payload.args, request: { ...request, seen } } }
+  }
+
+  private async *openSearchStream(
+    local: AsyncIterable<unknown>,
+    payload: unknown,
+    signal: AbortSignal,
+  ): AsyncGenerator<unknown> {
+    const sources = [...this.sources.values()]
+    await Promise.allSettled(sources
+      .filter(host => host.workspaceIds !== undefined && host.virtual !== true)
+      .map(async host => {
+        try {
+          await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
+        } catch (error) {
+          this.report('search-stream-workspaces', host, error)
+        }
+      }))
+    const inputs: Array<{ host?: FederatedHost; stream: AsyncIterable<unknown> }> = [{ stream: local }]
+    for (const host of sources) {
+      try {
+        const stream = await this.transport.open(
+          host.deviceId, 'session/searchStream', this.searchStreamPayload(host, payload), signal,
+        )
+        inputs.push({ host, stream })
+      } catch (error) {
+        this.report('search-stream-open', host, error)
+      }
+    }
+    const matches: unknown[] = []
+    let available = false
+    let complete = true
+    let hasMore = false
+    for (const input of inputs) {
+      try {
+        for await (const frame of input.stream) {
+          signal.throwIfAborted()
+          if (!isRecord(frame)) continue
+          if (frame.type === 'matches' && Array.isArray(frame.items)) {
+            if (input.host === undefined) {
+              matches.push(...frame.items)
+              continue
+            }
+            const allowed = this.allowedSessionIds(input.host)
+            for (const item of frame.items) {
+              const mapped = mapSearchHit(item, input.host)
+              if (mapped === undefined || typeof mapped.sessionId !== 'string') continue
+              if (allowed !== undefined && !allowed.has(mapped.sessionId)) continue
+              matches.push(mapped)
+            }
+          } else if (frame.type === 'done') {
+            if (frame.available !== false) available = true
+            if (frame.complete === false) complete = false
+            if (frame.hasMore === true) hasMore = true
+          }
+        }
+      } catch (error) {
+        if (input.host === undefined) throw error
+        this.report('search-stream', input.host, error)
+        complete = false
+      }
+    }
+    signal.throwIfAborted()
+    if (matches.length > 0) yield { type: 'matches', items: matches }
+    yield { type: 'done', available, complete, hasMore }
   }
 
   /** Try to serve an in-process Gateway invocation; returns undefined for local routing. */
@@ -721,6 +952,10 @@ export class FederatedSessions {
     if (endpoint === '$events') {
       const local = await localOpen()
       return this.mergeEvents(local, signal)
+    }
+    if (endpoint === 'session/searchStream') {
+      const local = await localOpen()
+      return this.openSearchStream(local, payload, signal)
     }
     const args = isRecord(payload) ? payload.args : undefined
     const routed = this.findHost(args)
@@ -831,8 +1066,13 @@ export class FederatedSessions {
                 }
                 continue
               }
-              const mapped = mapRemoteEventFrame(frame, current, remoteClientId, this.eventRoutes,
-                this.allowedSessionIds(current))
+              await this.refreshMembershipForEvent(current, frame, sourceSignal)
+              if (lifetime.aborted || sourceLifetime.signal.aborted
+                || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break
+              const fresh = this.sources.get(host.deviceId)
+              if (fresh === undefined) break
+              const mapped = mapRemoteEventFrame(frame, fresh, remoteClientId, this.eventRoutes,
+                this.allowedSessionIds(fresh))
               if (mapped !== undefined) queue.push(mapped)
             }
           } catch (error) {

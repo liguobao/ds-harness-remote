@@ -7,6 +7,7 @@ import {
   projectCodexNativeHistory,
 } from '../src/codex/virtual-harness.js'
 import { enforceCodexHistoryPageBudget, itemEvents } from '../src/codex/virtual-history.js'
+import { CodexManualOrder } from '../src/codex/virtual-order.js'
 import { parseCodexCall } from '../src/codex/method-policy.js'
 import { CodexSessionHistoryCache } from '../src/session-history-cache.js'
 import {
@@ -81,6 +82,110 @@ describe('CodexVirtualHarness', () => {
     await target.close()
   })
 
+  it('invalidates localized catalogs without changing presets, command identities or host state', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined,
+      { codexCommands: true })
+    const controller = new AbortController()
+    const args = { agentId: 'codex:thr_1' }
+    const catalog = () => target.invoke({ namespace: 'commands', method: 'list', args }) as Promise<Array<{ name: string; description: string }>>
+    const options = () => target.invoke({ namespace: 'permissionPresets', method: 'catalog', args: {} }) as Promise<{
+      options: Array<{ value: string; description: string }>
+    }>
+    try {
+      const events = (await target.open('$events', { args: {} }, controller.signal))[Symbol.asyncIterator]()
+      await events.next()
+      const baseline = await catalog()
+      const presets = await options()
+      client.request.mockClear()
+      const descriptions = new Set<string>()
+      await runScenarios(['zh-CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt_BR', 'uk', 'en'].map(locale => ({
+        name: locale,
+        run: async () => {
+          target.setCommandLocale(locale)
+          target.setCommandLocale(locale)
+          await expect(events.next()).resolves.toMatchObject({ value: { event: 'commands/change' } })
+          await expect(events.next()).resolves.toMatchObject({ value: { event: 'permission-presets/catalog-changed' } })
+          const commands = await catalog()
+          expect(commands.map(row => row.name)).toEqual(baseline.map(row => row.name))
+          descriptions.add(commands.find(row => row.name === 'review')!.description)
+          const current = await options()
+          expect(current.options.map(row => row.value)).toEqual(presets.options.map(row => row.value))
+          if (locale !== 'en') expect(current).not.toEqual(presets)
+        },
+      })))
+      expect(descriptions.size).toBe(9)
+      target.setCommandLocale('xx')
+      expect(await catalog()).toEqual(baseline)
+      expect(client.request).not.toHaveBeenCalled()
+    } finally { controller.abort(); await target.close() }
+  })
+
+  it('routes virtual commands to the selected thread and shows results only on its live feed', async () => {
+    const client = fakeCodex()
+    const original = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method, params, signal) => {
+      if (method === 'thread/goal/get') return { goal: null }
+      if (method === 'thread/goal/clear') return { cleared: true }
+      if (method === 'thread/goal/set') return { goal: {
+        threadId: 'thr_1', objective: 'check', status: 'active', tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1,
+      } }
+      if (method === 'thread/fork') return { thread: codexThread('forked', '/workspace/repo', 'Fork') }
+      if (method === 'review/start' || method === 'thread/compact/start') return { started: true }
+      if (method === 'dsh/skills') return { names: ['test-skill'] }
+      return original(method, params, signal)
+    })
+    const diff = vi.fn(async () => ({
+      isGitRepo: true, scope: 'all', diff: '+example', bytes: 8, lines: 1, additions: 1, deletions: 0,
+      isBinary: false, truncated: false,
+    }))
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined,
+      { codexCommands: true, diff })
+    const agentId = 'codex:thr_1'
+    const signal = new AbortController().signal
+    const execute = (line: string, images: unknown[] = []) => target.invoke({
+      namespace: 'commands', method: 'execute', args: { agentId, line, images }, signal,
+    })
+    try {
+      const stream = (await target.open('session/follow', {
+        args: { request: { address: { kind: 'session', sessionId: agentId } } },
+      }, signal))[Symbol.asyncIterator]()
+      await stream.next()
+      await expect(execute('/diff')).resolves.toMatchObject({ result: { kind: 'success', text: expect.stringContaining('+example') } })
+      expect(diff).toHaveBeenCalledWith(agentId, signal)
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: { type: 'command/run', data: { name: 'diff' } } } })
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: { type: 'command/done', data: { kind: 'success' } } } })
+      client.request.mockClear()
+      await expect(execute('/review', [{}])).resolves.toMatchObject({ result: { kind: 'error' } })
+      await expect(execute('/compact extra')).resolves.toMatchObject({ result: { kind: 'error' } })
+      await expect(execute('/unknown')).resolves.toBeUndefined()
+      expect(client.request).not.toHaveBeenCalled()
+      const cases: Array<[string, string, Record<string, unknown>]> = [
+        ['/status', 'thread/read', { includeTurns: false }],
+        ['/目标', 'thread/goal/get', {}],
+        ['/goal check', 'thread/goal/set', { objective: 'check', origin: 'user' }],
+        ['/goal pause', 'thread/goal/set', { status: 'paused', origin: 'user' }],
+        ['/goal resume', 'thread/goal/set', { status: 'active', origin: 'user' }],
+        ['/goal clear', 'thread/goal/clear', { origin: 'user' }],
+        ['/skills', 'dsh/skills', {}],
+        ['/压缩', 'thread/compact/start', {}],
+        ['/review', 'review/start', {}],
+        ['/权限 完全权限', 'thread/resume', { permissionPreset: 'danger-full-access' }],
+        ['/fork', 'thread/fork', {}],
+      ]
+      await runScenarios(cases.map(([line, method, params]) => ({
+        name: line,
+        run: async () => {
+          client.request.mockClear()
+          await expect(execute(line)).resolves.toMatchObject({ result: { kind: 'success' } })
+          expect(client.request.mock.calls.filter(([name]) => name === method)).toEqual([
+            [method, { threadId: 'thr_1', ...params }, signal],
+          ])
+        },
+      })))
+    } finally { await target.close() }
+  })
+
   it('switches the native Session permission projection between workspace and Full access', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
@@ -105,7 +210,12 @@ describe('CodexVirtualHarness', () => {
     })).resolves.toMatchObject({ result: { kind: 'error' } })
     expect(client.request).not.toHaveBeenCalled()
     await expect(target.invoke({ namespace: 'commands', method: 'list', args: { agentId: 'codex:thr_1' } }))
-      .resolves.toEqual([expect.objectContaining({ name: 'permission' })])
+      .resolves.toEqual([
+        expect.objectContaining({ name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets' }),
+        expect.objectContaining({ name: 'status' }),
+        expect.objectContaining({ name: 'fork' }),
+        expect.objectContaining({ name: 'goal', definitionId: '@deepseek-ai/dsh-command-goal' }),
+      ])
     await runScenarios(['submittedAttachments', 'attachments', 'images'].map(field => ({
       name: field,
       run: async () => {
@@ -136,6 +246,73 @@ describe('CodexVirtualHarness', () => {
     expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).not.toHaveProperty('permissionPreset')
     await iterator.return?.()
     await target.close()
+  })
+
+  it('moves only visible projects, sends one native mutation and publishes the confirmed order', async () => {
+    const client = fakeCodex([codexThread('other', '/workspace/other', 'Other')], { projects: [
+      codexProject('repo', 'Repo', ['/workspace/repo'], 0),
+      codexProject('empty', 'Empty', ['/workspace/empty'], 1),
+      codexProject('other', 'Other', ['/workspace/other'], 2),
+    ] })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined, {}, new CodexManualOrder(), true)
+    const signal = new AbortController().signal
+    const [repo, hidden, other] = (await target.workspaces()).map(item => item.workspaceId)
+    const move = (id: string, before?: string) => target.dispatch('workspace/insertBefore',
+      { args: { request: { workspaceId: id, beforeWorkspaceId: before } } }, signal)
+    try {
+      const feed = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+      await feed.next()
+      await expect(move(other!, hidden)).resolves.toMatchObject({ ok: false })
+      await expect(move(other!, other)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [repo, other] } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'project/move')).toHaveLength(0)
+      client.request.mockRejectedValueOnce(new Error('move rejected'))
+      await expect(move(other!, repo)).resolves.toMatchObject({ ok: false })
+      expect((await target.workspaces()).map(item => item.workspaceId)).toEqual([repo, hidden, other])
+      await expect(move(other!, repo)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [other, repo] } })
+      await expect(feed.next()).resolves.toMatchObject({ value: { type: 'order', workspaceIds: [other, repo] } })
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+      try {
+        expect((await target.workspaces()).map(item => item.workspaceId)).toEqual([repo, hidden, other])
+      } finally { clock.mockRestore() }
+      await expect(move(other!, repo)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [other, repo] } })
+      await expect(move(other!)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [repo, other] } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'project/move')).toEqual([
+        ['project/move', { projectId: 'other', beforeProjectId: 'repo' }, signal],
+        ['project/move', { projectId: 'other', beforeProjectId: 'repo' }, signal],
+        ['project/move', { projectId: 'other', beforeProjectId: 'repo' }, signal],
+        ['project/move', { projectId: 'other', beforeProjectId: null }, signal],
+      ])
+    } finally { await target.close() }
+  })
+
+  it('retains manual directory and session order across virtual workspace reopen without sending derived IDs to Codex', async () => {
+    const client = fakeCodex([
+      codexThread('second', '/workspace/repo', 'Second'), codexThread('other', '/workspace/other', 'Other'),
+    ], { projects: [] })
+    const order = new CodexManualOrder()
+    const create = () => new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined, {}, order, true)
+    const target = create()
+    const signal = new AbortController().signal
+    const [repo, other] = await target.workspaces()
+    const workspaceId = repo!.workspaceId
+    const move = (beforeSessionId: string) => target.dispatch('workspace/insertSessionBefore',
+      { args: { request: { workspaceId, sessionId: 'codex:second', beforeSessionId } } }, signal)
+    try {
+      const feed = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+      await feed.next()
+      await expect(move('codex:other')).resolves.toMatchObject({ ok: false, error: { code: 'workspace/move-invalid' } })
+      const sessionIds = ['codex:second', 'codex:thr_1']
+      await expect(move('codex:thr_1')).resolves.toMatchObject({ ok: true, value: { workspace: { sessionIds } } })
+      await expect(feed.next()).resolves.toMatchObject({ value: { type: 'upsert', workspace: { workspaceId, sessionIds } } })
+      await expect(target.dispatch('workspace/insertBefore', { args: { request: { workspaceId } } }, signal))
+        .resolves.toMatchObject({ ok: true, value: { workspaceIds: [other!.workspaceId, workspaceId] } })
+      await target.close()
+      const reopened = create()
+      try {
+        expect(await reopened.workspaces()).toMatchObject([{ workspaceId: other!.workspaceId }, { workspaceId, sessionIds }])
+        expect(client.request.mock.calls.some(([method]) => method === 'project/move')).toBe(false)
+      } finally { await reopened.close() }
+    } finally { await target.close() }
   })
 
   it('uses the CodeX project list as the virtual Workspace baseline', async () => {
@@ -1467,6 +1644,21 @@ describe('CodexVirtualHarness', () => {
       ok: true, value: { values: { title: 'Start here' } },
     })
     await target.close()
+  })
+
+  it('keeps a reviewed draft subscribed when closing the workspace', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'v3', undefined, undefined, { codexCommands: true })
+    const signal = new AbortController().signal
+    const workspaceId = 'codex-workspace:project:repo-project'
+    await target.selectWorkspace(workspaceId)
+    await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+    client.request.mockResolvedValueOnce({ started: true })
+    await expect(target.invoke({
+      namespace: 'commands', method: 'execute', args: { agentId: 'codex:new_1', line: '/review', images: [] }, signal,
+    })).resolves.toMatchObject({ result: { kind: 'success' } })
+    await target.close()
+    expect(client.request).not.toHaveBeenCalledWith('thread/unsubscribe', { threadId: 'new_1' })
   })
 
   it('opens a freshly created blank CodeX Thread with empty history and a follow snapshot', async () => {

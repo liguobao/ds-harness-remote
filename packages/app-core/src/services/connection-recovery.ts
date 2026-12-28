@@ -7,12 +7,15 @@ export async function checkCarrierHealth(
   connection: Pick<AndroidRemoteRuntime, 'checkHealth'>,
   current: () => boolean,
   fresh: boolean,
+  timeoutMs = 2_000,
 ) {
-  const timeoutMs = 2_000
   const healthy = await connection.checkHealth(timeoutMs, { fresh }).catch(() => false)
   if (!current()) return
   if (healthy) return { healthy, attempt: 1 }
-  const confirmed = await connection.checkHealth(timeoutMs, { confirm: true }).catch(() => false)
+  // Only authenticated progress can buy a third read. Reserve at most 12s
+  // across the two independent probes and that optional recheck.
+  const progressTimeoutMs = Math.max(0, 12_000 - 2 * timeoutMs)
+  const confirmed = await connection.checkHealth(timeoutMs, { confirm: true, progressTimeoutMs }).catch(() => false)
   if (current()) return { healthy: confirmed, attempt: 2 }
 }
 

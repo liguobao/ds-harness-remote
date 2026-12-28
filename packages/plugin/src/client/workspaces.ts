@@ -1422,8 +1422,18 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       .filter(wt => wt.available && !['harness', 'codex', 'cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'].includes(wt.id))
     const federationEditing = selectedHost !== undefined && status?.sessionAggregation === true && !addingWorkspace
     const connectedDshSelection = selectedHost === undefined ? undefined : status?.federatedDshWorkspaces?.[selectedHost.deviceId]
-    const hostFederated = selectedHost !== undefined && (status?.federatedHosts ?? []).some(host => host.deviceId === selectedHost.deviceId)
-    const initialDshSelection = hostFederated ? connectedDshSelection ?? workspaces.map(workspace => workspace.workspaceId) : workspaces.map(workspace => workspace.workspaceId)
+    const hostFederatedNative = selectedHost !== undefined
+      && (status?.federatedHosts ?? []).some(host => host.deviceId === selectedHost.deviceId)
+    const hostFederatedVirtual = selectedHost !== undefined
+      && ((status?.federatedWorkspaces ?? []).some(workspace => workspace.targetDeviceId === selectedHost.deviceId)
+        || (status?.federatedHosts ?? []).some(host => host.virtual === true
+          && host.deviceId.startsWith(`${selectedHost.deviceId}#virtual#`)))
+    const hostFederated = hostFederatedNative || hostFederatedVirtual
+    // A virtual-only Host has no native DSH source, so it has no checked DSH
+    // rows. Only a real native source may fall back to selecting all DSH Workspaces.
+    const initialDshSelection = hostFederated
+      ? connectedDshSelection ?? (hostFederatedNative ? workspaces.map(workspace => workspace.workspaceId) : [])
+      : workspaces.map(workspace => workspace.workspaceId)
     const initialOptionalSelection = (status?.federatedWorkspaces ?? [])
       .filter(workspace => workspace.targetDeviceId === selectedHost?.deviceId && workspace.backend !== 'harness')
       .map(workspace => `${workspace.backend}\u0000${workspace.workspaceId}`)

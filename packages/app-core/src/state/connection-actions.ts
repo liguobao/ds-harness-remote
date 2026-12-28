@@ -1,6 +1,6 @@
 import { browseScope, useBrowseMemory } from '../services/browse-memory'
 import { friendlyError, isSessionAuthError } from '../lib/errors'
-import { initialProbeTransports } from '../lib/network-route'
+import { initialProbeTransports, resumeProbeTimeoutMs } from '../lib/network-route'
 import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-backend'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
@@ -382,7 +382,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       return task
     },
 
-    async resumeConnection(reason = 'foreground') {
+    async resumeConnection(reason = 'foreground', networkType = 'unknown') {
       const sequence = ++resumeSequence
       const { selectedDevice, connection } = get()
       if (selectedDevice === undefined || get().reauthRequired || !isAppActive()) return
@@ -394,8 +394,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       if (connection.phase !== 'connected') return
       const generation = runtime.connectionGeneration
       const started = Date.now()
+      const timeoutMs = resumeProbeTimeoutMs(networkType, connection.stats.mode)
       const report = (outcome: 'kept' | 'reconnect', attempt: number) => connectionLog('carrier-check', {
-        reason, outcome, attempt, transport: connection.stats.mode, durationMs: Math.max(0, Date.now() - started),
+        reason, outcome, attempt, networkType, timeoutMs, transport: connection.stats.mode, durationMs: Math.max(0, Date.now() - started),
       })
       // onClose hands an offline carrier to the jittered recovery owner. A
       // late health result must not compete with it or bypass its budget.
@@ -440,7 +441,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           void reconcileAcpStream({ get, set, runtime }, selected).catch(() => undefined)
         }
       }
-      const result = await checkCarrierHealth(runtime.connection, stillCurrent, reason !== 'foreground')
+      const result = await checkCarrierHealth(runtime.connection, stillCurrent, reason !== 'foreground', timeoutMs)
       if (!result || !stillCurrent()) return
       report(result.healthy ? 'kept' : 'reconnect', result.attempt)
       if (result.healthy) await restoreHealthySessionState()

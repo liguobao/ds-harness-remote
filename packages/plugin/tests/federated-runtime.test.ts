@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -507,7 +507,7 @@ describe('federated native Sessions in ClientModeRuntime', () => {
       const created = await runtime.createCursorWorkspace('host-b', '/srv/new', undefined, 'cursor')
       expect(created.mode).toBe('local')
       expect(factory).toHaveBeenCalledOnce()
-      expect(fake.selectOrCreateWorkspace).toHaveBeenCalledWith('/srv/new')
+      expect(fake.selectOrCreateWorkspace).toHaveBeenCalledWith('/srv/new', undefined, expect.any(AbortSignal))
       expect(created.federatedWorkspaces).toEqual([
         { targetDeviceId: 'host-b', backend: 'cursor', workspaceId: 'new-cursor-ws' },
       ])
@@ -516,5 +516,109 @@ describe('federated native Sessions in ClientModeRuntime', () => {
     } finally {
       factory.mockRestore()
     }
+  })
+
+  it('invalidates a pending virtual-source add when that Workspace is removed', async () => {
+    const { runtime, remote } = await setup(true)
+    remote.features.codex = true
+    const probe = (runtime as unknown as { featureProbePromises: Map<object, Promise<unknown>> }).featureProbePromises
+    probe.set(remote.client, Promise.resolve(remote.features))
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const fake = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => {
+        await gate
+        return { workspaceId, title: 'Late' }
+      }),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const factory = vi.spyOn(CodexVirtualHarness, 'remote').mockReturnValue(fake as never)
+    try {
+      const adding = runtime.addFederatedWorkspace('host-b', 'codex', 'race-ws')
+      await vi.waitFor(() => expect(fake.selectWorkspace).toHaveBeenCalledOnce())
+      runtime.removeFederatedWorkspace('host-b', 'codex', 'race-ws')
+      release()
+      await expect(adding).rejects.toMatchObject({ code: 'CANCELLED' })
+      expect(runtime.status().federatedWorkspaces).toEqual([])
+      await vi.waitFor(() => expect(fake.close).toHaveBeenCalledOnce())
+    } finally {
+      release()
+      factory.mockRestore()
+    }
+  })
+
+  it('adapts federated virtual carrier requests before the virtual Harness sees them', async () => {
+    const { runtime, gateway, remote } = await setup(true)
+    remote.features.codex = true
+    const probe = (runtime as unknown as { featureProbePromises: Map<object, Promise<unknown>> }).featureProbePromises
+    probe.set(remote.client, Promise.resolve(remote.features))
+    const fake = {
+      selectWorkspace: vi.fn(async (workspaceId: string) => ({ workspaceId, title: 'Workspace' })),
+      invoke: vi.fn(async () => ({ items: [] })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: { absolutePath: '/srv/project/src' } })),
+      open: vi.fn(async () => (async function* () {})()),
+      close: vi.fn(async () => undefined),
+    }
+    const factory = vi.spyOn(CodexVirtualHarness, 'remote').mockReturnValue(fake as never)
+    try {
+      const virtualKey = 'host-b#virtual#codex#codex-ws'
+      await runtime.addFederatedWorkspace('host-b', 'codex', 'codex-ws')
+      const scopedSession = `remote~${encodeURIComponent(virtualKey)}~codex:s1`
+      const result = await gateway.dispatchRpc('workspaceFiles/stat', {
+        args: { workspaceFileScopeId: scopedSession, location: { path: 'src' } },
+      }, new AbortController().signal)
+      expect(fake.dispatch).toHaveBeenCalledWith('workspaceFiles/stat', {
+        args: { workspaceFileScopeId: 'codex:s1', path: 'src' },
+      }, expect.any(AbortSignal))
+      expect(result).toEqual({ ok: true, value: { absolutePath: '/srv/project/src' } })
+      await runtime.applyFederatedSelection('host-b', [], [], new AbortController().signal)
+    } finally {
+      factory.mockRestore()
+    }
+  })
+
+  it('uploads local @file mentions before forwarding a federated DSH prompt', async () => {
+    const { runtime, gateway, rpc } = await setup(true)
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-federated-mention-'))
+    directories.push(directory)
+    const file = join(directory, 'report.txt')
+    await writeFile(file, 'hello')
+    await runtime.applyFederatedSelection('host-b', ['ws-remote'], [], new AbortController().signal)
+    const calls: Array<{ endpoint?: string; payload?: { args?: Record<string, unknown> } }> = []
+    vi.mocked(rpc).mockImplementation(async (method: string, request?: { endpoint?: string }) => {
+      if (method !== 'harness.remote.call') throw new Error(`unexpected Remote RPC ${method}`)
+      const call = request as { endpoint?: string; payload?: { args?: Record<string, unknown> } }
+      calls.push(call)
+      if (call.endpoint === 'fileReferences/list') return { ok: true, value: [] }
+      if (call.endpoint === 'fileUploads/upload') return { ok: true, value: { receiptId: 'receipt-1' } }
+      if (call.endpoint === 'session/prompt') return { ok: true, value: { accepted: true } }
+      throw new Error(`unexpected Remote endpoint ${call.endpoint ?? ''}`)
+    })
+    const result = await gateway.invoke({
+      namespace: 'session', method: 'prompt',
+      args: { request: {
+        sessionId: 'remote~host-b~s-remote',
+        content: [{ type: 'text', text: `@"${file}" summarize` }],
+      } },
+      signal: new AbortController().signal,
+    })
+    expect(result).toEqual({ accepted: true })
+    const reference = calls.find(call => call.endpoint === 'fileReferences/list')
+    expect(reference?.payload?.args).toEqual(expect.objectContaining({ agentId: 's-remote' }))
+    const upload = calls.find(call => call.endpoint === 'fileUploads/upload')
+    expect(upload?.payload?.args).toEqual(expect.objectContaining({
+      agentId: 's-remote',
+      request: expect.objectContaining({ name: 'report.txt' }),
+    }))
+    const prompt = calls.find(call => call.endpoint === 'session/prompt')
+    expect(prompt?.payload?.args).toEqual({
+      request: {
+        sessionId: 's-remote',
+        content: [{ type: 'file', receiptId: 'receipt-1' }, { type: 'text', text: ' summarize' }],
+      },
+    })
   })
 })

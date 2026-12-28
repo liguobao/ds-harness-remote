@@ -244,7 +244,7 @@ function classifyArchetype(tool: ToolActivity, activity: ProcessActivity): ToolS
 function resolveSemanticActionLabel(tool: ToolActivity, activity: ProcessActivity): string {
   const copy = strings.chatProcess
   const phase = tool.state === 'running' ? 'running' : 'done'
-  if (activity !== 'tools' && activity !== 'thinking') {
+  if (tool.state !== 'failed' && activity !== 'tools' && activity !== 'thinking') {
     const activityCopy = copy.processActivity[activity]
     if (activityCopy !== undefined) {
       return activityCopy[phase]

@@ -568,6 +568,12 @@ describe('ClientModeRuntime Host account control', () => {
             })
 
             alphaClient.rpc.mockResolvedValueOnce({
+              capabilities: ['codex.appserver.v1', 'codex.commands.v1', 'workspace.git.read.v1'],
+            })
+            await expect(probeRemoteHostFeatures(alphaClient as never)).resolves.toMatchObject({
+              codex: true, codexCommands: true, workspaceGit: true,
+            })
+            alphaClient.rpc.mockResolvedValueOnce({
               capabilities: ['transport.relay', 'harness.remote.v3', 'harness.remote.transfer.v1'],
             })
             await expect(probeRemoteHostFeatures(alphaClient as never, '0.4.11')).resolves.toEqual({
@@ -2149,6 +2155,7 @@ describe('ClientModeRuntime Host account control', () => {
         ['agent.acp.antigravity.model-load.v1', 'agent.acp.opencode.archive.v1'],
         expect.anything(),
         expect.anything(),
+        expect.any(Map),
       )
       await runtime.createCursorWorkspace('host-1', '/repo-create', undefined, 'opencode')
       expect(spy).toHaveBeenLastCalledWith(
@@ -2158,6 +2165,7 @@ describe('ClientModeRuntime Host account control', () => {
         ['agent.acp.antigravity.model-load.v1', 'agent.acp.opencode.archive.v1'],
         expect.anything(),
         expect.anything(),
+        expect.any(Map),
       )
     } finally {
       spy.mockRestore()

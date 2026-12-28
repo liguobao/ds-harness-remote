@@ -214,27 +214,24 @@ describe('FederatedSessions', () => {
     expect(order).toEqual(['workspace-snapshot', 'session-list'])
   })
 
-  it('keeps a virtual backend source limited to its selected Workspace sessions', async () => {
-    const { federation, transport, workspaceFrame } = setupRemote()
-    workspaceFrame.value.items.push({
-      workspaceId: 'ws-other', path: '/srv/other', title: 'Other', sessionIds: ['s-other'],
-      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
-    })
-    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) =>
-      request.namespace === 'session' && request.method === 'list'
+  it('keeps virtual backend Sessions without applying a stale membership snapshot', async () => {
+    const { federation, transport } = setupRemote()
+    const virtualKey = 'host-b#virtual#codex#ws-remote'
+    vi.mocked(transport.invoke).mockImplementation(async (deviceId, request) =>
+      deviceId === virtualKey && request.namespace === 'session' && request.method === 'list'
         ? { items: [
           { sessionId: 's-remote', updatedAt: 200, running: false, blank: false, agentAvailable: true },
-          { sessionId: 's-other', updatedAt: 300, running: false, blank: false, agentAvailable: true },
+          { sessionId: 's-new', updatedAt: 400, running: false, blank: false, agentAvailable: true },
         ] }
         : {})
     federation.setWorkspaceSelection('host-b', [])
-    const virtualKey = 'host-b#virtual#codex#ws-remote'
     federation.add(virtualKey, 'Office PC', ['ws-remote'], true)
     const local = vi.fn(async () => ({ items: [] }))
     const result = await federation.invoke({
       namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
     }, local)
     expect(result.value).toEqual({ items: [
+      expect.objectContaining({ sessionId: `remote~${encodeURIComponent(virtualKey)}~s-new` }),
       expect.objectContaining({ sessionId: `remote~${encodeURIComponent(virtualKey)}~s-remote` }),
     ] })
   })
@@ -472,18 +469,19 @@ describe('FederatedSessions', () => {
       workspaceId: 'ws-two', path: '/srv/two', title: 'Two', sessionIds: ['s-two'],
       createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
     })
-    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) => {
+    const firstKey = 'host-b#virtual#codex#ws-remote'
+    const secondKey = 'host-b#virtual#codex#ws-two'
+    vi.mocked(transport.invoke).mockImplementation(async (deviceId, request) => {
+      const sessionId = deviceId === firstKey ? 's-remote' : 's-two'
+      const updatedAt = deviceId === firstKey ? 200 : 300
       if (request.method === 'list' || request.method === 'search') {
         return { items: [
-          { sessionId: 's-remote', updatedAt: 200, running: false, blank: false, agentAvailable: true },
-          { sessionId: 's-two', updatedAt: 300, running: false, blank: false, agentAvailable: true },
+          { sessionId, updatedAt, running: false, blank: false, agentAvailable: true },
         ], hasMore: request.method === 'search' }
       }
       return {}
     })
     federation.setWorkspaceSelection('host-b', [])
-    const firstKey = 'host-b#virtual#codex#ws-remote'
-    const secondKey = 'host-b#virtual#codex#ws-two'
     federation.add(firstKey, 'Office PC', ['ws-remote'], true)
     federation.add(secondKey, 'Office PC', ['ws-two'], true)
     const listed = await federation.invoke({
@@ -760,5 +758,239 @@ describe('FederatedSessions', () => {
       namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
     }, local)
     expect(vi.mocked(transport.invoke).mock.calls.length).toBe(callsAfterFailure)
+  })
+
+  it('refreshes Workspace membership before forwarding events for a Session created after the baseline', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    workspaceFrame.value.items[0]!.sessionIds.push('s-fresh')
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === '$events') return streamOf(
+        { type: 'ready', clientId: 'remote-client-new' },
+        { type: 'emit', event: 'api-session/added', args: [{ sessionId: 's-fresh', updatedAt: 500, blank: false }] },
+        { type: 'waterfall', event: 'approval/request', eventId: 'evt-fresh', agentId: 's-fresh',
+          request: { sessionId: 's-fresh', toolName: 'bash' } },
+      )
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const localReady = { type: 'ready', clientId: 'local-client' }
+    const stream = await federation.open('$events', { args: {} }, new AbortController().signal,
+      async () => streamOf(localReady))
+    const frames: unknown[] = []
+    for await (const frame of stream!) frames.push(frame)
+    expect(frames).toEqual([
+      localReady,
+      { type: 'emit', event: 'api-session/added', args: [expect.objectContaining({ sessionId: remoteId('s-fresh') })] },
+      { type: 'waterfall', event: 'approval/request', eventId: remoteId('evt-fresh'), agentId: remoteId('s-fresh'),
+        request: { sessionId: remoteId('s-fresh'), toolName: 'bash' } },
+    ])
+    expect(vi.mocked(transport.open).mock.calls.filter(([, endpoint]) => endpoint === 'workspace/follow').length)
+      .toBeGreaterThan(1)
+  })
+
+  it('forwards new virtual-source events and approvals without a stale membership snapshot', async () => {
+    const { federation, transport } = setupRemote()
+    federation.remove('host-b')
+    const virtualKey = 'host-b#virtual#codex#ws-remote'
+    federation.add(virtualKey, 'Office PC', ['ws-remote'], true)
+    const scoped = (id: string): string => `remote~${encodeURIComponent(virtualKey)}~${id}`
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint) => {
+      if (deviceId !== virtualKey || endpoint !== '$events') return streamOf()
+      return streamOf(
+        { type: 'ready', clientId: 'remote-client-virtual' },
+        { type: 'emit', event: 'api-session/added', args: [{ sessionId: 'codex:new', updatedAt: 500, blank: true }] },
+        { type: 'waterfall', event: 'approval/request', eventId: 'evt-virtual', agentId: 'codex:new',
+          request: { sessionId: 'codex:new', toolName: 'bash' } },
+      )
+    })
+    const stream = await federation.open('$events', { args: {} }, new AbortController().signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    const frames: unknown[] = []
+    for await (const frame of stream!) frames.push(frame)
+    expect(frames).toEqual([
+      { type: 'ready', clientId: 'local-client' },
+      { type: 'emit', event: 'api-session/added', args: [expect.objectContaining({ sessionId: scoped('codex:new') })] },
+      { type: 'waterfall', event: 'approval/request', eventId: scoped('evt-virtual'), agentId: scoped('codex:new'),
+        request: { sessionId: scoped('codex:new'), toolName: 'bash' } },
+    ])
+    vi.mocked(transport.dispatch).mockClear()
+    await expect(federation.dispatch('$events/result', {
+      args: { eventId: scoped('evt-virtual'), clientId: 'local-client', outcome: { kind: 'result', value: 'allow' } },
+    }, new AbortController().signal, async () => ({ ok: true, value: undefined })))
+      .resolves.toEqual({ ok: true, value: undefined })
+    expect(transport.dispatch).toHaveBeenCalledWith(virtualKey, '$events/result', {
+      args: { clientId: 'remote-client-virtual', eventId: 'evt-virtual',
+        outcome: { kind: 'result', value: 'allow' } },
+    }, expect.any(AbortSignal))
+  })
+
+  it('does not treat a new Session in an unchecked Workspace as an orphan of a checked Workspace', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    workspaceFrame.value.items.push({
+      workspaceId: 'ws-other', path: '/srv/other', title: 'Other', sessionIds: ['s-other'],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+    })
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) => {
+      if (request.namespace === 'session' && request.method === 'list') {
+        return { items: [{ sessionId: 's-new-other', updatedAt: 500, running: false, blank: false, agentAvailable: true }] }
+      }
+      return {}
+    })
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    // The remote Host adds a Session to an unchecked Workspace after the
+    // initial baseline. The next list refresh must pick up that membership.
+    workspaceFrame.value.items.find(item => item.workspaceId === 'ws-other')!.sessionIds.push('s-new-other')
+    const listed = await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    expect(listed.value).toEqual({ items: [] })
+    const searched = await federation.invoke({
+      namespace: 'session', method: 'search', args: { request: { query: 'anything' } },
+      signal: new AbortController().signal,
+    }, async () => ({ items: [], hasMore: false }))
+    expect(searched.value).toEqual({ items: [], hasMore: false })
+  })
+
+  it('rejects a payload that mixes scoped identifiers from two Hosts', async () => {
+    const { federation, transport } = setupRemote()
+    federation.add('host-c', 'Office PC C')
+    const args = {
+      request: { workspaceId: remoteId('ws-remote'), beforeWorkspaceId: 'remote~host-c~ws-other' },
+    }
+    const signal = new AbortController().signal
+    const localDispatch = vi.fn(async () => ({ ok: true as const, value: 'local' }))
+    await expect(federation.dispatch('workspace/insertBefore', { args }, signal, localDispatch))
+      .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    await expect(federation.invoke({
+      namespace: 'workspace', method: 'insertBefore', args, signal,
+    }, async () => ({}))).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    expect(transport.dispatch).not.toHaveBeenCalled()
+    expect(transport.invoke).not.toHaveBeenCalled()
+    expect(localDispatch).not.toHaveBeenCalled()
+  })
+
+  it('normalizes all supported Session search row shapes and filters them by checked membership', async () => {
+    const { federation, transport } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) => {
+      if (request.namespace === 'session' && request.method === 'search') {
+        return {
+          items: [
+            { id: 's-remote', snippet: 'by id' },
+            { session: { id: 's-remote' }, snippet: 'nested id' },
+            { session: { sessionId: 's-remote' }, snippet: 'nested sessionId' },
+            { id: 's-other', snippet: 'other workspace' },
+          ],
+          hasMore: false,
+        }
+      }
+      return {}
+    })
+    const result = await federation.invoke({
+      namespace: 'session', method: 'search', args: { request: { query: 'remote' } },
+      signal: new AbortController().signal,
+    }, async () => ({ items: [], hasMore: false }))
+    const items = (result.value as { items: Array<Record<string, unknown>> }).items
+    expect(items).toHaveLength(3)
+    expect(items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ snippet: 'by id', id: remoteId('s-remote'), sessionId: remoteId('s-remote') }),
+      expect.objectContaining({ snippet: 'nested id', sessionId: remoteId('s-remote'),
+        session: expect.objectContaining({ id: remoteId('s-remote') }) }),
+      expect.objectContaining({ snippet: 'nested sessionId', sessionId: remoteId('s-remote'),
+        session: expect.objectContaining({ sessionId: remoteId('s-remote') }) }),
+    ]))
+  })
+
+  it('merges and filters the Desktop session/searchStream across local and federated sources', async () => {
+    const { federation, transport } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === 'session/searchStream') return streamOf(
+        { type: 'matches', items: [
+          { sessionId: 's-remote', snippet: 'remote hit', title: 'Remote' },
+          { sessionId: 's-other', snippet: 'unchecked hit' },
+        ] },
+        { type: 'done', available: true, complete: true, hasMore: false },
+      )
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const local = streamOf(
+      { type: 'matches', items: [{ sessionId: 's-local', snippet: 'local hit', title: 'Local' }] },
+      { type: 'done', available: true, complete: true, hasMore: false },
+    )
+    const stream = await federation.open('session/searchStream', {
+      args: { request: { query: 'hit' } },
+    }, new AbortController().signal, async () => local)
+    const frames: unknown[] = []
+    for await (const frame of stream!) frames.push(frame)
+    expect(frames).toEqual([
+      { type: 'matches', items: [
+        { sessionId: 's-local', snippet: 'local hit', title: 'Local' },
+        { sessionId: remoteId('s-remote'), snippet: 'remote hit', title: 'Remote' },
+      ] },
+      { type: 'done', available: true, complete: true, hasMore: false },
+    ])
+  })
+
+  it('does not rewrite ID-like fields inside opaque tool payloads and projections', async () => {
+    const { federation, transport } = setupRemote()
+    vi.mocked(transport.open).mockImplementation(async (_deviceId, endpoint) => {
+      if (endpoint !== 'session/follow') return streamOf()
+      return streamOf({
+        type: 'snapshot',
+        header: { id: 's-remote', parentSession: 's-parent' },
+        records: [{
+          type: 'event',
+          event: { type: 'tool/use', seq: 1, time: 1, data: {
+            name: 'mcp', sessionId: 's-remote',
+            input: { sessionId: 's-1', workspaceId: 'ws-1' },
+            output: { sessionId: 's-1' },
+          } },
+        }],
+        projections: { values: { nested: { sessionId: 's-1' } } },
+      })
+    })
+    const stream = await federation.open('session/follow', {
+      args: { request: { address: { kind: 'session', sessionId: remoteId('s-remote') } } },
+    }, new AbortController().signal, async () => streamOf())
+    const frames: unknown[] = []
+    for await (const frame of stream!) frames.push(frame)
+    const snapshot = frames[0] as {
+      header: Record<string, unknown>
+      records: Array<{ event: { data: Record<string, unknown> } }>
+      projections: { values: { nested: Record<string, unknown> } }
+    }
+    expect(snapshot.header).toMatchObject({ id: remoteId('s-remote'), parentSession: remoteId('s-parent') })
+    expect(snapshot.records[0]!.event.data).toMatchObject({
+      sessionId: remoteId('s-remote'),
+      input: { sessionId: 's-1', workspaceId: 'ws-1' },
+      output: { sessionId: 's-1' },
+    })
+    expect(snapshot.projections.values.nested.sessionId).toBe('s-1')
+
+    vi.mocked(transport.invoke).mockResolvedValue({ accepted: true })
+    await federation.invoke({
+      namespace: 'session', method: 'prompt',
+      args: { request: {
+        sessionId: remoteId('s-remote'),
+        content: [{ type: 'text', text: 'hi' }, { type: 'json', data: { sessionId: 's-1', workspaceId: 'ws-1' } }],
+      } },
+      signal: new AbortController().signal,
+    }, async () => ({}))
+    const sent = vi.mocked(transport.invoke).mock.calls.at(-1)![1]
+    expect(sent.args.request).toEqual({
+      sessionId: 's-remote',
+      content: [{ type: 'text', text: 'hi' }, { type: 'json', data: { sessionId: 's-1', workspaceId: 'ws-1' } }],
+    })
   })
 })

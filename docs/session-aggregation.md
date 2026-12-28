@@ -22,7 +22,7 @@ Set `sessionAggregation.enabled: true` on the `ds-harness-remote` plugin entry. 
 
 ## Session presentation
 
-The sidebar presents connected remote DSH Sessions in a separate **Remote sessions** section, grouped by source project/Workspace with collapsible headers and a Session count. Every Session row has a device icon and a hover source card with the Session title, relative time, original Workspace title and Host name. The synthetic remote Workspace folders remain in the local Workspace model for the New Session picker but are hidden from the sidebar's native Workspace groups. Blank, archived and subagent Sessions stay hidden as they are in the native list. Collapsed-project state is remembered locally.
+The sidebar presents connected remote DSH Sessions in a separate **Remote sessions** section, grouped by source project/Workspace with collapsible headers and a Session count. Every Session row has a device icon and a hover source card with the Session title, relative time, original Workspace title and Host name. The synthetic remote Workspace folders remain in the local Workspace model for the New Session picker but are hidden from the sidebar's native Workspace groups. Blank sessions (including the active blank session), archived, subagent and side Sessions stay hidden. Collapsed-project state is remembered locally.
 
 Hovering a remote Session uses the same dark card as a local Session and shows its remote cwd, source project, Host, relative time and idle/running status. Hover actions expose the native Session context menu (ellipsis), Archive, and Pin/Unpin; right-click opens the same native Session context menu for that remote id.
 

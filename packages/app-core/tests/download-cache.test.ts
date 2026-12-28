@@ -130,11 +130,12 @@ it('keeps a converted PDF only for a matching Office original, re-exporting orig
   const preview = { data: Buffer.from('%PDF-1.4\n%%EOF').toString('base64'), mimeType: 'application/pdf', missingFonts: [] }
   const office = { source, preview }
   await cache.cacheDownload(ref, source, read, signal, office)
-  const saved = await cache.findDownload(ref)
+  const saved = await cache.findSavedPreview(ref, 'file.docx', source)
   expect(await loadWorkspacePreview(saved!.reader, 's', 'file.docx', 'office')).toEqual(preview)
   expect((await saved!.reader.readBytes('s', 'file.docx', 0, 3)).data).toEqual(Uint8Array.from(data.subarray(0, 3)))
   await cache.cacheDownload(ref, { ...source, version: 'v2' }, read, signal, office)
   expect((await cache.findDownload(ref))?.office).toBe(false)
+  expect(await cache.findSavedPreview(ref, 'file.docx', { ...source, version: 'v2' })).toBeUndefined()
 })
 
 it('bounds the most recently used prefix by ciphertext size and number of entries', async () => {
@@ -237,4 +238,21 @@ it('remembers a saved large Android file without treating its export as an offli
   await cache.clearDownloads()
   expect(await cache.currentAndroidExport(refFor(cache), async () => big, signal)).toBeUndefined()
   expect(exportsByUri.has(uri)).toBe(true)
+})
+
+it('only routes supported, matching local revisions to inbox preview', async () => {
+  const cache = await load()
+  const original = { ...stat, bytes: 3 }
+  await runScenarios(['a.apk', 'a.zip', 'a.unknown', 'a.mp4', 'a.png', 'a.md', 'a.txt', 'a.ts', 'a.pdf', 'a.html', 'a.svg'].map(name => ({
+    name, run: async () => {
+      const ref = cache.workspaceDownloadRef('host', 's', name)
+      expect(await cache.findSavedPreview(ref, name, original)).toBeUndefined()
+      await cache.cacheDownload(ref, original, read, signal)
+      expect(await cache.findSavedDownload(ref, original)).toBeDefined()
+      expect(await cache.findSavedDownload(ref, { ...original, version: "v2" })).toBeUndefined()
+      const local = await cache.findSavedPreview(ref, name, original)
+      expect(!!local).toBe(!['a.apk', 'a.zip', 'a.unknown'].includes(name))
+      expect(await cache.findSavedPreview(ref, name, { ...original, version: 'v2' })).toBeUndefined()
+    },
+  })))
 })

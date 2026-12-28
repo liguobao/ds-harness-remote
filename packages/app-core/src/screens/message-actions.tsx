@@ -255,7 +255,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime, act
       </Animated.View>
     </Pressable>
   )
-  const selectionButton = actionText.length > 0 && (
+  const selectionButton = Platform.OS !== 'android' && actionText.length > 0 && (
     <Pressable accessibilityRole="button" accessibilityLabel={strings.messageActions.selectText}
       hitSlop={actionHitSlop} style={styles.selectionButton} onPress={() => setSelection(actionText)}>
       <TextSelect size={14} color={colors.muted} />

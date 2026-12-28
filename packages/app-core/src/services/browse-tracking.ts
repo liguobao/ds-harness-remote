@@ -2,7 +2,7 @@ import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import { resolveSessionDisplayTitle, resolveSubagentRosterTitle } from '../screens/session-title'
 import { AppState, Platform } from 'react-native'
-import { deriveLegacyAttentionItems, useAttentionStore } from '../state/attention-store'
+import { deriveLegacyAttentionItems, selectViewingUnreadItemIds, useAttentionStore } from '../state/attention-store'
 import { isBareSessionId } from '../state/attention-text'
 import { useBotTeamStore } from '../state/bot-store'
 import { useAppStore } from '../state/store'
@@ -10,6 +10,24 @@ import type { AgentBackend } from '../types'
 import { browseKey, browseScope, getHandoffOrigin, useBrowseMemory, updateBrowseEntry, saveBrowseCatalog, browsePreference, flushBrowseMemory } from './browse-memory'
 import { foregroundService } from './foreground-service'
 import { createLiveSurfaceController } from './live-surface'
+
+/**
+ * Whether the conversation detail pane is actually on screen: the chat route
+ * is the active screen and the session-list drawer is not covering it (in
+ * split-nav the detail stays visible beside the list). Reported by
+ * ChatScreen and defaults to false, so a finished turn that lands while the
+ * user is on the session list keeps its unread item — and its green
+ * completed icon in the list — until the detail is opened and the reply
+ * ending is actually seen.
+ */
+let conversationDetailVisible = false
+let detailVisibilityListener: (() => void) | undefined
+
+export function setConversationDetailVisible(visible: boolean): void {
+  if (conversationDetailVisible === visible) return
+  conversationDetailVisible = visible
+  detailVisibilityListener?.()
+}
 
 function isItemWaitingInput(session: { backend?: AgentBackend }, item: any): boolean {
   if (!item || item.outcome !== undefined) return false
@@ -205,6 +223,11 @@ export function startBrowseTracking(): () => void {
     }
   }
 
+  const onDetailVisibilityChange = () => {
+    if (!disposed) observe()
+  }
+  detailVisibilityListener = onDetailVisibilityChange
+
   const observeInner = () => {
     const state = useAppStore.getState()
     const memory = useBrowseMemory.getState()
@@ -320,6 +343,27 @@ export function startBrowseTracking(): () => void {
       ? useBotTeamStore.getState().session?.sessionId ?? selected?.sessionId
       : selected?.sessionId
 
+    // Watching a reply finish in the detail pane marks its finished turns
+    // read: this covers a turn that completes while the user is looking at
+    // the conversation, and opening the session (the detail becomes visible
+    // with the selected session behind it). While the session list covers
+    // the detail the finished item stays unread so the list row keeps its
+    // completed icon. The AppState gate additionally keeps a background
+    // restore of the selected session from clearing unseen items.
+    if (conversationDetailVisible && AppState.currentState === 'active' && activeSessionId !== undefined) {
+      const viewingUnreadIds = selectViewingUnreadItemIds(latestAttention.items, {
+        sessionId: activeSessionId,
+        mode: activeMode,
+      })
+      if (viewingUnreadIds.length > 0) {
+        void latestAttention.ackUnread(viewingUnreadIds)
+      }
+    }
+    // ackUnread updates the store synchronously (optimistic removal), but
+    // the attention subscription's re-observe is swallowed by the observing
+    // gate above — re-read so liveSurface counts reflect the ack immediately.
+    const refreshedAttention = useAttentionStore.getState()
+
     void liveSurface.sync({
       hostId: device.deviceId,
       hostName: device.name,
@@ -331,7 +375,7 @@ export function startBrowseTracking(): () => void {
       localRunningItem: () => {
         const sessions = state.sessions.filter(session =>
           state.sessionLifecycles?.[session.sessionId]?.running === true
-          && !latestAttention.items.some(item => item.sessionId === session.sessionId))
+          && !refreshedAttention.items.some(item => item.sessionId === session.sessionId))
         if (!sessions.length) return undefined
         const runningItems = deriveLegacyAttentionItems({ sessions, sessionLifecycles: state.sessionLifecycles })
         return runningItems.find(item => item.sessionId === activeSessionId) ?? runningItems[0]
@@ -355,10 +399,10 @@ export function startBrowseTracking(): () => void {
         if (title !== undefined && title.length > 0 && !isBareSessionId(title, item.sessionId)) return title
         return resolveSubagentRosterTitle(session, state.sessions)
       },
-      items: latestAttention.items,
+      items: refreshedAttention.items,
       workspaces: state.workspaces,
-      digest: latestAttention.digest,
-      shouldNotifyItem: latestAttention.supported
+      digest: refreshedAttention.digest,
+      shouldNotifyItem: refreshedAttention.supported
         ? undefined
         : item => item.mode === 'bot' || watchedSessions.has(item.sessionId),
     })
@@ -425,6 +469,7 @@ export function startBrowseTracking(): () => void {
   return () => {
     if (heartbeat !== undefined) clearInterval(heartbeat)
     disposed = true
+    if (detailVisibilityListener === onDetailVisibilityChange) detailVisibilityListener = undefined
     unsubscribeApp()
     unsubscribeBot()
     unsubscribePreferences()

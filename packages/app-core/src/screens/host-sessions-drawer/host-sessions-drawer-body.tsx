@@ -922,6 +922,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         workspaces={store.workspaces}
         backendWorkspaces={store.backendWorkspaces}
         pinnedSet={store.pinnedSet}
+        opencodeArchiveSupported={store.opencodeArchiveSupported}
         archivedSet={store.archivedSet}
         handoffOrigins={store.handoffOrigins}
         menuSession={overlays.menuSession}

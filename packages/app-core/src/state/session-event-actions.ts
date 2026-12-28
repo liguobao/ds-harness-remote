@@ -19,6 +19,26 @@ import { acpUnavailableMessage } from './acp-backend-helpers'
 import { isHarnessPromptStarted, isRecord, record, stringValue, withModelRetry } from './session-state'
 import type { AppState } from './store-state'
 
+// A device joining mid-turn may see the reply before the original prompt.
+// Only reorder live slots explicitly covered by the native turn snapshot.
+// In particular, a steer belongs after any earlier replies in that turn.
+function orderCodexTurn(rows: ChatItem[], turnId: string, items: unknown[]): void {
+  const order = new Map<string, number>()
+  for (const item of items) {
+    const id = stringValue(record(item).id)
+    if (id !== undefined && !order.has(id)) order.set(id, order.size)
+  }
+  const slots: number[] = []
+  const matched: ChatItem[] = []
+  rows.forEach((row, index) => {
+    if (row.turn !== turnId || row.nativeSeq !== undefined || row.nativeOrderSeq !== undefined || !order.has(row.id)) return
+    slots.push(index)
+    matched.push(row)
+  })
+  matched.sort((a, b) => order.get(a.id)! - order.get(b.id)!)
+  slots.forEach((slot, index) => { rows[slot] = matched[index]! })
+}
+
 /** SessionEvent actions use the store's single connection/session runtime. */
 export function createSessionEventActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'handleMuxFrame' | 'handleCodexFrame' | 'handleCodexFrames' | 'handleCursorFrame' | 'handleCursorFrames'> {
@@ -561,11 +581,18 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       const timeline = runtime.activeCodexTimeline
       if (timeline === undefined) return
       let next = timeline
+      const snapshots: { turnId: string; items: unknown[] }[] = []
       let framePermission: ReturnType<typeof codexPermissionPresetFromResponse> | null
       let codexUsage: ReturnType<typeof parseCodexTokenUsage>
       for (const frame of frames) {
         const params = record(frame.params)
         if (params.threadId === undefined || params.threadId === timeline.session.nativeId) {
+          if (frame.method === 'turn/started' || frame.method === 'turn/completed') {
+            const turn = record(params.turn)
+            if (typeof turn.id === 'string' && Array.isArray(turn.items) && turn.items.length > 1) {
+              snapshots.push({ turnId: turn.id, items: turn.items })
+            }
+          }
           if (frame.method === 'thread/settings/updated') framePermission = codexPermissionPresetFromResponse(params) ?? null
           if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
             framePermission = null
@@ -602,6 +629,10 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const session = framePermission === undefined
           ? updated
           : withCodexPermission(updated, framePermission ?? undefined)
+        const messages = mergeCodexLive(state.messages[session.sessionId] ?? [], live)
+        if (live.length > 0) {
+          for (const snapshot of snapshots) orderCodexTurn(messages, snapshot.turnId, snapshot.items)
+        }
         const withUsage = codexUsage === undefined ? session : {
           ...session,
           projections: {
@@ -620,7 +651,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           selectedSession: state.selectedSession?.sessionId === session.sessionId ? withUsage : state.selectedSession,
           ...(live.length === 0 ? {} : { messages: {
             ...state.messages,
-            [session.sessionId]: mergeCodexLive(state.messages[session.sessionId] ?? [], live),
+            [session.sessionId]: messages,
           } }),
         }
       })

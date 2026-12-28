@@ -271,6 +271,8 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
     const [anchor, setAnchor] = React.useState<HTMLElement | null>(null)
     const [hovered, setHovered] = React.useState<{ row: FederatedSessionRow; left: number; top: number } | undefined>(undefined)
     const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>(() => readCollapsedGroups())
+    const [pendingAction, setPendingAction] = React.useState<string | undefined>(undefined)
+    const [actionFailed, setActionFailed] = React.useState(false)
     const status = React.useSyncExternalStore(
       listener => props.statusFeed.subscribe(() => listener()),
       () => props.statusFeed.getSnapshot(),
@@ -431,10 +433,15 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
       },
       onBlur: () => setHovered(undefined),
     })
-    const runAction = (action: (() => Promise<void> | void) | undefined): void => {
-      if (action === undefined) return
+    const runAction = (key: string, action: (() => Promise<void> | void) | undefined): void => {
+      if (action === undefined || pendingAction !== undefined) return
+      setActionFailed(false)
+      setPendingAction(key)
       void Promise.resolve().then(action).catch(reason => {
         console.warn('ds-harness-remote: remote Session action failed:', reason)
+        setActionFailed(true)
+      }).finally(() => {
+        setPendingAction(current => current === key ? undefined : current)
       })
     }
     const renderRow = (row: FederatedSessionRow): unknown => React.createElement('div', {
@@ -458,6 +465,7 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
         className: 'dshRemoteFederatedRowAction',
         title: t('federatedMoreActions'),
         'aria-label': t('federatedMoreActions'),
+        disabled: props.openSessionMenu === undefined || pendingAction !== undefined,
         onClick: (event: { stopPropagation(): void; currentTarget: HTMLElement }) => {
           event.stopPropagation()
           const rect = event.currentTarget.getBoundingClientRect()
@@ -472,9 +480,10 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
         className: 'dshRemoteFederatedRowAction',
         title: t('federatedArchiveSession'),
         'aria-label': t('federatedArchiveSession'),
+        disabled: props.archiveSession === undefined || pendingAction !== undefined,
         onClick: (event: { stopPropagation(): void }) => {
           event.stopPropagation()
-          runAction(() => props.archiveSession?.(row.sessionId))
+          runAction(`archive:${row.sessionId}`, props.archiveSession === undefined ? undefined : () => props.archiveSession!(row.sessionId))
         },
       }, archiveIcon(React)),
       React.createElement('button', {
@@ -483,10 +492,11 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
         title: t(pinned.has(row.sessionId) ? 'federatedUnpinSession' : 'federatedPinSession'),
         'aria-label': t(pinned.has(row.sessionId) ? 'federatedUnpinSession' : 'federatedPinSession'),
         'aria-pressed': pinned.has(row.sessionId),
+        disabled: props.setPinned === undefined || pendingAction !== undefined,
         onClick: (event: { stopPropagation(): void }) => {
           event.stopPropagation()
           const next = !pinned.has(row.sessionId)
-          runAction(() => props.setPinned?.(row.sessionId, next))
+          runAction(`pin:${row.sessionId}`, props.setPinned === undefined ? undefined : () => props.setPinned!(row.sessionId, next))
         },
       }, pinIcon(React, pinned.has(row.sessionId)))))
     const renderGroup = (group: FederatedSessionGroup): unknown => {
@@ -517,6 +527,7 @@ export function createFederatedSessionSection(React: ClientReact, portal: Portal
     React.createElement('div', { className: 'dshRemoteFederatedSessionsHeader' },
       React.createElement('span', null, t('federatedSectionTitle')),
       React.createElement('span', { className: 'dshRemoteFederatedSessionsCount' }, t('federatedSectionCount', { count: String(rows.length) }))),
+    actionFailed ? React.createElement('p', { className: 'dshRemoteFederatedSessionsError', role: 'alert' }, t('federatedActionFailed')) : null,
     rows.length === 0
       ? React.createElement('p', { className: 'dshRemoteFederatedSessionsEmpty' }, t('federatedSectionEmpty'))
       : React.createElement('div', { className: 'dshRemoteFederatedSessionList' }, ...groups.map(renderGroup))
