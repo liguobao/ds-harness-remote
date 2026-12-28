@@ -765,6 +765,14 @@ describe('DSH Go Hive', () => {
     ] })).toBe('Member #4: Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex. [room-open.members/invalid_union]')
     expect(await message({ op: 'room-open', text: 'x', members: [{ agent: 'claude', cwd: 42 }] }))
       .toBe('Select an existing workspace on the host. [room-open.members/invalid_type]')
+    // A long per-seat field is not a member-count problem, and modes[] still names its seat under members[].
+    expect(await message({ op: 'room-open', text: 'x', members: [{ agent: 'claude', name: 'a'.repeat(65) }] }))
+      .toBe("Shorten Member #1's name to 64 characters or fewer. [room-open.members/too_big]")
+    expect(await message({ op: 'room-open', text: 'x', members: [
+      { agent: 'claude' }, { agent: 'claude', cwd: 'x'.repeat(4097) },
+    ] })).toBe("Shorten Member #2's cwd to 4096 characters or fewer. [room-open.members/too_big]")
+    expect(await message({ op: 'room-open', text: 'x', members: [{ agent: 'claude' }, { agent: 'claude' }], modes: { claude: 'nope' } }))
+      .toBe('Member #1: Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex. [room-open.modes/invalid_union]')
     expect(await message({ op: 'room-open', text: 'x', agents: ['claude'], members: [{ agent: 'claude' }] }))
       .toBe('Use agents or members for the seats of a new room. [room-open.request/custom]')
     expect(await message({ op: 'room-open', text: 'x' }))

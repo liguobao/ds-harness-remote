@@ -81,10 +81,16 @@ function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: Saf
   if (field === 'decision' || (operation === 'ask-answer' && field === 'option')) {
     hint = 'This Host supports Allow once or Reject. Answer each pending request separately.'
   } else if (field === 'mode' || field === 'modes' || memberKey === 'mode') {
-    const index = field === 'modes' && Array.isArray(request.agents) ? request.agents.indexOf(issue.path[3]) : member
+    const key = issue.path[3]
+    const index = field === 'modes'
+      ? (Array.isArray(request.agents) ? request.agents.indexOf(key) : array(request.members).findIndex(seat => record(seat).agent === key))
+      : member
     hint = (index >= 0 ? `Member #${index + 1}: ` : '') + 'Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.'
-  } else if ((field === 'agents' || field === 'members' || field === 'first') && reason === 'too_big') {
+  } else if ((field === 'agents' || field === 'members' || field === 'first') && reason === 'too_big' && member < 0) {
     hint = `Select at most ${issue.maximum} members.`
+  } else if (member >= 0 && reason === 'too_big') {
+    // A per-seat string (name/cwd/model/effort/session) hit its own max(), not the seat count.
+    hint = `Shorten Member #${member + 1}'s ${string(memberKey) ?? 'field'} to ${issue.maximum} characters or fewer.`
   } else if (field === 'text' && reason === 'too_big') {
     hint = `Shorten the room message to ${issue.maximum} characters or fewer.`
   } else if (field === 'cwd' || field === 'folders' || memberKey === 'cwd') {

@@ -143383,10 +143383,13 @@ function rejectedRequest(payload, issue2, logger2) {
   if (field === "decision" || operation === "ask-answer" && field === "option") {
     hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
   } else if (field === "mode" || field === "modes" || memberKey === "mode") {
-    const index = field === "modes" && Array.isArray(request2.agents) ? request2.agents.indexOf(issue2.path[3]) : member;
+    const key = issue2.path[3];
+    const index = field === "modes" ? Array.isArray(request2.agents) ? request2.agents.indexOf(key) : array2(request2.members).findIndex((seat) => record5(seat).agent === key) : member;
     hint = (index >= 0 ? `Member #${index + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
-  } else if ((field === "agents" || field === "members" || field === "first") && reason === "too_big") {
+  } else if ((field === "agents" || field === "members" || field === "first") && reason === "too_big" && member < 0) {
     hint = `Select at most ${issue2.maximum} members.`;
+  } else if (member >= 0 && reason === "too_big") {
+    hint = `Shorten Member #${member + 1}'s ${string4(memberKey) ?? "field"} to ${issue2.maximum} characters or fewer.`;
   } else if (field === "text" && reason === "too_big") {
     hint = `Shorten the room message to ${issue2.maximum} characters or fewer.`;
   } else if (field === "cwd" || field === "folders" || memberKey === "cwd") {
