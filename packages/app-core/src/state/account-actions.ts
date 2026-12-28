@@ -220,10 +220,11 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
   async function performSwitchServerProfile(
     profileId: string,
     isCurrent: () => boolean = () => true,
+    newProfile?: ServerProfile,
   ): Promise<'switched' | 'reauth' | 'failed'> {
     if (!isCurrent()) return 'failed'
     const profiles = get().serverProfiles
-    const target = profiles.find(p => p.id === profileId)
+    const target = newProfile ?? profiles.find(p => p.id === profileId)
     if (target === undefined) {
       if (isCurrent()) set({ busyAction: undefined })
       return 'failed'
@@ -233,20 +234,25 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       return 'switched'
     }
     const previousActiveProfileId = get().activeServerProfileId
+    const nextProfiles = newProfile === undefined ? profiles : [...profiles, newProfile]
+    let indexCommitted = false
     try {
       const [nextIdentity, favoriteWorkspaces, recentWorkspaces, lastConnectedDeviceId] = await Promise.all([
         loadOrCreateProfileIdentity(target.id),
-        loadProfileFavoriteWorkspaces(target.id),
-        loadProfileRecentWorkspaces(target.id),
-        loadProfileLastConnectedDeviceId(target.id),
+        newProfile === undefined ? loadProfileFavoriteWorkspaces(target.id) : [],
+        newProfile === undefined ? loadProfileRecentWorkspaces(target.id) : [],
+        newProfile === undefined ? loadProfileLastConnectedDeviceId(target.id) : undefined,
       ])
       if (!isCurrent()) return 'failed'
-      const creds = await loadProfileCredentials(target.id, target.baseUrl, nextIdentity.deviceId)
+      const creds = newProfile === undefined
+        ? await loadProfileCredentials(target.id, target.baseUrl, nextIdentity.deviceId)
+        : undefined
       if (!isCurrent()) return 'failed'
       const hasValidCreds = creds !== undefined && creds.refreshTokenExpiresAt > Date.now() + 30_000
       const nextConfig = toServerConfig(target)
       const previousConfig = get().config
-      await persistProfileIndex(target.id, profiles)
+      await persistProfileIndex(target.id, nextProfiles)
+      indexCommitted = true
       let configSaved = false
       let readyToPublish = false
       try {
@@ -264,6 +270,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         // Restore selection before the queued account operation can run.
         if (!readyToPublish) {
           await persistProfileIndex(previousActiveProfileId, profiles)
+          indexCommitted = false
           if (configSaved) {
             if (previousConfig === undefined) await clearServerConfig()
             else await saveServerConfig(previousConfig)
@@ -273,6 +280,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       setActiveProfileId(target.id)
       set({
         config: nextConfig,
+        serverProfiles: nextProfiles,
         activeServerProfileId: target.id,
         account: hasValidCreds ? (target.account ?? creds?.account) : undefined,
         identity: nextIdentity,
@@ -295,10 +303,48 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         set({ busyAction: undefined, error: friendlyError(error) })
       }
       return 'failed'
+    } finally {
+      if (newProfile !== undefined && !indexCommitted) {
+        await clearProfileStorage(newProfile.id).catch(() => {})
+      }
     }
   }
 
-  const actions: AccountActions = {
+  async function selectServer(input: string, generation: number): Promise<string | undefined> {
+    const isCurrent = () => generation === accountGeneration
+    if (!isCurrent()) return undefined
+    set({ busyAction: 'server', error: undefined })
+    try {
+      const baseUrl = normalizeServerUrl(input)
+      await new RemoteServerApi(baseUrl).health()
+      if (!isCurrent()) return undefined
+      const existing = get().serverProfiles.find(p => p.baseUrl === baseUrl)
+      if (existing !== undefined) {
+        if (existing.id !== get().activeServerProfileId) {
+          const result = await performSwitchServerProfile(existing.id, isCurrent)
+          return result === 'failed' ? undefined : baseUrl
+        }
+      } else if (baseUrl !== get().config?.baseUrl) {
+        const now = Date.now()
+        const profile: ServerProfile = {
+          id: createProfileId(),
+          name: defaultServerProfileName(baseUrl),
+          baseUrl,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const result = await performSwitchServerProfile(profile.id, isCurrent, profile)
+        return result === 'failed' ? undefined : baseUrl
+      }
+      set({ busyAction: undefined })
+      return baseUrl
+    } catch (error) {
+      if (isCurrent()) set({ busyAction: undefined, error: friendlyError(error) })
+      return undefined
+    }
+  }
+
+  const actions: Omit<AccountActions, 'selectServer'> = {
     async bootstrap() {
       set({ bootPhase: 'loading', error: undefined, pendingAutoConnectDeviceId: undefined, reauthRequired: false })
       try {
@@ -393,112 +439,6 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         reauthRequired: true,
         error: message,
       })
-    },
-
-    async selectServer(input) {
-      set({ busyAction: 'server', error: undefined })
-      try {
-        const baseUrl = normalizeServerUrl(input)
-        await new RemoteServerApi(baseUrl).health()
-        const profiles = get().serverProfiles
-        const existing = profiles.find(p => p.baseUrl === baseUrl)
-        if (existing !== undefined) {
-          if (existing.id === get().activeServerProfileId) {
-            set({ busyAction: undefined })
-            return baseUrl
-          }
-          const previousActiveProfileId = get().activeServerProfileId
-          const [nextIdentity, favoriteWorkspaces, recentWorkspaces, lastConnectedDeviceId] = await Promise.all([
-            loadOrCreateProfileIdentity(existing.id),
-            loadProfileFavoriteWorkspaces(existing.id),
-            loadProfileRecentWorkspaces(existing.id),
-            loadProfileLastConnectedDeviceId(existing.id),
-          ])
-          const creds = await loadProfileCredentials(existing.id, existing.baseUrl, nextIdentity.deviceId)
-          const hasValidCreds = creds !== undefined && creds.refreshTokenExpiresAt > Date.now() + 30_000
-          const nextConfig = toServerConfig(existing)
-          await persistProfileIndex(existing.id, profiles)
-          try {
-            await saveServerConfig(nextConfig)
-          } catch (error) {
-            await persistProfileIndex(previousActiveProfileId, profiles).catch(() => {})
-            throw error
-          }
-          await get().disconnect()
-          useAttentionStore.getState().reset()
-          await serverSession.invalidateSession()
-          setActiveProfileId(existing.id)
-          set({
-            config: nextConfig,
-            activeServerProfileId: existing.id,
-            account: hasValidCreds ? (existing.account ?? creds?.account) : undefined,
-            identity: nextIdentity,
-            devices: [],
-            favoriteWorkspaces,
-            recentWorkspaces,
-            lastConnectedDeviceId,
-            pendingAutoConnectDeviceId: undefined,
-            pendingOAuthBaseUrl: undefined,
-            pendingOAuthLoginMethod: undefined,
-            reauthRequired: !hasValidCreds,
-            authPhase: hasValidCreds ? 'complete' : 'idle',
-            busyAction: undefined,
-          })
-          return baseUrl
-        }
-        if (baseUrl !== get().config?.baseUrl) {
-          const previousActiveProfileId = get().activeServerProfileId
-          const now = Date.now()
-          const newProfile: ServerProfile = {
-            id: createProfileId(),
-            name: defaultServerProfileName(baseUrl),
-            baseUrl,
-            createdAt: now,
-            updatedAt: now,
-          }
-          const nextProfiles = [...profiles, newProfile]
-          const config = { baseUrl }
-          const nextIdentity = await loadOrCreateProfileIdentity(newProfile.id)
-          try {
-            await persistProfileIndex(newProfile.id, nextProfiles)
-          } catch (error) {
-            await clearProfileStorage(newProfile.id).catch(() => {})
-            throw error
-          }
-          try {
-            await saveServerConfig(config)
-          } catch (error) {
-            await persistProfileIndex(previousActiveProfileId, profiles)
-            await clearProfileStorage(newProfile.id).catch(() => {})
-            throw error
-          }
-          await get().disconnect()
-          useAttentionStore.getState().reset()
-          await serverSession.invalidateSession()
-          setActiveProfileId(newProfile.id)
-          set({
-            config,
-            serverProfiles: nextProfiles,
-            activeServerProfileId: newProfile.id,
-            identity: nextIdentity,
-            account: undefined,
-            devices: [],
-            favoriteWorkspaces: [],
-            recentWorkspaces: [],
-            lastConnectedDeviceId: undefined,
-            pendingAutoConnectDeviceId: undefined,
-            pendingOAuthBaseUrl: undefined,
-            pendingOAuthLoginMethod: undefined,
-            reauthRequired: true,
-            authPhase: 'idle',
-          })
-        }
-        set({ busyAction: undefined })
-        return baseUrl
-      } catch (error) {
-        set({ busyAction: undefined, error: friendlyError(error) })
-        return undefined
-      }
     },
 
     async addServerProfile(input) {
@@ -1368,7 +1308,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     },
     selectServer: async input => {
       const generation = accountGeneration + 1
-      const saved = await redirect(() => actions.selectServer(input))
+      const saved = await redirect(() => selectServer(input, generation))
       if (saved !== undefined && generation === accountGeneration && !get().reauthRequired && accountChanges === 0) {
         await get().refreshDevices()
       }

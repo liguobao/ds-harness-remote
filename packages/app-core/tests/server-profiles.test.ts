@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { AppState, StoreAccess } from '../src/state/store-state'
 import type { DeviceCredentials, DeviceIdentity, RemoteDevice, WorkspaceShortcut } from '../src/types'
 
@@ -881,6 +882,40 @@ describe('multi-server profiles', () => {
     const restarted = createStore().store
     await restarted.get().bootstrap()
     expect(restarted.get()).toMatchObject({ ...selection, bootPhase: 'ready' })
+  })
+
+  it('rolls back manual server selection on disconnect failure or a superseding selection', async () => {
+    await runScenarios(['saved', 'new', 'superseded'].map(name => ({
+      name,
+      run: async () => {
+        mem.secure.clear()
+        setActiveProfileId(undefined)
+        const health = vi.spyOn(RemoteServerApi.prototype, 'health').mockResolvedValue(undefined)
+        const { store, disconnect } = createStore()
+        await store.get().bootstrap()
+        const original = 'https://original.example.com'
+        expect(await store.get().selectServer(original)).toBe(original)
+        const target = 'https://' + name + '.example.com'
+        if (name === 'saved') await store.get().addServerProfile({ baseUrl: target })
+        const { activeServerProfileId, serverProfiles, config, identity } = store.get()
+        const keys = new Set(mem.secure.keys())
+        let superseding: Promise<string | undefined> | undefined
+        disconnect.mockImplementationOnce(async () => {
+          if (name !== 'superseded') throw new Error('disconnect failed')
+          health.mockRejectedValueOnce(new Error('offline'))
+          superseding = store.get().selectServer('https://offline.example.com')
+        })
+
+        expect(await store.get().selectServer(target)).toBeUndefined()
+        await superseding
+        expect(store.get()).toMatchObject({ activeServerProfileId, serverProfiles, config, identity })
+        expect(store.get().busyAction).toBeUndefined()
+        expect(getActiveProfileId()).toBe(activeServerProfileId)
+        expect(await loadServerConfig()).toEqual(config)
+        expect(await loadServerProfileIndex()).toMatchObject({ activeProfileId: activeServerProfileId, profiles: serverProfiles })
+        if (name !== 'saved') expect(new Set(mem.secure.keys())).toEqual(keys)
+      },
+    })))
   })
 
   it('restores the original selection across restart when the operation superseding a switch also fails', async () => {
