@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, statfs, symlink, utimes, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, statfs, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ExecHostWorkspaceClient } from '../src/exec-host-workspace.js'
@@ -10,7 +10,7 @@ import { WorkspaceGitHost } from '../src/workspace-git.js'
 import { WorkspaceUploadHost } from '../src/workspace-upload.js'
 import { WorkspaceUploadBudget } from '../src/workspace-upload-budget.js'
 import { WorkspaceTurnDiffStore } from '../src/workspace-turn-diff.js'
-import { createFakeExecHostRegistry } from './exec-host-fixture.js'
+import { createExec, createFakeExecHostRegistry } from './exec-host-fixture.js'
 
 const HOST_ID = 'wsl-Ubuntu'
 
@@ -344,6 +344,117 @@ describe('exec-host workspace operations', () => {
         await expect(windows.inspectSessionRepo('s1')).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNAVAILABLE' })
       } finally {
         await windows.closeAll()
+      }
+
+      // The PowerShell wrapper's own marker when git is absent.
+      const wrapper = hostWith(127, 'git: command not found\n')
+      try {
+        await expect(wrapper.inspectSessionRepo('s1')).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNAVAILABLE' })
+      } finally {
+        await wrapper.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not treat a successful git command whose warning mentions suspicious words as missing git', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-git-warning-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      await writeFile(join(root, 'a.txt'), 'one\n')
+      git('add', 'a.txt')
+      git('commit', '-m', 'initial')
+      await writeFile(join(root, 'a.txt'), 'one\ntwo\n')
+
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        exec: async (argv, options) => {
+          const result = await createExec(argv, options)
+          if (result.exitCode === 0 && argv.includes('status')) {
+            return {
+              ...result,
+              stderr: `${result.stderr}warning: in the working copy of 'not recognized.txt', LF will be replaced by CRLF in a.txt.\n`,
+            }
+          }
+          return result
+        },
+      }))
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        const status = await host.status({ sessionId: 's1', scope: 'all' })
+        expect(status).toMatchObject({ isGitRepo: true, branch: 'main' })
+        expect(status.files.find(file => file.path === 'a.txt')).toMatchObject({ status: 'modified' })
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('classifies dubious ownership before looking for missing-git markers', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-git-unsafe-'))
+    try {
+      const stderr = [
+        "fatal: detected dubious ownership in repository at '/home/u/not recognized/repo'",
+        "To add an exception for this directory, call:",
+        "\tgit config --global --add safe.directory '/home/u/not recognized/repo'",
+        '',
+      ].join('\n')
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        exec: async () => ({
+          exitCode: 128,
+          signal: null,
+          stdout: '',
+          stderr,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+        }),
+      }))
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        await expect(host.inspectSessionRepo('s1')).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNSAFE_REPO' })
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps execution-host untracked files visible when the Remote host cannot see the execution-host path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-untracked-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      await writeFile(join(root, 'a.txt'), 'one\n')
+      git('add', 'a.txt')
+      git('commit', '-m', 'initial')
+      await writeFile(join(root, 'new.txt'), 'hello\n')
+      await mkdir(join(root, 'dir'))
+      await writeFile(join(root, 'dir', 'nested.txt'), 'nested\n')
+
+      const virtualRoot = `/dsh-exec-host-${randomUUID()}/workspace`
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        rootMap: { virtual: virtualRoot, real: root },
+      }))
+      const host = new WorkspaceGitHost(async () => ({ root: virtualRoot, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        // The path exists only in the execution-host namespace.
+        await expect(lstat(virtualRoot)).rejects.toBeDefined()
+        const status = await host.status({ sessionId: 's1', scope: 'all' })
+        expect(status).toMatchObject({ isGitRepo: true, branch: 'main' })
+        expect(status.files.find(file => file.path === 'new.txt')).toMatchObject({ status: 'untracked' })
+        expect(status.files.find(file => file.path === 'dir/nested.txt')).toMatchObject({ status: 'untracked' })
+        const diff = await host.diff({ sessionId: 's1', path: 'new.txt', scope: 'unstaged' })
+        expect(diff.diff).toContain('+hello')
+      } finally {
+        await host.closeAll()
       }
     } finally {
       await rm(root, { recursive: true, force: true })

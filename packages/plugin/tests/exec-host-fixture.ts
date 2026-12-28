@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process'
 import vm from 'node:vm'
 import type { ExecHostRegistryLike, ExecHostRunnerEnv, ExecHostRunnerCall, ExecHostRunnerHandle } from '../src/exec-host-workspace.js'
 
-function createExec(argv: readonly string[], options?: { readonly cwd?: string }): Promise<{
+/** Runs a process directly, like the daemon's un-sandboxed `env.exec`. */
+export function createExec(argv: readonly string[], options?: { readonly cwd?: string }): Promise<{
   exitCode: number | null
   signal: string | null
   stdout: string
@@ -29,6 +30,13 @@ function createExec(argv: readonly string[], options?: { readonly cwd?: string }
   })
 }
 
+export interface FakeExecHostRootMap {
+  /** Absolute path as seen inside the execution host. */
+  readonly virtual: string
+  /** Absolute local directory backing the virtual root. */
+  readonly real: string
+}
+
 /** Evaluates runner source in an isolated VM context, like the real daemon. */
 export function createFakeExecHostRegistry(
   platform: NodeJS.Platform = process.platform,
@@ -38,8 +46,32 @@ export function createFakeExecHostRegistry(
     readonly onCall?: (runner: string, args: Record<string, unknown>) => void
     readonly exec?: ExecHostRunnerEnv['exec']
     readonly transformHandle?: (handle: ExecHostRunnerHandle, path: string) => ExecHostRunnerHandle
+    /**
+     * Exposes a local directory only under an execution-host path. The Remote
+     * host's own fs cannot see `virtual`, so any local fallback stays blind.
+     */
+    readonly rootMap?: FakeExecHostRootMap
   } = {},
 ): ExecHostRegistryLike {
+  const map = hooks.rootMap
+  const under = (path: string, root: string): boolean => path === root || path.startsWith(`${root}/`)
+  const toReal = (path: string): string => map !== undefined && under(path, map.virtual)
+    ? `${map.real}${path.slice(map.virtual.length)}`
+    : path
+  const toVirtual = (path: string): string => map !== undefined && under(path, map.real)
+    ? `${map.virtual}${path.slice(map.real.length)}`
+    : path
+
+  const execWithMap: ExecHostRunnerEnv['exec'] = async (argv, options) => {
+    const cwd = options?.cwd === undefined ? undefined : toReal(options.cwd)
+    const result = await createExec(argv, cwd === undefined ? undefined : { ...options, cwd })
+    if (map === undefined || !argv.some(arg => arg === '--show-toplevel' || arg === '--absolute-git-dir')) {
+      return result
+    }
+    // Git reports host-side absolute paths; present them in the mapped namespace.
+    return { ...result, stdout: result.stdout.split(map.real).join(map.virtual) }
+  }
+
   return {
     define(fn, options) {
       const source = fn.toString()
@@ -57,23 +89,33 @@ export function createFakeExecHostRegistry(
         void handle
         hooks.onCall?.(fn.name, args as Record<string, unknown>)
         const fs = Object.create(fsp) as ExecHostRunnerEnv['fs']
-        if (hooks.onOpen !== undefined || hooks.transformHandle !== undefined) {
-          const record = hooks.onOpen
-          const transform = hooks.transformHandle
-          ;(fs as { open: (path: string, flags: number, mode?: number) => Promise<unknown> }).open =
-            async (path: string, flags: number, mode?: number) => {
-              record?.(path, flags)
-              const handle = await fsp.open(path, flags, mode)
-              return transform === undefined ? handle : transform(handle as unknown as ExecHostRunnerHandle, path)
-            }
+        const record = hooks.onOpen
+        const transform = hooks.transformHandle
+        const open = async (path: string, flags: number, mode?: number) => {
+          record?.(path, flags)
+          const opened = await fsp.open(toReal(path), flags, mode)
+          return transform === undefined ? opened : transform(opened as unknown as ExecHostRunnerHandle, path)
+        }
+        if (map !== undefined) {
+          Object.assign(fs, {
+            stat: (path: string) => fsp.stat(toReal(path)),
+            lstat: (path: string) => fsp.lstat(toReal(path)),
+            realpath: async (path: string) => toVirtual(await fsp.realpath(toReal(path))),
+            open,
+            link: (existingPath: string, newPath: string) => fsp.link(toReal(existingPath), toReal(newPath)),
+            unlink: (path: string) => fsp.unlink(toReal(path)),
+            statfs: (path: string) => fsp.statfs(toReal(path)),
+          })
+        } else if (record !== undefined || transform !== undefined) {
+          Object.assign(fs, { open })
         }
         if (hooks.statfs !== undefined) {
-          ;(fs as { statfs: (path: string) => Promise<{ bavail: number; bsize: number }> }).statfs = hooks.statfs
+          Object.assign(fs, { statfs: hooks.statfs })
         }
         const env: ExecHostRunnerEnv = {
           fs,
           path: platform === 'win32' ? nodePath.win32 : nodePath.posix,
-          exec: hooks.exec ?? createExec,
+          exec: hooks.exec ?? execWithMap,
           platform,
           signal: call.signal,
         }

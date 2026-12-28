@@ -116888,12 +116888,12 @@ var WorkspaceGitHost = class {
           const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
           if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
           if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
-            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2)) {
+            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2, fs4)) {
               truncated = true;
             }
             continue;
           }
-          if (!await isRegularUntrackedFile(canonicalRoot, relPath2)) continue;
+          if (!await isRegularUntrackedFile(canonicalRoot, relPath2, fs4)) continue;
           seenPaths.add(relPath2);
           entries.push({
             path: relPath2,
@@ -117680,14 +117680,14 @@ var WorkspaceGitHost = class {
         truncated = true;
       }
       const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
-      if (isMissingGitOutput(result.exitCode, stderr)) {
-        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
-      }
       if (isDubiousOwnershipStderr(stderr)) {
         throw new RpcError(
           "WORKSPACE_GIT_UNSAFE_REPO",
           "Git rejected this workspace because of repository ownership checks."
         );
+      }
+      if (isMissingGitOutput(result.exitCode, stderr)) {
+        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
       }
       if (truncated && !options.allowTruncate) {
         return { exitCode: 1, stdout: Buffer.from(stdoutText, "utf8"), stderr, stdoutTruncated: true };
@@ -117809,8 +117809,9 @@ function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
 }
 function isMissingGitOutput(exitCode, stderr) {
+  if (exitCode === 0) return false;
   if (exitCode === 127) return true;
-  return /not recognized/i.test(stderr) || /command not found/i.test(stderr) || /\bgit\b[^\n]*\bnot found\b/i.test(stderr);
+  return /^(?:[^\s/]*\/)?sh(?:: \d+)?: (?:exec: )?git: not found\s*$/m.test(stderr) || /^git: command not found\s*$/m.test(stderr) || /^(?:git\s*:\s*)?The term 'git' is not recognized\b/m.test(stderr);
 }
 function isPathOutside(rel, pathApi = process.platform === "win32" ? win324 : posix3) {
   return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);

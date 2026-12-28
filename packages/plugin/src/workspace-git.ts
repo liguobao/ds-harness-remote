@@ -493,12 +493,12 @@ export class WorkspaceGitHost {
           const relPath = stripRepoPrefix(item.rawPath, repo.prefix)
           if (relPath === undefined || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue
           if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
-            if (!truncated && (await isRegularUntrackedFile(canonicalRoot, relPath))) {
+            if (!truncated && (await isRegularUntrackedFile(canonicalRoot, relPath, fs))) {
               truncated = true
             }
             continue
           }
-          if (!(await isRegularUntrackedFile(canonicalRoot, relPath))) continue
+          if (!(await isRegularUntrackedFile(canonicalRoot, relPath, fs))) continue
           seenPaths.add(relPath)
           entries.push({
             path: relPath,
@@ -1442,14 +1442,14 @@ export class WorkspaceGitHost {
       const stderr = result.stderr.length > MAX_STDERR_BYTES
         ? result.stderr.slice(0, MAX_STDERR_BYTES)
         : result.stderr
-      if (isMissingGitOutput(result.exitCode, stderr)) {
-        throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
-      }
       if (isDubiousOwnershipStderr(stderr)) {
         throw new RpcError(
           'WORKSPACE_GIT_UNSAFE_REPO',
           'Git rejected this workspace because of repository ownership checks.',
         )
+      }
+      if (isMissingGitOutput(result.exitCode, stderr)) {
+        throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
       }
       if (truncated && !options.allowTruncate) {
         return { exitCode: 1, stdout: Buffer.from(stdoutText, 'utf8'), stderr, stdoutTruncated: true }
@@ -1596,10 +1596,13 @@ export function isNotGitRepoStderr(stderr: string): boolean {
  * "not recognized"), not as a rejected exec promise like local spawn ENOENT.
  */
 function isMissingGitOutput(exitCode: number | null, stderr: string): boolean {
+  // Only a failed command can mean "git is missing"; a successful git command
+  // may print warnings that mention file names or paths containing these words.
+  if (exitCode === 0) return false
   if (exitCode === 127) return true
-  return /not recognized/i.test(stderr)
-    || /command not found/i.test(stderr)
-    || /\bgit\b[^\n]*\bnot found\b/i.test(stderr)
+  return /^(?:[^\s/]*\/)?sh(?:: \d+)?: (?:exec: )?git: not found\s*$/m.test(stderr)
+    || /^git: command not found\s*$/m.test(stderr)
+    || /^(?:git\s*:\s*)?The term 'git' is not recognized\b/m.test(stderr)
 }
 
 function isPathOutside(rel: string, pathApi: PlatformPath = process.platform === 'win32' ? win32 : posix): boolean {
