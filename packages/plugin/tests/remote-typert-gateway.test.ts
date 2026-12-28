@@ -221,20 +221,46 @@ describe('RemoteTypertGateway', () => {
     ])
   })
 
-  it('keeps top-level limit readBytes on the ordinary RPC path', async () => {
+  it('keeps CodeX windowed readBytes arguments on the ordinary RPC path', async () => {
+    for (const windowArgs of [
+      { limit: 1024 },
+      { offset: 16, length: 1024 },
+      { range: { offset: 0, length: 1024 } },
+      { options: { range: { offset: 0, length: 1024 } } },
+    ]) {
+      const calls: string[] = []
+      const rpc = vi.fn(async (method: string) => {
+        calls.push(method)
+        if (method === 'harness.transport.describe') return { capabilities: ['workspace.read.binary.v1'] }
+        return { ok: true, value: { absolutePath: '/workspace/big.bin', version: 'v1', bytes: 2, offset: 0, data: 'aGk=', eof: false } }
+      })
+      const gateway = new RemoteTypertGateway({ rpc } as unknown as RemoteClientCore)
+      await expect(gateway.dispatch(
+        'workspaceFiles/readBytes',
+        { args: { workspaceFileScopeId: 'codex:one', path: 'big.bin', ...windowArgs } },
+        new AbortController().signal,
+      )).resolves.toMatchObject({ ok: true, value: { bytes: 2, eof: false } })
+      expect(calls).toEqual(['harness.remote.call'])
+    }
+  })
+
+  it('routes CodeX complete readBytes through the desktop binary entry', async () => {
     const calls: string[] = []
     const rpc = vi.fn(async (method: string) => {
       calls.push(method)
       if (method === 'harness.transport.describe') return { capabilities: ['workspace.read.binary.v1'] }
-      return { ok: true, value: { absolutePath: '/workspace/big.bin', version: 'v1', bytes: 2, offset: 0, data: 'aGk=', eof: false } }
+      if (method === 'workspace.read.binary.open') {
+        return { kind: 'inline', response: { ok: true, value: { bytes: 2, data: 'aGk=' } } }
+      }
+      throw new Error(`unexpected rpc ${method}`)
     })
     const gateway = new RemoteTypertGateway({ rpc } as unknown as RemoteClientCore)
     await expect(gateway.dispatch(
       'workspaceFiles/readBytes',
-      { args: { workspaceFileScopeId: 'codex:one', path: 'big.bin', limit: 1024 } },
+      { args: { workspaceFileScopeId: 'codex:one', path: 'big.bin' } },
       new AbortController().signal,
-    )).resolves.toMatchObject({ ok: true, value: { bytes: 2, eof: false } })
-    expect(calls).toEqual(['harness.remote.call'])
+    )).resolves.toMatchObject({ ok: true, value: { bytes: 2 } })
+    expect(calls).toEqual(['harness.transport.describe', 'workspace.read.binary.open'])
   })
 
   it('restores binary workspace preview fields for the native Client API codec', async () => {

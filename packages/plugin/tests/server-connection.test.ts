@@ -3533,6 +3533,7 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
       relayNodeId: 'relay-1',
       relayEpoch: 7,
       relayRecoveryTicket: 'relay-lease-ticket',
+      maxUploadBytes: 300 * 1024 * 1024,
     }))
     await flush()
     control.receive(createControlFrame('signal.offer', {
@@ -3645,6 +3646,8 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
     })
     ds.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'conn-rtc-fallback', epoch: 7 } })
     await vi.waitFor(() => expect(accepted).toBeDefined())
+    expect(accepted!.mode).toBe('Relay')
+    expect(accepted!.maxUploadBytes).toBe(300 * 1024 * 1024)
 
     const leaseReq = control.sent.map(raw => JSON.parse(raw)).find(frame => frame.type === 'connection.lease.request')
     expect(leaseReq?.payload).toMatchObject({ connectionId: 'conn-rtc-fallback', ticket: 'relay-lease-ticket' })

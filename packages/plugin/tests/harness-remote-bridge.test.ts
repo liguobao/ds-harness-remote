@@ -3747,6 +3747,35 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     }
   })
 
+  it('serves CodeX complete reads through the desktop binary entry and enforces the Server limit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-codex-binary-limit-'))
+    try {
+      const file = join(root, 'file.bin')
+      await writeFile(file, Buffer.alloc(2048))
+      const build = (maxUploadBytes: number) => new HarnessRemoteBridge(
+        gateway({ dispatch: vi.fn() }),
+        vi.fn(async () => undefined),
+        undefined, '0.2.2', undefined,
+        new CodexWorkspaceBridge(async () => root, () => false),
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        { mode: () => 'Relay', member: () => false, maxUploadBytes: () => maxUploadBytes },
+      )
+      const bridge = build(2048)
+      await expect(bridge.openBinaryWorkspaceRead({
+        payload: { args: { workspaceFileScopeId: 'codex:one', path: 'file.bin' } },
+      })).resolves.toMatchObject({ kind: 'chunked', totalBytes: 2048, metadata: { bytes: 2048 } })
+      await bridge.closeAll()
+
+      const small = build(1024)
+      await expect(small.openBinaryWorkspaceRead({
+        payload: { args: { workspaceFileScopeId: 'codex:one', path: 'file.bin' } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+      await small.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('uses the actual gateway payload to decide complete read limits', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-read-window-'))
     try {
@@ -3873,6 +3902,81 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
       expect(open.mock.calls.length).toBe(opensBefore)
       await bridge.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces a Server relay limit below 4 MiB for message-file attachments', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-msgfile-limit-'))
+    const workspaceRoot = join(root, 'workspace')
+    await mkdir(workspaceRoot, { recursive: true })
+    const limit = 64 * 1024
+    const attachmentFile = join(root, 'attachment.bin')
+    const fileBytes = limit + 1
+    const fileData = Buffer.alloc(fileBytes, 7)
+    await writeFile(attachmentFile, fileData)
+    const attachmentId = `sha256:${'c'.repeat(64)}`
+    const msgPath = `.dsh-remote-message-file/${attachmentId}/attachment.bin`
+    const attachmentRecord = {
+      records: [{
+        event: {
+          type: 'user/message',
+          data: {
+            role: 'user',
+            content: [{ type: 'file', attachment: { attachmentId, name: 'attachment.bin', bytes: fileBytes } }],
+          },
+        },
+      }],
+    }
+    const dispatch = vi.fn(async (endpoint: string) => endpoint === 'session/page'
+      ? { ok: true as const, value: attachmentRecord }
+      : {
+          ok: true as const,
+          value: { absolutePath: attachmentFile, version: 'v1', bytes: fileBytes, offset: 0, data: fileData.toString('base64'), eof: true },
+        })
+    const build = (maxUploadBytes: number) => new HarnessRemoteBridge(
+      gateway({ dispatch }),
+      vi.fn(async () => undefined),
+      undefined,
+      '0.2.2',
+      undefined,
+      undefined,
+      async () => workspaceRoot,
+      undefined,
+      undefined,
+      () => attachmentFile,
+      undefined,
+      undefined,
+      undefined,
+      { mode: () => 'Relay', member: () => false, maxUploadBytes: () => maxUploadBytes },
+    )
+    try {
+      const bridge = build(limit)
+      await bridge.call({
+        endpoint: 'session/page',
+        payload: { args: { request: { address: { kind: 'session', sessionId: 's1' } } } },
+      })
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/readBytes',
+        payload: { args: { workspaceFileScopeId: 's1', path: msgPath } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/readBytes',
+        payload: { args: { workspaceFileScopeId: 's1', path: msgPath, range: { offset: 0, length: 16 } } },
+      })).resolves.toMatchObject({ ok: true })
+      await bridge.closeAll()
+
+      const exact = build(fileBytes)
+      await exact.call({
+        endpoint: 'session/page',
+        payload: { args: { request: { address: { kind: 'session', sessionId: 's1' } } } },
+      })
+      await expect(exact.call({
+        endpoint: 'workspaceFiles/readBytes',
+        payload: { args: { workspaceFileScopeId: 's1', path: msgPath } },
+      })).resolves.toMatchObject({ ok: true, value: { bytes: fileBytes } })
+      await exact.closeAll()
     } finally {
       await rm(root, { recursive: true, force: true })
     }

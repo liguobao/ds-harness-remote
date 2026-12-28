@@ -1753,7 +1753,8 @@ Minimum version required to store current data is: ` + bestVersion + `.
           signal.throwIfAborted();
           let next = await reader.read();
           if (next.done) break;
-          if (size += next.value.byteLength, size > REMOTE_UPLOAD_MAX_BYTES) throw new Error2("Remote upload exceeds the Remote transfer safety limit.");
+          if (size += next.value.byteLength, size > REMOTE_UPLOAD_MAX_BYTES)
+            throw new Error2(t === void 0 ? "Remote upload exceeds the Remote transfer safety limit." : t("uploadTooLarge", { size: formatWorkspaceUploadBytes(REMOTE_UPLOAD_MAX_BYTES) }));
           chunks.push(next.value);
         }
       } finally {

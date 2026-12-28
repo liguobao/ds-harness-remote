@@ -87,7 +87,11 @@ export function createRemoteUploadFetch(original: Fetch, baseUrl: string, t?: Tr
         const next = await reader.read()
         if (next.done) break
         size += next.value.byteLength
-        if (size > REMOTE_UPLOAD_MAX_BYTES) throw new Error('Remote upload exceeds the Remote transfer safety limit.')
+        if (size > REMOTE_UPLOAD_MAX_BYTES) {
+          throw new Error(t === undefined
+            ? 'Remote upload exceeds the Remote transfer safety limit.'
+            : t('uploadTooLarge', { size: formatWorkspaceUploadBytes(REMOTE_UPLOAD_MAX_BYTES) }))
+        }
         chunks.push(next.value)
       }
     } finally {
