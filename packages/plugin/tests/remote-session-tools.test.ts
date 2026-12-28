@@ -212,12 +212,27 @@ describe('Native Remote session tool boundaries', () => {
       } } }, expect.any(AbortSignal)])
       expect(await f.tools.run('remote_get_operation', { operationId }, signal())).toEqual(results[0])
       expect(await f.tools.run('remote_send_message', args, signal())).toEqual(results[0])
-      for (const changed of [{ message: 'different' }, { hostId: 'other' }, { workspaceId: 'other' }, { sessionId: 'other' }]) {
+      expect(await f.tools.run('remote_send_message', { ...args, mode: 'queue' }, signal())).toEqual(results[0])
+      for (const changed of [{ mode: 'steer' }, { message: 'different' }, { hostId: 'other' }, { workspaceId: 'other' }, { sessionId: 'other' }]) {
         await expect(f.tools.run('remote_send_message', { ...args, ...changed }, signal())).rejects.toThrow('OPERATION_ID_CONFLICT')
       }
       expect(f.dispatch).toHaveBeenCalledOnce()
       expect(JSON.stringify(results)).not.toContain('private')
     } })), cleanup)
+  })
+
+  it('steers a Harness turn through session/prompt without cancelling or resending', async () => {
+    const f = fixture()
+    const client = { runSessionTool: f.tools.run.bind(f.tools) }
+    const send = remoteSessionTools(() => client).find(tool => tool.name === 'remote_send_message')!
+    const args = { ...target, operationId, message: 'task', mode: 'steer' }
+    const result = await send.execute(args, { signal: signal() })
+    expect(result).toMatchObject({ status: 'accepted' })
+    expect(await send.execute(args, { signal: signal() })).toEqual(result)
+    expect(f.dispatch).toHaveBeenCalledOnce()
+    expect(f.dispatch.mock.calls[0]).toEqual(['session/prompt', { args: { request: {
+      sessionId: 'session', requestId: expect.any(String), mode: 'steer', content: [{ type: 'text', text: 'task' }],
+    } } }, expect.any(AbortSignal)])
   })
 
   it('keeps creation and interruption fixed to their native endpoints and never expands permissions', async () => {
@@ -230,7 +245,7 @@ describe('Native Remote session tool boundaries', () => {
     expect(f.dispatch.mock.calls[1]?.slice(0, 2)).toEqual(['session/cancel', { args: { request: { sessionId: 'session' } } }])
     const definitions = remoteSessionTools(() => ({ runSessionTool: f.tools.run.bind(f.tools) }))
     const send = definitions.find(tool => tool.name === 'remote_send_message')!
-    for (const extra of [{ backend: 'codex' }, { permissionPreset: 'danger-full-access' }, { cwd: '/outside' }, { method: 'settings/update' }]) {
+    for (const extra of [{ mode: 'interrupt' }, { backend: 'codex' }, { permissionPreset: 'danger-full-access' }, { cwd: '/outside' }, { method: 'settings/update' }]) {
       await expect(send.execute({ ...target, operationId, message: 'task', ...extra }, { signal: signal() })).rejects.toThrow()
     }
     expect(f.dispatch).toHaveBeenCalledTimes(2)
