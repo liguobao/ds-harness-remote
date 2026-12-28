@@ -83785,6 +83785,7 @@ var RemoteAttentionClient = class {
     }
     let ready = false;
     let stopped = false;
+    let lastRevision = 0;
     let stopPromise;
     const buffered = [];
     const emitEvent = (event2) => {
@@ -83810,6 +83811,10 @@ var RemoteAttentionClient = class {
         buffered.push(parsed.data);
         return;
       }
+      if (parsed.data.revision < lastRevision)
+        return;
+      if (parsed.data.revision > lastRevision)
+        lastRevision = parsed.data.revision;
       emitEvent(parsed.data);
     });
     const onAbort = () => {
@@ -83845,19 +83850,21 @@ var RemoteAttentionClient = class {
       throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.follow result.");
     }
     const initial = parsedInitial.data;
+    lastRevision = initial.revision;
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
     while (!stopped && buffered.length > 0) {
       const batch = buffered.splice(0, buffered.length);
       for (const event2 of batch) {
         if (stopped)
           break;
-        if (event2.revision > initial.revision) {
+        if (event2.revision > initial.revision && event2.revision >= lastRevision) {
+          lastRevision = event2.revision;
           emitEvent(event2);
         }
       }
     }
     if (!stopped) {
       ready = true;
-      options?.signal?.addEventListener("abort", onAbort, { once: true });
     }
     return { initial, stop };
   }

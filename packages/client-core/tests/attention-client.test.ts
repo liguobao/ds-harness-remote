@@ -343,6 +343,151 @@ describe('RemoteAttentionClient', () => {
     expect(received).toHaveLength(3)
   })
 
+  it('drops regressed revisions across handshake replay and live delivery and stops immediately on mid-replay abort', async () => {
+    await runScenarios([
+      {
+        name: 'enforces monotonic revisions during buffered replay and live events while allowing same-revision batches',
+        run: async () => {
+          let resolveFollow!: (value: unknown) => void
+          const mock = createMockTransport(async method => {
+            if (method === 'attention.follow') {
+              return new Promise(resolve => { resolveFollow = resolve })
+            }
+            return {}
+          })
+          const client = createRemoteAttentionClient(mock.transport)
+          const received: AttentionFollowEvent[] = []
+          const followPromise = client.follow({ onEvent: event => received.push(event) })
+
+          const upsert6: AttentionFollowEvent = {
+            type: 'upsert',
+            revision: 6,
+            digest: makeDigest({ revision: 6, runningSessions: 2 }),
+            item: makeItem({ id: 'run-6', status: 'running' }),
+          }
+          const removeApproval7: AttentionFollowEvent = {
+            type: 'remove',
+            revision: 7,
+            digest: makeDigest({ revision: 7, runningSessions: 2 }),
+            itemId: 'approval-1',
+          }
+          const regressedBuffered6: AttentionFollowEvent = {
+            type: 'upsert',
+            revision: 6,
+            digest: makeDigest({ revision: 6 }),
+            item: makeItem({ id: 'regressed-buffered-6', status: 'waiting_approval' }),
+          }
+
+          mock.emit('attention.follow.event', upsert6)
+          mock.emit('attention.follow.event', removeApproval7)
+          mock.emit('attention.follow.event', regressedBuffered6)
+
+          resolveFollow({
+            revision: 5,
+            digest: makeDigest({ revision: 5, pendingApprovals: 1, runningSessions: 1 }),
+            items: [
+              makeItem({ id: 'approval-1', status: 'waiting_approval' }),
+              makeItem({ id: 'run-1', status: 'running' }),
+            ],
+          } satisfies AttentionListResult)
+
+          const subscription = await followPromise
+          expect(received).toEqual([upsert6, removeApproval7])
+
+          // Delayed snapshot/upsert below lastRevision must be dropped, while same-revision batch events pass.
+          mock.emit('attention.follow.event', {
+            type: 'snapshot',
+            revision: 5,
+            digest: makeDigest({ revision: 5, pendingApprovals: 1 }),
+            items: [makeItem({ id: 'approval-1', status: 'waiting_approval' })],
+          } satisfies AttentionFollowEvent)
+          mock.emit('attention.follow.event', {
+            type: 'upsert',
+            revision: 6,
+            digest: makeDigest({ revision: 6 }),
+            item: makeItem({ id: 'regressed-live-6', status: 'waiting_approval' }),
+          } satisfies AttentionFollowEvent)
+          const sameRevBatch7: AttentionFollowEvent = {
+            type: 'upsert',
+            revision: 7,
+            digest: makeDigest({ revision: 7, pendingQuestions: 1 }),
+            item: makeItem({ id: 'same-rev-7', status: 'waiting_question' }),
+          }
+          const live8: AttentionFollowEvent = {
+            type: 'remove',
+            revision: 8,
+            digest: makeDigest({ revision: 8 }),
+            itemId: 'run-6',
+          }
+          mock.emit('attention.follow.event', sameRevBatch7)
+          mock.emit('attention.follow.event', live8)
+
+          expect(received).toEqual([upsert6, removeApproval7, sameRevBatch7, live8])
+          await subscription.stop()
+        },
+      },
+      {
+        name: 'stops buffered replay and unsubscribes immediately when AbortSignal fires inside a replayed handler',
+        run: async () => {
+          let resolveFollow!: (value: unknown) => void
+          const mock = createMockTransport(async method => {
+            if (method === 'attention.follow') {
+              return new Promise(resolve => { resolveFollow = resolve })
+            }
+            return {}
+          })
+          const controller = new AbortController()
+          const client = createRemoteAttentionClient(mock.transport)
+          const received: AttentionFollowEvent[] = []
+
+          const followPromise = client.follow(
+            {
+              onEvent: event => {
+                received.push(event)
+                controller.abort('host-switched')
+              },
+            },
+            { signal: controller.signal },
+          )
+
+          const event6: AttentionFollowEvent = {
+            type: 'upsert',
+            revision: 6,
+            digest: makeDigest({ revision: 6 }),
+            item: makeItem({ id: 'ev-6' }),
+          }
+          const event7: AttentionFollowEvent = {
+            type: 'upsert',
+            revision: 7,
+            digest: makeDigest({ revision: 7 }),
+            item: makeItem({ id: 'ev-7' }),
+          }
+          mock.emit('attention.follow.event', event6)
+          mock.emit('attention.follow.event', event7)
+
+          resolveFollow({
+            revision: 5,
+            digest: makeDigest({ revision: 5 }),
+            items: [],
+          } satisfies AttentionListResult)
+
+          await followPromise
+          expect(received).toEqual([event6])
+          expect(mock.listenerCount('attention.follow.event')).toBe(0)
+          expect(mock.call).toHaveBeenCalledWith('attention.unfollow', {})
+
+          mock.emit('attention.follow.event', {
+            type: 'upsert',
+            revision: 8,
+            digest: makeDigest({ revision: 8 }),
+            item: makeItem({ id: 'after-mid-replay-abort' }),
+          } satisfies AttentionFollowEvent)
+          expect(received).toEqual([event6])
+        },
+      },
+    ])
+  })
+
   it('handles follow failures, best-effort unfollow errors, abort teardown, and RemoteClientCore adapter', async () => {
     await runScenarios([
       {
