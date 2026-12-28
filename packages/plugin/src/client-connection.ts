@@ -57,11 +57,15 @@ export interface ClientConnectionContext {
 }
 
 export class ClientConnection {
+  private attempted = false
+  hasAttemptedConnection(): boolean { return this.attempted }
+
   private readonly recentLan = new Map<string, number>()
 
   constructor(private readonly context: ClientConnectionContext) {}
 
   async connect(targetDeviceId: string, signal?: AbortSignal, options: { background?: boolean; share?: AgentShareGrant } = {}): Promise<ConnectedRemote> {
+    this.attempted = true
     signal?.throwIfAborted()
     let progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1
     let currentPhase: ConnectionProgressState['phase'] = 'checking-host'

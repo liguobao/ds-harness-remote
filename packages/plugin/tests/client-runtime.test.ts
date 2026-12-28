@@ -477,6 +477,8 @@ describe('ClientModeRuntime Host account control', () => {
       const progress = state.connectionProgress
       const run = state.connectionProgressRun
       const background = state.connection.connect('host-1', undefined, { background: true })
+      expect(state.connection.hasAttemptedConnection()).toBe(true)
+      expect(runtime.idleForUpgrade()).toBe(false)
       await vi.advanceTimersByTimeAsync(41000)
       const candidate = await background
       expect(discoverPeerGateway.mock.calls.map(([target]) => target)).toEqual(['host-1', 'host-1'])

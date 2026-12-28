@@ -148,6 +148,9 @@ export class HostServerConnection {
   private onlineSince?: number
   private retryAttempt = 0
   private retryWake?: () => void
+  private receivedIncoming = false
+  idleForUpgrade(): boolean { return !this.receivedIncoming && this.tunnels.size === 0 }
+
   private readonly tunnels = new Map<string, PendingTunnel>()
   private terminalError?: string
   private lastActiveAt?: number
@@ -650,6 +653,7 @@ export class HostServerConnection {
         if (settled || closing || this.socket !== socket) return
         try {
           const preview = decodeControl(event.data, this.controlFrameLimits)
+          if (preview.type === 'connect.incoming') this.receivedIncoming = true
           if (preview.type === 'error') {
             const payload = requireControlError(preview.payload)
             if (payload.code === 'AGENT_SHARE_REVOKED' && payload.connectionId !== undefined) {

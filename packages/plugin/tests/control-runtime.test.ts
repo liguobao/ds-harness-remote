@@ -90,7 +90,13 @@ describe('PluginControlRuntime settings setup', () => {
 
   it('persists only explicit local update preferences and preserves them across other edits', async () => {
     const settings = settingsBinding({})
-    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    let supported = false
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(),
+      settings, undefined, undefined, undefined, {
+        snapshot: () => undefined, supportsAutoUpgrade: async () => supported,
+      }))
+    expect(await handler('settings.updates.set', { channel: 'stable', autoUpgrade: true }, signal())).toMatchObject({ ok: false })
+    supported = true
     expect(resolveConfig(settings.get()).updates).toEqual({ channel: 'stable', autoUpgrade: false })
     const updates = { channel: 'preview', autoUpgrade: true }
     expect(await handler('settings.updates.set', { ...updates, autoUpgrade: 'true' }, signal())).toMatchObject({ ok: false })

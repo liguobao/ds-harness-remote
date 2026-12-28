@@ -132,7 +132,11 @@ Host 控制路由限 loopback `/ds-harness-remote`（Web SSE 用相对路径保�
 `client.authorization.status` 纯只读不刷新不联网；loopback 错误须保留 `details.remoteCode` 与 `code`。
 插件启用且有 `connection` 时，启动约 90 秒后并发查询 npmjs.org 和 npmmirror，取首个有效响应。成功后每 6 小时复查，失败从 15 分钟起指数退避，上限 6 小时。同渠道并发检查共享请求，手动 `plugin.check` 仅检查。稳定渠道默认只接受正式版 `latest`，预发布渠道还比较 next、beta、rc、alpha。
 
-本机 `settings.updates.set` 保存渠道与空闲升级授权（默认关闭）。定时检查发现新版后须在资格检查前后均确认授权、连接数和活动任务数，缺少任一证据即停止。当前 Harness 的存活会话列表和已连接设备列表无法证明全部后端空闲，自动安装暂停。加密远程通道不得改写这些设置或调用升级。
+本机 `settings.updates.set` 保存渠道与空闲升级授权（默认关闭），切换渠道必须先撤销授权。仅官方管理器确认可更新、仅 Harness、活动服务齐全时允许新授权。加密远程通道不得改写这些设置或调用升级。
+
+定时检查发现新版后，在 `listBundles` 前后分别读取官方 `schedule.list({ limit: 1 })`，要求未过滤的目录为空。最后一次异步读取后同步复核精确版本、授权、运行时和 `sessions.list()`、`agents.list()`、`jobs.list()`。不带参数的作业列表仅覆盖无主作业，归属 Agent 的任务和终端通过排除所有存活 Agent 与会话来阻断。查询失败、超时、服务缺失、计划变更或本机控制操作进行中均不安装。
+
+Host 从收到连接请求和入队认证通道开始记录，Client 从前台或后台拨号开始记录。即使已断开也不能证明异步压缩等工作已结束。检查还覆盖共享终端归属、隧道、连接池、恢复状态、模型共享和后端状态。远程连接尝试、Agent 释放、服务器替换或启用其他后端后，本次激活内不再自动安装。官方接口不提供跨服务锁，复核截至调用 `updateBundle` 前。
 
 `plugin.update` 仅在 `listBundles` 标 `update: 'registry'`（仅缺 `update` 时兼容 `updatable: true`，禁按 npm source 推断，`'git'` 手动）时，以所选渠道已检查的精确版本调 `pluginManager.updateBundle`；断响应靠轮询 `status`（≤60s / 存活 Host 连续 3 次旧版即停）结算。加密远程通道严禁停用、卸载或更新 Remote 自身及所属 bundle。
 连接建立进度与二维码登录属于独立交互流程，不等于常态 status 轮询。

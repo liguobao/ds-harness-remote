@@ -18,6 +18,73 @@ afterEach(async () => {
 })
 
 describe('Cordis plugin lifecycle', () => {
+  it('upgrades through the scheduled production path only on an idle Harness Host with local permission', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'remote-idle-'))
+    directories.push(home)
+    vi.stubEnv('DSH_HOME', home)
+    const ctx = new Context()
+    let handler!: ControlRouteHandler
+    let config: Config = {
+      ...disabledAgentDomains, serverUrl: 'https://idle.example.com', hostControl: { enabled: false },
+    }
+    const schedule = vi.fn(async () => ({ items: [], shown: 0, total: 0, limit: 1, offset: 0 }))
+    let live: unknown[] = []
+    ctx.provide('sessions', { list: () => live } as never)
+    ctx.provide('agents', { list: () => [] } as never)
+    ctx.provide('jobs', { list: () => [] } as never)
+    ctx.provide('schedule', { list: schedule } as never)
+    ctx.provide('settings', { register: () => ({
+      get: () => config, replace: async (value: Config) => { config = value },
+    }) } as never)
+    ctx.provide('typertGateway', typertGateway())
+    ctx.provide('connection', { rpc: { handle: (_channel: string, value: ControlRouteHandler) => {
+      handler = value
+      return async () => undefined
+    } } } as never)
+    const updateBundle = vi.fn(async () => ({ result: { application: 'applied' } }))
+    const listBundles = vi.fn(async () => [{ name: 'ds-harness-remote', update: 'registry' }])
+    ctx.provide('pluginManager', { listBundles, updateBundle } as never)
+    const request = vi.fn(async () => Response.json({ latest: '999.0.0' }))
+    vi.stubGlobal('fetch', request)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fiber = await ctx.plugin(remotePlugin, config)
+    try {
+      await vi.waitFor(() => {
+        expect(ctx.dsHarnessRemote.idleForUpgrade()).toBe(true)
+        expect(ctx.dsHarnessRemoteClient.idleForUpgrade()).toBe(true)
+      }, LIFECYCLE_WAIT_OPTIONS)
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(request).toHaveBeenCalled()
+      expect(updateBundle).not.toHaveBeenCalled()
+      const signal = new AbortController().signal
+      expect(await handler('settings.updates.set', { channel: 'stable', autoUpgrade: true }, signal)).toMatchObject({ ok: true })
+      expect(config.updates?.autoUpgrade).toBe(true)
+      expect(await handler('plugin.check', {}, signal)).toMatchObject({ ok: true, value: { checked: true } })
+      expect(updateBundle).not.toHaveBeenCalled()
+      listBundles.mockClear()
+      live = [{}]
+      await vi.advanceTimersByTimeAsync(6 * 3_600_000)
+      expect(listBundles).not.toHaveBeenCalled()
+      live = []
+      listBundles.mockImplementationOnce(async () => {
+        live = [{}]
+        return [{ name: 'ds-harness-remote', update: 'registry' }]
+      })
+      await vi.advanceTimersByTimeAsync(6 * 3_600_000)
+      expect(listBundles).toHaveBeenCalled()
+      expect(updateBundle).not.toHaveBeenCalled()
+      live = []
+      await vi.advanceTimersByTimeAsync(6 * 3_600_000)
+      expect(schedule).toHaveBeenCalledTimes(4)
+      expect(updateBundle).toHaveBeenCalledTimes(1)
+      expect(updateBundle).toHaveBeenCalledWith('ds-harness-remote', '999.0.0', { requestId: expect.any(String) })
+    } finally {
+      vi.useRealTimers()
+      await fiber.dispose()
+      await ctx.fiber.dispose()
+    }
+  }, 15_000)
+
   it('migrates only owned legacy entries without disabling an unrelated plugin', async () => {
     const dshHome = await mkdtemp(join(tmpdir(), 'dsh-remote-legacy-ownership-'))
     directories.push(dshHome)

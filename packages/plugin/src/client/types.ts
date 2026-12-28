@@ -287,6 +287,7 @@ export interface RemoteToolsPreference {
 export type PortalRenderer = (children: unknown, container: Element) => unknown
 
 export interface PluginSettingsView {
+  supportsAutoUpgrade?: boolean
   remoteRpcPlugins?: import('../remote-rpc-plugins.js').RemoteRpcPlugin[]
   config: PluginSettings
   deviceName: string

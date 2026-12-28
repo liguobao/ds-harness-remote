@@ -14,7 +14,11 @@ describe('ConnectionController', () => {
       { isTrusted: () => false } as unknown as IdentityStore,
       () => ({ handle: vi.fn(), closePeerStreams: vi.fn() } as unknown as RpcRouter),
     )
-    await expect(controller.accept(channel)).rejects.toBeInstanceOf(ConnectionRejectedError)
+    expect(controller.idleForUpgrade()).toBe(true)
+    const pending = controller.accept(channel)
+    expect(controller.idleForUpgrade()).toBe(false)
+    await expect(pending).rejects.toBeInstanceOf(ConnectionRejectedError)
+    expect(controller.idleForUpgrade()).toBe(false)
     expect(channel.close).toHaveBeenCalledWith('PEER_IDENTITY_MISMATCH')
   })
 

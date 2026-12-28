@@ -1,3 +1,4 @@
+import type { IdleUpgradeGuard } from './idle-upgrade.js'
 import { randomUUID } from 'node:crypto'
 import { compareVersions } from './version-compare.js'
 import type { PluginUpdateSnapshot } from './update-check.js'
@@ -67,19 +68,17 @@ export class LocalPluginUpgrade {
   }
 
   /** Only the local scheduler supplies this guard. Missing evidence is never idle. */
-  async whenIdle(version: string, read: () => {
-    authorized: boolean
-    connections?: number
-    activeTasks?: number
-  }): Promise<void> {
-    const safe = (): boolean => {
-      const state = read()
-      return state.authorized === true && state.connections === 0 && state.activeTasks === 0
+  async whenIdle(version: string, guard: IdleUpgradeGuard): Promise<void> {
+    if (this.startFlight || this.submitted || this.refusal(version)) return
+    try {
+      if (guard.inactive() !== true || await guard.scheduleEmpty() !== true || guard.inactive() !== true) return
+      await this.start(version, guard)
+    } catch {
+      // An unavailable service or a torn-down context is not evidence of idle.
     }
-    if (safe() && !this.startFlight && !this.submitted) await this.start(version, safe)
   }
 
-  start(version: string, guard?: () => boolean): Promise<PluginSelfUpdateResult> {
+  start(version: string, guard?: IdleUpgradeGuard): Promise<PluginSelfUpdateResult> {
     const refused = this.refusal(version)
     if (refused !== undefined) return Promise.resolve(refused)
     this.startFlight ??= this.execute(version, guard).finally(() => { this.startFlight = undefined })
@@ -107,6 +106,19 @@ export class LocalPluginUpgrade {
       .finally(() => { this.probeFlight = undefined })
   }
 
+  // Settings must stay usable even when the manager hangs.
+  async canAuthorize(): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([this.readReady(), new Promise<boolean>(resolve => {
+        timer = setTimeout(() => resolve(false), 3_000)
+        timer.unref?.()
+      })])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   private async readReady(): Promise<boolean> {
     try {
       const manager = this.manager()
@@ -117,7 +129,7 @@ export class LocalPluginUpgrade {
     }
   }
 
-  private async execute(version: string, guard?: () => boolean): Promise<PluginSelfUpdateResult> {
+  private async execute(version: string, guard?: IdleUpgradeGuard): Promise<PluginSelfUpdateResult> {
     const manager = this.manager()
     if (manager === undefined) return { status: 'manual' }
     let updatable = false
@@ -137,7 +149,8 @@ export class LocalPluginUpgrade {
       })
     })
     try {
-      if (this.refusal(version) || (guard && !guard())) return { status: 'rejected' }
+      if (guard && await guard.scheduleEmpty() !== true) return { status: 'rejected' }
+      if (this.refusal(version) || (guard && guard.inactive() !== true)) return { status: 'rejected' }
       // A lost response or an early progress event must never cause a second dispatch.
       this.submitted = true
       const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version, { requestId })

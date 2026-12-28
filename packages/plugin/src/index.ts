@@ -49,6 +49,7 @@ import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import { createPluginRouteDispatcher, type PluginRouteConnectionLike } from './plugin-route-dispatcher.js'
 import { installRemoteDiscoveryTools } from './remote-tools.js'
 import { runHmrSafe, type HmrContextLike } from './hmr-safe-settings.js'
+import { harnessIdleGuard, harnessOnly } from './idle-upgrade.js'
 import { PluginUpdateChecker } from './update-check.js'
 import { LocalPluginUpgrade, type PluginManagerUpdate } from './plugin-self-update.js'
 import { assertRemoteEventSource } from './tui-event-source.js'
@@ -332,11 +333,6 @@ async function activate(
       return () => { for (const stop of dispose) stop() }
     },
   )
-  const scheduleUpdates = (): void => updateChecker.start(version => pluginUpgrade.whenIdle(version, () => ({
-    authorized: updatePreferences()?.autoUpgrade === true,
-    // sessions.list() covers live Harness sessions only. Neither it nor the
-    // connected-client list certifies global inactivity across all backends.
-  })))
   // The official Typert gateway (`typertGateway` from dsh-api-gateway) is the
   // dispatch path behind `/api/commands/*` on the host. It is an explicit
   // activation dependency so a peer bridge never silently omits commands.
@@ -375,6 +371,32 @@ async function activate(
    * that are already running instead of letting them finish in the background.
    */
   const modelShareHosts = new Set<ModelShareHost>()
+  let watchingActivity = false
+  let ownerDisposed = false
+  let scheduleRevision = 0
+  const idleGuard = () => {
+    const revision = scheduleRevision
+    const host = runtime
+    const client = clientRuntime
+    if (!watchingActivity || !settingsBinding || !host?.supportsIdleUpgrade() || closed || replacement
+      || !harnessOnly(resolveConfig(settingsBinding.get()))) return undefined
+    return harnessIdleGuard(name => {
+      try { return (ctx as { get(key: string): unknown }).get(name) } catch { return undefined }
+    }, () => {
+      if (closed || replacement || ownerDisposed || revision !== scheduleRevision || !isFiberActive(ctx) || !settingsBinding
+        || runtime !== host || clientRuntime !== client || !controlRuntime?.idleForUpgrade()) return false
+      const current = resolveConfig(settingsBinding.get())
+      return current.updates?.autoUpgrade === true && harnessOnly(current)
+        && current.serverUrl === config.serverUrl && host.idleForUpgrade()
+        && (client ? clientActive && client.idleForUpgrade() : current.serverUrl === undefined)
+        && modelShareHosts.size === 0 && Object.values(lendingConcurrency).every(count => count === 0)
+    })
+  }
+  const scheduleUpdates = (): void => updateChecker.start(async version => {
+    if (!updatePreferences()?.autoUpgrade) return
+    const guard = idleGuard()
+    if (guard) await pluginUpgrade.whenIdle(version, guard)
+  })
   let liveHostControlEnabled: boolean | undefined
   let liveModelShareEnabled: boolean | undefined
   const isHostControlAllowed = (): boolean => {
@@ -681,6 +703,9 @@ async function activate(
             snapshot: () => pluginUpgrade.snapshot(),
             start: version => pluginUpgrade.start(version),
             check: () => updateChecker.check(),
+            supportsAutoUpgrade: async () => {
+              try { return idleGuard() !== undefined && await pluginUpgrade.canAuthorize() } catch { return false }
+            },
           },
           true,
           logStore,
@@ -728,6 +753,11 @@ async function activate(
   await ctx.effect(async () => {
     // Resolve the tracker on every event so a Server switch cannot retain the old inbox.
     const bus = rootContext(ctx)?.events ?? ctx.events
+    // Agent teardown can outlive registry removal (including PTY cleanup).
+    // Do not infer that detached work has drained from an empty roster.
+    const disposeOwnerWatch = bus?.on?.('agent/disposed', () => { ownerDisposed = true }, { global: true })
+    const disposeScheduleWatch = bus?.on?.('schedule/changed', () => { scheduleRevision++ }, { global: true })
+    watchingActivity = !!disposeOwnerWatch && !!disposeScheduleWatch
     const disposeTaskEvents = bus?.on === undefined ? undefined
       : bindHarnessTaskEvents(bus, () => closed ? undefined : runtime?.attentionTracker())
     const disposeVolatileUpdate = (pluginCtx as {
@@ -793,6 +823,8 @@ async function activate(
     return async () => {
       closed = true
       clientActive = false
+      disposeOwnerWatch?.()
+      disposeScheduleWatch?.()
       disposeTaskEvents?.()
       updateChecker.stop()
       try { borrowCoordinator?.close() } catch { /* best-effort */ }

@@ -1,3 +1,4 @@
+import { harnessOnly } from './idle-upgrade.js'
 import { agentShareRouter } from './agent-share.js'
 import { PluginStreamPeer } from './plugin-stream.js'
 import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY, workspaceUploadRelayMaxCapability } from '@ds-harness-remote/protocol'
@@ -169,6 +170,7 @@ export class HostPluginRuntime {
     remoteSettingsEntryId?: string,
     private readonly rpcCatalog?: RemoteRpcCatalog,
   ) {
+    this.onlyHarness = harnessOnly(config)
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled, config.agentShareEnabled)
@@ -491,9 +493,22 @@ export class HostPluginRuntime {
     for (const loopback of this.loopbackHosts) loopback.setPorts(this.loopbackPorts)
   }
 
+  private onlyHarness: boolean
+
+  supportsIdleUpgrade(): boolean { return !this.closed && this.onlyHarness }
+
+  idleForUpgrade(): boolean {
+    return this.supportsIdleUpgrade() && this.identity !== undefined && this.connections.idleForUpgrade()
+      && (this.serverConnection ? this.serverConnection.idleForUpgrade() : this.serverApi === undefined)
+      && this.terminalOwners.size === 0 && this.loopbackHosts.size === 0 && this.hivePeers.size === 0
+      && this.webServicePolicies.size === 0 && !this.localCodexPeer && !this.localAcpPeer
+      && !this.codex.status().enabled && this.acp.enabledBackends().length === 0
+  }
+
   private backendUpdate: Promise<void> = Promise.resolve()
 
   setAgentBackends(config: ResolvedConfig): Promise<void> {
+    if (!harnessOnly(config)) this.onlyHarness = false
     const update = this.backendUpdate.catch(() => undefined).then(async () => {
       if (this.closed) throw new Error('remote runtime is closed')
       const codexChanged = JSON.stringify(this.config.codex) !== JSON.stringify(config.codex)

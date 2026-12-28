@@ -90004,8 +90004,13 @@ var ClientConnection = class {
   constructor(context) {
     this.context = context;
   }
+  attempted = false;
+  hasAttemptedConnection() {
+    return this.attempted;
+  }
   recentLan = /* @__PURE__ */ new Map();
   async connect(targetDeviceId, signal, options = {}) {
+    this.attempted = true;
     signal?.throwIfAborted();
     let progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1;
     let currentPhase = "checking-host";
@@ -108766,6 +108771,9 @@ var ClientModeRuntime = class {
         releaseHeld();
       }
     };
+  }
+  idleForUpgrade() {
+    return this.started && !this.closed && !this.connection.hasAttemptedConnection() && this.gatewaySwitch.status().mode === "local" && !this.connected && !this.recoverable && !this.connectionProgress && !this.defaultHostAuthorization && !this.identityLoadFlight && this.peerSlots.size === 0 && this.remoteLeases.size === 0 && this.gatewayStates.size === 0 && this.codexStreams.size === 0 && !this.preview && !this.pendingWorkspaceSelection;
   }
   async start() {
     if (this.closed) throw new Error("client remote-mode runtime is closed");
@@ -132774,6 +132782,10 @@ var PluginControlRuntime = class {
     this.logStore = logStore;
     this.modelShare = modelShare;
   }
+  activeControls = 0;
+  idleForUpgrade() {
+    return this.activeControls === 0 && !this.logoutFlight && !this.serverSwitchFlight && !this.startupFailure && this.storageAvailable && this.availabilityFlights.size === 0;
+  }
   logoutFlight;
   serverSwitchFlight;
   profileChanges = Promise.resolve();
@@ -132842,6 +132854,15 @@ var PluginControlRuntime = class {
     });
   }
   async handle(endpoint, payload, signal) {
+    if (endpoint === "status") return this.handleRequest(endpoint, payload, signal);
+    this.activeControls++;
+    try {
+      return await this.handleRequest(endpoint, payload, signal);
+    } finally {
+      this.activeControls--;
+    }
+  }
+  async handleRequest(endpoint, payload, signal) {
     if (this.serverSwitchFlight && endpoint !== "settings.server.set" && endpoint !== "settings.identity.reset" && endpoint !== "settings.startup.retry" && endpoint !== "settings.legacyStorage.skip") {
       try {
         await this.serverSwitchFlight;
@@ -133391,6 +133412,9 @@ var PluginControlRuntime = class {
     if (channel !== "stable" && channel !== "preview" || typeof autoUpgrade !== "boolean") {
       throw new ClientModeError("INVALID_MESSAGE", "Invalid update preferences.");
     }
+    if (autoUpgrade && await this.updates?.supportsAutoUpgrade?.() !== true) {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Idle updates are unavailable for this installation.");
+    }
     const current = editableConfig(resolveConfig(this.settings.get()));
     if (autoUpgrade && current.updates?.channel !== channel) {
       throw new ClientModeError("INVALID_MESSAGE", "Select the channel before authorizing automatic updates.");
@@ -133853,6 +133877,7 @@ var PluginControlRuntime = class {
       config: config2,
       deviceName: hostname4(),
       writable: this.settings !== void 0,
+      supportsAutoUpgrade: await this.updates?.supportsAutoUpgrade?.() === true,
       applies: "restart",
       associations,
       remoteRpcPlugins: this.host?.remoteRpcPlugins?.() ?? [],
@@ -134353,6 +134378,51 @@ function redact(value, key = "") {
   if (Array.isArray(value)) return value.map((item) => redact(item));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([childKey, child]) => [childKey, redact(child, childKey)]));
+}
+
+// packages/plugin/src/idle-upgrade.ts
+function harnessOnly(config2) {
+  return config2.enabled && !config2.codex.enabled && !config2.cursor.enabled && config2.hive?.enabled === false && config2.acp !== void 0 && (!config2.acp.enabled || config2.acp.backends.every((backend) => backend.enabled === false));
+}
+function isActivityRegistry(value) {
+  return typeof value === "object" && value !== null && "list" in value && typeof value.list === "function";
+}
+function activityServiceIdentity(service) {
+  return Reflect.get(service, Symbol.for("cordis.original")) ?? service;
+}
+function isEmptyRoster(value) {
+  return Array.isArray(value) && value.length === 0;
+}
+function harnessIdleGuard(get, localIdle) {
+  const schedule = get("schedule");
+  if (!isActivityRegistry(schedule) || !["sessions", "agents", "jobs"].every((name2) => isActivityRegistry(get(name2)))) return void 0;
+  return {
+    inactive() {
+      const current = get("schedule");
+      if (!localIdle() || !isActivityRegistry(current) || activityServiceIdentity(current) !== activityServiceIdentity(schedule)) return false;
+      return ["sessions", "agents", "jobs"].every((name2) => {
+        const service = get(name2);
+        return isActivityRegistry(service) && isEmptyRoster(service.list());
+      });
+    },
+    async scheduleEmpty() {
+      let timer2;
+      try {
+        const page = await Promise.race([
+          schedule.list({ limit: 1 }),
+          new Promise((resolve13) => {
+            timer2 = setTimeout(() => resolve13(void 0), 5e3);
+            timer2.unref?.();
+          })
+        ]);
+        return typeof page === "object" && page !== null && "items" in page && isEmptyRoster(page.items) && "total" in page && page.total === 0 && "shown" in page && page.shown === 0 && "offset" in page && page.offset === 0;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer2);
+      }
+    }
+  };
 }
 
 // packages/plugin/src/agent-share.ts
@@ -135844,9 +135914,16 @@ var ConnectionController = class {
     this.logger = logger2;
   }
   active = /* @__PURE__ */ new Map();
+  // A disconnected peer may still own detached work. Keep the conservative
+  // barrier for this runtime, including queued and rejected handshakes.
+  attempted = false;
+  idleForUpgrade() {
+    return !this.attempted && this.active.size === 0;
+  }
   acceptQueue = Promise.resolve();
   closeEpoch = 0;
   accept(channel, share) {
+    this.attempted = true;
     const epoch = this.closeEpoch;
     const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch, share));
     this.acceptQueue = operation.catch(() => void 0);
@@ -136930,6 +137007,10 @@ var HostServerConnection = class {
   onlineSince;
   retryAttempt = 0;
   retryWake;
+  receivedIncoming = false;
+  idleForUpgrade() {
+    return !this.receivedIncoming && this.tunnels.size === 0;
+  }
   tunnels = /* @__PURE__ */ new Map();
   terminalError;
   lastActiveAt;
@@ -137371,6 +137452,7 @@ var HostServerConnection = class {
         if (settled || closing || this.socket !== socket) return;
         try {
           const preview = decodeControl(event2.data, this.controlFrameLimits);
+          if (preview.type === "connect.incoming") this.receivedIncoming = true;
           if (preview.type === "error") {
             const payload = requireControlError(preview.payload);
             if (payload.code === "AGENT_SHARE_REVOKED" && payload.connectionId !== void 0) {
@@ -144390,6 +144472,7 @@ var HostPluginRuntime = class {
     this.codexStartupGraceMs = codexStartupGraceMs;
     this.modelShareFactory = modelShareFactory;
     this.rpcCatalog = rpcCatalog;
+    this.onlyHarness = harnessOnly(config2);
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog, config2.dsBotEnabled, config2.agentShareEnabled);
@@ -144751,8 +144834,16 @@ var HostPluginRuntime = class {
     }
     for (const loopback of this.loopbackHosts) loopback.setPorts(this.loopbackPorts);
   }
+  onlyHarness;
+  supportsIdleUpgrade() {
+    return !this.closed && this.onlyHarness;
+  }
+  idleForUpgrade() {
+    return this.supportsIdleUpgrade() && this.identity !== void 0 && this.connections.idleForUpgrade() && (this.serverConnection ? this.serverConnection.idleForUpgrade() : this.serverApi === void 0) && this.terminalOwners.size === 0 && this.loopbackHosts.size === 0 && this.hivePeers.size === 0 && this.webServicePolicies.size === 0 && !this.localCodexPeer && !this.localAcpPeer && !this.codex.status().enabled && this.acp.enabledBackends().length === 0;
+  }
   backendUpdate = Promise.resolve();
   setAgentBackends(config2) {
+    if (!harnessOnly(config2)) this.onlyHarness = false;
     const update = this.backendUpdate.catch(() => void 0).then(async () => {
       if (this.closed) throw new Error("remote runtime is closed");
       const codexChanged = JSON.stringify(this.config.codex) !== JSON.stringify(config2.codex);
@@ -145755,12 +145846,13 @@ var LocalPluginUpgrade = class {
     return base;
   }
   /** Only the local scheduler supplies this guard. Missing evidence is never idle. */
-  async whenIdle(version3, read) {
-    const safe = () => {
-      const state2 = read();
-      return state2.authorized === true && state2.connections === 0 && state2.activeTasks === 0;
-    };
-    if (safe() && !this.startFlight && !this.submitted) await this.start(version3, safe);
+  async whenIdle(version3, guard) {
+    if (this.startFlight || this.submitted || this.refusal(version3)) return;
+    try {
+      if (guard.inactive() !== true || await guard.scheduleEmpty() !== true || guard.inactive() !== true) return;
+      await this.start(version3, guard);
+    } catch {
+    }
   }
   start(version3, guard) {
     const refused2 = this.refusal(version3);
@@ -145783,6 +145875,18 @@ var LocalPluginUpgrade = class {
     }).finally(() => {
       this.probeFlight = void 0;
     });
+  }
+  // Settings must stay usable even when the manager hangs.
+  async canAuthorize() {
+    let timer2;
+    try {
+      return await Promise.race([this.readReady(), new Promise((resolve13) => {
+        timer2 = setTimeout(() => resolve13(false), 3e3);
+        timer2.unref?.();
+      })]);
+    } finally {
+      clearTimeout(timer2);
+    }
   }
   async readReady() {
     try {
@@ -145813,7 +145917,8 @@ var LocalPluginUpgrade = class {
       });
     });
     try {
-      if (this.refusal(version3) || guard && !guard()) return { status: "rejected" };
+      if (guard && await guard.scheduleEmpty() !== true) return { status: "rejected" };
+      if (this.refusal(version3) || guard && guard.inactive() !== true) return { status: "rejected" };
       this.submitted = true;
       const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version3, { requestId: requestId2 }).then((result) => {
         if (isRecord34(result) && result.step === "check" && isRecord34(result.result) && result.result.application === "failed") this.submitted = false;
@@ -146787,11 +146892,6 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       };
     }
   );
-  const scheduleUpdates = () => updateChecker.start((version3) => pluginUpgrade.whenIdle(version3, () => ({
-    authorized: updatePreferences()?.autoUpgrade === true
-    // sessions.list() covers live Harness sessions only. Neither it nor the
-    // connected-client list certifies global inactivity across all backends.
-  })));
   let localTypertGateway;
   let runtime;
   let clientRuntime;
@@ -146820,6 +146920,31 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
   };
   let modelShareStore;
   const modelShareHosts = /* @__PURE__ */ new Set();
+  let watchingActivity = false;
+  let ownerDisposed = false;
+  let scheduleRevision = 0;
+  const idleGuard = () => {
+    const revision = scheduleRevision;
+    const host = runtime;
+    const client = clientRuntime;
+    if (!watchingActivity || !settingsBinding || !host?.supportsIdleUpgrade() || closed || replacement || !harnessOnly(resolveConfig(settingsBinding.get()))) return void 0;
+    return harnessIdleGuard((name2) => {
+      try {
+        return ctx.get(name2);
+      } catch {
+        return void 0;
+      }
+    }, () => {
+      if (closed || replacement || ownerDisposed || revision !== scheduleRevision || !isFiberActive(ctx) || !settingsBinding || runtime !== host || clientRuntime !== client || !controlRuntime?.idleForUpgrade()) return false;
+      const current = resolveConfig(settingsBinding.get());
+      return current.updates?.autoUpgrade === true && harnessOnly(current) && current.serverUrl === config2.serverUrl && host.idleForUpgrade() && (client ? clientActive && client.idleForUpgrade() : current.serverUrl === void 0) && modelShareHosts.size === 0 && Object.values(lendingConcurrency).every((count) => count === 0);
+    });
+  };
+  const scheduleUpdates = () => updateChecker.start(async (version3) => {
+    if (!updatePreferences()?.autoUpgrade) return;
+    const guard = idleGuard();
+    if (guard) await pluginUpgrade.whenIdle(version3, guard);
+  });
   let liveHostControlEnabled;
   let liveModelShareEnabled;
   const isHostControlAllowed = () => {
@@ -147079,7 +147204,14 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       {
         snapshot: () => pluginUpgrade.snapshot(),
         start: (version3) => pluginUpgrade.start(version3),
-        check: () => updateChecker.check()
+        check: () => updateChecker.check(),
+        supportsAutoUpgrade: async () => {
+          try {
+            return idleGuard() !== void 0 && await pluginUpgrade.canAuthorize();
+          } catch {
+            return false;
+          }
+        }
       },
       true,
       logStore,
@@ -147123,6 +147255,13 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
   }
   await ctx.effect(async () => {
     const bus = rootContext(ctx)?.events ?? ctx.events;
+    const disposeOwnerWatch = bus?.on?.("agent/disposed", () => {
+      ownerDisposed = true;
+    }, { global: true });
+    const disposeScheduleWatch = bus?.on?.("schedule/changed", () => {
+      scheduleRevision++;
+    }, { global: true });
+    watchingActivity = !!disposeOwnerWatch && !!disposeScheduleWatch;
     const disposeTaskEvents = bus?.on === void 0 ? void 0 : bindHarnessTaskEvents(bus, () => closed ? void 0 : runtime?.attentionTracker());
     const disposeVolatileUpdate = pluginCtx.on?.("loader/volatile-update", () => {
       let current;
@@ -147177,6 +147316,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
     return async () => {
       closed = true;
       clientActive = false;
+      disposeOwnerWatch?.();
+      disposeScheduleWatch?.();
       disposeTaskEvents?.();
       updateChecker.stop();
       try {

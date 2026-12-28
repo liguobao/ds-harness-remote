@@ -56,6 +56,11 @@ export type RpcRouterFactory = (
 
 export class ConnectionController {
   private readonly active = new Map<string, ActiveConnection>()
+  // A disconnected peer may still own detached work. Keep the conservative
+  // barrier for this runtime, including queued and rejected handshakes.
+  private attempted = false
+  idleForUpgrade(): boolean { return !this.attempted && this.active.size === 0 }
+
   private acceptQueue: Promise<void> = Promise.resolve()
   private closeEpoch = 0
 
@@ -66,6 +71,7 @@ export class ConnectionController {
   ) {}
 
   accept(channel: AuthenticatedPeerChannel, share?: AgentShareLease): Promise<void> {
+    this.attempted = true
     const epoch = this.closeEpoch
     const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch, share))
     this.acceptQueue = operation.catch(() => undefined)

@@ -76,6 +76,7 @@ export interface ModelShareView {
 }
 
 export interface PluginSettingsView {
+  supportsAutoUpgrade?: boolean
   remoteRpcPlugins?: import('./remote-rpc-plugins.js').RemoteRpcPlugin[]
   config: Config
   deviceName: string
@@ -130,6 +131,13 @@ const BACKEND_AVAILABILITY_TTL_MS = 30_000
 
 /** Loopback-only control plane shared by Local/Remote switching and plugin setup. */
 export class PluginControlRuntime {
+  private activeControls = 0
+
+  idleForUpgrade(): boolean {
+    return this.activeControls === 0 && !this.logoutFlight && !this.serverSwitchFlight
+      && !this.startupFailure && this.storageAvailable && this.availabilityFlights.size === 0
+  }
+
   private logoutFlight?: { task: Promise<PluginSettingsView>; joinable: boolean }
   private serverSwitchFlight?: Promise<PluginSettingsView>
   private profileChanges: Promise<void> = Promise.resolve()
@@ -175,6 +183,7 @@ export class PluginControlRuntime {
      */
     private readonly updates?: {
       snapshot(): PluginUpdateSnapshot | undefined
+      supportsAutoUpgrade?(): Promise<boolean>
       check?(): Promise<boolean>
       start?(version: string): Promise<PluginSelfUpdateResult>
     },
@@ -259,6 +268,16 @@ export class PluginControlRuntime {
   }
 
   private async handle(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
+    if (endpoint === 'status') return this.handleRequest(endpoint, payload, signal)
+    this.activeControls++
+    try {
+      return await this.handleRequest(endpoint, payload, signal)
+    } finally {
+      this.activeControls--
+    }
+  }
+
+  private async handleRequest(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     // A request arriving during replacement must use the new Server runtime.
     if (this.serverSwitchFlight && endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
       && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') {
@@ -846,6 +865,9 @@ export class PluginControlRuntime {
     if ((channel !== 'stable' && channel !== 'preview') || typeof autoUpgrade !== 'boolean') {
       throw new ClientModeError('INVALID_MESSAGE', 'Invalid update preferences.')
     }
+    if (autoUpgrade && await this.updates?.supportsAutoUpgrade?.() !== true) {
+      throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Idle updates are unavailable for this installation.')
+    }
     const current = editableConfig(resolveConfig(this.settings.get()))
     if (autoUpgrade && current.updates?.channel !== channel) {
       throw new ClientModeError('INVALID_MESSAGE', 'Select the channel before authorizing automatic updates.')
@@ -1378,6 +1400,7 @@ export class PluginControlRuntime {
       config,
       deviceName: hostname(),
       writable: this.settings !== undefined,
+      supportsAutoUpgrade: await this.updates?.supportsAutoUpgrade?.() === true,
       applies: 'restart',
       associations,
       remoteRpcPlugins: this.host?.remoteRpcPlugins?.() ?? [],

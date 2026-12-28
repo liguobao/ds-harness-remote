@@ -1,4 +1,3 @@
-import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { LocalPluginUpgrade, type PluginManagerUpdate } from '../src/plugin-self-update.js'
 import type { PluginUpdateSnapshot } from '../src/update-check.js'
@@ -150,29 +149,23 @@ describe('local plugin online upgrade', () => {
 })
 
 it('requires positive idle evidence and revalidates authorization after listBundles', async () => {
-  const idle = { authorized: true, connections: 0, activeTasks: 0 }
-  const updateBundle = vi.fn(async () => { throw new Error('lost reply') })
-  const upgrade = new LocalPluginUpgrade(checker(), () => ({
-    listBundles: async () => [{ name: 'ds-harness-remote', update: 'registry' }],
-    updateBundle,
-  }), () => () => undefined)
-  await runScenarios([
-    { authorized: false }, { connections: 1 }, { activeTasks: 1 },
-    { connections: undefined }, { activeTasks: undefined },
-  ].map(change => ({
-    name: String(Object.keys(change)[0]) + String(Object.values(change)[0]),
-    async run() {
-      await upgrade.whenIdle(LATEST, () => ({ ...idle, ...change }))
-      expect(updateBundle).not.toHaveBeenCalled()
-    },
-  })))
   let authorized = true
-  const pending = upgrade.whenIdle(LATEST, () => ({ ...idle, authorized }))
-  authorized = false
-  await pending
+  const idle = { inactive: () => authorized, scheduleEmpty: async () => true }
+  const updateBundle = vi.fn(async () => { throw new Error('lost reply') })
+  const listBundles = vi.fn(async () => {
+    authorized = false
+    return [{ name: 'ds-harness-remote', update: 'registry' }]
+  })
+  const upgrade = new LocalPluginUpgrade(checker(), () => ({ listBundles, updateBundle }), () => () => undefined)
+  await upgrade.whenIdle(LATEST, idle)
+  expect(listBundles).toHaveBeenCalledTimes(1)
   expect(updateBundle).not.toHaveBeenCalled()
-  await upgrade.whenIdle(LATEST, () => idle)
-  await upgrade.whenIdle(LATEST, () => idle)
+  authorized = true
+  listBundles.mockImplementation(async () => [{ name: 'ds-harness-remote', update: 'registry' }])
+  await upgrade.whenIdle(LATEST, { ...idle, scheduleEmpty: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false) })
+  expect(updateBundle).not.toHaveBeenCalled()
+  await upgrade.whenIdle(LATEST, idle)
+  await upgrade.whenIdle(LATEST, idle)
   expect(updateBundle).toHaveBeenCalledTimes(1)
   expect(updateBundle).toHaveBeenCalledWith('ds-harness-remote', LATEST, expect.anything())
 })

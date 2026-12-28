@@ -1048,9 +1048,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       React.createElement('label', { className: 'dshRemoteAuthorizationSetting' },
         React.createElement('div', null,
           React.createElement('strong', null, t('updateIdle')),
-          React.createElement('p', null, t('updateIdleBlocked'))),
+          React.createElement('p', null, t(settingsView?.supportsAutoUpgrade ? 'updateIdleHint' : 'updateIdleBlocked'))),
         React.createElement('input', {
-          type: 'checkbox', role: 'switch', checked: autoUpgrade, disabled: busy || updatesBusy || !writable,
+          type: 'checkbox', role: 'switch', checked: autoUpgrade,
+          disabled: busy || updatesBusy || !writable || (!autoUpgrade && !settingsView?.supportsAutoUpgrade),
           onChange: (event: Event) => void updateSettings({ channel, autoUpgrade: (event.target as HTMLInputElement).checked }),
         })))
 

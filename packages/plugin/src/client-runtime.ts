@@ -601,6 +601,14 @@ export class ClientModeRuntime {
     this.attentionFollow = new ClientAttentionFollow(logger)
   }
 
+  idleForUpgrade(): boolean {
+    return this.started && !this.closed && !this.connection.hasAttemptedConnection()
+      && this.gatewaySwitch.status().mode === 'local' && !this.connected && !this.recoverable
+      && !this.connectionProgress && !this.defaultHostAuthorization && !this.identityLoadFlight
+      && this.peerSlots.size === 0 && this.remoteLeases.size === 0 && this.gatewayStates.size === 0
+      && this.codexStreams.size === 0 && !this.preview && !this.pendingWorkspaceSelection
+  }
+
   async start(): Promise<void> {
     if (this.closed) throw new Error('client remote-mode runtime is closed')
     this.started = true
