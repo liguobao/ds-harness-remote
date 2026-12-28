@@ -1139,9 +1139,12 @@ function createStyles(colors: ThemeColors) {
     },
     topSearchInput: {
       flex: 1,
+      alignSelf: 'stretch',
       fontSize: 14,
+      lineHeight: 20,
       color: colors.ink,
       paddingVertical: 0,
+      textAlignVertical: 'center',
       minWidth: 0,
     },
     plusCircleBtn: {
