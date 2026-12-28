@@ -277,6 +277,129 @@ describe('useNavigationStack', () => {
     nav.backFromRemoteHosts()
     nav = hookHarness.flush(() => useNavigationStack())
     expect(nav.route).toEqual({ name: 'chat' })
+
+    // Nested multi-level settings routes push/pop sequentially (including 4-level DS Bot group -> tab).
+    nav.push({ name: 'settings', page: 'root' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    nav.push({ name: 'settings', page: 'bots' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([
+      { name: 'chat' },
+      { name: 'settings', page: 'root' },
+      { name: 'settings', page: 'bots' },
+      { name: 'settings', page: 'bots', botGroup: 'basics' },
+      { name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' },
+    ])
+    nav.pop()
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.route).toEqual({ name: 'settings', page: 'bots', botGroup: 'basics' })
+    nav.pop()
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.route).toEqual({ name: 'settings', page: 'bots' })
+
+    // replaceSettingsSection replaces trailing settings entries cleanly for wide splitNav sidebar switches.
+    nav.replaceSettingsSection('connection')
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([
+      { name: 'chat' },
+      { name: 'settings', page: 'root' },
+      { name: 'settings', page: 'connection' },
+    ])
+    nav.push({ name: 'settings', page: 'diagnostics' })
+    nav = hookHarness.flush(() => useNavigationStack())
+
+    // exitSettings pops all trailing settings entries back to chat.
+    nav.exitSettings()
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([{ name: 'chat' }])
+
+    // exitSettingsImmediate ignores mismatched top ids and exits without exitingLayer on match.
+    nav.push({ name: 'settings', page: 'root' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    nav.push({ name: 'settings', page: 'connection' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    const connectionEntryId = nav.stack[nav.stack.length - 1]!.id
+    nav.exitSettingsImmediate(connectionEntryId + 99)
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes.length).toBe(3)
+    nav.exitSettingsImmediate(connectionEntryId)
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([{ name: 'chat' }])
+    expect(nav.exitingLayer).toBeUndefined()
+
+    // reset clears settings stack back to server on sign-out.
+    nav.push({ name: 'settings', page: 'chat' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    nav.push({ name: 'settings', page: 'picker:permission' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    nav.reset({ name: 'server' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([{ name: 'server' }])
+  })
+
+  it('deduplicates consecutive identical pushes across same-frame double-taps and flushes', () => {
+    let nav = hookHarness.flush(() => useNavigationStack())
+    nav.reset({ name: 'chat' })
+    nav = hookHarness.flush(() => useNavigationStack())
+
+    // Same-frame rapid double-tap before React flushes state.
+    nav.push({ name: 'settings' })
+    nav.push({ name: 'settings' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([{ name: 'chat' }, { name: 'settings' }])
+
+    // Duplicate push after flush (including implicit undefined vs explicit 'root').
+    nav.push({ name: 'settings' })
+    nav.push({ name: 'settings', page: 'root' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([{ name: 'chat' }, { name: 'settings' }])
+
+    // Pushing a distinct nested settings page still appends normally, then deduplicates.
+    nav.push({ name: 'settings', page: 'bots' })
+    nav.push({ name: 'settings', page: 'bots' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([
+      { name: 'chat' },
+      { name: 'settings' },
+      { name: 'settings', page: 'bots' },
+    ])
+
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics' })
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([
+      { name: 'chat' },
+      { name: 'settings' },
+      { name: 'settings', page: 'bots' },
+      { name: 'settings', page: 'bots', botGroup: 'basics' },
+    ])
+
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' })
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([
+      { name: 'chat' },
+      { name: 'settings' },
+      { name: 'settings', page: 'bots' },
+      { name: 'settings', page: 'bots', botGroup: 'basics' },
+      { name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' },
+    ])
+
+    nav.push({ name: 'settings', page: 'picker:permission' })
+    nav.push({ name: 'settings', page: 'picker:permission' })
+    nav = hookHarness.flush(() => useNavigationStack())
+    expect(nav.routes).toEqual([
+      { name: 'chat' },
+      { name: 'settings' },
+      { name: 'settings', page: 'bots' },
+      { name: 'settings', page: 'bots', botGroup: 'basics' },
+      { name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' },
+      { name: 'settings', page: 'picker:permission' },
+    ])
   })
 })
 

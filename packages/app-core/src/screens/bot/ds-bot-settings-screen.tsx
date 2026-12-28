@@ -61,6 +61,7 @@ import {
   IconButton,
   RefreshAction,
   Screen,
+  SectionFooter,
   SectionTitle,
   TopBar,
 } from '../../ui/components'
@@ -96,6 +97,8 @@ import { BotBrowserGrantsSection } from './browser-grants-section'
 import { BotFolderPickerModal } from './folder-picker-modal'
 import { folderBasename, formatCompactTokens } from './panel-utils'
 import { BotSchedulesPanel } from './schedules-panel'
+
+export type DsBotSettingsGroup = 'basics' | 'team' | 'channels' | 'permissions' | 'tasks'
 
 export type DsBotSettingsTab =
   | 'general'
@@ -154,16 +157,24 @@ const FALLBACK_PREVIEW_STATE: BotState = parseBotState({
 export function DsBotSettingsModal({
   visible,
   initialTab,
+  controlledGroup,
+  onSelectGroup,
+  controlledTab,
+  onSelectTab,
   onClose,
   embeddedTitle,
-  sectionResetKey = 0,
+  asScreen = false,
   active = true,
 }: {
   visible: boolean
   initialTab?: DsBotSettingsTab
+  controlledGroup?: DsBotSettingsGroup | null
+  onSelectGroup?: (group: DsBotSettingsGroup) => void
+  controlledTab?: DsBotSettingsTab | null
+  onSelectTab?: (tab: DsBotSettingsTab) => void
   onClose: () => void
   embeddedTitle?: string
-  sectionResetKey?: number
+  asScreen?: boolean
   active?: boolean
 }) {
   const { colors, scheme, highContrast } = useTheme()
@@ -183,19 +194,23 @@ export function DsBotSettingsModal({
   const refresh = useBotTeamStore(store => store.refresh)
   const perform = useBotTeamStore(store => store.perform)
 
-  const [subpage, setSubpage] = useState<DsBotSettingsTab | null>(initialTab ?? null)
+  const isGroupControlled = onSelectGroup !== undefined
+  const isRouteControlled = onSelectTab !== undefined
+  const [internalGroup, setInternalGroup] = useState<DsBotSettingsGroup | null>(null)
+  const [internalSubpage, setInternalSubpage] = useState<DsBotSettingsTab | null>(initialTab ?? null)
+  const activeGroup = isGroupControlled ? (controlledGroup ?? null) : internalGroup
+  const subpage = isRouteControlled ? (controlledTab ?? null) : internalSubpage
   const embedded = embeddedTitle !== undefined
   useEffect(() => {
-    if (embedded) setSubpage(null)
-  }, [embedded, sectionResetKey])
-  useEffect(() => {
-    if (!embedded || !visible || !active || subpage === null) return
+    if (isRouteControlled || (!embedded && !asScreen) || !visible || !active) return
+    if (internalSubpage === null && internalGroup === null) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setSubpage(null)
+      if (internalSubpage !== null) setInternalSubpage(null)
+      else setInternalGroup(null)
       return true
     })
     return () => subscription.remove()
-  }, [embedded, visible, active, subpage])
+  }, [isRouteControlled, embedded, asScreen, visible, active, internalGroup, internalSubpage])
   const [editorTarget, setEditorTarget] = useState<{ kind: 'bot' | 'room'; bot?: BotEntry; room?: BotRoom } | null>(null)
   const [defaultModelPickerOpen, setDefaultModelPickerOpen] = useState(false)
   const [approvalModelPickerOpen, setApprovalModelPickerOpen] = useState(false)
@@ -273,31 +288,33 @@ export function DsBotSettingsModal({
     prevInitialTabRef.current = initialTab
     prevConnectedRef.current = connected
     if (justOpened || initialTabChanged) {
-      setSubpage(initialTab ?? null)
+      if (!isRouteControlled) setInternalSubpage(initialTab ?? null)
+      if (!isGroupControlled) setInternalGroup(null)
     }
-    if (justOpened || connectionChanged) {
+    if ((justOpened || connectionChanged) && activeGroup === null && subpage === null) {
       void checkDsBotPluginStatus()
     }
     if (connected && !state) {
       void refresh(true)
     }
-  }, [visible, initialTab, connected, state, checkDsBotPluginStatus, refresh])
+  }, [visible, initialTab, connected, state, activeGroup, subpage, isRouteControlled, isGroupControlled, checkDsBotPluginStatus, refresh])
 
   useEffect(() => {
     if (!visible || !clientInstance) return
-    if (subpage === 'models' || subpage === null) {
+    const atRoot = activeGroup === null && subpage === null
+    if (subpage === 'models' || (subpage === null && (atRoot || activeGroup === 'basics'))) {
       void clientInstance
         .call('providers')
         .then(res => setProvidersData(objects(object(res).providers)))
         .catch(() => setProvidersData([]))
     }
-    if (subpage === 'local-agents' || subpage === null) {
+    if (subpage === 'local-agents' || (subpage === null && (atRoot || activeGroup === 'basics'))) {
       void clientInstance
         .call('local-agents')
         .then(res => setLocalAgentsData(object(res)))
         .catch(() => setLocalAgentsData(null))
     }
-    if (subpage === 'usage' || subpage === null) {
+    if (subpage === 'usage' || (subpage === null && (atRoot || activeGroup === 'tasks'))) {
       setUsageLoading(true)
       void clientInstance
         .call('usage', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
@@ -305,7 +322,7 @@ export function DsBotSettingsModal({
         .catch(() => setUsageData(null))
         .finally(() => setUsageLoading(false))
     }
-  }, [visible, subpage, clientInstance])
+  }, [visible, activeGroup, subpage, clientInstance])
 
   const effectiveState = state ?? FALLBACK_PREVIEW_STATE
   const isLiveState = state !== undefined
@@ -469,13 +486,32 @@ export function DsBotSettingsModal({
   const isPluginDisabled =
     connected && dsBotBundle?.available === true && dsBotBundle.enabled === false
 
+  const indexGroups: ReadonlyArray<{
+    key: DsBotSettingsGroup
+    title: string
+    icon: LucideIcon
+    ids: readonly DsBotSettingsTab[]
+    summaryTab: DsBotSettingsTab
+  }> = [
+    { key: 'basics', title: s.dsBotSettings.sectionBasics, icon: SlidersHorizontal, ids: ['general', 'models', 'local-agents'], summaryTab: 'general' },
+    { key: 'team', title: s.dsBotSettings.sectionTeam, icon: Users, ids: ['bots', 'groups'], summaryTab: 'bots' },
+    { key: 'channels', title: s.dsBotSettings.sectionChannels, icon: Plug, ids: ['connectors', 'im'], summaryTab: 'connectors' },
+    { key: 'permissions', title: s.dsBotSettings.sectionPermissions, icon: ShieldCheck, ids: ['capabilities', 'browser', 'computer'], summaryTab: 'browser' },
+    { key: 'tasks', title: s.dsBotSettings.sectionTasks, icon: CalendarClock, ids: ['schedules', 'usage', 'secrets'], summaryTab: 'usage' },
+  ]
+  const tabById = new Map(tabs.map(item => [item.id, item]))
+  const activeGroupItem = activeGroup !== null ? indexGroups.find(group => group.key === activeGroup) ?? null : null
   const activeTabItem = subpage ? tabs.find(t => t.id === subpage) ?? null : null
   const visibleError = actionError ?? error
   const switchColors = { trackColor: { false: colors.disabled, true: colors.primary }, thumbColor: colors.white } as const
 
   const handleBack = () => {
-    if (subpage !== null) {
-      setSubpage(null)
+    if (!isRouteControlled && subpage !== null) {
+      setInternalSubpage(null)
+      return
+    }
+    if (!isGroupControlled && activeGroup !== null) {
+      setInternalGroup(null)
       return
     }
     onClose()
@@ -486,22 +522,23 @@ export function DsBotSettingsModal({
 
     if (!connected) {
       return (
-        <View style={{ gap: spacing.sm }}>
+        <View>
           <SectionTitle>{s.dsBotSettings.pluginStatus}</SectionTitle>
           <GroupCard>
             <GroupRow
               first
               icon={CircleAlert}
               label={s.dsBotSettings.hostNotConnected}
-              detail={
-                selectedDevice
-                  ? s.dsBotSettings.hostOffline(selectedDevice.name)
-                  : s.bots.dsBotSettingsDisconnected
-              }
-              chevron={false}
+              value={s.common.retry}
+              chevron
+              onPress={() => void handleRetryAll()}
             />
           </GroupCard>
-          <DsBotInstallCard error={s.dsBotSettings.hostOfflineOrMissing} onRetry={() => void handleRetryAll()} />
+          <SectionFooter>
+            {selectedDevice
+              ? s.dsBotSettings.hostOffline(selectedDevice.name)
+              : s.bots.dsBotSettingsDisconnected}
+          </SectionFooter>
         </View>
       )
     }
@@ -569,62 +606,82 @@ export function DsBotSettingsModal({
     return null
   }
 
-  const indexGroups: Array<{ key: string; title: string; ids: readonly DsBotSettingsTab[] }> = [
-    { key: 'basics', title: s.dsBotSettings.sectionBasics, ids: ['general', 'models', 'local-agents'] },
-    { key: 'team', title: s.dsBotSettings.sectionTeam, ids: ['bots', 'groups'] },
-    { key: 'channels', title: s.dsBotSettings.sectionChannels, ids: ['connectors', 'im'] },
-    { key: 'permissions', title: s.dsBotSettings.sectionPermissions, ids: ['capabilities', 'browser', 'computer'] },
-    { key: 'tasks', title: s.dsBotSettings.sectionTasks, ids: ['schedules', 'usage', 'secrets'] },
-  ]
-  const tabById = new Map(tabs.map(item => [item.id, item]))
-
   const content = (
       <View style={styles.root}>
         <BlurHeaderFrame
           inset={embedded}
-          hasHeaderChip={embedded}
+          hasHeaderChip
           header={
             <TopBar
-              title={activeTabItem?.label ?? embeddedTitle ?? s.bots.dsBotSettingsTitle}
-              onBack={embedded && subpage === null ? undefined : handleBack}
+              title={activeTabItem?.label ?? activeGroupItem?.title ?? embeddedTitle ?? s.bots.dsBotSettingsTitle}
+              onBack={embedded && activeGroup === null && subpage === null ? undefined : handleBack}
               action={<RefreshAction refreshing={loading || checkingPlugin} onPress={() => void handleRetryAll()} />}
             />
           }
         >
-          <Screen key={subpage ?? 'index'}>
+          <Screen key={subpage ?? activeGroup ?? 'index'}>
             <View style={[styles.contentColumn, subpage !== null && styles.subpageColumn,
               embedded ? { maxWidth: SETTINGS_DETAIL_MAX_WIDTH } : { maxWidth: contentMaxWidth }]}>
               {isLiveState && visibleError !== undefined && (
                 <Text accessibilityRole="alert" style={styles.errorBanner}>{visibleError}</Text>
               )}
-              {/* ==================== LEVEL 1: SETTINGS-STYLE INDEX PAGE ==================== */}
-              {subpage === null && (
+              {/* ==================== LEVEL 1: 5-CATEGORY INDEX PAGE ==================== */}
+              {subpage === null && activeGroupItem === null && (
                 <>
                   {renderPrerequisiteNotice()}
 
-                  {indexGroups.map(group => (
-                    <View key={group.key}>
-                      <SectionTitle>{group.title}</SectionTitle>
-                      <GroupCard>
-                        {group.ids.map((id, idx) => {
-                          const item = tabById.get(id)
-                          if (!item) return null
-                          return (
-                            <GroupRow
-                              key={item.id}
-                              first={idx === 0}
-                              icon={item.icon}
-                              label={item.label}
-                              detail={item.detail}
-                              value={summaryForTab(item.id)}
-                              chevron
-                              onPress={() => setSubpage(item.id)}
-                            />
-                          )
-                        })}
-                      </GroupCard>
-                    </View>
-                  ))}
+                  <SectionTitle>{s.bots.dsBotSettings}</SectionTitle>
+                  <GroupCard>
+                    {indexGroups.map((group, idx) => {
+                      const childLabels = group.ids
+                        .map(id => tabById.get(id)?.label)
+                        .filter((label): label is string => label !== undefined)
+                        .join(' · ')
+                      return (
+                        <GroupRow
+                          key={group.key}
+                          first={idx === 0}
+                          icon={group.icon}
+                          label={group.title}
+                          detail={childLabels}
+                          value={summaryForTab(group.summaryTab)}
+                          chevron
+                          onPress={() => {
+                            if (onSelectGroup) onSelectGroup(group.key)
+                            else setInternalGroup(group.key)
+                          }}
+                        />
+                      )
+                    })}
+                  </GroupCard>
+                </>
+              )}
+
+              {/* ==================== LEVEL 2: CATEGORY SUBPAGE (FULL DETAIL PRESERVED) ==================== */}
+              {subpage === null && activeGroupItem !== null && (
+                <>
+                  <SectionTitle>{activeGroupItem.title}</SectionTitle>
+                  <GroupCard>
+                    {activeGroupItem.ids.map((id, idx) => {
+                      const item = tabById.get(id)
+                      if (!item) return null
+                      return (
+                        <GroupRow
+                          key={item.id}
+                          first={idx === 0}
+                          icon={item.icon}
+                          label={item.label}
+                          detail={item.detail}
+                          value={summaryForTab(item.id)}
+                          chevron
+                          onPress={() => {
+                            if (onSelectTab) onSelectTab(item.id)
+                            else setInternalSubpage(item.id)
+                          }}
+                        />
+                      )
+                    })}
+                  </GroupCard>
                 </>
               )}
 
@@ -1469,7 +1526,7 @@ export function DsBotSettingsModal({
       </View>
   )
 
-  if (embedded) return content
+  if (embedded || asScreen) return content
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleBack} statusBarTranslucent>
       {content}

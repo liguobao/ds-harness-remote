@@ -549,7 +549,7 @@ function platformIcon(platform: string): LucideIcon {
   return Laptop
 }
 
-function connectionPath(mode: string | undefined, details?: ConnectionNetworkDetails): string {
+export function connectionPath(mode: string | undefined, details?: ConnectionNetworkDetails): string {
   // ICE can change the selected pair after the channel opens. Display the
   // same snapshot as the candidate row without changing transport authority.
   const path = details?.webRtc

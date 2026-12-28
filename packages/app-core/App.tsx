@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { connectionLog } from './src/services/connection-log'
 import { Platform, StyleSheet, Text, View } from 'react-native'
 import * as SplashScreen from 'expo-splash-screen'
@@ -12,7 +12,7 @@ import { useDeepLinksAndShare } from './src/app/use-deep-links-and-share'
 import { useHardwareBack } from './src/app/use-hardware-back'
 import { useNavigationStack } from './src/app/use-navigation-stack'
 import { resolveDeviceForRoute as findDeviceForRoute, useSessionRouting } from './src/app/use-session-routing'
-import { isRouteActiveScreen, isSheetConnectionRoute, resolveErrorBannerOwner, shouldSuppressAutoSessionSelect, type AppRoute } from './src/lib/navigation'
+import { isRouteActiveScreen, isSettingsDetailSubpage, isSheetConnectionRoute, resolveErrorBannerOwner, shouldSuppressAutoSessionSelect, type AppRoute } from './src/lib/navigation'
 import { strings as zhCN } from './src/locales/i18n'
 import { browseScope, useBrowseMemory } from './src/services/browse-memory'
 import { useAttentionStore } from './src/state/attention-store'
@@ -102,7 +102,15 @@ function AppNavigator() {
   const [serverEditorOpen, setServerEditorOpen] = useState(false)
 
   const nav = useNavigationStack()
-  const { pop } = nav
+  const { pop, exitSettings, routeRef } = nav
+  const hardwareBackPop = useCallback(() => {
+    const current = routeRef.current
+    if (splitNav && current.name === 'settings' && !isSettingsDetailSubpage(current.page, current.botTab, current.botGroup)) {
+      exitSettings()
+    } else {
+      pop()
+    }
+  }, [exitSettings, pop, routeRef, splitNav])
   const lifecycle = useAppLifecycle({
     routeName: nav.route.name, reset: nav.reset, hostSwitcherOpen, setHostSwitcherOpen, homeMenuOpen, setHomeMenuOpen,
     // Explicit on/off never needs the OS signal; only `system` waits for it.
@@ -123,7 +131,7 @@ function AppNavigator() {
   useHardwareBack({
     signingOut, attentionInboxOpen, hostSwitcherOpen, homeMenuOpen: homeMenuVisible, route: nav.route,
     routesLength: nav.routes.length, cancelInboundShareDevicePick: deepLinks.cancelInboundShareDevicePick,
-    setHostSwitcherOpen, setHomeMenuOpen, pop,
+    setHostSwitcherOpen, setHomeMenuOpen, pop: hardwareBackPop,
   })
 
   const resolveDeviceForRoute = (target: AppRoute) => findDeviceForRoute(target, devices, selectedDevice)
@@ -156,7 +164,9 @@ function AppNavigator() {
   const deviceErrorMatchesConnection = nav.route.name === 'device' && deviceForRoute !== undefined
     && selectedDevice?.deviceId === deviceForRoute.deviceId && connectionError !== undefined && error === connectionError
   const errorBannerOwner = resolveErrorBannerOwner({
-    routeName: nav.route.name, overlayVisible, hostSwitcherVisible, hostSwitcherConnecting,
+    routeName: nav.route.name,
+    settingsPage: nav.route.name === 'settings' ? nav.route.page : undefined,
+    overlayVisible, hostSwitcherVisible, hostSwitcherConnecting,
     splitNav, sessionsOpen: false, deviceErrorMatchesConnection,
   })
   const suppressAutoSelect = shouldSuppressAutoSessionSelect({
@@ -176,13 +186,22 @@ function AppNavigator() {
         const active = !layer.exiting && isRouteActiveScreen(nav.routes, layer.index, overlayVisible)
         const canEdgeBack = Platform.OS === 'ios' && layer.index > 0 && active && !signingOut
           && layer.route.name !== 'chat' && layer.route.name !== 'connecting'
+        const handleEdgeBack = canEdgeBack
+          ? () => {
+            if (splitNav && layer.route.name === 'settings' && !isSettingsDetailSubpage(layer.route.page, layer.route.botTab, layer.route.botGroup)) {
+              nav.exitSettingsImmediate(layer.id)
+            } else {
+              nav.popEntryImmediate(layer.id)
+            }
+          }
+          : undefined
         return (
           <RouteLayer
             key={layer.id}
             zIndex={layer.exiting ? Math.max(layer.index + 1, nav.stack.length + 1) : layer.index + 1}
             animateEnter={layer.index > 0 && !(splitNav && layer.route.name === 'settings')}
             active={active} exiting={layer.exiting} canEdgeBack={canEdgeBack}
-            onEdgeBack={canEdgeBack ? () => nav.popEntryImmediate(layer.id) : undefined}
+            onEdgeBack={handleEdgeBack}
             onExitComplete={layer.exiting ? () => nav.clearExitingLayer(layer.id) : undefined}
           >
             {renderRouteScreen({
