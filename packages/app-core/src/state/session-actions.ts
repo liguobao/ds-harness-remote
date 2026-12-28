@@ -1499,13 +1499,21 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       updateBrowseEntry(scope, targetId, { quotes: [...existing, text.trim()] })
     },
 
-    async createSession(workspaceId, targetBackend) {
+    async createSession(workspaceId, targetBackend, options) {
       if (get().connection.phase !== 'connected') return false
       if (runtime.createSessionFlight !== undefined || get().busyAction === 'create-session') return false
       const task = (async () => {
         const generation = runtime.connectionGeneration
         const workspace = workspaceId === undefined ? undefined : get().workspaces.find(item => item.workspaceId === workspaceId)
-        const outcome = await createOrReuseWorkspaceSession({ workspaceId, workspace, targetBackend, generation })
+        const outcome = await createOrReuseWorkspaceSession({
+          workspaceId,
+          workspace,
+          targetBackend,
+          generation,
+          excludeSavedDraft: options?.excludeSavedDraft,
+          excludeSessionId: options?.excludeSessionId,
+        })
+        if (outcome.ok) options?.onSession?.(outcome.session)
         return outcome.ok
       })()
       runtime.createSessionFlight = task

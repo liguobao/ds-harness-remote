@@ -160,6 +160,11 @@ import { resolveSessionHandoffBadge } from './session-title'
 import { harnessDisplayName } from '../lib/handoff-preview'
 import { SessionInfo } from './chat/session-info'
 import {
+  replaceOrMoveSessionWorkspace,
+  switchBlankSessionBackendAction,
+  useDeferredComposerFocus,
+} from './chat/new-session-actions'
+import {
   NewSessionAgentPickerModal,
   NewSessionProjectPickerModal,
   NewSessionTargetBar,
@@ -1073,6 +1078,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const loadAgentPresets = useAppStore(state => state.loadAgentPresets)
   const selectAgentPreset = useAppStore(state => state.selectAgentPreset)
   const createSession = useAppStore(state => state.createSession)
+  const refreshWorkspaces = useAppStore(state => state.refreshWorkspaces)
   const archiveSession = useAppStore(state => state.archiveSession)
   const unarchiveSession = useAppStore(state => state.unarchiveSession)
   const pinSession = useAppStore(state => state.pinSession)
@@ -1202,17 +1208,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
     return undefined
   }, [memoryKey, quotes.length, composerInputRef])
-
-  const lastComposerFocusRef = useRef(0)
-  useEffect(() => {
-    if (composerFocusRevision <= 0 || composerFocusRevision === lastComposerFocusRef.current) return
-    if (!active || (!splitNav && sessionsOpen)) return
-    lastComposerFocusRef.current = composerFocusRevision
-    const timer = setTimeout(() => {
-      composerInputRef.current?.focus()
-    }, Platform.OS === 'ios' ? 240 : 80)
-    return () => clearTimeout(timer)
-  }, [composerFocusRevision, active, splitNav, sessionsOpen, composerInputRef])
 
   const acpReadOnlyRef = useRef(acpReadOnly)
   acpReadOnlyRef.current = acpReadOnly
@@ -1363,6 +1358,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
   useEffect(() => () => headerPopoverActions.cancel(), [headerPopoverActions])
   const fileViewerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
   useEffect(() => () => fileViewerActions.cancel(), [fileViewerActions])
+  const newSessionAgentPickerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
+  useEffect(() => () => newSessionAgentPickerActions.cancel(), [newSessionAgentPickerActions])
+  const newSessionProjectPickerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
+  useEffect(() => () => newSessionProjectPickerActions.cancel(), [newSessionProjectPickerActions])
+  const blankSessionActionInFlightRef = useRef(false)
+  const [blankSessionSwitching, setBlankSessionSwitching] = useState(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const [recentSendKey, setRecentSendKey] = useState<string>()
   const sendGraceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
@@ -1783,6 +1789,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     { open: composerExpanded, close: () => setComposerExpanded(false) },
     { open: plusMenuOpen, close: () => { Keyboard.dismiss(); setPlusMenuOpen(false) } },
     { open: referenceChatOpen, close: () => setReferenceChatOpen(false) },
+    { open: newSessionCreateWorkspaceOpen, close: () => setNewSessionCreateWorkspaceOpen(false) },
+    { open: newSessionProjectPickerOpen, close: () => setNewSessionProjectPickerOpen(false) },
+    { open: newSessionAgentPickerOpen, close: () => setNewSessionAgentPickerOpen(false) },
     { open: modelPickerVisible, close: () => setModelPickerOpen(false) },
     { open: modePickerOpen, close: () => setModePickerOpen(false) },
     { open: permissionPickerVisible, close: () => setPermissionPickerOpen(false) },
@@ -2071,6 +2080,22 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [acpReadOnly, beginSendScroll, connected, currentSessionId, sendMessage, sendReady])
 
   const sessionIsBot = session !== undefined && isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)
+  useDeferredComposerFocus({
+    revision: composerFocusRevision,
+    drawerCovering: !splitNav && sessionsOpen,
+    blocked: !active
+      || panelOpen
+      || referenceChatOpen
+      || searchOpen
+      || previewImageUri !== undefined
+      || session === undefined
+      || sessionIsBot
+      || acpReadOnly,
+    sessionId: session?.sessionId,
+    delayMs: Platform.OS === 'ios' ? 240 : 80,
+    isModalOpen: isAndroidModalVisible,
+    focus: () => composerInputRef.current?.focus(),
+  })
   useAndroidModalBack(session !== undefined && !sessionIsBot && previewImageUri !== undefined, () => setPreviewImageUri(undefined))
   if (session === undefined || sessionIsBot) {
     const emptyHeader = (
@@ -2555,99 +2580,74 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }
 
-  const cleanupReplacedBlankSession = async (
-    previousId: string,
-    previousBackend: RemoteSession['backend'],
-    preservedDraft: string,
-  ) => {
-    const nextSelected = useAppStore.getState().selectedSession
-    if (nextSelected === undefined || nextSelected.sessionId === previousId) return
-    if (preservedDraft.length > 0) {
-      updateBrowseEntry(memoryScope, nextSelected.sessionId, { draft: preservedDraft })
-      updateBrowseEntry(memoryScope, previousId, { draft: '' })
-    }
-    const supportsNativeArchive = previousBackend === undefined
-      || previousBackend === 'harness'
-      || previousBackend === 'codex'
-      || (previousBackend === 'opencode' && opencodeArchiveSupported)
-    if (supportsNativeArchive) {
-      await archiveSession(previousId)
-    } else {
-      useAppStore.setState(state => ({
-        sessions: state.sessions.filter(item => item.sessionId !== previousId),
-        workspaces: state.workspaces.map(item => ({
-          ...item,
-          sessionIds: item.sessionIds.filter(id => id !== previousId),
-        })),
-      }))
-    }
+  const blankSessionActionDeps = {
+    getState: () => useAppStore.getState(),
+    setState: (updater: Parameters<typeof replaceOrMoveSessionWorkspace>[0]['deps']['setState'] extends (arg: infer U) => void ? U : never) => {
+      useAppStore.setState(state => updater(state))
+    },
+    archiveSession,
+    createSession,
+    refreshWorkspaces,
+    saveWorkspaceBackend,
+    isBackendAvailable: isDrawerBackendAvailable,
+    onAlert: (title: string, message: string) => Alert.alert(title, message),
+  }
+
+  const setBlankSwitchingSafe = (next: boolean) => {
+    if (mountedRef.current) setBlankSessionSwitching(next)
   }
 
   const moveSessionToWorkspace = async (workspace: WorkspaceView) => {
-    if (!connected) {
-      Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
-      return
-    }
-    const previousId = session.sessionId
-    const previousBackend = session.backend
-    const preservedDraft = sessionBlank ? draftRef.current : ''
-    const targetBackend = workspace.backend ?? session.backend
-    const opened = await createSession(workspace.workspaceId, targetBackend)
-    if (!opened) {
-      Alert.alert(strings.chat.moveFailedTitle, strings.chat.moveFailedBody)
-      return
-    }
     // A blank conversation carries nothing to lose: recreate it inside the
     // chosen workspace and archive or drop the old placeholder so it reads as a move.
-    if (sessionBlank) {
-      await cleanupReplacedBlankSession(previousId, previousBackend, preservedDraft)
-    }
+    await replaceOrMoveSessionWorkspace({
+      workspace,
+      previousId: session.sessionId,
+      previousBackend: session.backend,
+      initialBlank: sessionBlank,
+      connected,
+      expectedScope: memoryScope,
+      expectedDeviceId: hostId,
+      getDraft: () => draftRef.current,
+      inFlightRef: blankSessionActionInFlightRef,
+      onBusyChange: setBlankSwitchingSafe,
+      alerts: {
+        failedTitle: strings.chat.moveFailedTitle,
+        offlineBody: strings.chat.offlineNotice,
+        failedBody: strings.chat.moveFailedBody,
+      },
+      deps: blankSessionActionDeps,
+    })
   }
 
   const switchBlankSessionBackend = async (targetBackend: AgentBackend) => {
     setNewSessionAgentPickerOpen(false)
-    if (!connected) {
-      Alert.alert(strings.chat.newChatFailedTitle, strings.chat.offlineNotice)
-      return
-    }
-    const currentBackend = session.backend ?? 'harness'
-    if (targetBackend === currentBackend) return
-    if (!isDrawerBackendAvailable(targetBackend)) {
-      Alert.alert(
-        strings.common.unavailable,
-        strings.sessions.backendUnavailable(harnessDisplayName(targetBackend)),
-      )
-      return
-    }
-    const previousId = session.sessionId
-    const previousBackend = session.backend
-    const preservedDraft = sessionBlank ? draftRef.current : ''
-    const backendWorkspaces = workspaces.filter(w => (w.backend ?? 'harness') === targetBackend)
-    const targetWorkspace = (currentWorkspace?.path
-      ? backendWorkspaces.find(w => w.path === currentWorkspace.path)
-      : undefined)
-      ?? backendWorkspaces[0]
-    if (hostId !== undefined) void saveWorkspaceBackend(hostId, targetBackend)
-    const opened = await createSession(targetWorkspace?.workspaceId, targetBackend)
-    if (!opened) {
-      Alert.alert(strings.chat.newChatFailedTitle, strings.chat.newChatFailedBody)
-      return
-    }
-    if (sessionBlank) {
-      await cleanupReplacedBlankSession(previousId, previousBackend, preservedDraft)
-    }
+    await switchBlankSessionBackendAction({
+      targetBackend,
+      previousId: session.sessionId,
+      previousBackend: session.backend,
+      currentWorkspacePath: currentWorkspace?.path,
+      initialBlank: sessionBlank,
+      connected,
+      expectedScope: memoryScope,
+      expectedDeviceId: hostId,
+      getDraft: () => draftRef.current,
+      inFlightRef: blankSessionActionInFlightRef,
+      onBusyChange: setBlankSwitchingSafe,
+      alerts: {
+        failedTitle: strings.chat.newChatFailedTitle,
+        offlineBody: strings.chat.offlineNotice,
+        failedBody: strings.chat.newChatFailedBody,
+        unavailableTitle: strings.common.unavailable,
+        unavailableBody: strings.sessions.backendUnavailable(harnessDisplayName(targetBackend)),
+      },
+      deps: blankSessionActionDeps,
+    })
   }
 
   const pickWorkspace = (workspace: WorkspaceView) => {
     setHeaderPopoverView(null)
     setNewSessionProjectPickerOpen(false)
-    if (!connected) {
-      Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
-      return
-    }
-    const state = useAppStore.getState()
-    if (state.busyAction !== undefined || browseScope(state) !== memoryScope
-      || state.selectedSession?.sessionId !== session.sessionId || workspace.sessionIds.includes(session.sessionId)) return
     void moveSessionToWorkspace(workspace)
   }
 
@@ -2667,7 +2667,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }
 
   const sessionBackend: AgentBackend = session.backend ?? 'harness'
-  const isNewSessionCanvas = sessionBlank && !trajectory && !searchActive
+  const isNewSessionCanvas = sessionBlank && !trajectory && !searchActive && !isSubagentSession(session) && !acpReadOnly
   const availableNewSessionBackends: AgentBackend[] = [...new Set<AgentBackend>([
     ...([
       !agentsOnly && 'harness',
@@ -3134,7 +3134,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               connectionPhase={connection.phase}
               backend={sessionBackend}
               workspaceTitle={currentWorkspace?.title}
-              busy={busy !== undefined}
+              busy={busy !== undefined || blankSessionSwitching}
               canSwitchDevice={onOpenHostSwitcher !== undefined}
               onPressDevice={onOpenHostSwitcher}
               onPressAgent={() => setNewSessionAgentPickerOpen(true)}
@@ -3232,7 +3232,18 @@ const ChatConversationPane = memo(function ChatConversationPane({
             backends={availableNewSessionBackends}
             customAcpBackends={customAcpBackends}
             onClose={() => setNewSessionAgentPickerOpen(false)}
-            onSelect={target => void switchBlankSessionBackend(target)}
+            onDismiss={newSessionAgentPickerActions.onDismiss}
+            onSelect={target => {
+              const generation = sessionGenerationRef.current
+              newSessionAgentPickerActions.run(
+                () => setNewSessionAgentPickerOpen(false),
+                () => {
+                  if (sessionGenerationRef.current === generation) {
+                    void switchBlankSessionBackend(target)
+                  }
+                },
+              )
+            }}
           />
         )}
       />
@@ -3245,10 +3256,28 @@ const ChatConversationPane = memo(function ChatConversationPane({
             currentWorkspaceId={currentWorkspace?.workspaceId}
             connected={connected}
             onClose={() => setNewSessionProjectPickerOpen(false)}
-            onSelect={pickWorkspace}
+            onDismiss={newSessionProjectPickerActions.onDismiss}
+            onSelect={workspace => {
+              const generation = sessionGenerationRef.current
+              newSessionProjectPickerActions.run(
+                () => setNewSessionProjectPickerOpen(false),
+                () => {
+                  if (sessionGenerationRef.current === generation) {
+                    pickWorkspace(workspace)
+                  }
+                },
+              )
+            }}
             onCreateWorkspace={() => {
-              setNewSessionProjectPickerOpen(false)
-              setNewSessionCreateWorkspaceOpen(true)
+              const generation = sessionGenerationRef.current
+              newSessionProjectPickerActions.run(
+                () => setNewSessionProjectPickerOpen(false),
+                () => {
+                  if (sessionGenerationRef.current === generation) {
+                    setNewSessionCreateWorkspaceOpen(true)
+                  }
+                },
+              )
             }}
           />
         )}
@@ -3274,7 +3303,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             onCreate={createWorkspace}
             onCreated={workspace => {
               setNewSessionCreateWorkspaceOpen(false)
-              void moveSessionToWorkspace(workspace)
+              pickWorkspace(workspace)
             }}
           />
         )}

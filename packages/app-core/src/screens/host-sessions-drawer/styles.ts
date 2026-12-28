@@ -406,10 +406,14 @@ export const createStyles = (colors: ThemeColors) => {
     },
     floatingSearchInput: {
       flex: 1,
+      alignSelf: 'stretch',
       ...type.body,
       fontSize: 15,
+      lineHeight: 20,
       color: colors.ink,
       paddingVertical: 0,
+      textAlignVertical: 'center',
+      minWidth: 0,
     },
     searchClearBtn: {
       width: 24,

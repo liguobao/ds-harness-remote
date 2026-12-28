@@ -281,6 +281,8 @@ export function DrawerBottomActionBar({
         {searchMounted && (
           <Animated.View
             pointerEvents={showSearch ? 'auto' : 'none'}
+            accessibilityElementsHidden={!showSearch}
+            importantForAccessibility={showSearch ? 'auto' : 'no-hide-descendants'}
             style={[
               styles.floatingSearchOverlay,
               {
@@ -294,6 +296,7 @@ export function DrawerBottomActionBar({
               <TextInput
                 {...searchFocus.inputProps}
                 value={searchQuery}
+                editable={showSearch}
                 maxLength={500}
                 onChangeText={onChangeSearchQuery}
                 onBlur={event => {

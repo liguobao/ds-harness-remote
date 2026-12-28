@@ -133,7 +133,8 @@ export function ViewConfigPopover({
   const { dotColor: hostStatusDotColor, label: hostStatusLabel } = resolveHostStatusMeta(connectionPhase, colors)
   const HostIcon = resolveHostPlatformIcon(platform)
   const hostTitle = deviceName ?? strings.devices.title
-  const canOpenDeviceInfo = connectionPhase === 'connected' && onOpenDeviceInfo !== undefined
+  const isConnected = connectionPhase === 'connected'
+  const canOpenDeviceInfo = isConnected && onOpenDeviceInfo !== undefined
 
   const groupOptions: SegmentOption<SessionGroupBy>[] = [
     { value: 'workspace', label: strings.sessions.groupByWorkspaceShort, accessibilityLabel: strings.sessions.groupByWorkspace },
@@ -258,13 +259,20 @@ export function ViewConfigPopover({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={strings.sessions.addWorkspace}
-                style={({ pressed }) => [styles.popoverActionRow, pressed && styles.pressedBg]}
+                accessibilityState={{ disabled: !isConnected }}
+                disabled={!isConnected}
+                style={({ pressed }) => [
+                  styles.popoverActionRow,
+                  !isConnected && styles.btnDisabled,
+                  pressed && isConnected && styles.pressedBg,
+                ]}
                 onPress={() => {
+                  Keyboard.dismiss()
                   onClose()
                   onOpenCreateWorkspace()
                 }}
               >
-                <FolderPlus size={15} color={colors.ink} strokeWidth={1.9} />
+                <FolderPlus size={15} color={isConnected ? colors.ink : colors.muted} strokeWidth={1.9} />
                 <Text style={styles.modalItemText} numberOfLines={1}>{strings.sessions.addWorkspace}</Text>
               </Pressable>
             </>

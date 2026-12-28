@@ -79,6 +79,7 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectDevice} · ${deviceLabel}`}
+        accessibilityState={{ disabled: !canSwitchDevice || onPressDevice === undefined }}
         disabled={!canSwitchDevice || onPressDevice === undefined}
         onPress={() => {
           Keyboard.dismiss()
@@ -105,6 +106,7 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectAgent} · ${agentLabel}`}
+        accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => {
           Keyboard.dismiss()
@@ -128,6 +130,7 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectProject} · ${projectLabel}`}
+        accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => {
           Keyboard.dismiss()
@@ -163,6 +166,7 @@ export interface NewSessionAgentPickerModalProps {
   backends: readonly AgentBackend[]
   customAcpBackends: readonly string[]
   onClose: () => void
+  onDismiss?: () => void
   onSelect: (target: AgentBackend) => void
 }
 
@@ -172,6 +176,7 @@ export const NewSessionAgentPickerModal = memo(function NewSessionAgentPickerMod
   backends,
   customAcpBackends,
   onClose,
+  onDismiss,
   onSelect,
 }: NewSessionAgentPickerModalProps) {
   const { colors } = useTheme()
@@ -183,7 +188,7 @@ export const NewSessionAgentPickerModal = memo(function NewSessionAgentPickerMod
   ].filter(option => backends.includes(option.value))
 
   return (
-    <SheetModal visible={visible} onClose={onClose}>
+    <SheetModal visible={visible} onClose={onClose} onDismiss={onDismiss}>
       <View style={styles.sheetHeader}>
         <Text style={styles.sheetTitle} accessibilityRole="header">{strings.chat.selectAgent}</Text>
         <IconButton label={strings.common.close} icon={X} onPress={onClose} />
@@ -223,6 +228,7 @@ export interface NewSessionProjectPickerModalProps {
   currentWorkspaceId?: string
   connected: boolean
   onClose: () => void
+  onDismiss?: () => void
   onSelect: (workspace: WorkspaceView) => void
   onCreateWorkspace: () => void
 }
@@ -233,6 +239,7 @@ export const NewSessionProjectPickerModal = memo(function NewSessionProjectPicke
   currentWorkspaceId,
   connected,
   onClose,
+  onDismiss,
   onSelect,
   onCreateWorkspace,
 }: NewSessionProjectPickerModalProps) {
@@ -241,7 +248,7 @@ export const NewSessionProjectPickerModal = memo(function NewSessionProjectPicke
   const listMaxHeight = usePickerListMaxHeight()
 
   return (
-    <SheetModal visible={visible} onClose={onClose}>
+    <SheetModal visible={visible} onClose={onClose} onDismiss={onDismiss}>
       <View style={styles.sheetHeader}>
         <Text style={styles.sheetTitle} accessibilityRole="header">{strings.chat.selectProject}</Text>
         <IconButton label={strings.common.close} icon={X} onPress={onClose} />
@@ -332,9 +339,9 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 10,
     },
     segmentDivider: {
-      width: StyleSheet.hairlineWidth,
+      width: boundaryWidth,
       height: 16,
-      backgroundColor: colors.separator,
+      backgroundColor: boundaryColor,
       flexShrink: 0,
     },
     segmentText: {
