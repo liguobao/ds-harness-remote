@@ -1,3 +1,4 @@
+import { compareVersions } from './version-compare.js'
 import type { FetchImplementation } from './server-api.js'
 import type { SafeLogger } from './logging.js'
 import { PLUGIN_VERSION } from './version.js'
@@ -6,7 +7,7 @@ import { PLUGIN_VERSION } from './version.js'
  * Update state published through the control-plane `status` payload. It is
  * kept after every successful registry check, even when the local version is
  * current, because the client also marks remote Hosts running an older
- * plugin than the registry's `latest`.
+ * plugin than the selected channel.
  */
 export interface PluginUpdateSnapshot {
   currentVersion: string
@@ -25,63 +26,76 @@ const DIST_TAG_URLS = [
   'https://registry.npmmirror.com/-/package/ds-harness-remote/dist-tags',
 ]
 const FETCH_TIMEOUT_MS = 10_000
-const RECHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
-const SEMVER_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/
+const RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+type Channel = 'stable' | 'preview'
 
-/**
- * Startup and daily lookup of the plugin's latest published version against
- * the npm registry. The check is fire-and-forget: failures are logged at
- * debug level and never surface to the user or block plugin startup.
- */
+function validVersion(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 128) return false
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?$/.exec(value)
+  return match !== null && match.slice(1, 4).every(n => Number.isSafeInteger(Number(n)))
+    && !match[4]?.split('.').some(n => /^\d+$/.test(n) && (/^0\d/.test(n) || !Number.isSafeInteger(Number(n))))
+}
+
 export class PluginUpdateChecker {
-  private state?: PluginUpdateSnapshot
-  private timer: ReturnType<typeof setInterval> | undefined
-  private flight?: Promise<void>
+  private state?: { channel: Channel; snapshot: PluginUpdateSnapshot }
+  private timer?: ReturnType<typeof setTimeout>
+  private flight?: { channel: Channel; task: Promise<boolean> }
+  private failures = 0
   private stopped = false
 
   constructor(
     private readonly logger: SafeLogger,
     private readonly fetchImplementation: FetchImplementation = fetch,
+    private readonly channel: () => Channel = () => 'stable',
   ) {}
 
-  /** Latest successful registry check, or `undefined` before the first one. */
   snapshot(): PluginUpdateSnapshot | undefined {
-    return this.state
+    return !this.stopped && this.state?.channel === this.channel() ? this.state.snapshot : undefined
   }
 
-  /** Run the first check and re-check daily. Safe to call more than once. */
-  start(): void {
+  start(onChecked: (version: string) => Promise<void>): void {
     if (this.stopped || this.timer !== undefined) return
-    void this.check().catch(() => undefined)
-    this.timer = setInterval(() => { void this.check().catch(() => undefined) }, RECHECK_INTERVAL_MS)
-    this.timer.unref?.()
+    const schedule = (delay: number): void => {
+      if (this.stopped) return
+      this.timer = setTimeout(() => { void tick() }, delay)
+      this.timer.unref?.()
+    }
+    const tick = async (): Promise<void> => {
+      try {
+        const success = await this.check()
+        this.failures = success ? 0 : this.failures + 1
+        const state = this.snapshot()
+        if (success && state && compareVersions(state.currentVersion, state.latestVersion) < 0) {
+          await onChecked(state.latestVersion)
+        }
+      } catch {
+        this.logger.debug('plugin update unavailable')
+      } finally {
+        schedule(this.failures === 0 ? RECHECK_INTERVAL_MS
+          : Math.min(RECHECK_INTERVAL_MS, 15 * 60_000 * 2 ** (this.failures - 1)))
+      }
+    }
+    schedule(90_000)
   }
 
   stop(): void {
     this.stopped = true
-    if (this.timer !== undefined) {
-      clearInterval(this.timer)
-      this.timer = undefined
-    }
+    clearTimeout(this.timer)
   }
 
-  /** One registry check; concurrent callers share the in-flight request. */
-  check(): Promise<void> {
-    if (this.stopped) return Promise.resolve()
-    this.flight ??= this.run().finally(() => { this.flight = undefined })
-    return this.flight
-  }
-
-  private async run(): Promise<void> {
-    try {
-      const latest = await this.fetchLatestVersion()
-      if (latest === undefined) return
-      this.state = { currentVersion: PLUGIN_VERSION, latestVersion: latest, checkedAt: Date.now() }
-      this.logger.debug('plugin update check complete', { current: PLUGIN_VERSION, latest })
-    } catch {
-      // Registry reachability varies by network; a failed check must stay invisible.
-      this.logger.debug('plugin update check failed', { code: 'UPDATE_CHECK_FAILED' })
-    }
+  check(): Promise<boolean> {
+    if (this.stopped) return Promise.resolve(false)
+    const channel = this.channel()
+    if (this.flight?.channel === channel) return this.flight.task
+    const task = this.fetchLatestVersion(channel).then(latest => {
+      if (this.stopped || this.flight?.task !== task || channel !== this.channel() || latest === undefined) return false
+      this.state = { channel, snapshot: { currentVersion: PLUGIN_VERSION, latestVersion: latest, checkedAt: Date.now() } }
+      return true
+    }).finally(() => {
+      if (this.flight?.task === task) this.flight = undefined
+    })
+    this.flight = { channel, task }
+    return task
   }
 
   /**
@@ -89,7 +103,7 @@ export class PluginUpdateChecker {
    * a network that stalls the official registry does not wait out its timeout
    * before the mirror is consulted.
    */
-  private fetchLatestVersion(): Promise<string | undefined> {
+  private fetchLatestVersion(channel: Channel): Promise<string | undefined> {
     return new Promise(resolve => {
       let pending = DIST_TAG_URLS.length
       let settled = false
@@ -107,12 +121,12 @@ export class PluginUpdateChecker {
       // promise would hang and block every later check.
       if (pending === 0) { settle(undefined); return }
       for (const url of DIST_TAG_URLS) {
-        this.fetchDistTags(url).then(settle, () => settle(undefined))
+        this.fetchDistTags(url, channel).then(settle, () => settle(undefined))
       }
     })
   }
 
-  private async fetchDistTags(url: string): Promise<string | undefined> {
+  private async fetchDistTags(url: string, channel: Channel): Promise<string | undefined> {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     timeout.unref?.()
@@ -123,8 +137,10 @@ export class PluginUpdateChecker {
       })
       if (!response.ok) throw new Error(`dist-tags responded ${response.status}`)
       const tags = await response.json() as Record<string, unknown>
-      if (typeof tags.latest !== 'string' || !SEMVER_PATTERN.test(tags.latest)) return undefined
-      return tags.latest
+      const stable = validVersion(tags.latest) && !tags.latest.includes('-') ? tags.latest : undefined
+      if (channel === 'stable') return stable
+      return [stable, tags.next, tags.beta, tags.rc, tags.alpha]
+        .filter(validVersion).sort(compareVersions).at(-1)
     } finally {
       clearTimeout(timeout)
     }

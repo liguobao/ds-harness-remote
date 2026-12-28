@@ -16,6 +16,10 @@ dsh plugin --profile desktop add -w ds-harness-remote@latest
 
 For a Web Host, use its actual launcher, `DSH_HOME` and profile (usually `web`). Restart when requested after switching sources, then check versions in Plugin management. Keep the profile and Remote credential directory.
 
+Local Remote settings show the installed version, last successful check, latest channel version and a link to release notes. Select **Check for updates** at any time. With the local control UI enabled, checks start about 90 seconds after startup and repeat every six hours. Stable (default) accepts only a stable npm `latest`. Preview also considers `next`, `beta`, `rc` and `alpha`, taking the highest version without downgrading.
+
+**Allow automatic updates when idle** defaults to off. The local profile stores permission and changing channels clears it. Automatic installation stays paused even with permission because Harness cannot confirm the absence of active tasks and connections across all backends. Finish tasks and disconnect devices before updating manually on this computer.
+
 The local Remote dialog offers an update only after its registry check finds a newer version and official Plugin management marks the installation updatable. Other sources retain a release link. Updating Remote interrupts its connections; operate locally. Before upgrade or downgrade, stop every Harness process and back up profiles and credentials; see the [integration guide](plugin-integration.md).
 
 ## Linux: DSH, one-time registration and boot startup

@@ -42,6 +42,7 @@ interface UpdateChecker {
  * check already published.
  */
 export class LocalPluginUpgrade {
+  private submitted = false
   private decidedVersion: string | undefined
   private ready = false
   private probeFlight: Promise<void> | undefined
@@ -65,21 +66,31 @@ export class LocalPluginUpgrade {
     return base
   }
 
-  /**
-   * Replace this plugin with `version` when it is the checked latest and the
-   * official manager marks the installed bundle updatable.
-   */
-  start(version: string): Promise<PluginSelfUpdateResult> {
+  /** Only the local scheduler supplies this guard. Missing evidence is never idle. */
+  async whenIdle(version: string, read: () => {
+    authorized: boolean
+    connections?: number
+    activeTasks?: number
+  }): Promise<void> {
+    const safe = (): boolean => {
+      const state = read()
+      return state.authorized === true && state.connections === 0 && state.activeTasks === 0
+    }
+    if (safe() && !this.startFlight && !this.submitted) await this.start(version, safe)
+  }
+
+  start(version: string, guard?: () => boolean): Promise<PluginSelfUpdateResult> {
     const refused = this.refusal(version)
     if (refused !== undefined) return Promise.resolve(refused)
-    this.startFlight ??= this.execute(version).finally(() => { this.startFlight = undefined })
+    this.startFlight ??= this.execute(version, guard).finally(() => { this.startFlight = undefined })
     return this.startFlight
   }
 
   private refusal(version: string): PluginSelfUpdateResult | undefined {
     const current = this.checker.snapshot()
     if (
-      current === undefined
+      this.submitted
+      || current === undefined
       || version !== current.latestVersion
       || compareVersions(current.currentVersion, version) >= 0
     ) return { status: 'rejected' }
@@ -106,7 +117,7 @@ export class LocalPluginUpgrade {
     }
   }
 
-  private async execute(version: string): Promise<PluginSelfUpdateResult> {
+  private async execute(version: string, guard?: () => boolean): Promise<PluginSelfUpdateResult> {
     const manager = this.manager()
     if (manager === undefined) return { status: 'manual' }
     let updatable = false
@@ -126,8 +137,15 @@ export class LocalPluginUpgrade {
       })
     })
     try {
+      if (this.refusal(version) || (guard && !guard())) return { status: 'rejected' }
+      // A lost response or an early progress event must never cause a second dispatch.
+      this.submitted = true
       const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version, { requestId })
-        .then(result => classifyUpdateResult(result))
+        .then(result => {
+          if (isRecord(result) && result.step === 'check' && isRecord(result.result)
+            && result.result.application === 'failed') this.submitted = false
+          return classifyUpdateResult(result)
+        })
         .catch(() => ({ status: 'failed', message: 'update-failed' }) satisfies PluginSelfUpdateResult)
       return await Promise.race([started, settled])
     } finally {

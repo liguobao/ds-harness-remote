@@ -90,3 +90,7 @@ describe('lost plugin.update response', () => {
     expect(failures).toEqual([])
   })
 })
+
+it('confirms a reload before the delayed registry check', async () => {
+  expect(await settleLostUpgrade(async () => status(undefined, { pluginVersion: LATEST }), LATEST)).toBe('upgraded')
+})

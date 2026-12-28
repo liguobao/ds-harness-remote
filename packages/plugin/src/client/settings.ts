@@ -136,6 +136,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [hiveOpen, setHiveOpen] = React.useState(false)
     const [hiveBusy, setHiveBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
+    const [updatesBusy, setUpdatesBusy] = React.useState(false)
+    const [checkFailed, setCheckFailed] = React.useState(false)
     const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
     const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
@@ -1000,6 +1002,58 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           : null,
         manualRpcSetting))
 
+    const channel = settingsView?.config.updates?.channel ?? 'stable'
+    const autoUpgrade = settingsView?.config.updates?.autoUpgrade === true
+    const checked = modeStatus?.update
+    const updateSettings = async (preferences?: { channel: 'stable' | 'preview'; autoUpgrade: boolean }): Promise<void> => {
+      setUpdatesBusy(true)
+      setCheckFailed(false)
+      try {
+        if (preferences) applyView(await props.control<PluginSettingsView>('settings.updates.set', preferences))
+        if (!preferences || preferences.channel !== channel) {
+          const result = await props.control<{ checked: boolean }>('plugin.check')
+          setCheckFailed(!result.checked)
+        }
+      } catch (reason) {
+        reportError(reason)
+      } finally {
+        setUpdatesBusy(false)
+      }
+    }
+    const updateSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
+      React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+        React.createElement('div', null,
+          React.createElement('strong', null, t('pluginVersion', { version: modeStatus?.pluginVersion ?? '—' })),
+          React.createElement('p', { role: 'status' }, t('updateChecked', {
+            time: checked ? formatLocalTime(checked.checkedAt) : '—', version: checked?.latestVersion ?? '—',
+          })),
+          checkFailed && React.createElement('p', { role: 'alert' }, t('updateCheckFailed')),
+          React.createElement('a', {
+            href: 'https://github.com/liguobao/ds-harness-remote/releases', target: '_blank', rel: 'noreferrer',
+          }, t('pluginUpdateManual'))),
+        React.createElement('button', {
+          type: 'button', className: 'dshRemoteAcpActionBtn', disabled: busy || updatesBusy,
+          onClick: () => void updateSettings(),
+        }, updatesBusy ? '…' : t('updateCheck'))),
+      React.createElement('label', { className: 'dshRemoteAuthorizationSetting' },
+        t('updateChannel'),
+        React.createElement('select', {
+          value: channel, disabled: busy || updatesBusy || !writable,
+          onChange: (event: Event) => void updateSettings({
+            channel: (event.target as HTMLSelectElement).value === 'preview' ? 'preview' : 'stable',
+            autoUpgrade: false,
+          }),
+        }, React.createElement('option', { value: 'stable' }, t('updateStable')),
+        React.createElement('option', { value: 'preview' }, t('updatePreview')))),
+      React.createElement('label', { className: 'dshRemoteAuthorizationSetting' },
+        React.createElement('div', null,
+          React.createElement('strong', null, t('updateIdle')),
+          React.createElement('p', null, t('updateIdleBlocked'))),
+        React.createElement('input', {
+          type: 'checkbox', role: 'switch', checked: autoUpgrade, disabled: busy || updatesBusy || !writable,
+          onChange: (event: Event) => void updateSettings({ channel, autoUpgrade: (event.target as HTMLInputElement).checked }),
+        })))
+
     const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
         React.createElement('strong', null, t('taskNotifications')),
@@ -1653,6 +1707,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
               startupErrorBanner,
+              updateSetting,
               developmentSetting,
               sidebarEntrySetting,
               hiveSetting,
@@ -1716,6 +1771,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 React.createElement('div', null,
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
+              updateSetting,
               developmentSetting,
               sidebarEntrySetting,
               hiveSetting,

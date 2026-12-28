@@ -19,6 +19,7 @@ export interface RemoteStatus {
   available: boolean
   controlUnavailable?: boolean
   remoteToolsEnabled?: boolean
+  pluginVersion?: string
   taskNotificationsEnabled?: boolean
   sidebarEntry?: SidebarEntryStyle
   startupError?: {
@@ -232,6 +233,7 @@ interface PluginSettings {
   remoteRpcPluginGrants?: import('../remote-rpc-plugins.js').RemoteRpcPlugin[]
   dsBotEnabled?: boolean
   agentShareEnabled?: boolean
+  updates?: { channel?: 'stable' | 'preview'; autoUpgrade?: boolean }
   notifications?: { enabled?: boolean }
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'

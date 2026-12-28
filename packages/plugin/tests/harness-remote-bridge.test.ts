@@ -3569,6 +3569,11 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       { name: 'array args', payload: { args: [] }, code: 'INVALID_MESSAGE' },
       { name: 'missing ns', payload: { args: { patch: {} } }, code: 'INVALID_MESSAGE' },
       { name: 'empty ns', payload: { args: { ns: '', patch: {} } }, code: 'INVALID_MESSAGE' },
+      {
+        name: 'no remote self-update authorization',
+        payload: { args: { ns: 'ds-harness-remote', patch: { updates: { channel: 'preview', autoUpgrade: true } } } },
+        code: 'PERMISSION_DENIED',
+      },
       { name: 'direct ds-harness-remote ns', payload: { args: { ns: 'ds-harness-remote', patch: {} } }, code: 'PERMISSION_DENIED' },
       { name: 'direct ds-remote ns', payload: { args: { ns: 'ds-remote', ops: [] } }, code: 'PERMISSION_DENIED' },
       { name: 'direct dsh-remote ns', payload: { args: { ns: 'dsh-remote', ops: [] } }, code: 'PERMISSION_DENIED' },

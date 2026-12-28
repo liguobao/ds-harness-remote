@@ -307,9 +307,16 @@ async function activate(
     return
   }
 
-  // Startup and daily npm dist-tags lookup backing the client update notice.
+  // Delayed and periodic npm dist-tags lookup backing the client update notice.
   // Lives for the whole activation so Server switches keep its snapshot.
-  const updateChecker = new PluginUpdateChecker(logger)
+  const updatePreferences = () => {
+    try {
+      return resolveConfig(settingsBinding?.get() ?? readConfig()).updates
+    } catch {
+      return undefined
+    }
+  }
+  const updateChecker = new PluginUpdateChecker(logger, fetch, () => updatePreferences()?.channel ?? 'stable')
   // Harness 0.2.2 updates a registry-installed third-party bundle in place.
   // The manager is a Host boot service, so it keeps running after this plugin
   // is removed and replaced. GitHub and path installs are left on the releases link.
@@ -325,6 +332,11 @@ async function activate(
       return () => { for (const stop of dispose) stop() }
     },
   )
+  const scheduleUpdates = (): void => updateChecker.start(version => pluginUpgrade.whenIdle(version, () => ({
+    authorized: updatePreferences()?.autoUpgrade === true,
+    // sessions.list() covers live Harness sessions only. Neither it nor the
+    // connected-client list certifies global inactivity across all backends.
+  })))
   // The official Typert gateway (`typertGateway` from dsh-api-gateway) is the
   // dispatch path behind `/api/commands/*` on the host. It is an explicit
   // activation dependency so a peer bridge never silently omits commands.
@@ -649,7 +661,7 @@ async function activate(
         if (clientRuntime !== undefined) {
           clientServiceProvided = syncOptionalService('dsHarnessRemoteClient', clientRuntime, clientServiceProvided)
         }
-        if (connection !== undefined) updateChecker.start()
+        if (connection !== undefined) scheduleUpdates()
         return { client: clientRuntime, host: runtime }
       }
       replacement = operation()
@@ -665,7 +677,11 @@ async function activate(
           clientRuntime,
           runtime,
           replaceServer,
-          pluginUpgrade,
+          {
+            snapshot: () => pluginUpgrade.snapshot(),
+            start: version => pluginUpgrade.start(version),
+            check: () => updateChecker.check(),
+          },
           true,
           logStore,
           () => modelShareStore === undefined ? undefined : {
@@ -766,7 +782,7 @@ async function activate(
         await startup
         // Only the browser/Desktop connection surfaces the update notice, so a
         // Host composition without it skips the registry calls.
-        if (connection !== undefined) updateChecker.start()
+        if (connection !== undefined) scheduleUpdates()
       } catch (error) {
         clientActive = false
         logger.error('Remote plugin startup failed', safeStartupError(error))

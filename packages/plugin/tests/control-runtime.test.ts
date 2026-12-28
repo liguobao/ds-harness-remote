@@ -88,6 +88,20 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get().logLevel).toBe('info')
   })
 
+  it('persists only explicit local update preferences and preserves them across other edits', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    expect(resolveConfig(settings.get()).updates).toEqual({ channel: 'stable', autoUpgrade: false })
+    const updates = { channel: 'preview', autoUpgrade: true }
+    expect(await handler('settings.updates.set', { ...updates, autoUpgrade: 'true' }, signal())).toMatchObject({ ok: false })
+    expect(settings.get().updates).toBeUndefined()
+    expect(await handler('settings.updates.set', updates, signal())).toMatchObject({ ok: false })
+    expect(await handler('settings.updates.set', { ...updates, autoUpgrade: false }, signal())).toMatchObject({ ok: true })
+    expect(await handler('settings.updates.set', updates, signal())).toMatchObject({ ok: true })
+    await handler('settings.notifications.set', { enabled: false }, signal())
+    expect(resolveConfig(settings.get()).updates).toEqual(updates)
+  })
+
   it('persists the Desktop task notification switch and rejects a non-boolean value', async () => {
     const settings = settingsBinding({})
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))

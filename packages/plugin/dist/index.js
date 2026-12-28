@@ -76956,6 +76956,7 @@ var entryConfigSchema = Schema.object({
   hive: Schema.object({ enabled: Schema.boolean() }),
   remoteTools: Schema.object({ enabled: Schema.boolean() }),
   sidebar: Schema.object({ entry: Schema.union(["standard", "compact"]) }),
+  updates: Schema.object({ channel: Schema.union(["stable", "preview"]), autoUpgrade: Schema.boolean() }),
   notifications: Schema.object({ enabled: Schema.boolean() }),
   hostControl: Schema.object({ enabled: Schema.boolean() }),
   loopback: Schema.object({ ports: Schema.array(Schema.number()) }),
@@ -77011,6 +77012,7 @@ var configSchema = external_exports.object({
   hive: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   remoteTools: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   sidebar: external_exports.object({ entry: external_exports.enum(["standard", "compact"]).optional() }).strict().optional(),
+  updates: external_exports.object({ channel: external_exports.enum(["stable", "preview"]).optional(), autoUpgrade: external_exports.boolean().optional() }).strict().optional(),
   notifications: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   hostControl: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   loopback: external_exports.object({ ports: external_exports.array(external_exports.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
@@ -77070,6 +77072,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     hive: { enabled: parsed.hive?.enabled ?? env.DSH_REMOTE_HIVE === "1" },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
+    updates: { channel: parsed.updates?.channel ?? "stable", autoUpgrade: parsed.updates?.autoUpgrade ?? false },
     notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
@@ -132900,6 +132903,8 @@ var PluginControlRuntime = class {
       }
       if (endpoint === "settings.development.set") return ok3(await this.changeProfile(() => this.setDevelopment(payload)));
       if (endpoint === "settings.appearance.set") return ok3(await this.changeProfile(() => this.setAppearance(payload)));
+      if (endpoint === "settings.updates.set") return ok3(await this.changeProfile(() => this.setUpdates(payload)));
+      if (endpoint === "plugin.check") return ok3({ checked: await this.updates?.check?.() === true });
       if (endpoint === "settings.notifications.set") return ok3(await this.changeProfile(() => this.setNotifications(payload)));
       if (endpoint === "plugin.route.resolve") {
         const { key } = record12(payload);
@@ -133378,6 +133383,19 @@ var PluginControlRuntime = class {
     if (entry2 !== "standard" && entry2 !== "compact") throw new ClientModeError("INVALID_MESSAGE", "The sidebar entry style must be Standard or Compact.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry: entry2 } })));
+    return this.refreshSettingsView();
+  }
+  async setUpdates(payload) {
+    if (!this.settings) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable.");
+    const { channel, autoUpgrade } = record12(payload);
+    if (channel !== "stable" && channel !== "preview" || typeof autoUpgrade !== "boolean") {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid update preferences.");
+    }
+    const current = editableConfig(resolveConfig(this.settings.get()));
+    if (autoUpgrade && current.updates?.channel !== channel) {
+      throw new ClientModeError("INVALID_MESSAGE", "Select the channel before authorizing automatic updates.");
+    }
+    await this.settings.replace({ ...current, updates: { channel, autoUpgrade } });
     return this.refreshSettingsView();
   }
   async setNotifications(payload) {
@@ -133903,6 +133921,7 @@ var PluginControlRuntime = class {
     const config2 = this.currentEditableConfig();
     const value = {
       ...merged.value,
+      pluginVersion: PLUGIN_VERSION,
       remoteToolsEnabled: config2.remoteTools?.enabled !== false,
       taskNotificationsEnabled: config2.notifications?.enabled !== false,
       sidebarEntry: config2.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
@@ -133966,6 +133985,7 @@ function editableConfig(config2) {
     hive: config2.hive,
     remoteTools: config2.remoteTools,
     sidebar: config2.sidebar,
+    updates: config2.updates,
     notifications: config2.notifications ?? { enabled: true },
     hostControl: config2.hostControl ?? { enabled: true },
     loopback: config2.loopback,
@@ -145551,111 +145571,6 @@ function runHmrSafe(run2, hmr) {
   });
 }
 
-// packages/plugin/src/update-check.ts
-var DIST_TAG_URLS = [
-  "https://registry.npmjs.org/-/package/ds-harness-remote/dist-tags",
-  "https://registry.npmmirror.com/-/package/ds-harness-remote/dist-tags"
-];
-var FETCH_TIMEOUT_MS = 1e4;
-var RECHECK_INTERVAL_MS = 24 * 60 * 60 * 1e3;
-var SEMVER_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
-var PluginUpdateChecker = class {
-  constructor(logger2, fetchImplementation = fetch) {
-    this.logger = logger2;
-    this.fetchImplementation = fetchImplementation;
-  }
-  state;
-  timer;
-  flight;
-  stopped = false;
-  /** Latest successful registry check, or `undefined` before the first one. */
-  snapshot() {
-    return this.state;
-  }
-  /** Run the first check and re-check daily. Safe to call more than once. */
-  start() {
-    if (this.stopped || this.timer !== void 0) return;
-    void this.check().catch(() => void 0);
-    this.timer = setInterval(() => {
-      void this.check().catch(() => void 0);
-    }, RECHECK_INTERVAL_MS);
-    this.timer.unref?.();
-  }
-  stop() {
-    this.stopped = true;
-    if (this.timer !== void 0) {
-      clearInterval(this.timer);
-      this.timer = void 0;
-    }
-  }
-  /** One registry check; concurrent callers share the in-flight request. */
-  check() {
-    if (this.stopped) return Promise.resolve();
-    this.flight ??= this.run().finally(() => {
-      this.flight = void 0;
-    });
-    return this.flight;
-  }
-  async run() {
-    try {
-      const latest = await this.fetchLatestVersion();
-      if (latest === void 0) return;
-      this.state = { currentVersion: PLUGIN_VERSION, latestVersion: latest, checkedAt: Date.now() };
-      this.logger.debug("plugin update check complete", { current: PLUGIN_VERSION, latest });
-    } catch {
-      this.logger.debug("plugin update check failed", { code: "UPDATE_CHECK_FAILED" });
-    }
-  }
-  /**
-   * Race every dist-tags endpoint in parallel: the first valid answer wins, so
-   * a network that stalls the official registry does not wait out its timeout
-   * before the mirror is consulted.
-   */
-  fetchLatestVersion() {
-    return new Promise((resolve13) => {
-      let pending = DIST_TAG_URLS.length;
-      let settled = false;
-      const settle2 = (latest) => {
-        if (settled) return;
-        if (latest !== void 0) {
-          settled = true;
-          resolve13(latest);
-          return;
-        }
-        pending -= 1;
-        if (pending === 0) resolve13(void 0);
-      };
-      if (pending === 0) {
-        settle2(void 0);
-        return;
-      }
-      for (const url2 of DIST_TAG_URLS) {
-        this.fetchDistTags(url2).then(settle2, () => settle2(void 0));
-      }
-    });
-  }
-  async fetchDistTags(url2) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    timeout.unref?.();
-    try {
-      const response = await this.fetchImplementation(url2, {
-        signal: controller.signal,
-        headers: { accept: "application/json" }
-      });
-      if (!response.ok) throw new Error(`dist-tags responded ${response.status}`);
-      const tags = await response.json();
-      if (typeof tags.latest !== "string" || !SEMVER_PATTERN.test(tags.latest)) return void 0;
-      return tags.latest;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-};
-
-// packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
-
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 function parseVersion(value) {
@@ -145697,7 +145612,125 @@ function compareVersions(left, right) {
   return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
 }
 
+// packages/plugin/src/update-check.ts
+var DIST_TAG_URLS = [
+  "https://registry.npmjs.org/-/package/ds-harness-remote/dist-tags",
+  "https://registry.npmmirror.com/-/package/ds-harness-remote/dist-tags"
+];
+var FETCH_TIMEOUT_MS = 1e4;
+var RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1e3;
+function validVersion(value) {
+  if (typeof value !== "string" || value.length > 128) return false;
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?$/.exec(value);
+  return match !== null && match.slice(1, 4).every((n) => Number.isSafeInteger(Number(n))) && !match[4]?.split(".").some((n) => /^\d+$/.test(n) && (/^0\d/.test(n) || !Number.isSafeInteger(Number(n))));
+}
+var PluginUpdateChecker = class {
+  constructor(logger2, fetchImplementation = fetch, channel = () => "stable") {
+    this.logger = logger2;
+    this.fetchImplementation = fetchImplementation;
+    this.channel = channel;
+  }
+  state;
+  timer;
+  flight;
+  failures = 0;
+  stopped = false;
+  snapshot() {
+    return !this.stopped && this.state?.channel === this.channel() ? this.state.snapshot : void 0;
+  }
+  start(onChecked) {
+    if (this.stopped || this.timer !== void 0) return;
+    const schedule = (delay2) => {
+      if (this.stopped) return;
+      this.timer = setTimeout(() => {
+        void tick();
+      }, delay2);
+      this.timer.unref?.();
+    };
+    const tick = async () => {
+      try {
+        const success3 = await this.check();
+        this.failures = success3 ? 0 : this.failures + 1;
+        const state2 = this.snapshot();
+        if (success3 && state2 && compareVersions(state2.currentVersion, state2.latestVersion) < 0) {
+          await onChecked(state2.latestVersion);
+        }
+      } catch {
+        this.logger.debug("plugin update unavailable");
+      } finally {
+        schedule(this.failures === 0 ? RECHECK_INTERVAL_MS : Math.min(RECHECK_INTERVAL_MS, 15 * 6e4 * 2 ** (this.failures - 1)));
+      }
+    };
+    schedule(9e4);
+  }
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+  }
+  check() {
+    if (this.stopped) return Promise.resolve(false);
+    const channel = this.channel();
+    if (this.flight?.channel === channel) return this.flight.task;
+    const task = this.fetchLatestVersion(channel).then((latest) => {
+      if (this.stopped || this.flight?.task !== task || channel !== this.channel() || latest === void 0) return false;
+      this.state = { channel, snapshot: { currentVersion: PLUGIN_VERSION, latestVersion: latest, checkedAt: Date.now() } };
+      return true;
+    }).finally(() => {
+      if (this.flight?.task === task) this.flight = void 0;
+    });
+    this.flight = { channel, task };
+    return task;
+  }
+  /**
+   * Race every dist-tags endpoint in parallel: the first valid answer wins, so
+   * a network that stalls the official registry does not wait out its timeout
+   * before the mirror is consulted.
+   */
+  fetchLatestVersion(channel) {
+    return new Promise((resolve13) => {
+      let pending = DIST_TAG_URLS.length;
+      let settled = false;
+      const settle2 = (latest) => {
+        if (settled) return;
+        if (latest !== void 0) {
+          settled = true;
+          resolve13(latest);
+          return;
+        }
+        pending -= 1;
+        if (pending === 0) resolve13(void 0);
+      };
+      if (pending === 0) {
+        settle2(void 0);
+        return;
+      }
+      for (const url2 of DIST_TAG_URLS) {
+        this.fetchDistTags(url2, channel).then(settle2, () => settle2(void 0));
+      }
+    });
+  }
+  async fetchDistTags(url2, channel) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    timeout.unref?.();
+    try {
+      const response = await this.fetchImplementation(url2, {
+        signal: controller.signal,
+        headers: { accept: "application/json" }
+      });
+      if (!response.ok) throw new Error(`dist-tags responded ${response.status}`);
+      const tags = await response.json();
+      const stable = validVersion(tags.latest) && !tags.latest.includes("-") ? tags.latest : void 0;
+      if (channel === "stable") return stable;
+      return [stable, tags.next, tags.beta, tags.rc, tags.alpha].filter(validVersion).sort(compareVersions).at(-1);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+};
+
 // packages/plugin/src/plugin-self-update.ts
+import { randomUUID as randomUUID29 } from "node:crypto";
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
   constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
@@ -145706,6 +145739,7 @@ var LocalPluginUpgrade = class {
     this.subscribe = subscribe;
     this.requestId = requestId2;
   }
+  submitted = false;
   decidedVersion;
   ready = false;
   probeFlight;
@@ -145720,21 +145754,25 @@ var LocalPluginUpgrade = class {
     }
     return base;
   }
-  /**
-   * Replace this plugin with `version` when it is the checked latest and the
-   * official manager marks the installed bundle updatable.
-   */
-  start(version3) {
+  /** Only the local scheduler supplies this guard. Missing evidence is never idle. */
+  async whenIdle(version3, read) {
+    const safe = () => {
+      const state2 = read();
+      return state2.authorized === true && state2.connections === 0 && state2.activeTasks === 0;
+    };
+    if (safe() && !this.startFlight && !this.submitted) await this.start(version3, safe);
+  }
+  start(version3, guard) {
     const refused2 = this.refusal(version3);
     if (refused2 !== void 0) return Promise.resolve(refused2);
-    this.startFlight ??= this.execute(version3).finally(() => {
+    this.startFlight ??= this.execute(version3, guard).finally(() => {
       this.startFlight = void 0;
     });
     return this.startFlight;
   }
   refusal(version3) {
     const current = this.checker.snapshot();
-    if (current === void 0 || version3 !== current.latestVersion || compareVersions(current.currentVersion, version3) >= 0) return { status: "rejected" };
+    if (this.submitted || current === void 0 || version3 !== current.latestVersion || compareVersions(current.currentVersion, version3) >= 0) return { status: "rejected" };
     return void 0;
   }
   probe(version3) {
@@ -145755,7 +145793,7 @@ var LocalPluginUpgrade = class {
       return false;
     }
   }
-  async execute(version3) {
+  async execute(version3, guard) {
     const manager = this.manager();
     if (manager === void 0) return { status: "manual" };
     let updatable = false;
@@ -145775,7 +145813,12 @@ var LocalPluginUpgrade = class {
       });
     });
     try {
-      const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version3, { requestId: requestId2 }).then((result) => classifyUpdateResult(result)).catch(() => ({ status: "failed", message: "update-failed" }));
+      if (this.refusal(version3) || guard && !guard()) return { status: "rejected" };
+      this.submitted = true;
+      const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version3, { requestId: requestId2 }).then((result) => {
+        if (isRecord34(result) && result.step === "check" && isRecord34(result.result) && result.result.application === "failed") this.submitted = false;
+        return classifyUpdateResult(result);
+      }).catch(() => ({ status: "failed", message: "update-failed" }));
       return await Promise.race([started, settled]);
     } finally {
       dispose();
@@ -146724,7 +146767,14 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
     }
     return;
   }
-  const updateChecker = new PluginUpdateChecker(logger2);
+  const updatePreferences = () => {
+    try {
+      return resolveConfig(settingsBinding?.get() ?? readConfig()).updates;
+    } catch {
+      return void 0;
+    }
+  };
+  const updateChecker = new PluginUpdateChecker(logger2, fetch, () => updatePreferences()?.channel ?? "stable");
   const pluginUpgrade = new LocalPluginUpgrade(
     updateChecker,
     () => readPluginManager(ctx),
@@ -146737,6 +146787,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       };
     }
   );
+  const scheduleUpdates = () => updateChecker.start((version3) => pluginUpgrade.whenIdle(version3, () => ({
+    authorized: updatePreferences()?.autoUpgrade === true
+    // sessions.list() covers live Harness sessions only. Neither it nor the
+    // connected-client list certifies global inactivity across all backends.
+  })));
   let localTypertGateway;
   let runtime;
   let clientRuntime;
@@ -147008,7 +147063,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         if (clientRuntime !== void 0) {
           clientServiceProvided = syncOptionalService("dsHarnessRemoteClient", clientRuntime, clientServiceProvided);
         }
-        if (connection !== void 0) updateChecker.start();
+        if (connection !== void 0) scheduleUpdates();
         return { client: clientRuntime, host: runtime };
       };
       replacement = operation();
@@ -147021,7 +147076,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       clientRuntime,
       runtime,
       replaceServer,
-      pluginUpgrade,
+      {
+        snapshot: () => pluginUpgrade.snapshot(),
+        start: (version3) => pluginUpgrade.start(version3),
+        check: () => updateChecker.check()
+      },
       true,
       logStore,
       () => modelShareStore === void 0 ? void 0 : {
@@ -147107,7 +147166,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           }
         })();
         await startup;
-        if (connection !== void 0) updateChecker.start();
+        if (connection !== void 0) scheduleUpdates();
       } catch (error62) {
         clientActive = false;
         logger2.error("Remote plugin startup failed", safeStartupError(error62));

@@ -35,6 +35,7 @@ export interface Config {
   /** Where the Desktop client shows the Remote entry: beside Settings or in the account row. */
   sidebar?: { entry?: SidebarEntryStyle }
   /** Desktop completion and failure alerts while a Remote Host stays connected. */
+  updates?: { channel?: 'stable' | 'preview'; autoUpgrade?: boolean }
   notifications?: { enabled?: boolean }
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
@@ -126,6 +127,7 @@ export interface ResolvedConfig {
   hive?: { enabled: boolean }
   remoteTools?: { enabled: boolean }
   sidebar: { entry: SidebarEntryStyle }
+  updates?: { channel: 'stable' | 'preview'; autoUpgrade: boolean }
   notifications?: { enabled: boolean }
   hostControl?: { enabled: boolean }
   loopback: { ports: number[] }
@@ -165,6 +167,7 @@ export const entryConfigSchema: s<Config> = s.object({
   hive: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
   sidebar: s.object({ entry: s.union(['standard', 'compact'] as const) }),
+  updates: s.object({ channel: s.union(['stable', 'preview'] as const), autoUpgrade: s.boolean() }),
   notifications: s.object({ enabled: s.boolean() }),
   hostControl: s.object({ enabled: s.boolean() }),
   loopback: s.object({ ports: s.array(s.number()) }),
@@ -232,6 +235,7 @@ const configSchema = z.object({
   hive: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   sidebar: z.object({ entry: z.enum(['standard', 'compact']).optional() }).strict().optional(),
+  updates: z.object({ channel: z.enum(['stable', 'preview']).optional(), autoUpgrade: z.boolean().optional() }).strict().optional(),
   notifications: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   hostControl: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
@@ -296,6 +300,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     hive: { enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1') },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
+    updates: { channel: parsed.updates?.channel ?? 'stable', autoUpgrade: parsed.updates?.autoUpgrade ?? false },
     notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,

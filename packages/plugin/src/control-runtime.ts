@@ -1,3 +1,4 @@
+import { PLUGIN_VERSION } from './version.js'
 import { hostname } from 'node:os'
 import { existsSync } from 'node:fs'
 import { hiveChange } from './hive/settings.js'
@@ -174,6 +175,7 @@ export class PluginControlRuntime {
      */
     private readonly updates?: {
       snapshot(): PluginUpdateSnapshot | undefined
+      check?(): Promise<boolean>
       start?(version: string): Promise<PluginSelfUpdateResult>
     },
     private readonly useDefaultStorage = false,
@@ -323,6 +325,8 @@ export class PluginControlRuntime {
       }
       if (endpoint === 'settings.development.set') return ok(await this.changeProfile(() => this.setDevelopment(payload)))
       if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
+      if (endpoint === 'settings.updates.set') return ok(await this.changeProfile(() => this.setUpdates(payload)))
+      if (endpoint === 'plugin.check') return ok({ checked: await this.updates?.check?.() === true })
       if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))
       if (endpoint === 'plugin.route.resolve') {
         const { key } = record(payload)
@@ -833,6 +837,20 @@ export class PluginControlRuntime {
     if (entry !== 'standard' && entry !== 'compact') throw new ClientModeError('INVALID_MESSAGE', 'The sidebar entry style must be Standard or Compact.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })))
+    return this.refreshSettingsView()
+  }
+
+  private async setUpdates(payload: unknown): Promise<PluginSettingsView> {
+    if (!this.settings) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable.')
+    const { channel, autoUpgrade } = record(payload)
+    if ((channel !== 'stable' && channel !== 'preview') || typeof autoUpgrade !== 'boolean') {
+      throw new ClientModeError('INVALID_MESSAGE', 'Invalid update preferences.')
+    }
+    const current = editableConfig(resolveConfig(this.settings.get()))
+    if (autoUpgrade && current.updates?.channel !== channel) {
+      throw new ClientModeError('INVALID_MESSAGE', 'Select the channel before authorizing automatic updates.')
+    }
+    await this.settings.replace({ ...current, updates: { channel, autoUpgrade } })
     return this.refreshSettingsView()
   }
 
@@ -1432,6 +1450,7 @@ export class PluginControlRuntime {
     const config = this.currentEditableConfig()
     const value: Record<string, unknown> = {
       ...merged.value,
+      pluginVersion: PLUGIN_VERSION,
       remoteToolsEnabled: config.remoteTools?.enabled !== false,
       taskNotificationsEnabled: config.notifications?.enabled !== false,
       sidebarEntry: config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY,
@@ -1505,6 +1524,7 @@ function editableConfig(config: ResolvedConfig): Config {
     hive: config.hive,
     remoteTools: config.remoteTools,
     sidebar: config.sidebar,
+    updates: config.updates,
     notifications: config.notifications ?? { enabled: true },
     hostControl: config.hostControl ?? { enabled: true },
     loopback: config.loopback,

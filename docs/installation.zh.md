@@ -16,6 +16,10 @@ dsh plugin --profile desktop add -w ds-harness-remote@latest
 
 Web Host 改用实际启动它的 `dsh`、`DSH_HOME` 和 profile（通常为 `web`）。切换安装来源后按宿主提示重启，再回插件页检查版本；不要删除 profile 或 Remote 凭据目录。
 
+在本机 Remote 设置中可以查看当前版本、最近一次成功检查时间、所选渠道的最新版本和发布日志，也可以点「检查更新」。带本机控制界面的插件启动约 90 秒后自动检查，之后每 6 小时检查一次。默认稳定版只看 npm 的正式版 `latest`。预发布版还会比较 `next`、`beta`、`rc` 和 `alpha`，取最高版本，不降级。
+
+「允许空闲时自动升级」默认关闭，授权保存在本机 profile 中。切换渠道会关闭此开关。当前 Harness 无法确认所有后端都没有活动任务和远程连接，即使已授权也会暂停自动升级。请确认任务结束、设备断开后在本机手动升级。
+
 本机 Remote 弹窗只有在 registry 检查发现新版、且官方管理器确认该安装可更新时，才提供在线升级；其他安装来源保留发布页链接。更新 Remote 会中断它承载的连接，请在运行该插件的本机操作。升级或降级前停止全部 Harness 进程并备份 profile 与凭据，锁与降级步骤见[接入指南](plugin-integration.md)。
 
 ## Linux：DSH + 一次性注册 + 开机自启

@@ -55,7 +55,7 @@ export async function settleLostUpgrade(
       status = undefined
     }
     const current = status !== undefined && status.controlUnavailable !== true
-      ? status.update?.currentVersion
+      ? status.pluginVersion ?? status.update?.currentVersion
       : undefined
     if (current !== undefined) {
       if (compareVersions(current, latest) >= 0) return 'upgraded'
