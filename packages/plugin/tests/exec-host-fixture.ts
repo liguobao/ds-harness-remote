@@ -2,7 +2,7 @@ import * as fsp from 'node:fs/promises'
 import * as nodePath from 'node:path'
 import { spawn } from 'node:child_process'
 import vm from 'node:vm'
-import type { ExecHostRegistryLike, ExecHostRunnerEnv, ExecHostRunnerCall } from '../src/exec-host-workspace.js'
+import type { ExecHostRegistryLike, ExecHostRunnerEnv, ExecHostRunnerCall, ExecHostRunnerHandle } from '../src/exec-host-workspace.js'
 
 function createExec(argv: readonly string[], options?: { readonly cwd?: string }): Promise<{
   exitCode: number | null
@@ -36,6 +36,8 @@ export function createFakeExecHostRegistry(
     readonly onOpen?: (path: string, flags: number) => void
     readonly statfs?: (path: string) => Promise<{ bavail: number; bsize: number }>
     readonly onCall?: (runner: string, args: Record<string, unknown>) => void
+    readonly exec?: ExecHostRunnerEnv['exec']
+    readonly transformHandle?: (handle: ExecHostRunnerHandle, path: string) => ExecHostRunnerHandle
   } = {},
 ): ExecHostRegistryLike {
   return {
@@ -55,12 +57,14 @@ export function createFakeExecHostRegistry(
         void handle
         hooks.onCall?.(fn.name, args as Record<string, unknown>)
         const fs = Object.create(fsp) as ExecHostRunnerEnv['fs']
-        if (hooks.onOpen !== undefined) {
+        if (hooks.onOpen !== undefined || hooks.transformHandle !== undefined) {
           const record = hooks.onOpen
+          const transform = hooks.transformHandle
           ;(fs as { open: (path: string, flags: number, mode?: number) => Promise<unknown> }).open =
             async (path: string, flags: number, mode?: number) => {
-              record(path, flags)
-              return fsp.open(path, flags, mode)
+              record?.(path, flags)
+              const handle = await fsp.open(path, flags, mode)
+              return transform === undefined ? handle : transform(handle as unknown as ExecHostRunnerHandle, path)
             }
         }
         if (hooks.statfs !== undefined) {
@@ -69,7 +73,7 @@ export function createFakeExecHostRegistry(
         const env: ExecHostRunnerEnv = {
           fs,
           path: platform === 'win32' ? nodePath.win32 : nodePath.posix,
-          exec: createExec,
+          exec: hooks.exec ?? createExec,
           platform,
           signal: call.signal,
         }

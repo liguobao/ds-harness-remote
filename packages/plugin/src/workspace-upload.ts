@@ -229,7 +229,12 @@ export class WorkspaceUploadHost {
         data,
       }, this.operationSignal())
       if (!result.ok || result.written !== data.length) throw failure(execUploadFailure(result.code))
-      if (result.freeBytes !== undefined) upload.reservation.checkDiskFree(result.freeBytes)
+      if (result.freeBytes !== undefined) {
+        // The runner reports free space after writing this chunk; add the chunk
+        // back so the check equals the local pre-write check and does not count
+        // the already-written bytes again as still reserved.
+        upload.reservation.checkDiskFree(result.freeBytes + data.length)
+      }
       this.assertLive()
       upload.received += data.length
       upload.reservation.consume(data.length)

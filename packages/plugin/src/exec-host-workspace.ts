@@ -321,6 +321,7 @@ async function execHostGitRunner(
       "$env:GIT_ALLOW_PROTOCOL=''",
       "$env:GIT_PAGER='cat'",
       `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
+      "if (-not (Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine($a[0] + ': command not found'); exit 127 }",
       '& $a[0] @($a[1..($a.Length-1)])',
       'exit $LASTEXITCODE',
     ].join('; ')
@@ -437,8 +438,16 @@ async function execHostUploadRunner(
       const handle = await env.fs.open(request.temp, readWriteFlags)
       let written = 0
       try {
-        const result = await handle.write(request.data, 0, request.data.byteLength, request.offset)
-        written = result.bytesWritten
+        while (written < request.data.byteLength) {
+          const result = await handle.write(
+            request.data,
+            written,
+            request.data.byteLength - written,
+            request.offset + written,
+          )
+          if (result.bytesWritten <= 0) break
+          written += result.bytesWritten
+        }
       } finally {
         await handle.close().catch(() => undefined)
       }

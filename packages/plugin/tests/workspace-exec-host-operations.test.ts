@@ -312,4 +312,125 @@ describe('exec-host workspace operations', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('reports a missing git binary as WORKSPACE_GIT_UNAVAILABLE on an execution host', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-nogit-'))
+    try {
+      const hostWith = (exitCode: number, stderr: string) => {
+        const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+          exec: async () => ({
+            exitCode,
+            signal: null,
+            stdout: '',
+            stderr,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+          }),
+        }))
+        return new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      }
+
+      // POSIX `/bin/sh -c 'exec git "$@"'` exits 127 with "not found".
+      const posix = hostWith(127, 'sh: 1: exec: git: not found\n')
+      try {
+        await expect(posix.inspectSessionRepo('s1')).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNAVAILABLE' })
+      } finally {
+        await posix.closeAll()
+      }
+
+      // PowerShell reports a non-zero exit with "not recognized".
+      const windows = hostWith(1, "The term 'git' is not recognized as the name of a cmdlet, function, script file, or operable program.\r\n")
+      try {
+        await expect(windows.inspectSessionRepo('s1')).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNAVAILABLE' })
+      } finally {
+        await windows.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('completes an execution-host upload when the host performs short writes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-short-write-'))
+    try {
+      let shortWrites = 0
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        transformHandle: (handle, path) => {
+          if (!path.endsWith('.part')) return handle
+          return {
+            stat: () => handle.stat(),
+            read: (buffer, offset, length, position) => handle.read(buffer, offset, length, position),
+            write: async (buffer, offset, length, position) => {
+              const result = await handle.write(buffer, offset, Math.min(length, 7), position)
+              shortWrites += 1
+              return result
+            },
+            sync: () => handle.sync(),
+            close: () => handle.close(),
+          }
+        },
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      const data = Buffer.from('short-write-payload-'.repeat(10))
+      const uploadId = randomUUID()
+      await host.call('workspace.upload.open', {
+        sessionId: 's1', uploadId, name: 'short.txt', totalBytes: data.length,
+      })
+      await expect(host.call('workspace.upload.chunk', {
+        sessionId: 's1', uploadId, offset: 0, data: data.toString('base64'),
+      })).resolves.toMatchObject({ uploadId, receivedBytes: data.length })
+      await host.call('workspace.upload.commit', { sessionId: 's1', uploadId })
+      expect(shortWrites).toBeGreaterThan(1)
+      expect(await readFile(join(root, 'short.txt'))).toEqual(data)
+      expect((await readdir(root)).sort()).toEqual(['short.txt'])
+      await host.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('checks remaining disk space without double-counting the written chunk', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-disk-free-'))
+    try {
+      const limit = 32 * 1024 * 1024
+      const total = 1024 * 1024
+      const chunk = 64 * 1024
+      let freeSpace = limit + total * 2
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        statfs: async () => ({ bavail: Math.floor(freeSpace / 4096), bsize: 4096 }),
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      const uploadId = randomUUID()
+      await host.call('workspace.upload.open', {
+        sessionId: 's1', uploadId, name: 'disk.bin', totalBytes: total,
+      })
+      // Free space measured after this 64 KiB chunk lands: limit + total - chunk.
+      freeSpace = limit + total - chunk
+      await expect(host.call('workspace.upload.chunk', {
+        sessionId: 's1', uploadId, offset: 0, data: Buffer.alloc(chunk, 7).toString('base64'),
+      })).resolves.toMatchObject({ uploadId, receivedBytes: chunk })
+      await host.call('workspace.upload.abort', { sessionId: 's1', uploadId })
+      await host.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

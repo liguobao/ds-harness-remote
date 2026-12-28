@@ -117680,6 +117680,9 @@ var WorkspaceGitHost = class {
         truncated = true;
       }
       const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
+      if (isMissingGitOutput(result.exitCode, stderr)) {
+        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
+      }
       if (isDubiousOwnershipStderr(stderr)) {
         throw new RpcError(
           "WORKSPACE_GIT_UNSAFE_REPO",
@@ -117704,7 +117707,7 @@ var WorkspaceGitHost = class {
         throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
       }
       const message = error62 instanceof Error ? error62.message : String(error62);
-      if (/ENOENT|not found|spawn/i.test(message)) {
+      if (/ENOENT|not found|not recognized|spawn/i.test(message)) {
         throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
       }
       throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed.");
@@ -117804,6 +117807,10 @@ function isDubiousOwnershipStderr(stderr) {
 }
 function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
+}
+function isMissingGitOutput(exitCode, stderr) {
+  if (exitCode === 127) return true;
+  return /not recognized/i.test(stderr) || /command not found/i.test(stderr) || /\bgit\b[^\n]*\bnot found\b/i.test(stderr);
 }
 function isPathOutside(rel, pathApi = process.platform === "win32" ? win324 : posix3) {
   return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
@@ -135967,7 +135974,9 @@ var WorkspaceUploadHost = class {
         data: data2
       }, this.operationSignal());
       if (!result.ok || result.written !== data2.length) throw failure4(execUploadFailure(result.code));
-      if (result.freeBytes !== void 0) upload.reservation.checkDiskFree(result.freeBytes);
+      if (result.freeBytes !== void 0) {
+        upload.reservation.checkDiskFree(result.freeBytes + data2.length);
+      }
       this.assertLive();
       upload.received += data2.length;
       upload.reservation.consume(data2.length);
@@ -136380,6 +136389,7 @@ async function execHostGitRunner(request2, env) {
       "$env:GIT_ALLOW_PROTOCOL=''",
       "$env:GIT_PAGER='cat'",
       `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
+      "if (-not (Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine($a[0] + ': command not found'); exit 127 }",
       "& $a[0] @($a[1..($a.Length-1)])",
       "exit $LASTEXITCODE"
     ].join("; ");
@@ -136484,8 +136494,16 @@ async function execHostUploadRunner(request2, env) {
       const handle = await env.fs.open(request2.temp, readWriteFlags);
       let written = 0;
       try {
-        const result = await handle.write(request2.data, 0, request2.data.byteLength, request2.offset);
-        written = result.bytesWritten;
+        while (written < request2.data.byteLength) {
+          const result = await handle.write(
+            request2.data,
+            written,
+            request2.data.byteLength - written,
+            request2.offset + written
+          );
+          if (result.bytesWritten <= 0) break;
+          written += result.bytesWritten;
+        }
       } finally {
         await handle.close().catch(() => void 0);
       }

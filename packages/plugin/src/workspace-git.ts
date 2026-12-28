@@ -1442,6 +1442,9 @@ export class WorkspaceGitHost {
       const stderr = result.stderr.length > MAX_STDERR_BYTES
         ? result.stderr.slice(0, MAX_STDERR_BYTES)
         : result.stderr
+      if (isMissingGitOutput(result.exitCode, stderr)) {
+        throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
+      }
       if (isDubiousOwnershipStderr(stderr)) {
         throw new RpcError(
           'WORKSPACE_GIT_UNSAFE_REPO',
@@ -1466,7 +1469,7 @@ export class WorkspaceGitHost {
         throw new RpcError('RPC_TIMEOUT', 'The workspace git command timed out.', undefined, true)
       }
       const message = error instanceof Error ? error.message : String(error)
-      if (/ENOENT|not found|spawn/i.test(message)) {
+      if (/ENOENT|not found|not recognized|spawn/i.test(message)) {
         throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
       }
       throw new RpcError('WORKSPACE_GIT_FAILED', 'The workspace git command failed.')
@@ -1585,6 +1588,18 @@ export function isNotGitRepoStderr(stderr: string): boolean {
   return /not a git repository/i.test(stderr)
     || /must be run in a work tree/i.test(stderr)
     || /cannot use bare repository/i.test(stderr)
+}
+
+/**
+ * A missing `git` binary is reported as a normal non-zero exit by the shell
+ * wrappers (POSIX `/bin/sh` exits 127 with "not found"; PowerShell reports
+ * "not recognized"), not as a rejected exec promise like local spawn ENOENT.
+ */
+function isMissingGitOutput(exitCode: number | null, stderr: string): boolean {
+  if (exitCode === 127) return true
+  return /not recognized/i.test(stderr)
+    || /command not found/i.test(stderr)
+    || /\bgit\b[^\n]*\bnot found\b/i.test(stderr)
 }
 
 function isPathOutside(rel: string, pathApi: PlatformPath = process.platform === 'win32' ? win32 : posix): boolean {
