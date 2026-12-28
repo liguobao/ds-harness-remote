@@ -46,7 +46,10 @@ import {
 import { HostServerConnection } from './server-connection.js'
 import { ServerCredentialStore, type AuthorizationReset } from './server-credentials.js'
 import type { MessageFileAttachment } from './message-file-attachment.js'
-import { dispatchCommandForHost, HarnessRemoteBridge, type ScheduleCreateService } from './harness-remote-bridge.js'
+import {
+  dispatchCommandForHost, HarnessRemoteBridge,
+  type ScheduleCreateService, type WorkspaceFileScopeService,
+} from './harness-remote-bridge.js'
 import { HostSessionListCache, readArchivedSessionIdsSafe, type ReadArchivedSessionIds } from './session-list-cache.js'
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
@@ -173,6 +176,8 @@ export class HostPluginRuntime {
     readArchivedSessionIds?: ReadArchivedSessionIds,
     remoteSettingsEntryId?: string,
     private readonly rpcCatalog?: RemoteRpcCatalog,
+    /** Lazily reads DSH 0.4 `workspaceFiles`; absent on older Hosts or compositions without it. */
+    private readonly resolveWorkspaceFileScopes?: () => WorkspaceFileScopeService | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -350,6 +355,7 @@ export class HostPluginRuntime {
             () => this.remoteRpcAllowlist,
             remoteSettingsEntryId,
             botAllowed,
+            this.resolveWorkspaceFileScopes,
           )
         : undefined
       if (codex && harnessRemote && peerGateway) {
