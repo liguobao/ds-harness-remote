@@ -13,6 +13,8 @@ export interface WorkspacePathCheckResult {
 }
 
 export interface WorkspacePathGuardOptions {
+  /** Only for an existing workspace independently verified by the Host. */
+  existingUserHome?: string
   platform?: NodeJS.Platform
   homedir?: () => string
   env?: NodeJS.ProcessEnv
@@ -195,8 +197,10 @@ export async function inspectWorkspacePath(
   ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
 
   const homeExact = new Set<string>()
-  for (const home of rawHomes) {
-    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn)
+  if (options?.existingUserHome !== path) {
+    for (const home of rawHomes) {
+      await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn)
+    }
   }
 
   const dshHomeSubtree = new Set<string>()

@@ -341,13 +341,13 @@ describe('RpcRouter', () => {
       endpoint: 'session/list',
       payload: { args: { secretTitle: 'do-not-log' } },
     }))
-    expect(logger.info).toHaveBeenCalledWith('host rpc ok', expect.objectContaining({
+    expect(logger.debug).toHaveBeenCalledWith('host rpc ok', expect.objectContaining({
       method: 'harness.remote.call',
       endpoint: 'session/list',
       durationMs: expect.any(Number),
     }))
 
-    vi.mocked(logger.info).mockClear()
+    vi.mocked(logger.debug).mockClear()
     await router.handle(createRpcRequest('workspace.upload.open' as never, {
       endpoint: 'secret/upload-endpoint',
       sessionId: 's1',
@@ -361,13 +361,14 @@ describe('RpcRouter', () => {
       workspaceId: 'ws-1',
     }))
 
-    const infoCalls = vi.mocked(logger.info).mock.calls
-    expect(infoCalls).toHaveLength(3)
-    for (const [message, meta] of infoCalls) {
+    expect(logger.info).not.toHaveBeenCalled()
+    const debugCalls = vi.mocked(logger.debug).mock.calls
+    expect(debugCalls).toHaveLength(3)
+    for (const [message, meta] of debugCalls) {
       expect(message).toBe('host rpc ok')
       expect(meta).not.toHaveProperty('endpoint')
     }
-    expect(JSON.stringify(infoCalls)).not.toMatch(/secret\/(upload|git|transfer)-endpoint|do-not-log/)
+    expect(JSON.stringify(debugCalls)).not.toMatch(/secret\/(upload|git|transfer)-endpoint|do-not-log/)
   })
 })
 

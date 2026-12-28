@@ -1,3 +1,5 @@
+import { virtualWorkspaceEnvironment } from '../virtual-harness-core.js'
+export { virtualWorkspaceEnvironment as nativeEnvironment } from '../virtual-harness-core.js'
 import type { AcpClientLike } from './virtual-contract.js'
 
 const CURSOR_WORKSPACE_PREFIX = 'cursor:cwd:'
@@ -136,9 +138,10 @@ export function recreateWorkspaceFromId(workspaceId: string, backend: AcpCatalog
   return undefined
 }
 
-export function nativeWorkspace(view: AcpVirtualWorkspaceView): Omit<AcpVirtualWorkspaceView, 'sessionCount'> {
+export function nativeWorkspace(view: AcpVirtualWorkspaceView): Omit<AcpVirtualWorkspaceView, 'sessionCount'> & { defaultEnvironmentId: string } {
   return {
     workspaceId: view.workspaceId,
+    defaultEnvironmentId: virtualWorkspaceEnvironment(view).environmentId,
     path: view.path,
     title: view.title,
     sessionIds: view.sessionIds,

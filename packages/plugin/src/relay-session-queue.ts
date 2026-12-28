@@ -1,4 +1,4 @@
-import { MAX_HARNESS_API_TRANSFER_BYTES, type RemoteMessage } from '@ds-harness-remote/protocol'
+import { MAX_HARNESS_API_TRANSFER_BYTES, TRANSFER_IDLE_MS, type RemoteMessage } from '@ds-harness-remote/protocol'
 import type { AuthenticatedPeerChannel } from './types.js'
 import { isRecord, record } from './virtual-harness-core.js'
 import { createTransferSchemas } from './virtual-peer-transfer.js'
@@ -15,7 +15,7 @@ const MAX_READS = 8
 const DIRECTORY_BUDGET_MS = 20_000
 const SEND_BYTES_PER_MS = 256 * 1024 / 1000
 const transferSchemas = createTransferSchemas(MAX_HARNESS_API_TRANSFER_BYTES)
-const transferMethod = /^(harness\.remote|agent\.acp|codex\.app)\.transfer\.(commit|read|close)$/
+const transferMethod = /^(harness\.remote|agent\.acp|codex\.app)\.transfer\.(open|chunk|commit|read|close)$/
 
 type Complete = (response?: RemoteMessage) => void
 
@@ -25,7 +25,9 @@ interface HistoryRead {
   node?: string
   feed?: string
   subscription?: { stream: string; channel: number }
-  transfer?: { domain: string; id: string; chunks?: number }
+  fallbackDomain?: string
+  transfer?: { domain: string; id: string; uploading?: boolean; chunks?: number }
+  retainUntil?: number
   until: number
 }
 
@@ -143,12 +145,15 @@ export class RelaySessionQueue {
       const feed = record(business.result).feed
       if (awaitingFeed && result?.ok === true && business.ok === true && typeof feed === 'string') {
         read.feed = feed
-        this.finish(read, true)
+        this.finish(read, ROUND_TRIP_MS)
         return
       }
-      // Hold one round trip for a client's read-only transfer fallback.
+      // Only the next same-domain open can claim this short handoff.
       const code = response?.type === 'rpc.error' ? record(response.payload).code : undefined
-      this.finish(read, code === 'RESPONSE_TOO_LARGE' || (method === 'codex.app.call' && code === 'INVALID_MESSAGE'))
+      if (code === 'RESPONSE_TOO_LARGE' || (method === 'codex.app.call' && code === 'INVALID_MESSAGE')) {
+        read.fallbackDomain = method.slice(0, -'.call'.length)
+        this.finish(read, ROUND_TRIP_MS)
+      } else this.finish(read)
     }
   }
 
@@ -179,31 +184,48 @@ export class RelaySessionQueue {
     }
   }
 
-  // A commit's inner method is opaque at this layer. Protect the commit
-  // itself (including inline replies), then follow only its own descriptor.
   private beginTransfer(domain: string, op: string, params: Record<string, unknown>): Complete | undefined {
-    const parsed = (op === 'read' ? transferSchemas.read : transferSchemas.id).safeParse(params)
+    const schema = op === 'open' || op === 'chunk' || op === 'read' ? transferSchemas[op] : transferSchemas.id
+    const parsed = schema.safeParse(params)
     if (!parsed.success) return
     const id = parsed.data.transferId
-    const current = [...this.reads].find(row => row.transfer?.domain === domain && row.transfer.id === id)
-    if (op === 'commit') {
+    let current = [...this.reads].find(row => row.transfer?.domain === domain && row.transfer.id === id)
+    if (op === 'open') {
       if (current) return
-      const read = this.reserve({ transfer: { domain, id } })
-      if (!read) return
-      return response => {
-        const count = chunks(successfulResult(response), id)
-        if (count) read.transfer = { domain, id, chunks: count }
-        this.finish(read, count !== undefined)
-      }
+      current = [...this.reads].find(row => row.fallbackDomain === domain)
+      if (!current) return
+      current.fallbackDomain = undefined
+      current.transfer = { domain, id, uploading: true }
+    } else if (op === 'commit') {
+      // A commit's inner method is opaque. Reuse the fallback slot, or
+      // protect the commit itself when the client went straight to transfer.
+      if (current && !current.transfer?.uploading) return
+      current ??= this.reserve({})
+      if (!current) return
+      current.transfer = { domain, id }
     }
     if (!current?.transfer) return
-    const count = current.transfer.chunks
+    const read = current
+    const transfer = current.transfer
+    const count = transfer.chunks
+    if (op === 'chunk' && !transfer.uploading) return
     if (op === 'read' && (count === undefined || (params.index as number) >= count)) return
-    current.until = performance.now() + READ_TIMEOUT_MS
+
+    // handle() completes this reservation in finally. A slow RPC can outlive
+    // the first directory's deadline without extending that deadline.
+    read.until = Infinity
     this.schedule()
     return response => {
-      const more = op === 'read' && count !== undefined && params.index !== count - 1
-      this.finish(current, !!successfulResult(response) && more)
+      if (read.transfer !== transfer) return
+      const result = successfulResult(response)
+      if (op === 'commit') {
+        const total = chunks(result, id)
+        if (total) read.transfer = { domain, id, chunks: total }
+        this.finish(read, total ? MAX_DELAY_MS : 0)
+        return
+      }
+      const more = op === 'open' || op === 'chunk' || (op === 'read' && count !== undefined && params.index !== count - 1)
+      this.finish(read, result && more ? MAX_DELAY_MS : 0)
     }
   }
 
@@ -242,7 +264,8 @@ export class RelaySessionQueue {
         const count = chunks(transfer, id)
         if (!count) return
         read.transfer = { domain: 'harness.remote', id, chunks: count }
-        return () => this.finish(read, true)
+        read.until = Infinity // Start the first-read handoff only after delivery.
+        return () => this.finish(read, ROUND_TRIP_MS)
       }
     }
   }
@@ -259,22 +282,34 @@ export class RelaySessionQueue {
 
   private reserve(fields: Partial<HistoryRead>): HistoryRead | undefined {
     // Scheduling is advisory. Exhaustion must not reject a read.
-    if (this.reads.size >= MAX_READS) return
-    const read = { ...fields, until: performance.now() + READ_TIMEOUT_MS }
+    const now = performance.now()
+    if (this.reads.size >= MAX_READS) {
+      const idle = [...this.reads].find(row => row.until <= now)
+      if (!idle) return
+      this.reads.delete(idle)
+    }
+    const read = { ...fields, until: now + READ_TIMEOUT_MS }
     this.reads.add(read)
     this.schedule()
     return read
   }
 
-  private finish(read: HistoryRead, more = false): void {
+  private finish(read: HistoryRead, waitMs = 0): void {
     if (!this.reads.has(read)) return
-    if (more) read.until = performance.now() + ROUND_TRIP_MS
-    else this.reads.delete(read)
+    if (waitMs) {
+      const now = performance.now()
+      read.until = now + waitMs
+      // Idle transfers no longer hold directories but can resume on the
+      // next chunk. Keep only bounded metadata, never the chunk payload.
+      if (read.transfer) read.retainUntil = now + TRANSFER_IDLE_MS
+    } else this.reads.delete(read)
     this.schedule()
   }
 
   private expire(now: number): void {
-    for (const read of this.reads) if (read.until <= now) this.reads.delete(read)
+    for (const read of this.reads) {
+      if (read.until <= now && (read.retainUntil ?? 0) <= now) this.reads.delete(read)
+    }
   }
 
   private schedule(): void {

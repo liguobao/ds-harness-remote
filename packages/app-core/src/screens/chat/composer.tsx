@@ -89,6 +89,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const focus = useInputFocus({ cursorColor: colors.accent })
   const styles = useThemedStyles(createStyles)
   const { composerInputRef, mentionType, mentionGroups, selection, closeMention, onChangeText, onSelectionChange } = input
+  const firstMentionItem = mentionGroups.find(group => group.items.length > 0)?.items[0]
   // Display mirror: the store round-trip can commit a frame late, and on
   // Android a late commit flashes the pre-edit text back into the field.
   const { localDraft, localDraftRef, report } = useComposerDraftMirror(draft, onChangeText)
@@ -129,6 +130,8 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
     stopping,
     dual: Boolean(dual),
     busyActions,
+    mentionOpen: mentionType !== null && firstMentionItem !== undefined,
+    onMentionEnter: () => firstMentionItem?.onPress(),
     onSubmit,
   })
   hardwareEnterActionRef.current = {
@@ -138,6 +141,8 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
     stopping,
     dual: Boolean(dual),
     busyActions,
+    mentionOpen: mentionType !== null && firstMentionItem !== undefined,
+    onMentionEnter: () => firstMentionItem?.onPress(),
     onSubmit,
   }
   const hardwareEnter = useHardwareEnterSend({
@@ -151,8 +156,13 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
         sending: state.sending,
         stopping: state.stopping,
         busyActionsActive: state.dual,
+        mentionOpen: state.mentionOpen,
       })
       if (action === 'ignore') return
+      if (action === 'mention') {
+        state.onMentionEnter()
+        return
+      }
       if (action === 'busy-preferred' && state.busyActions) {
         void state.busyActions.submit(state.busyActions.preferred)
         return

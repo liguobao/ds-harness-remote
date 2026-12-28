@@ -1,3 +1,4 @@
+import { reconnectDelay } from './reconnect-delay.js'
 import type { ResolvedConfig } from './config.js'
 
 /** Retry only carrier establishment, never an RPC or an outgoing user action. */
@@ -22,12 +23,10 @@ export class ClientReconnect {
   }
 
   private async run(connect: (signal: AbortSignal) => Promise<void>, pending: AbortController): Promise<void> {
-    // Every retry, including the first, waits a full-jitter draw from
-    // [0, maxDelayMs]: a tight retry loop against a failing carrier is
-    // impossible, while a short blip still recovers quickly on average.
-    // `jitter` is not applied on top of full jitter.
+    let attempt = 0
     while (!pending.signal.aborted) {
-      const delay = Math.random() * this.config.maxDelayMs
+      const delay = reconnectDelay(this.config, attempt)
+      attempt = Math.min(attempt + 1, 30)
       await new Promise<void>(resolve => {
         const finish = () => {
           clearTimeout(timer)

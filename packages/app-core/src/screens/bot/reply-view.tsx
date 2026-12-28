@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { copyText } from '../../ui/copy-text'
 import { Check, Copy, Download, FileText, TextSelect } from 'lucide-react-native'
-import { StyleSheet, Text, View, Pressable } from 'react-native'
+import { Platform, StyleSheet, Text, View, Pressable } from 'react-native'
 import { strings as s } from '../../locales/i18n'
 import { text, type BotObject } from '../../services/bot-catalog'
 import { NativeMarkdown, markdownPlainText } from '../../ui/markdown'
@@ -142,7 +142,7 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
                 )}
               </View>
               <View style={localStyles.footerRow}>
-                <ReplySelectText text={texts.join('\n\n')} />
+                {Platform.OS !== 'android' && <ReplySelectText text={texts.join('\n\n')} />}
                 <ReplyCopy text={texts.join('\n\n')} />
                 {reply.kind === 'user' && via !== '' && <BotViaPill platform={via} />}
               </View>

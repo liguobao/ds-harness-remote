@@ -340,6 +340,7 @@ interface AssistantStreamState {
   turn: number
   step: number
   nextIndex: number
+  gap?: { through: number }
 }
 
 type SessionFollowHandle = StreamHandle & {
@@ -387,6 +388,8 @@ export class HarnessAlphaClient {
   /** Local notification. The follow guard is for matching the active view only. */
   onStreamEnd?: (stream: 'events' | 'control' | 'follow', outcome: 'completed' | 'failed', code?: string,
     context?: { matchesFollow?: (sessionId: string) => boolean; retryable?: boolean }) => void
+  /** A live follow can still deliver its durable result while a snapshot repair is pending. */
+  onAssistantGap?: (sessionId: string, matches: (id: string) => boolean) => void
 
   constructor(
     core: RemoteClientCore,
@@ -416,6 +419,7 @@ export class HarnessAlphaClient {
   async close(notifyRemote = true): Promise<void> {
     this.invalidateSessionListInFlight()
     ++this.followGeneration
+    this.followCursors.clear()
     this.questions.close(notifyRemote)
     const follow = this.sessionFollow
     const events = this.events
@@ -994,6 +998,7 @@ export class HarnessAlphaClient {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid history boundary.')
     }
     if (cursor !== undefined) this.followCursors.set(sessionId, cursor)
+    else this.followCursors.delete(sessionId)
     handle.durableCursor = cursor ?? -1
     handle.transientInGap = 0
     if (this.host.sessionFormat === 3) {
@@ -1474,6 +1479,9 @@ export class HarnessAlphaClient {
     handle: SessionFollowHandle,
     iterator: AsyncIterator<unknown>,
   ): Promise<void> {
+    // This follow owns its own cut. A re-open after rollback can have a lower
+    // cursor; a replay from within the snapshot must not restore removed rows.
+    const snapshotCursor = handle.durableCursor
     while (this.sessionFollow === handle) {
       const next = await iterator.next()
       if (this.sessionFollow !== handle || handle.controller.signal.aborted) return
@@ -1482,7 +1490,7 @@ export class HarnessAlphaClient {
         this.reportStreamEnd('follow', 'completed', undefined, handle)
         return
       }
-      for (const entry of this.entriesFromSessionFollow(handle, next.value)) {
+      for (const entry of this.entriesFromSessionFollow(handle, next.value, snapshotCursor)) {
         this.emitFrame({
           rpcId: '',
           payload: {
@@ -1496,10 +1504,15 @@ export class HarnessAlphaClient {
     }
   }
 
-  private entriesFromSessionFollow(handle: SessionFollowHandle, value: unknown): HarnessHistoryEntry[] {
+  private entriesFromSessionFollow(handle: SessionFollowHandle, value: unknown, snapshotCursor: number): HarnessHistoryEntry[] {
     if (this.host.sessionFormat !== 3 || !isRecord(value) || value.type !== 'assistant-stream') {
-      const entries = entriesFromFollowValue(value)
+      const entries = entriesFromFollowValue(value).filter(entry => entry.event.seq > snapshotCursor)
       for (const entry of entries) {
+        const attempt = handle.assistant
+        if (attempt && entry.event.type === 'assistant/message'
+          && entry.event.data.turn === attempt.turn && entry.event.data.step === attempt.step) {
+          handle.assistant = undefined
+        }
         handle.durableCursor = Math.max(handle.durableCursor, entry.event.seq)
         handle.transientInGap = 0
       }
@@ -1531,10 +1544,24 @@ export class HarnessAlphaClient {
     }
     if (frame.type !== 'chunk' || attempt === undefined
       || frame.attemptId !== attempt.attemptId
-      || frame.index !== attempt.nextIndex
+      || typeof frame.index !== 'number' || !Number.isSafeInteger(frame.index) || frame.index < attempt.nextIndex
       || typeof frame.time !== 'number'
       || !isRecord(frame.chunk)) return []
+    if (frame.index > attempt.nextIndex) {
+      // A skipped delta cannot be appended out of order. Coalesce the entire
+      // missing range until it is covered by a snapshot or contiguous frames.
+      if (attempt.gap) {
+        attempt.gap.through = Math.max(attempt.gap.through, frame.index)
+        return []
+      }
+      const gap = { through: frame.index }
+      attempt.gap = gap
+      this.onAssistantGap?.(handle.sessionId, id => this.sessionFollow === handle
+        && id === handle.sessionId && handle.assistant === attempt && attempt.gap === gap)
+      return []
+    }
     attempt.nextIndex += 1
+    if (attempt.gap && attempt.nextIndex > attempt.gap.through) attempt.gap = undefined
     handle.transientInGap += 1
     return [{
       event: {

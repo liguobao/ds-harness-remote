@@ -26,7 +26,7 @@
 
 ## 刷新响应丢失恢复
 
-刷新成功但响应丢失时，重试旧 refresh token 会返回同一组后继凭据，Server 重启后也可恢复。恢复持续到后继再次轮换、撤销或过期，不延长任何 token 的生命周期。若恢复的 access token 已过期，可用恢复的 refresh token 再次轮换。更早的旧 token 会被拒绝，但不撤销当前有效凭据。
+刷新成功但响应丢失时，重试旧 refresh token 会返回同一组后继凭据，Server 重启后也可恢复。恢复要求旧凭据仍在有效期内，后继再次轮换、撤销或过期时也会停止恢复，不延长任何 token 的生命周期。若恢复的 access token 已过期，可用恢复的 refresh token 再次轮换。更早的旧 token 会被拒绝，但不撤销当前有效凭据。
 
 已有设备数据保持兼容。升级前已经消耗的 token 没有恢复元数据，无法恢复；已撤销或过期的凭据仍需重新登录。仅更新 Plugin 不会增加此 Server 行为。恢复元数据不保存明文 bearer token，详见 [刷新协议](../../docs/protocol.md#82-refresh)。
 
@@ -130,6 +130,7 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_DATA_FILE` | 默认 `data/state.json`，相对启动目录 |
 | `DSH_SERVER_TRUSTED_PROXY_IPS` | 受信任反向代理 peer IP 列表，逗号分隔；留空（默认）时忽略转发 IP |
 | `DSH_SERVER_P2P_ENABLED` | 独立信令服务，默认 `0`。仅设为 `1` 时开放 `/ws/v1/p2p` |
+| `DSH_SERVER_WEBRTC_ENABLED` | 主连接 `/ws/v1/connect` 的 WebRTC，默认 `1`。设为 `0` 时关闭服务端 WebRTC 协调并声明仅 Relay（完整禁止带内 `remote.transport.upgrade.v1` 升级还需配套新版 Host 插件或客户端），不改变独立 `/ws/v1/p2p` 接口 |
 | `DSH_SERVER_STUN_URLS` | 下发给 Host/Client 的 STUN URL，逗号分隔；留空（默认）时只使用 host candidate |
 | `DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS` | 在 `hello.ack` 下发的 WebRTC 回退超时提示，单位毫秒（整数 1–2147483647）。留空时，仅支持直连 WebRTC 的握手下发 3000，其余下发 12000。实际等待时间由客户端按自身规则决定。 |
 | `DSH_SERVER_TURN_URLS` | TURN URL，逗号分隔；必须同时配置 `DSH_SERVER_TURN_SECRET` 或 `DSH_SERVER_TURN_USERNAME` + `DSH_SERVER_TURN_PASSWORD` |
@@ -137,8 +138,11 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_TURN_USERNAME` | 无法使用共享密钥的部署的静态 TURN 用户名；与 `DSH_SERVER_TURN_SECRET` 互斥 |
 | `DSH_SERVER_TURN_PASSWORD` | 静态 TURN 密码；必须与 `DSH_SERVER_TURN_USERNAME` 同时配置 |
 | `DSH_SERVER_TURN_TTL_SECONDS` | TURN credential 有效期秒数，60–3600，默认 `300`（仅对短期凭据生效） |
+| `DSH_SERVER_MAX_UPLOAD_BYTES` | 可选的 TURN/Relay 文件传输上限（字节，1–1073741824）。留空保持插件默认额度（20 MiB，会员 100 MiB）；LAN/P2P 仍由插件限制为 1 GiB。 |
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | 可选，零明文盲唤醒 Webhook 地址；留空（默认）关闭。仅允许 `https:` 或本机回环 `http://127.0.0.1` / `http://localhost` / `http://[::1]`，禁止内嵌用户名/密码且不跟随 HTTP 重定向 |
 | `DSH_SERVER_DEVICE_PAIRING_ENABLED` | 设备扫码配对（`dsh-pairing-v1` / `fragment-ticket-v1`），默认 `1`。设为 `0` 时关闭 `/api/v1/device-pairing/*` 并不在 `/api/v1/auth/oauth/providers` 中声明配对能力 |
+| `DSH_SERVER_REFRESH_SLIDING_ENABLED` | 默认 `0`，设备凭据自首次授权起固定有效 30 天。设为 `1` 后，每次成功轮换 refresh token 都从当时起续期 30 天。过期后不能续期。被盗凭据若持续使用，可能一直有效到设备撤销或达到总期限。 |
+| `DSH_SERVER_REFRESH_MAX_LIFETIME_DAYS` | 仅开启滑动续期时可选。填入 30 至 36500 的整数（如 `365`），从本次设备授权起限制续期总天数。留空表示不限。配置变更在轮换时生效，已签发凭据的期限不会被改写。 |
 
 公网使用 HTTPS 反向代理，并将 `DSH_SERVER_PUBLIC_URL` 设为实际域名；代理需支持 `/ws/v1/connect` 的 WebSocket Upgrade，空闲超时大于 75 秒。
 
@@ -156,8 +160,9 @@ Server 协调与托管 Server 相同的四条路径：`LAN -> P2P -> TURN -> Rel
 
 - 在已授权连接的两台设备之间转发 WebRTC `signal.offer` / `signal.answer` / `signal.ice`，并转发发起方的 `transport.selected`（包含对旧 Host 的 `lan -> p2p` 兼容降级）。
 - 仅向正在建立的连接的两台设备签发短期 STUN/TURN 配置：`GET /api/v1/turn/credentials`。TURN credential 采用 coturn REST API：`username=<过期秒级时间戳>:<deviceId>`，`credential=base64(HMAC-SHA1(secret, username))`。
+- `DSH_SERVER_MAX_UPLOAD_BYTES` 可覆盖 TURN/Relay 文件传输上限。Server 在 `connect.incoming` 中下发给 Host，Host 将生效值以能力声明给 Client，两端共同校验。留空保持原有 20 MiB / 会员 100 MiB 分档；LAN/P2P 不经过 Server，仍由插件限制为 1 GiB。
 - Server 不读取也不解密业务流量：WebRTC 直接承载 Noise 密文，TURN 只转发 WebRTC 数据包，Relay 通过 WebSocket 转发密文。
-- WebRTC/TURN 不可用时客户端会自动回退到加密 Relay；`DSH_SERVER_STUN_URLS` / `DSH_SERVER_TURN_URLS` 留空即保持原来的 Relay-only 行为。
+- WebRTC/TURN 不可用时客户端会自动回退到加密 Relay。STUN 和 TURN 留空时，局域网设备仍可通过 host candidate 直连。在 `/ws/v1/connect` 关闭服务端 WebRTC 协调并下发 `webrtcEnabled: false`，请设置 `DSH_SERVER_WEBRTC_ENABLED=0`。由于 Server 盲转发 Noise 密文，完整禁止带内 WebRTC 升级（`remote.transport.upgrade.v1`）还需 Host 插件或客户端任一端升级到支持该门禁的版本（否则自动模式的移动端对旧版 Host 仍可能发起带内直连升级）。
 
 需要单独部署 coturn，配置 `use-auth-secret` 且 `static-auth-secret` 与 `DSH_SERVER_TURN_SECRET` 一致，开放 TURN 端口（通常为 3478/UDP、TCP 以及 relay 端口段），并让 STUN/TURN URL 指向 Host 与 Client 都能访问的地址。HTTPS 反向代理只需承载控制 WebSocket 与 REST API，WebRTC/TURN 流量不经过它。
 

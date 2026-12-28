@@ -250,10 +250,6 @@ systemd のシステムサービスを設定するためです。そのため Ho
 
 現在は TestFlight ベータで、一般公開はまだ行っていません。[Issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) を参照してください。
 
-**リモートモードでサイドバープラグインの表示が変わるのはなぜですか？**
-
-Harness の画面とサイドバープラグインは、Harness を開いたこの端末で読み込まれます。リモート Host に切り替えると、標準の Harness ワークスペース・セッション・プラグイン管理の呼び出しはその Host に転送されますが、Host 側のプラグインフロントエンドは読み込まれません。この端末に登録済みの追加 Typert/HTTP エンドポイントは Host の許可がある場合のみリモート Host に届き、未許可なら失敗してローカルのルートへフォールバックしません。未登録の HTTP ルート、`dynamicCordisRunner`、デスクトップ操作はこの端末のままです。最近のアクティビティなどのサイドバープラグインをリモート接続中に表示するには、この端末でも有効にしてください。ローカル専用の項目もこの端末で動作するため表示されたままです。
-
 **frp、トンネル、リモートデスクトップとの違いは？**
 
 一般的な Server 経由の TCP ポート転送では、通信が Server を経由するため、その帯域幅がボトルネックになり得ます。
@@ -297,6 +293,7 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 
 - 関連プロジェクト: [DSH Go](https://github.com/ccch1mneyyy/dsh-go) — DeepSeek Harness をポケットに。スマートフォン上で直接実行でき、パソコンのリモート操作も可能です。Remote 連携に対応しています。
 - 関連プロジェクト: [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) — ターミナル優先の Harness クライアントです。Remote Host 連携には独立した `ds-harness-remote-tui` バンドルを使用します。
+- 関連プロジェクト: [Agent Share](https://github.com/AkaraChen/agent-share) — 別のパソコンで動作する Claude Code や Codex をローカルの DSH ワークスペースで利用できます。
 - 関連プロジェクト: [akazwz/hostc](https://github.com/akazwz/hostc) — コマンドひとつでローカルの開発サーバーを HTTPS で公開できます。WebSocket とホットリロードに対応し、Cloudflare Workers 上で動作します。アカウント登録は不要で、無料で利用できます。
 - 相互リンク: [LINUX DO](https://linux.do/)
 - 相互リンク: [Cyber Liu Kanshan](https://kanshan.r2049.cn/)

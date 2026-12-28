@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ConnectionController } from '../src/connection-controller.js'
 import type { IdentityStore } from '../src/identity-store.js'
-import type { RpcRouter } from '../src/rpc-router.js'
+import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { RpcRouter } from '../src/rpc-router.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 
 const list = (id: string, endpoint = 'session/list') => createRpcRequest('harness.remote.call', { endpoint }, id)
@@ -254,6 +255,30 @@ it('holds only the matching DSH transfer across read round trips and releases it
     .toEqual(['open-dsh', 'chunk-0', 'chunk-1', 'chunk-2', 'catalogue'])
 })
 
+it('keeps a slow snapshot descriptor associated when the first read arrives after handoff', async () => {
+  const phone = await fixture().connect()
+  phone.push(follow())
+  phone.push(list('first'))
+  await vi.advanceTimersByTimeAsync(100)
+  let release!: () => void
+  phone.transport.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
+  const delivered = phone.publish(transfer(2))
+  await vi.advanceTimersByTimeAsync(5_500)
+  expect(phone.order()).toEqual(['open-dsh'])
+  release()
+  await delivered
+  await vi.advanceTimersByTimeAsync(900)
+  expect(phone.order()).toEqual(['open-dsh', 'first'])
+  phone.push(read(0))
+  phone.push(list('next'))
+  await vi.advanceTimersByTimeAsync(1_500)
+  expect(phone.order().at(-1)).toBe('chunk-0')
+  phone.push(read(1))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order().slice(-2)).toEqual(['chunk-1', 'next'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 it('releases DSH reservations on refusal, cancellation, stream termination and missing first frames', async () => {
   await runScenarios(['refused', 'cancelled', 'closed', 'timeout', 'transfer-error', 'abandoned', 'transfer-close'].map(name => ({
     name, run: async () => {
@@ -424,6 +449,90 @@ it('retains an oversized page handoff for transfer fallback but never issues a r
   expect(phone.order()).toEqual(['page'])
   await vi.advanceTimersByTimeAsync(1)
   expect(phone.order()).toEqual(['page', 'catalogue'])
+})
+
+it('keeps a real oversized page fallback ahead of directories across slow uploads and reads', async () => {
+  const dispatch = vi.fn(async () => ({ ok: true as const, value: { records: ['x'.repeat(2 * 1024 * 1024)] } }))
+  const bridge = new HarnessRemoteBridge({
+    supportsCarrier: true, dispatch, invoke: async () => undefined,
+    open: async () => { throw new Error('unexpected stream') },
+    failure: () => ({ code: 'internal', message: 'unexpected failure', details: {} }),
+  }, vi.fn())
+  const router = new RpcRouter({ harnessRemote: bridge })
+  const phone = await fixture(message => message.id === 'directory' ? undefined : router.handle(message)).connect()
+  Object.assign(phone.channel, { maxSecureMessageBytes: 2 * 1024 * 1024 })
+  const page = {
+    endpoint: 'session/page',
+    payload: { args: { request: { address: { kind: 'session', sessionId: 's' }, throughSeq: 90, beforeSeq: 50 } } },
+  }
+  const body = Buffer.from(JSON.stringify(page))
+  phone.push(list('directory'))
+  phone.push(createRpcRequest('harness.remote.call', page, 'page'))
+  await vi.advanceTimersByTimeAsync(400)
+  expect(phone.sent[0]).toMatchObject({ type: 'rpc.error', payload: { code: 'RESPONSE_TOO_LARGE' } })
+  phone.push(createRpcRequest('harness.remote.transfer.open', { transferId, totalBytes: body.length, totalChunks: 1 }, 'open'))
+  await vi.advanceTimersByTimeAsync(1_000)
+  phone.push(createRpcRequest('harness.remote.transfer.chunk', { transferId, index: 0, data: body.toString('base64') }, 'upload'))
+  await vi.advanceTimersByTimeAsync(1_000)
+  phone.push(createRpcRequest('harness.remote.transfer.commit', { transferId }, 'commit'))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.sent[3]).toMatchObject({ payload: { result: { kind: 'chunked', totalChunks: 5 } } })
+  for (let index = 0; index < 5; index++) {
+    await vi.advanceTimersByTimeAsync(1_000)
+    phone.push(read(index))
+  }
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order()).toEqual(['page', 'open', 'upload', 'commit', 'chunk-0', 'chunk-1', 'chunk-2', 'chunk-3', 'chunk-4', 'directory'])
+  expect(dispatch).toHaveBeenCalledTimes(2)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('caps directory delay during a slow commit and restores priority after an idle chunk gap', async () => {
+  let finish!: () => void
+  const phone = await fixture(message => message.id === 'commit'
+    ? new Promise(resolve => { finish = () => resolve(createRpcResponse('commit',
+      { kind: 'chunked', transferId, totalChunks: 3, totalBytes: 3 * 512 * 1024 })) }) : undefined).connect()
+  phone.push(list('first'))
+  phone.push(createRpcRequest('harness.remote.transfer.commit', { transferId }, 'commit'))
+  await vi.advanceTimersByTimeAsync(7_999)
+  expect(phone.order()).toEqual([])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order()).toEqual(['first'])
+  finish()
+  await vi.advanceTimersByTimeAsync(1)
+  phone.push(read(0))
+  await vi.advanceTimersByTimeAsync(9_000)
+  phone.push(list('next'))
+  phone.push(read(1))
+  await vi.advanceTimersByTimeAsync(1_500)
+  expect(phone.order()).toEqual(['first', 'commit', 'chunk-0', 'chunk-1'])
+  phone.push(read(2))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(phone.order().slice(-2)).toEqual(['chunk-2', 'next'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('rejects unrelated handoffs and releases failed or cancelled uploads without waiting for commit', async () => {
+  await runScenarios(['foreign', 'failure', 'cancel'].map(name => ({
+    name, run: async () => {
+      const phone = await fixture(message => message.id === 'history' || message.id === 'invalid'
+        ? Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'unsupported')) : undefined).connect()
+      phone.push(list('directory'))
+      phone.push(createRpcRequest('codex.app.call', { method: 'dsh/sessionHistory', params: {}, previewHistory: true }, 'history'))
+      await vi.advanceTimersByTimeAsync(400)
+      phone.push(createRpcRequest(name === 'foreign' ? 'agent.acp.transfer.open' : 'codex.app.transfer.open',
+        { transferId, totalBytes: 1, totalChunks: 1 }, 'open'))
+      await vi.advanceTimersByTimeAsync(500)
+      if (name !== 'foreign') {
+        expect(phone.order()).toEqual(['history', 'open'])
+        if (name === 'failure') phone.push(createRpcRequest('codex.app.transfer.chunk', { transferId, index: 0, data: 'AA==' }, 'invalid'))
+        else phone.push(createRpcRequest('codex.app.transfer.close', { transferId }, 'cancel'))
+        await vi.advanceTimersByTimeAsync(1)
+      }
+      expect(phone.order().at(-1)).toBe('directory')
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  })))
 })
 
 it('leaves a live transfer untouched on malformed reads and closes', async () => {

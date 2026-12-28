@@ -3,7 +3,7 @@ import type { ChatItem, ToolActivity } from '../src/types'
 import { placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
 import { chatSections } from '../src/state/message-helpers'
 import { processSegments } from '../src/screens/chat-process'
-import { botMessageRequest, filterVisibleBotMessages } from '../src/services/bot-catalog'
+import { filterVisibleBotMessages } from '../src/services/bot-catalog'
 
 function tool(
   id: string,
@@ -285,36 +285,5 @@ describe('[Feature][Android Bot Mode] Intelligent UI Support (Issue #260)', () =
     expect(turn1Section).toBeDefined()
     expect(placed.get(turn1Section!.key)?.cards[0]?.version).toBe(1)
     expect(placed.get(turn1Section!.key)?.pointers).toHaveLength(0)
-  })
-
-  it('routes UI action prompts via botMessageRequest in bot mode', () => {
-    const fakeState = {
-      bots: [{ id: 'bot-math', sessionId: 'session-math', name: '数学助手' }],
-      rooms: [],
-      btwCards: {},
-      btwSupported: true,
-      exchangeTurns: {},
-      activity: {},
-      questions: {},
-      views: {},
-      approvals: [],
-      models: [],
-    }
-
-    // Normal bot action prompt
-    const req = botMessageRequest(fakeState as any, 'bot-math', '选择选项 A')
-    expect(req.endpoint).toBe('send')
-    expect(req.payload).toEqual({
-      sessionId: 'bot-math',
-      text: '选择选项 A',
-    })
-
-    // /btw aside prompt
-    const btwReq = botMessageRequest(fakeState as any, 'bot-math', '/btw 这是一个旁注提问')
-    expect(btwReq.endpoint).toBe('btw')
-    expect(btwReq.payload).toEqual({
-      sessionId: 'bot-math',
-      text: '这是一个旁注提问',
-    })
   })
 })

@@ -3,14 +3,52 @@ import type { ChatMessage } from '../types'
 
 type ActionClient = HarnessAlphaClient
 
+type ConfirmationScope = { runtime: object; identity: string; current: () => boolean }
+
+// Save only acknowledged IDs, never a promise or a mutation to replay. With
+// incomplete host identity the receipt cannot outlive its authenticated proxy.
+type SessionReceipt = { sessionId: string; permissionSent?: boolean }
+const pendingConfirmations = new WeakMap<object, Map<string, SessionReceipt>>()
+
+export function sessionConfirmation(proxy: ActionClient, intent: readonly (string | number | undefined)[], scope?: ConfirmationScope) {
+  const owner = scope?.runtime ?? proxy
+  const key = JSON.stringify([scope?.identity, ...intent])
+  const receipts = pendingConfirmations.get(owner) ?? new Map<string, SessionReceipt>()
+  pendingConfirmations.set(owner, receipts)
+
+  return {
+    sessionId: receipts.get(key)?.sessionId,
+    async submit(action: () => Promise<{ sessionId: string }>) {
+      const pending = receipts.get(key)
+      if (pending !== undefined) return pending.sessionId
+      const { sessionId } = await action()
+      if (!receipts.has(key)) receipts.set(key, { sessionId })
+      return sessionId
+    },
+    // A generation change can separate creation from the first permission
+    // request. Mark the request at dispatch, never replay it after a read failure.
+    beginPermission(sessionId: string) {
+      const receipt = receipts.get(key)
+      if (receipt?.sessionId !== sessionId || receipt.permissionSent) return false
+      receipt.permissionSent = true
+      return true
+    },
+    confirmed(sessionId: string) {
+      if (receipts.get(key)?.sessionId === sessionId && scope?.current() !== false) receipts.delete(key)
+    },
+  }
+}
+
 /** Exact cut only, never silently fork the latest state or fabricate a local session. */
-export async function forkMessage(message: ChatMessage, proxy: ActionClient) {
+export async function forkMessage(message: ChatMessage, proxy: ActionClient, scope?: ConfirmationScope) {
   if (message.streaming || !Number.isSafeInteger(message.nativeSeq) || message.nativeSeq! < 0) {
     throw Object.assign(new Error('This message has no durable fork boundary.'), { code: 'UNSUPPORTED' })
   }
-  const { sessionId } = await proxy.sessionFork(message.sessionId, message.nativeSeq!)
+  const confirmation = sessionConfirmation(proxy, ['fork', message.sessionId, message.nativeSeq], scope)
+  const sessionId = await confirmation.submit(() => proxy.sessionFork(message.sessionId, message.nativeSeq!))
   const [sessions, workspaceList] = await Promise.all([proxy.sessionList(), proxy.workspaceList()])
   const session = sessions.find(item => item.sessionId === sessionId)
   if (session === undefined) throw Object.assign(new Error('The Host did not confirm the forked session.'), { code: 'INVALID_MESSAGE' })
+  confirmation.confirmed(sessionId)
   return { session, sessions, workspaces: workspaceList.items }
 }

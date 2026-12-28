@@ -44,8 +44,10 @@ export function WorkspaceFilesPanel({
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const [path, setPath] = useState(initialPath)
-  const [file, setFile] = useState<string | undefined>(initialFile)
+  const [files, setFiles] = useState<string[]>(initialFile ? [initialFile] : [])
+  const file = files.at(-1)
   const [enteredFromList, setEnteredFromList] = useState(false)
+  const canGoBack = enteredFromList || files.length > 1
   const [viewerMenuOpen, setViewerMenuOpen] = useState(false)
   const [viewerRailOpen, setViewerRailOpen] = useState(false)
   const [listing, setListing] = useState<WorkspaceDirectory>()
@@ -94,8 +96,8 @@ export function WorkspaceFilesPanel({
         copyToCacheDirectory: true,
       })
       if (controller.signal.aborted || picked.canceled || !picked.assets || picked.assets.length === 0) return
-      const { mode: transportMode, memberRelayUpload } = useAppStore.getState().connection.stats
-      const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
+      const { mode: transportMode, memberRelayUpload, maxUploadBytes: serverMaxUploadBytes } = useAppStore.getState().connection.stats
+      const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload, serverMaxUploadBytes)
       const direct = isDirectTransportMode(transportMode)
       const files: StagedFile[] = []
       for (const asset of picked.assets) {
@@ -115,7 +117,7 @@ export function WorkspaceFilesPanel({
           continue
         }
         if (size > maxUploadBytes) {
-          Alert.alert(t.tools.upload, t.chat.fileTooLargeForTransport(name, formatUploadLimit(maxUploadBytes), direct))
+          Alert.alert(t.tools.upload, t.chat.fileTooLargeForTransport(name, formatUploadLimit(maxUploadBytes), direct, serverMaxUploadBytes === undefined))
           continue
         }
         files.push({
@@ -185,8 +187,8 @@ export function WorkspaceFilesPanel({
           setViewerRailOpen(false)
           return true
         }
-        if (enteredFromList) {
-          setFile(undefined)
+        if (canGoBack) {
+          setFiles(stack => stack.slice(0, -1))
           return true
         }
         return false
@@ -198,23 +200,18 @@ export function WorkspaceFilesPanel({
       return false
     })
     return () => onRegisterBackHandler(undefined)
-  }, [enteredFromList, file, onRegisterBackHandler, path, viewerMenuOpen, viewerRailOpen])
+  }, [canGoBack, file, onRegisterBackHandler, path, viewerMenuOpen, viewerRailOpen])
 
   if (file !== undefined) {
     return (
       <WorkspaceFileViewer
         sessionId={sessionId}
         file={file}
-        leadingMode={enteredFromList ? 'back' : 'close'}
-        onLeadingPress={() => {
-          if (enteredFromList) {
-            setFile(undefined)
-          } else {
-            onClose()
-          }
-        }}
+        onOpenFile={next => setFiles(stack => [...stack, next])}
+        leadingMode={canGoBack ? 'back' : 'close'}
+        onLeadingPress={canGoBack ? () => setFiles(stack => stack.slice(0, -1)) : onClose}
         onOpenDirectory={dir => {
-          setFile(undefined)
+          setFiles([])
           setPath(dir)
         }}
         menuOpen={viewerMenuOpen}
@@ -288,7 +285,7 @@ export function WorkspaceFilesPanel({
                   setPath(next)
                 } else {
                   setEnteredFromList(true)
-                  setFile(next)
+                  setFiles([next])
                 }
               }}
             >

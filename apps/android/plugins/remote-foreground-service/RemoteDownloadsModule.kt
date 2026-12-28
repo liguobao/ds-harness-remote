@@ -117,25 +117,49 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
     }
   }
 
-  // The viewer supplies an Expo FileProvider URI or a verified MediaStore/SAF export.
-  // Wrap VIEW so a saved default handler cannot bypass the user's choice.
   @ReactMethod
-  fun chooseVideoPlayer(uri: String, mimeType: String, title: String, promise: Promise) {
+  fun mimeForExtension(extension: String, promise: Promise) {
+    promise.resolve(MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension))
+  }
+
+  // The viewer supplies an Expo FileProvider URI or a verified MediaStore/SAF export.
+  // Only the explicit "Open with" action overrides the user's default viewer.
+  @ReactMethod
+  fun chooseFileViewer(uri: String, mimeType: String, title: String, promise: Promise) {
+    launchFile(uri, mimeType, title, false, promise)
+  }
+
+  @ReactMethod
+  fun openDownload(uri: String, mimeType: String, promise: Promise) {
+    launchFile(uri, mimeType, null, false, promise)
+  }
+
+  @ReactMethod
+  fun shareDownload(uri: String, mimeType: String, title: String, promise: Promise) {
+    launchFile(uri, mimeType, title, true, promise)
+  }
+
+  private fun launchFile(uri: String, mimeType: String, title: String?, share: Boolean, promise: Promise) {
     context.runOnUiQueueThread {
       try {
         val activity = requireNotNull(context.currentActivity)
         check(!closed && context.lifecycleState == LifecycleState.RESUMED && !activity.isFinishing && !activity.isDestroyed)
         val source = Uri.parse(uri)
-        require(source.scheme == "content" && !source.authority.isNullOrEmpty() && mimeType.startsWith("video/"))
-        val view = Intent(Intent.ACTION_VIEW).apply {
-          setDataAndType(source, mimeType)
-          clipData = ClipData.newRawUri(null, source)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        require(source.scheme == "content" && !source.authority.isNullOrEmpty())
+        val intent = if (share) {
+          Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, source)
+          }
+        } else {
+          Intent(Intent.ACTION_VIEW).setDataAndType(source, mimeType)
         }
-        activity.startActivity(Intent.createChooser(view, title))
+        intent.clipData = ClipData.newRawUri(null, source)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        activity.startActivity(if (title == null) intent else Intent.createChooser(intent, title))
         promise.resolve(null)
       } catch (_: Exception) {
-        promise.reject("VIDEO_CHOOSER_FAILED", "Could not open the video player chooser")
+        promise.reject("FILE_CHOOSER_FAILED", "Could not open the file chooser")
       }
     }
   }

@@ -11,11 +11,13 @@ export const iosFileActionLabel = {
   get photos() { return strings.tools.saveToPhotos },
 }
 
-export function IosFileActions({ image, busy, disabled, inverse, onExport }: {
+export function IosFileActions({ image, busy, disabled, inverse, downloading, onDownload, onExport }: {
   image: boolean
   busy: IosFileDestination | undefined
   disabled?: boolean
   inverse?: boolean
+  downloading?: boolean
+  onDownload?: () => void
   onExport: (destination: IosFileDestination) => void
 }) {
   const variant = inverse ? 'inverse' : 'secondary'
@@ -27,8 +29,8 @@ export function IosFileActions({ image, busy, disabled, inverse, onExport }: {
       )}
       <Button label={iosFileActionLabel.share} icon={Share} variant={variant}
         disabled={disabled || busy !== undefined} loading={busy === 'share'} onPress={() => onExport('share')} />
-      <Button label={iosFileActionLabel.files} loadingLabel={strings.tools.downloading} icon={Download} variant={variant}
-        disabled={disabled || busy !== undefined} loading={busy === 'files'} onPress={() => onExport('files')} />
+      <Button label={onDownload ? strings.tools.downloadFile : iosFileActionLabel.files} loadingLabel={strings.tools.downloading} icon={Download} variant={variant}
+        disabled={disabled || busy !== undefined} loading={downloading || busy === 'files'} onPress={onDownload ?? (() => onExport('files'))} />
     </View>
   )
 }

@@ -120,6 +120,7 @@ export function useChatScroll({
   const searchSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSearchTargetRef = useRef<{ key: string; generation: number; retries: number; dispatched: boolean } | undefined>(undefined)
   const listViewportRef = useRef({ width: 0, height: 0 })
+  const lastPinnedDrop = useRef<{ from: number; to: number; at: number } | undefined>(undefined)
   const listContentRef = useRef({ width: 0, height: 0 })
   const contentMeasuredForKeyRef = useRef<string | undefined>(undefined)
   const latestScrollMetricsRef = useRef({ contentHeight: 0, viewportHeight: 0 })
@@ -584,6 +585,7 @@ export function useChatScroll({
     // as `listViewportRef`: `shortConversation` sets `flexGrow: 1`, so switching
     // between two <=1-screen slices keeps `contentSize.height === viewportHeight`
     // and RN's ScrollView will not re-emit `onContentSizeChange`.
+    lastPinnedDrop.current = undefined
     contentMeasuredForKeyRef.current = undefined
     latestScrollMetricsRef.current = { contentHeight: 0, viewportHeight: 0 }
     bottomSettleRetriesRef.current = 0
@@ -762,6 +764,7 @@ export function useChatScroll({
     const { width, height } = event.nativeEvent.layout
     const previous = listViewportRef.current
     if (previous.width === width && previous.height === height) return
+    lastPinnedDrop.current = undefined
     listViewportRef.current = { width, height }
     if (height > 0) {
       latestScrollMetricsRef.current = {
@@ -831,12 +834,32 @@ export function useChatScroll({
       && previous.height - height > LATEST_EDGE_PX && viewport > 0
       && displaySectionsLengthRef.current > TAIL_WINDOW_SIZE) {
       const key = memoryKeyRef.current
+      const drop = lastPinnedDrop.current
+      const now = Date.now()
+      const repeating = drop && now - drop.at < 1000
+        && Math.abs(drop.from - previous.height) <= BOTTOM_PIN_PX
+        && Math.abs(drop.to - height) <= BOTTOM_PIN_PX
+      lastPinnedDrop.current = { from: previous.height, to: height, at: now }
+      const rows = displaySectionsRef.current
       setWindowState(prev => {
+        if (prev.key !== key) return prev
         const size = prev.windowSize ?? DEFAULT_WINDOW_SIZE
         // At the end only the leading half of the overscan can contain rows.
         const mountedHeight = viewport * (size + 1) / 2
-        if (prev.key !== key || size >= MAX_WINDOW_SIZE || previous.height <= mountedHeight) return prev
-        return { ...prev, windowSize: size + 2 }
+        const windowSize = size < MAX_WINDOW_SIZE && previous.height > mountedHeight
+          ? size + 2 : prev.windowSize
+        // A repeated drop means overscan alone didn't stabilize the boundary.
+        // FlatList retains initialNumToRender rows from the head. Bound the
+        // slice so that includes the entire tail, leaving older rows available
+        // through the usual local expansion without re-arming native anchoring.
+        if (repeating && rows.length > (prev.filledRows ?? TAIL_WINDOW_SIZE)) {
+          const filledRows = Math.min(rows.length, MAX_ANCHORED_ROWS)
+          if (rows.length > filledRows) {
+            return { ...prev, windowSize, filledRows, tailLimit: filledRows, firstKey: rows[rows.length - filledRows]!.key }
+          }
+          return { ...prev, windowSize, filledRows }
+        }
+        return windowSize === prev.windowSize ? prev : { ...prev, windowSize }
       })
     }
     scheduleScrollToBottom()
@@ -1266,6 +1289,7 @@ export function useChatScroll({
   }
 
   const onScrollBeginDrag = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    lastPinnedDrop.current = undefined
     historyGesture.current = event.nativeEvent.contentOffset.y
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined

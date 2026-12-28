@@ -143,13 +143,24 @@ export function installHeaderOverlayClearance(): () => void {
     }
     const overlay = header.getBoundingClientRect()
     const chrome = collectChrome(document)
-    syncObserved([header, ...chrome])
-    applyClearance(root, measureHeaderOverlayClearance({
-      viewportWidth: window.innerWidth,
-      narrow: window.innerWidth <= 760,
+    const panel = document.querySelector('[data-sidebar-right-open]')
+    const panelBox = panel?.getBoundingClientRect()
+    // With the right panel open Harness moves the corner out of the
+    // conversation, but its utility buttons stay in the title row.
+    const rightEdge = panelBox && panelBox.width > 0 && panelBox.left > HEADER_OVERLAY_MIN_LEFT && panelBox.top < overlay.bottom
+      ? panelBox.left : window.innerWidth
+    if (panel) chrome.push(...Array.from(document.querySelectorAll('[data-slot="conversation.session.header.utilities"] button')))
+    const title = document.querySelector('[data-slot="conversation.session.header"] nav')
+    syncObserved([header, ...chrome, ...panel ? [panel] : [], ...title ? [title] : []])
+    const clearance = measureHeaderOverlayClearance({
+      viewportWidth: rightEdge,
+      narrow: rightEdge <= 760,
       overlay: { top: overlay.top - 6, bottom: overlay.bottom + 6 },
       chrome: chrome.map(boxOf),
-    }))
+    })
+    if (title) clearance.left = Math.max(clearance.left, Math.ceil(title.getBoundingClientRect().right + HEADER_OVERLAY_GAP))
+    clearance.right += window.innerWidth - rightEdge
+    applyClearance(root, clearance)
   }
 
   const schedule = (): void => {

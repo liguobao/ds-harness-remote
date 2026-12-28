@@ -18,7 +18,7 @@ export class ClientSecureTransport implements RemoteTransport {
   constructor(
     private readonly inner: SecureHandshakeTransport,
     private readonly identity: HostIdentity,
-    private readonly host: TrustedPeer,
+    private readonly host: TrustedPeer | Pick<TrustedPeer, 'deviceId' | 'publicKey'>,
   ) {}
 
   async connect(): Promise<void> {

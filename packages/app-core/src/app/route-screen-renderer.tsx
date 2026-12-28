@@ -118,6 +118,7 @@ export function renderRouteScreen({
       if (entryDevice === undefined) return renderMissingRoute(() => nav.reset({ name: 'chat' }))
       return (
         <DeviceDetailScreen
+          active={active}
           device={entryDevice}
           onBack={nav.pop}
           onConnect={() => nav.replace({ name: 'connecting', deviceId: entryDevice.deviceId, manual: true })}

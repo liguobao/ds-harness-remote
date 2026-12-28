@@ -1,3 +1,4 @@
+import { parseRefreshPolicy } from '../src/config.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -528,4 +529,52 @@ describe('serialized async store persistence', () => {
     expect(renameYields.immediateTurns).toBeGreaterThanOrEqual(31)
     expect(renameYields.authChecks).toBeGreaterThanOrEqual(31)
   })
+})
+
+it('slides a legacy grant, recovers once across restart and respects its original absolute limit', async () => {
+  const day = 86_400_000, start = now
+  const d = descriptor(), first = await store.register(d)
+  rewrite(state => { delete state.tokens[hash(first.refreshToken)].startedAt })
+  const policy = parseRefreshPolicy({ DSH_SERVER_REFRESH_SLIDING_ENABLED: '1', DSH_SERVER_REFRESH_MAX_LIFETIME_DAYS: '60' })
+  store = new Store(file, account, password, true, policy)
+  now += 20 * day
+  const second = await store.refresh(d.deviceId, first.refreshToken)
+  expect(second.refreshTokenExpiresAt).toBe(start + 50 * day)
+  store = new Store(file, account, password, true, policy)
+  now += day
+  expect(await store.refresh(d.deviceId, first.refreshToken)).toEqual(second)
+  const third = await store.refresh(d.deviceId, second.refreshToken)
+  await expect(store.refresh(d.deviceId, first.refreshToken)).rejects.toThrow('AUTH_INVALID')
+  now += 20 * day
+  const last = await store.refresh(d.deviceId, third.refreshToken)
+  expect(last.refreshTokenExpiresAt).toBe(start + 60 * day)
+  now = last.refreshTokenExpiresAt
+  await expect(store.refresh(d.deviceId, last.refreshToken)).rejects.toThrow('TOKEN_EXPIRED')
+})
+
+it('bounds sliding history and rejects inactive or revoked credentials', async () => {
+  store = new Store(file, account, password, true, { sliding: true })
+  const d = descriptor(), idle = descriptor(), inactive = await store.register(idle)
+  let pair = await store.register(d)
+  for (let i = 0; i < 40; i++) {
+    now += 86_400_000
+    pair = await store.refresh(d.deviceId, pair.refreshToken)
+    expect(pair.refreshTokenExpiresAt).toBe(now + 30 * 86_400_000)
+  }
+  expect(Object.keys(saved().tokens).length).toBeLessThanOrEqual(4)
+  await expect(store.refresh(idle.deviceId, inactive.refreshToken)).rejects.toThrow()
+  await store.revoke(d.deviceId)
+  await expect(store.refresh(d.deviceId, pair.refreshToken)).rejects.toThrow('DEVICE_REVOKED')
+})
+
+it('fails startup on ambiguous renewal settings', async () => {
+  expect(parseRefreshPolicy({})).toEqual({ sliding: false })
+  await runScenarios([['yes', ''], ['0', '365'], ['true', '29'], ['1', '365.5'], ['1', '36501']].map(([flag, days]) => ({
+    name: String(flag) + '/' + String(days),
+    run: async () => {
+      expect(() => parseRefreshPolicy({
+        DSH_SERVER_REFRESH_SLIDING_ENABLED: flag, DSH_SERVER_REFRESH_MAX_LIFETIME_DAYS: days,
+      })).toThrow()
+    },
+  })))
 })

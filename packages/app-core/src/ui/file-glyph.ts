@@ -48,6 +48,13 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
     e = e.slice(1, -1).trim()
   }
 
+  // The session Host decides which absolute paths can be read.
+  const sandbox = /^sandbox:/i.test(e)
+  if (sandbox) {
+    e = e.slice('sandbox:'.length)
+    if (!e.startsWith('/')) return undefined
+  }
+
   // 2. Separate '#' anchor from path
   const hashIndex = e.indexOf('#')
   const rawPath = hashIndex < 0 ? e : e.slice(0, hashIndex)
@@ -59,6 +66,8 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
   } catch {
     return undefined
   }
+
+  if (sandbox && (decoded.endsWith('/') || decoded.includes('\\') || decoded.includes('//'))) return undefined
 
   // 4. Strip leading './' and '.\\' iteratively
   let cleanPath = decoded
@@ -103,13 +112,18 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
   return { path: cleanPath, line: startLine }
 }
 
-export function markdownFilePath(href: string): string | undefined {
+export function markdownFilePath(href: string, sourceFile?: string): string | undefined {
   const value = href?.trim() ?? ''
+  if (/^sandbox:/iu.test(value)) return parseDshFileLink(value)?.path
   if (/^workspace:/iu.test(value)) return parseWorkspaceTarget(value.slice('workspace:'.length))?.path
   // Extract only local file URLs. Preserve traversal segments for the path validator.
   const fileUrl = value.startsWith('file:///')
   const rawPath = (fileUrl ? value.slice('file://'.length) : value).split(/[?#]/u, 1)[0] ?? ''
   const path = parseDshFileLink(rawPath)?.path
+  if (sourceFile && path && !fileUrl && !/^(?:[A-Za-z]:[\\/]|[\\/])/u.test(path)) {
+    const base = sourceFile.replace(/\\/gu, '/')
+    return base.slice(0, base.lastIndexOf('/') + 1) + path
+  }
   return fileUrl && path && /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path
 }
 

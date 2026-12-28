@@ -250,10 +250,6 @@ Ele configura um serviço de sistema do systemd, então o Host, as ferramentas d
 
 Por enquanto ele está em beta no TestFlight e ainda não foi lançado publicamente; veja a [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20).
 
-**Por que os plugins da barra lateral são diferentes no modo remoto?**
-
-A interface do Harness e seus plugins de barra lateral são carregados no dispositivo onde você abriu o Harness. Ao alternar para um Host remoto, as chamadas padrão de workspace, sessão e gerenciamento de plugins do Harness são redirecionadas para esse Host, mas os frontends de plugins do Host não são carregados. Endpoints Typert/HTTP extras registrados por plugins locais só chegam ao Host remoto após autorização do Host e falham sem voltar para a rota local; rotas HTTP não registradas, `dynamicCordisRunner` e ações de desktop permanecem locais. Para usar um plugin de barra lateral como atividades recentes durante uma conexão remota, ative-o também neste dispositivo. Entradas somente locais continuam visíveis porque ainda atuam neste dispositivo.
-
 **Qual a diferença em relação ao frp, a um túnel ou a uma área de trabalho remota?**
 
 O redirecionamento de portas TCP tradicional, baseado em servidor, faz todo o tráfego passar por um Server, e a banda dele pode virar gargalo.
@@ -299,6 +295,7 @@ A maior parte da documentação técnica está em inglês ou chinês.
 
 - Link parceiro: [DSH Go](https://github.com/ccch1mneyyy/dsh-go): o DeepSeek Harness no bolso, para rodar localmente no celular ou controlar seu computador à distância. Tem integração com o Remote.
 - Link parceiro: [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI): cliente do Harness pensado para o terminal; a integração como Host do Remote usa o pacote independente `ds-harness-remote-tui`.
+- Link parceiro: [Agent Share](https://github.com/AkaraChen/agent-share) — Use o Claude Code ou o Codex de outro computador no seu espaço de trabalho local do DSH.
 - Link parceiro: [akazwz/hostc](https://github.com/akazwz/hostc): expõe um servidor de desenvolvimento local em uma URL HTTPS pública com um único comando. Suporta WebSockets e hot reload. É gratuito no Cloudflare Workers e não precisa de conta.
 - Link parceiro: [LINUX DO](https://linux.do/)
 - Link parceiro: [Cyber Liu Kanshan](https://kanshan.r2049.cn/)

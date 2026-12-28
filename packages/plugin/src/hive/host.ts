@@ -148,7 +148,7 @@ class Session {
     // live incarnation distinct for feed subscriptions and cancellation.
     this.key = hiveSessionKey.parse(agent.id + '/' + sessionId)
     this.instanceId = agent.id === 'dsh' ? this.key : agent.id + '/' + hiveId()
-    this.feed = feeds.id + '/s/' + this.instanceId
+    this.feed = feeds.id + '/s/' + (agent.id === 'dsh' ? this.instanceId : randomUUID())
   }
 
   get canBypass() {
@@ -168,6 +168,11 @@ class Session {
       if (this.syntheticBypass && id === (this.nativeMode ?? 'default')) return true
       return !this.busy && !this.approvals.size
     })
+  }
+
+  attachment() {
+    if (this.agent.id !== 'dsh') this.feeds.allowAttachment(this.feed)
+    return this.view()
   }
 
   view() {
@@ -843,7 +848,7 @@ export class HiveHost {
       return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) }
     }
     if (req.op === 'open') {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).view()
+      return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment()
     }
     if (req.op === 'room-open') {
       if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
@@ -945,7 +950,7 @@ export class HiveHost {
       return { mode: session.mode, synthetic: session.syntheticBypass }
     }
     if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
-    if (req.op === 'attach') return session.view()
+    if (req.op === 'attach') return session.attachment()
     if (req.op === 'submit') {
       const { clientMessageId, text } = req.input
       if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {

@@ -49,12 +49,10 @@ export class HostPairing {
     start(): Promise<HostPairingView> {
         return this.serial(async () => {
             const old = await this.load();
-            let previousId = old?.session.sessionId;
             if (old) {
                 const status = await this.poll(old);
-                if (status.localSaved) previousId = undefined;
-                if (active.has(status.state))
-                    await this.send(old, 'host/cancel', '{}');
+                // Concurrent login panels must not invalidate a QR code or a pending confirmation.
+                if (status.localSaved || active.has(status.state)) return status;
             }
             const generation = await this.store.authorizationGeneration();
             const discovery = await this.request('/api/v1/auth/oauth/providers', undefined, undefined, 'GET') as { capabilities?: { devicePairingQr?: unknown } };
@@ -64,7 +62,7 @@ export class HostPairing {
             if (session.expiresAt <= Date.now() || session.expiresAt > Date.now() + 240000)
                 throw new ServerApiError('INVALID_MESSAGE', 'Invalid pairing expiry.', false);
             const saved: Saved = { serverUrl: this.serverUrl, deviceId: this.identity.deviceId, session, generation, state: 'created', localSaved: false, ...(compactQr ? { qrFormat: 'fragment-ticket-v1' as const } : {}) };
-            await this.save(saved, previousId);
+            await this.save(saved, old?.session.sessionId);
             return this.view(saved);
         });
     }

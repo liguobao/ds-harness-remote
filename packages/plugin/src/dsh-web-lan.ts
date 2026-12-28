@@ -39,7 +39,7 @@ export class DshWebLanPeer {
       iface?.address === address && (!iface.internal || address === '127.0.0.1')) ? address : undefined
   }
 
-  async onLan() { return this.available() && await this.listenAddress() !== undefined }
+  async onLan(pair?: SameLinkIpv6Pair) { return this.available() && await this.listenAddress(pair) !== undefined }
 
   async open(params: unknown) {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params)
@@ -107,6 +107,7 @@ export class DshWebLanPeer {
           if (!res) { response.destroy(); socket?.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n'); return }
           const headers = toPublicResponseHeaders(upstream.stripResponseHeaders(stripHopByHop(fromRawHeaders(response.rawHeaders),
             ['cache-control'])), origin.origin, target)
+          if (address === '127.0.0.1') headers.push(['server-timing', 'dsh-lan'])
           res.writeHead(response.statusCode ?? 502, [...headers.flat(), 'cache-control', 'no-store'])
           response.on('error', () => res.destroy()).pipe(res)
         })

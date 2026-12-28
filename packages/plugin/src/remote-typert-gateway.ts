@@ -801,7 +801,8 @@ function foregroundOfficeRequest(endpoint: string, payload: unknown) {
 function isCompleteWorkspaceRead(payload: unknown): boolean {
   if (!isRecord(payload) || !isRecord(payload.args)) return false
   const { args } = payload
-  return !('range' in args || 'offset' in args || 'length' in args || (isRecord(args.options) && 'range' in args.options))
+  return !('range' in args || 'offset' in args || 'length' in args || 'limit' in args
+    || (isRecord(args.options) && 'range' in args.options))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

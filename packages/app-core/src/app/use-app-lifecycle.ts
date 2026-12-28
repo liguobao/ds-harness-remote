@@ -6,6 +6,8 @@ import * as SplashScreen from 'expo-splash-screen'
 import { shouldHideSplashScreen, type AppRoute } from '../lib/navigation'
 import {
   networkRouteForNativeType,
+  probeNetwork,
+  type ProbeNetwork,
   shouldProbeForNetworkRoute,
   type NetworkRoute,
 } from '../lib/network-route'
@@ -58,6 +60,7 @@ export function useAppLifecycle({
   const bootstrap = useAppStore(state => state.bootstrap)
   const setOffline = useAppStore(state => state.setOffline)
 
+  const startupAt = useRef(Date.now())
   const [bootstrapComplete, setBootstrapComplete] = useState(false)
   const [initialRouteChosen, setInitialRouteChosen] = useState(false)
   const didChooseInitialRoute = useRef(false)
@@ -65,15 +68,19 @@ export function useAppLifecycle({
   const resumeBotGeneration = useRef<number | undefined>(undefined)
   const recoveryRef = useRef<ForegroundConnectionRecovery | undefined>(undefined)
   const networkDown = useRef<NetInfoState | undefined>(undefined)
+  const latestNetwork = useRef<ProbeNetwork>('unknown')
   const networkRoute = useRef<NetworkRoute | undefined>(undefined)
 
   useEffect(() => {
     let active = true
     void hydrateBrowseMemory()
-    // bootPhase becomes ready before bootstrap's account wrapper finishes
-    // refreshing the device directory. Restore only after that refresh settles.
+    // An authenticated local pin can start a dial before bootstrap completes.
+    // Ambiguous targets and deep links wait for the full directory.
     void bootstrap().then(() => {
-      if (active) setBootstrapComplete(true)
+      if (active) {
+        connectionLog('startup', { bootstrapMs: Date.now() - startupAt.current })
+        setBootstrapComplete(true)
+      }
     })
     return () => {
       active = false
@@ -212,6 +219,7 @@ export function useAppLifecycle({
     let settle: ReturnType<typeof setTimeout> | undefined
     let interruptedGeneration: number | undefined
     const unsubscribe = NetInfo.addEventListener(state => {
+      latestNetwork.current = state.isConnected === true ? probeNetwork(state.type) : 'unknown'
       const app = useAppStore.getState()
       if (state.isConnected === false) {
         networkDown.current = state
@@ -263,10 +271,10 @@ export function useAppLifecycle({
             const current = useAppStore.getState()
             if (backgrounded.current || current.reauthRequired || getConnectionGeneration() !== generation
               || current.connection.phase !== 'connected') return
-            void current.resumeConnection('route-change')
+            void current.resumeConnection('route-change', latestNetwork.current)
           }, 750)
         } else if (interrupted) {
-          void app.resumeConnection('network-restored')
+          void app.resumeConnection('network-restored', latestNetwork.current)
         }
       }
     })
@@ -304,14 +312,14 @@ export function useAppLifecycle({
           networkDown.current = undefined
           recoveryRef.current.setNetworkAvailable(true)
           const app = useAppStore.getState()
-          if (getConnectionGeneration() === generation && app.connection.phase === 'connected') void app.resumeConnection()
+          if (getConnectionGeneration() === generation && app.connection.phase === 'connected') void app.resumeConnection('foreground', probeNetwork(snapshot?.type))
         })
         return
       }
       // Keep healthy carriers, but verify an encrypted round trip before
       // trusting a socket that merely remained locally "open" while asleep.
       if (useAppStore.getState().connection.phase !== 'connected') return
-      void useAppStore.getState().resumeConnection().then(() => {
+      void useAppStore.getState().resumeConnection('foreground', latestNetwork.current).then(() => {
         if (useAppStore.getState().connection.phase === 'connected' && useBotTeamStore.getState().state !== undefined) {
           void useBotTeamStore.getState().refreshLive({ forceFull: true })
         }
@@ -324,6 +332,7 @@ export function useAppLifecycle({
     bootPhase,
     browseReady,
     bootstrapComplete,
+    startupAt: startupAt.current,
     initialRouteChosen,
     didChooseInitialRoute,
   }

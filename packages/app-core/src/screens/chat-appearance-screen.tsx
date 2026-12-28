@@ -118,7 +118,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
   const insets = useSafeAreaInsets()
   const { contentMaxWidth, landscape, compactHeight, sheetMaxHeight } = useResponsiveLayout()
   const embedded = embeddedTitle !== undefined
-  const columnWidth = embedded ? SETTINGS_DETAIL_MAX_WIDTH : landscape ? contentMaxWidth : undefined
+  const columnWidth = embedded ? SETTINGS_DETAIL_MAX_WIDTH : contentMaxWidth
   const [activePicker, setActivePicker] = useState<AppearancePickerKey | undefined>(undefined)
   const [scrolled, setScrolled] = useState(false)
   const scrolledRef = useRef(false)
@@ -243,11 +243,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
           }))
         : []
 
-  const pickerContent = (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={embedded
-        ? [styles.scrollContent, styles.column, { maxWidth: columnWidth, paddingBottom: spacing.xxxl + insets.bottom }]
-        : styles.pickerList}>
-      {activePicker === 'accent'
+  const pickerBody = activePicker === 'accent'
         ? (
           <View style={styles.paletteGrid} accessibilityRole="radiogroup">
             {THEME_PALETTE_IDS.map(id => {
@@ -360,7 +356,13 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                 />
               ))}
             </GroupCard>
-          )}
+          )
+
+  const pickerContent = (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={embedded
+        ? [styles.scrollContent, { alignItems: 'center', paddingBottom: spacing.xxxl + insets.bottom }]
+        : styles.pickerList}>
+      {embedded ? <View style={[styles.column, { maxWidth: columnWidth }]}>{pickerBody}</View> : pickerBody}
     </ScrollView>
   )
 

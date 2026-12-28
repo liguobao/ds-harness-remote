@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  resolveAttentionBackendIdentity,
   filterAttentionItemsByBackend,
   selectAttentionBackendFilters,
 } from '../../lib/attention-backend'
@@ -8,6 +9,7 @@ import {
   selectAttentionGroups,
   useAttentionStore,
 } from '../../state/attention-store'
+import { useDownloadTasks, markDownloadsRead, type DownloadTask } from '../../state/download-tasks'
 import { useAppStore } from '../../state/store'
 import { resolveCatalogAttentionTitle } from '../session-title'
 import {
@@ -15,6 +17,10 @@ import {
   buildSortedHostEntries,
   resolveRemoteHintKind,
 } from './model'
+
+function downloadBackend({ backend }: DownloadTask) {
+  return backend === 'harness' || backend === 'codex' ? { backend } as const : { backend: 'acp', acpAdapter: backend } as const
+}
 
 export type AttentionInboxDropdown = 'host' | 'backend' | null
 
@@ -64,7 +70,7 @@ export function useAttentionInboxState(visible: boolean) {
       setInspectedHostId(defaultHostIdRef.current)
       setBackendFilter('all')
       if (!useAppStore.getState().refreshing) {
-        void refreshDevices()
+        void refreshDevices('auto')
       }
     }
   }, [visible, refreshDevices])
@@ -92,9 +98,14 @@ export function useAttentionInboxState(visible: boolean) {
     return changed ? rescued : base
   }, [activeOverview, isConnectedHostView, hostEntries.length, items, sessions])
 
+  const tasks = useDownloadTasks(state => state.tasks)
+  const downloads = useMemo(() => inspectedHost?.deviceId === selectedDevice?.deviceId ? tasks : [],
+    [tasks, inspectedHost, selectedDevice])
+  const filteredDownloads = downloads.filter(item => backendFilter === 'all' ||
+    resolveAttentionBackendIdentity(downloadBackend(item)).key === backendFilter)
   const backendFilters = useMemo(
-    () => selectAttentionBackendFilters(displayItems),
-    [displayItems],
+    () => selectAttentionBackendFilters([...displayItems, ...downloads.map(downloadBackend)]),
+    [displayItems, downloads],
   )
 
   useEffect(() => {
@@ -125,14 +136,12 @@ export function useAttentionInboxState(visible: boolean) {
 
   const hasUnread = isConnectedHostView && ((activeOverview?.completedUnread ?? 0) + (activeOverview?.failedUnread ?? 0) > 0)
 
-  const sections = useMemo(
-    () => [
-      { key: 'attention', title: strings.attention.sectionAttention, data: groups.attention },
-      { key: 'running', title: strings.attention.sectionRunning, data: groups.running },
-      { key: 'finished', title: strings.attention.sectionFinished, data: groups.finished },
-    ].filter(section => section.data.length > 0),
-    [groups],
-  )
+  const sections = [
+    { key: 'attention', title: strings.attention.sectionAttention, data: groups.attention },
+    { key: 'running', title: strings.attention.sectionRunning, data: groups.running },
+    { key: 'finished', title: strings.attention.sectionFinished, data: groups.finished },
+  ].map(section => ({ ...section, downloads: filteredDownloads.filter(item => item.state === section.key) }))
+    .filter(section => section.data.length + section.downloads.length > 0)
 
   const digestDescriptors = useMemo(
     () => buildDigestBreakdownDescriptors(activeOverview, isConnectedHostView),
@@ -147,7 +156,11 @@ export function useAttentionInboxState(visible: boolean) {
   return {
     selectedDevice,
     loading,
-    ackAllUnread,
+    downloadCount: downloads.length,
+    ackAllUnread: () => {
+      if (downloads.length) markDownloadsRead()
+      if (hasUnread) return ackAllUnread()
+    },
     hostEntries,
     inspectedHost,
     activeOverview,
@@ -160,7 +173,7 @@ export function useAttentionInboxState(visible: boolean) {
     openDropdown,
     setOpenDropdown,
     setInspectedHostId,
-    hasUnread,
+    hasUnread: hasUnread || downloads.some(task => task.state !== 'running' && !task.read),
     sections,
     digestDescriptors,
     remoteHintKind,

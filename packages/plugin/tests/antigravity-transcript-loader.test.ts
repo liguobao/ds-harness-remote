@@ -44,6 +44,20 @@ function createDatabase() {
 const createdAt = '2026-10-07T00:00:00Z'
 
 describe('TranscriptLoader', () => {
+  it('retains consecutive planner replies within one DSH turn', async () => {
+    await writeTranscript('conversation', [
+      { type: 'USER_INPUT', step_index: 1, content: 'inspect' },
+      { type: 'PLANNER_RESPONSE', step_index: 2, content: 'checking' },
+      { type: 'PLANNER_RESPONSE', step_index: 3, content: 'done' },
+    ])
+    const events = await loadTranscriptEvents('conversation', 'acp:conversation', base)
+    expect(events.filter(row => row.event.type === 'assistant/message').map(row => row.event.data)).toMatchObject([
+      { turn: 1, step: 1, message: { content: [{ text: 'checking' }] } },
+      { turn: 1, step: 2, message: { content: [{ text: 'done' }] } },
+    ])
+  })
+
+
   it('hydrates durable timestamps, messages and tool identities', async () => {
     await runScenarios(
       [

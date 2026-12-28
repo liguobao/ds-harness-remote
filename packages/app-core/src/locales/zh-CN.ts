@@ -615,7 +615,14 @@ const zhCN = {
   },
   tools: {
     download: '保存到手机',
+    downloadFile: '下载',
+    savedToInbox: '已下载到收件箱',
+    inboxSaveFailed: '无法保存到收件箱，请尝试通过“分享”存储到“文件”。',
+    backgroundDownloadHint: '正在后台下载，可在收件箱查看进度。',
     downloading: '保存中…',
+    openDownload: '打开文件',
+    removeDownloadRecord: '删除下载记录',
+    shareDownloadFailed: '无法分享此文件',
     savedToDownloads: '已保存到下载文件夹',
     confirmRedownload: "下载文件夹已有同名、同大小的文件，无法确认版本。要再下载一份吗？",
     redownload: "重新下载",
@@ -700,6 +707,9 @@ const zhCN = {
     videoPlaybackFailed: '无法播放此视频。文件可能已损坏，或设备不支持该格式。',
     textPreviewTooLarge: '文件超过 8 MiB，无法在应用内预览。可下载原文件。',
     previewTooLarge: '文件超过预览限制。PDF 最多 32 MiB，Office 源文件最多 50 MiB。',
+    fileNotFound: '找不到文件，可能已被移动或删除。',
+    fileAccessDenied: '没有权限访问此文件，请在电脑上检查访问权限。',
+    fileReadFailed: '无法读取此文件，请在电脑上检查文件状态。',
     fileOutsideWorkspace: '此文件不在主机允许读取的范围内。',
     accessDenied: 'Host 拒绝了此会话的访问，请检查电脑端的授权。',
     previewChanged: '文件在读取期间发生变化，请刷新后重试。',
@@ -733,6 +743,9 @@ const zhCN = {
     copyContent: "复制全文",
     textPreview: "返回预览",
     selectionHint: "长按并拖动选区复制；Markdown 显示原文。",
+    viewSource: "查看源码",
+    htmlSourceOnly: "此 HTML 文件较大或结构复杂，仅显示源码。",
+    htmlPreviewHint: "静态预览：已禁用脚本、表单、外链和外部资源。",
     copyPath: '复制路径',
     pathCopied: '已复制路径',
     pdfThumbnails: '页面缩略图',
@@ -1087,13 +1100,13 @@ const zhCN = {
 
      openHostSessions: '打开当前主机的对话列表',
     quickCheckChanges: '检查改动', quickCheckChangesPrompt: '检查当前代码改动并指出问题。', quickCommit: '提交代码', quickCommitPrompt: '检查当前改动并直接提交代码，不要再询问确认。', quickViewScreenshot: '查看截图', quickViewScreenshotPrompt: '查看最新截图并检查界面问题。',
-    fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '正在恢复当前对话…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '正在同步最新消息…',  hostOperation: (name: string) => `${name}（电脑端）`,
+    fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '重连中…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '同步中…',  hostOperation: (name: string) => `${name}（电脑端）`,
     completeTurn: '继续补齐本轮',
     olderPage: '加载更早 60 条',
     loadingHistory: '正在加载历史消息',
       older: '查看更早的消息', jumpToLatest: '回到最新消息', messageLabel: '给 DeepSeek Harness 发消息', codexMessageLabel: '给 Codex 发消息', cursorMessageLabel: '给 Cursor 发消息', piMessageLabel: '给 Pi 发消息', antigravityMessageLabel: '给 Antigravity 发消息', opencodeMessageLabel: '给 OpenCode 发消息', claudeMessageLabel: '给 Claude 发消息',
     hermesMessageLabel: '给 Hermes 发消息', kimiMessageLabel: '给 Kimi 发消息', copilotMessageLabel: '给 Copilot 发消息', placeholder: '输入消息…', codexPlaceholder: '给 Codex 安排任务…', cursorPlaceholder: '给 Cursor 安排任务…', piPlaceholder: '给 Pi 安排任务…', antigravityPlaceholder: '给 Antigravity 安排任务…', opencodePlaceholder: '给 OpenCode 安排任务…', claudePlaceholder: '给 Claude 安排任务…',
-    hermesPlaceholder: '给 Hermes 安排任务…', kimiPlaceholder: '给 Kimi 安排任务…', copilotPlaceholder: '给 Copilot 安排任务…', send: '发送', draftLong: (count: number) => `已输入 ${count.toLocaleString()} 字符`, draftTooLongTitle: '消息过长', draftTooLong: (max: number) => `消息最多 ${max.toLocaleString()} 字符，请精简后再发送`, uploadingFile: (name: string) => `正在上传 ${name}…`, uploadingFileProgress: (name: string, percent: number) => `正在上传 ${name}（${percent}%）…`, cancelUpload: '取消', fileSizeUnavailable: (name: string) => `无法获取 ${name} 的真实文件大小。`, fileTooLargeForTransport: (name: string, max: string, direct: boolean) => direct ? `“${name}” 超过直连传输上限（${max}）。` : `“${name}” 超过当前中继传输上限（${max}）。通过 Relay 或 TURN 上传时，普通用户每个文件最多 20 MiB，支持会员额度的连接最多 100 MiB。切换局域网或 P2P 直连最高支持 1 GiB。`, removeFile: (name: string) => `移除文件“${name}”`, unnamedFile: '移除文件',  uploadFileFailed: (name: string, reason?: string) => `文件 ${name} 上传失败${reason ? `（${reason}）` : ''}`, uploadUnavailable: '当前会话暂不支持上传文件', queueTitle: (count: number) => `排队中 ${count} 条消息`, queuePending: '等待执行', queueSteer: '插队', subagentsTitle: (count: number) => `子任务 · ${count}`, teamTitle: (count: number) => `智能体团队 · ${count}`, agentTeam: '智能体协作', teamTaskPending: '待办', teamTaskInProgress: '进行中', teamTaskCompleted: '已完成', teamPhaseProvisioning: '准备中', teamPhaseFailed: '失败', teamMoreTasks: (count: number) => `另有 ${count - 1} 个任务`, teamIdle: '空闲', teamLead: '负责人', queueRemove: '移出队列', resendImageMissing: '图片需重新添加后再发送', sendFailed: '发送失败', sendUnconfirmed: '发送结果未确认', sendCanceled: '已取消', resendConfirm: '这条消息的发送结果未确认。再次发送可能被执行两次，确定重试吗？', resend: '重新发送', questionCustomPlaceholder: '补充你的回答…', addImages: '添加图片', removeQuote: '移除引用', expandQuote: '展开引用', collapseQuote: '收起引用',  removeImage: (name: string) => `移除图片“${name}”`, unnamedImage: '图片', imageLimitTitle: '无法添加图片', tooManyImages: (max: number) => `每条消息最多添加 ${max} 张图片。`, unsupportedImage: (name: string) => `“${name}”的格式不受支持，请选择 PNG、JPEG、WebP 或 GIF 图片。`, imageTooLarge: (name: string, max: string) => `“${name}”超过单张图片 ${max} 的限制。`, imagesTooLarge: (max: string) => `这些图片合计超过 ${max} 的限制。`, imageDimensionsTooLarge: (name: string, max: number) => `“${name}”的宽或高超过 ${max} 像素。`, imagePixelsTooLarge: (name: string) => `“${name}”的像素数量超过限制。`, imagePickerFailedTitle: '无法读取图片', imagePickerFailedBody: '请选择 PNG、JPEG、WebP 或 GIF 图片后重试。', imageSaveFailed: '图片保存失败', policyHint: '对话全程加密，远程操作受 DeepSeek Harness 权限控制。', codexPolicyHint: '对话全程加密，远程操作受 Codex 权限控制。', cursorPolicyHint: '对话全程加密，远程操作受 Cursor ACP 权限控制；当前仅支持文本消息。', piPolicyHint: '对话全程加密，远程操作受 Pi ACP 权限控制；当前仅支持文本消息。', antigravityPolicyHint: '消息全程加密。图片存入电脑端私有临时缓存，由 AGY 图片工具读取。', opencodePolicyHint: '消息全程加密，远程操作受 OpenCode ACP 权限控制。', claudePolicyHint: '消息全程加密，远程操作受 Claude ACP 权限控制。',
+    hermesPlaceholder: '给 Hermes 安排任务…', kimiPlaceholder: '给 Kimi 安排任务…', copilotPlaceholder: '给 Copilot 安排任务…', send: '发送', draftLong: (count: number) => `已输入 ${count.toLocaleString()} 字符`, draftTooLongTitle: '消息过长', draftTooLong: (max: number) => `消息最多 ${max.toLocaleString()} 字符，请精简后再发送`, uploadingFile: (name: string) => `正在上传 ${name}…`, uploadingFileProgress: (name: string, percent: number) => `正在上传 ${name}（${percent}%）…`, cancelUpload: '取消', fileSizeUnavailable: (name: string) => `无法获取 ${name} 的真实文件大小。`, fileTooLargeForTransport: (name: string, max: string, direct: boolean, relayTiers = true) => direct ? `“${name}” 超过直连传输上限（${max}）。` : `“${name}” 超过当前中继传输上限（${max}）。${relayTiers ? '通过 Relay 或 TURN 上传时，普通用户每个文件最多 20 MiB，支持会员额度的连接最多 100 MiB。切换局域网或 P2P 直连最高支持 1 GiB。' : ''}`, removeFile: (name: string) => `移除文件“${name}”`, unnamedFile: '移除文件',  uploadFileFailed: (name: string, reason?: string) => `文件 ${name} 上传失败${reason ? `（${reason}）` : ''}`, uploadUnavailable: '当前会话暂不支持上传文件', queueTitle: (count: number) => `排队中 ${count} 条消息`, queuePending: '等待执行', queueSteer: '插队', subagentsTitle: (count: number) => `子任务 · ${count}`, teamTitle: (count: number) => `智能体团队 · ${count}`, agentTeam: '智能体协作', teamTaskPending: '待办', teamTaskInProgress: '进行中', teamTaskCompleted: '已完成', teamPhaseProvisioning: '准备中', teamPhaseFailed: '失败', teamMoreTasks: (count: number) => `另有 ${count - 1} 个任务`, teamIdle: '空闲', teamLead: '负责人', queueRemove: '移出队列', resendImageMissing: '图片需重新添加后再发送', sendFailed: '发送失败', sendUnconfirmed: '发送结果未确认', sendCanceled: '已取消', resendConfirm: '这条消息的发送结果未确认。再次发送可能被执行两次，确定重试吗？', resend: '重新发送', questionCustomPlaceholder: '补充你的回答…', addImages: '添加图片', removeQuote: '移除引用', expandQuote: '展开引用', collapseQuote: '收起引用',  removeImage: (name: string) => `移除图片“${name}”`, unnamedImage: '图片', imageLimitTitle: '无法添加图片', tooManyImages: (max: number) => `每条消息最多添加 ${max} 张图片。`, unsupportedImage: (name: string) => `“${name}”的格式不受支持，请选择 PNG、JPEG、WebP 或 GIF 图片。`, imageTooLarge: (name: string, max: string) => `“${name}”超过单张图片 ${max} 的限制。`, imagesTooLarge: (max: string) => `这些图片合计超过 ${max} 的限制。`, imageDimensionsTooLarge: (name: string, max: number) => `“${name}”的宽或高超过 ${max} 像素。`, imagePixelsTooLarge: (name: string) => `“${name}”的像素数量超过限制。`, imagePickerFailedTitle: '无法读取图片', imagePickerFailedBody: '请选择 PNG、JPEG、WebP 或 GIF 图片后重试。', imageSaveFailed: '图片保存失败', policyHint: '对话全程加密，远程操作受 DeepSeek Harness 权限控制。', codexPolicyHint: '对话全程加密，远程操作受 Codex 权限控制。', cursorPolicyHint: '对话全程加密，远程操作受 Cursor ACP 权限控制；当前仅支持文本消息。', piPolicyHint: '对话全程加密，远程操作受 Pi ACP 权限控制；当前仅支持文本消息。', antigravityPolicyHint: '消息全程加密。图片存入电脑端私有临时缓存，由 AGY 图片工具读取。', opencodePolicyHint: '消息全程加密，远程操作受 OpenCode ACP 权限控制。', claudePolicyHint: '消息全程加密，远程操作受 Claude ACP 权限控制。',
     hermesPolicyHint: '消息全程加密，远程操作受 Hermes ACP 权限控制。', kimiPolicyHint: '消息全程加密，远程操作受 Kimi ACP 权限控制。', copilotPolicyHint: '消息全程加密，远程操作受 Copilot ACP 逐次权限确认与主机配置控制；当前仅支持文本消息。', you: '你', system: '系统', turnFailed: '本轮运行失败', modelRetry: (progress: string) => `正在重试模型请求（${progress}）`, generating: '深度求索中',      codexGenerating: '正在思考', cursorGenerating: '正在思考', piGenerating: '正在思考', antigravityGenerating: '正在思考', opencodeGenerating: '正在思考', claudeGenerating: '正在思考',
     shareFailedTitle: '无法承接分享',
     shareItemSkipped: (name: string) => `无法添加“${name}”，已跳过。`,
@@ -1167,6 +1180,11 @@ const zhCN = {
     feature: "查看任务树、进度、定时报告和讨论。启用后默认替代待办，生成报告可能额外消耗 Token。",
   },
   sessionActivity: {
+    editGoal: "编辑目标",
+    saveGoal: "保存目标",
+    resumeGoal: "继续目标",
+    pauseGoal: "暂停目标",
+    goalUpdateFailed: "目标操作未完成，请检查连接和当前目标状态后再试。",
     relatedFiles: "相关文件",
     todos: "待办",
     taskChecklist: "任务进度清单",
@@ -1298,7 +1316,7 @@ const zhCN = {
     autoConnectDetail: '关闭后启动停留在设备列表',
   },
   attention: {
-    title: '待处理收件箱',
+    title: '收件箱',
     markAllRead: '全部标为已读',
     sectionAttention: '待处理',
     sectionFinished: '刚完成',
@@ -1327,10 +1345,10 @@ const zhCN = {
     hostSnapshotStale: '历史缓存快照（该主机有新动态，切换后同步最新）',
     hostSnapshotCleared: '服务端显示该主机当前无待处理或运行中任务。',
     pillA11y: (urgent: number, total: number) => urgent > 0
-      ? `待处理收件箱，${urgent} 项紧急，共 ${total} 项`
+      ? `收件箱，${urgent} 项紧急，共 ${total} 项`
       : total > 0
-        ? `待处理收件箱，共 ${total} 项活跃`
-        : '待处理收件箱',
+        ? `收件箱，共 ${total} 项活跃`
+        : '收件箱',
   },
   errors: {
     CURSOR_SESSION_OWNED: '另一台设备正在控制此会话。你仍可查看历史。若要在这里继续，请先从另一台设备断开 Host，再重新打开会话。',
@@ -1343,6 +1361,7 @@ const zhCN = {
     OPENCODE_REQUEST_TIMEOUT: 'OpenCode 响应超时，请确认电脑端进程运行正常后重试。',
     OPENCODE_ACP_EXITED: '电脑端 OpenCode 进程意外退出，请重新打开对话或重启主机插件。',
     OPENCODE_CLOSED: '电脑端 OpenCode 服务已关闭，请重新连接后重试。',
+    OPENCODE_ARCHIVE_UNAVAILABLE: '当前 OpenCode 接入方式不支持原生归档。请检查电脑端 OpenCode 版本和启动参数。',
     OPENCODE_UNAVAILABLE: '这台设备上的 OpenCode 当前不可用，请确认电脑端已启用并运行 OpenCode。',
     OPENCODE_BINARY_UNAVAILABLE: '电脑端未能启动 OpenCode CLI，请检查电脑端安装与环境配置。',
     ACP_HISTORY_TOO_LARGE: '这段对话历史超出远程传输上限。请返回对话列表刷新或新建对话继续。',

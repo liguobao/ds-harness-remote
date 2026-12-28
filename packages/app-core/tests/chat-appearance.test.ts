@@ -1,3 +1,4 @@
+import { expandNode, findNodes, flattenStyle } from './rendered-node'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
@@ -79,15 +80,14 @@ import {
   ACTIVITY_HEATMAP_SCALES,
   BRAND_COLORS,
   CHART_SERIES_PALETTES,
-  COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
   DEFAULT_THEME_PALETTE,
   HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES,
   HIGH_CONTRAST_CHART_SERIES_PALETTES,
-  PALETTE_STOPS,
   SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
   SEMANTIC_INFO_TOKENS,
+  SEMANTIC_RUNNING_TOKENS,
   SEMANTIC_SUCCESS_TOKENS,
   SEMANTIC_WARNING_TOKENS,
   THEME_PALETTE_IDS,
@@ -97,7 +97,6 @@ import {
   getUserBubblePalettes,
   isThemePaletteId,
   normalizeChatAppearance,
-  paletteHighlightTokens,
   parseHighContrastPreference,
   parseThemePaletteId,
   resolveHighContrast,
@@ -118,7 +117,6 @@ import {
   HIGH_CONTRAST_DARK_CODE_PALETTE,
   HIGH_CONTRAST_LIGHT_CODE_PALETTE,
   LIGHT_CODE_PALETTE,
-  highlightCode,
   syntaxPaletteForTheme,
 } from '../src/ui/syntax-highlight'
 
@@ -182,60 +180,10 @@ function oklabDistance(colorA: string, colorB: string, backdrop = '#FFFFFF'): nu
   return 100 * Math.hypot(l1 - l2, a1 - a2, b1 - b2)
 }
 
-interface RenderedNode {
-  type?: unknown
-  props?: Record<string, unknown>
-}
-
-function expandNode(node: unknown): unknown {
-  if (node === null || node === undefined || typeof node !== 'object') return node
-  if (Array.isArray(node)) return node.map(expandNode)
-  const el = node as RenderedNode
-  if (typeof el.type === 'function') {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {})
-    return expandNode(rendered)
-  }
-  if (el.props && 'children' in el.props) {
-    return {
-      ...el,
-      props: {
-        ...el.props,
-        children: expandNode(el.props.children),
-      },
-    }
-  }
-  return el
-}
-
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (Array.isArray(style)) {
-    return style.reduce<Record<string, unknown>>((acc, item) => ({ ...acc, ...flattenStyle(item) }), {})
-  }
-  if (style !== null && typeof style === 'object') {
-    return style as Record<string, unknown>
-  }
-  return {}
-}
-
-function findNodes(node: unknown, targetType: unknown, out: RenderedNode[] = []): RenderedNode[] {
-  if (node === null || node === undefined || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const child of node) findNodes(child, targetType, out)
-    return out
-  }
-  const el = node as RenderedNode
-  if (el.type === targetType) out.push(el)
-  if (el.props && 'children' in el.props) {
-    findNodes(el.props.children, targetType, out)
-  }
-  return out
-}
-
 describe('chat appearance settings and syntax highlighting', () => {
   it('normalizes invalid or legacy stored appearance payloads safely to the unified palette and typography system', () => {
     expect(normalizeChatAppearance(null)).toEqual(DEFAULT_CHAT_APPEARANCE)
     expect(normalizeChatAppearance([])).toEqual(DEFAULT_CHAT_APPEARANCE)
-    expect(DEFAULT_THEME_PALETTE).toBe('blue')
     expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('blue')
     expect(normalizeChatAppearance({}).accent).toBe('blue')
     expect(normalizeChatAppearance({ accent: 'unknown' }).accent).toBe('blue')
@@ -267,7 +215,6 @@ describe('chat appearance settings and syntax highlighting', () => {
     })
 
     expect(normalizeChatAppearance({ accent: 'deepseek' }).accent).toBe('paper')
-    expect(normalizeChatAppearance({ accent: 'sky' }).accent).toBe('sky')
   })
 
   it('preserves current accents and migrates retired ids without changing other preferences', () => {
@@ -277,10 +224,6 @@ describe('chat appearance settings and syntax highlighting', () => {
     ])
     for (const accent of THEME_PALETTE_IDS) {
       expect(normalizeChatAppearance({ accent }).accent).toBe(accent)
-    }
-    for (const retired of ['stone', 'graphite', 'slate', 'coral', 'violet'] as const) {
-      expect(THEME_PALETTE_IDS).not.toContain(retired)
-      expect(isThemePaletteId(retired)).toBe(false)
     }
 
     const migrations: Array<{ legacy: string; target: 'paper' | 'crimson' | 'indigo' }> = [
@@ -292,6 +235,8 @@ describe('chat appearance settings and syntax highlighting', () => {
     ]
 
     for (const { legacy, target } of migrations) {
+      expect(THEME_PALETTE_IDS).not.toContain(legacy)
+      expect(isThemePaletteId(legacy)).toBe(false)
       expect(parseThemePaletteId(legacy)).toBe(target)
       expect(resolveThemePaletteId(legacy)).toBe(target)
       expect(normalizeChatAppearance({
@@ -313,47 +258,21 @@ describe('chat appearance settings and syntax highlighting', () => {
     }
   })
 
-  it('exposes 4-tier accent tokens, compatible aliases, WCAG contrast, and decoupled semantic/data colors across all themes', async () => {
+  it('keeps accent aliases, WCAG contrast and independent semantic colors across all themes', async () => {
     const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
       (['light', 'dark'] as const).map((scheme: ColorScheme) => ({
         name: `${paletteId}:${scheme}`,
         run: () => {
-          const scale = COLOR_PALETTES[paletteId].scale
-          // Keep 50..900 perceptually monotonic without steep single-step lightness cliffs.
-          if (scheme === 'light') {
-            for (let i = 1; i < PALETTE_STOPS.length; i += 1) {
-              const prevL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i - 1]!]))[0]
-              const currL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i]!]))[0]
-              expect(currL).toBeLessThan(prevL)
-              expect(prevL - currL).toBeLessThanOrEqual(0.12)
-            }
-          }
-          const highlight = paletteHighlightTokens(paletteId, scheme)
-          const expectedStops = paletteId === 'paper'
-            ? (scheme === 'dark'
-                ? { soft: scale[900], muted: scale[800], base: scale[100], strong: scale[50], pressed: scale[200], pDone: scale[50], pActive: scale[500], onPrimary: scale[900] }
-                : { soft: scale[50], muted: scale[100], base: scale[900], strong: scale[800], pressed: scale[800], pDone: scale[800], pActive: scale[500], onPrimary: '#FFFFFF' })
-            : (scheme === 'dark'
-                ? { soft: scale[900], muted: scale[800], base: scale[400], strong: scale[300], pressed: scale[300], pDone: scale[300], pActive: scale[500], onPrimary: scale[900] }
-                : { soft: scale[50], muted: scale[100], base: scale[600], strong: scale[700], pressed: scale[700], pDone: scale[700], pActive: scale[500], onPrimary: '#FFFFFF' })
-
-          expect(highlight.primarySoft).toBe(expectedStops.soft)
-          expect(highlight.primaryMuted).toBe(expectedStops.muted)
-          expect(highlight.primary).toBe(expectedStops.base)
-          expect(highlight.primaryStrong).toBe(expectedStops.strong)
-          expect(highlight.primaryPressed).toBe(expectedStops.pressed)
-          expect(highlight.onPrimary).toBe(expectedStops.onPrimary)
-          expect(highlight.accent).toBe(highlight.primaryStrong)
-          expect(highlight.accentSoft).toBe(highlight.primaryMuted)
-          expect(highlight.userBubble).toBe(highlight.primaryMuted)
-          expect(highlight.progressDone).toBe(expectedStops.pDone)
-          expect(highlight.progressActive).toBe(expectedStops.pActive)
-
           const colors = buildThemeFromPalette(paletteId, scheme)
+          expect(colors.accent).toBe(colors.primaryStrong)
+          expect(colors.accentSoft).toBe(colors.primaryMuted)
+          expect(colors.userBubble).toBe(colors.primaryMuted)
+
           const danger = SEMANTIC_DANGER_TOKENS[scheme]
           const success = SEMANTIC_SUCCESS_TOKENS[scheme]
           const warning = SEMANTIC_WARNING_TOKENS[scheme]
           const info = SEMANTIC_INFO_TOKENS[scheme]
+          const running = SEMANTIC_RUNNING_TOKENS[scheme]
           const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
           const brandTokens = BRAND_COLORS[scheme]
           const attention = attentionSurfacePalette(colors, scheme)
@@ -392,10 +311,10 @@ describe('chat appearance settings and syntax highlighting', () => {
             dot: info.dot,
           })
           expect(attention.running).toEqual({
-            fg: colors.primaryStrong ?? colors.primary,
-            bg: colors.primarySoft,
-            border: colors.primary,
-            dot: colors.primaryStrong ?? colors.primary,
+            fg: running.fg,
+            bg: running.bg,
+            border: running.border,
+            dot: running.dot,
           })
           expect(attention.completed).toEqual({
             fg: success.success,
@@ -461,14 +380,8 @@ describe('chat appearance settings and syntax highlighting', () => {
 
           expect(contrastRatio(searchTokens.fg, searchTokens.bg, colors.codeSurface)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(searchTokens.activeFg, searchTokens.activeBg, colors.codeSurface)).toBeGreaterThanOrEqual(4.5)
-          for (const codeScheme of ['light', 'dark'] as const) {
-            const codePalette = buildThemeFromPalette(paletteId, codeScheme)
-            const codeSearch = SEARCH_HIGHLIGHT_TOKENS[codeScheme]
-            expect(contrastRatio(codeSearch.fg, codeSearch.bg, codePalette.codeSurface)).toBeGreaterThanOrEqual(4.5)
-            expect(contrastRatio(codeSearch.activeFg, codeSearch.activeBg, codePalette.codeSurface)).toBeGreaterThanOrEqual(4.5)
-            expect(contrastRatio(SEMANTIC_SUCCESS_TOKENS[codeScheme].success, codePalette.codeSurface!)).toBeGreaterThanOrEqual(4.5)
-            expect(contrastRatio(SEMANTIC_SUCCESS_TOKENS[codeScheme].success, codePalette.codeHeader!)).toBeGreaterThanOrEqual(3.0)
-          }
+          expect(contrastRatio(colors.success, colors.codeSurface!)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.success, colors.codeHeader!)).toBeGreaterThanOrEqual(3.0)
 
           // Nested bubble contrast for solid, inverse, and soft user bubbles.
           const bubbles = getUserBubblePalettes(colors)
@@ -621,11 +534,6 @@ describe('chat appearance settings and syntax highlighting', () => {
     )
 
     await runScenarios(scenarios)
-
-    expect(paletteHighlightTokens('blue', 'light', true).primary).toBe(COLOR_PALETTES.blue.scale[700])
-    expect(paletteHighlightTokens('blue', 'dark', true).primary).toBe(COLOR_PALETTES.blue.scale[200])
-    expect(paletteHighlightTokens('blue', 'light').primary).toBe(COLOR_PALETTES.blue.scale[600])
-    expect(paletteHighlightTokens('blue', 'dark').primary).toBe(COLOR_PALETTES.blue.scale[400])
   })
 
   it('derives opaque, AAA-readable high-contrast user bubble palettes without changing the normal cache path', async () => {
@@ -919,6 +827,7 @@ describe('chat appearance settings and syntax highlighting', () => {
           const success = freshTheme.SEMANTIC_SUCCESS_TOKENS[scheme]
           const warning = freshTheme.SEMANTIC_WARNING_TOKENS[scheme]
           const info = freshTheme.SEMANTIC_INFO_TOKENS[scheme]
+          const running = freshTheme.SEMANTIC_RUNNING_TOKENS[scheme]
           const built = freshTheme.buildThemeFromPalette(paletteId, scheme)
           const attention = freshAttention.attentionSurfacePalette(built, scheme)
 
@@ -949,10 +858,10 @@ describe('chat appearance settings and syntax highlighting', () => {
             dot: info.dot,
           })
           expect(attention.running).toEqual({
-            fg: built.primaryStrong ?? built.primary,
-            bg: built.primarySoft,
-            border: built.primary,
-            dot: built.primaryStrong ?? built.primary,
+            fg: running.fg,
+            bg: running.bg,
+            border: running.border,
+            dot: running.dot,
           })
           expect(attention.completed).toEqual({
             fg: success.success,
@@ -1119,17 +1028,5 @@ describe('chat appearance settings and syntax highlighting', () => {
     expect(resolveHighContrast('system', true)).toBe(true)
     expect(resolveHighContrast('system', false)).toBe(false)
     expect(resolveHighContrast('system', undefined)).toBe(false)
-  })
-
-  it('tokenizes code and falls back to plain text for oversized input', () => {
-    const tokens = highlightCode('// note\nconst count = 42;\nfetchJson("https://example.invalid");', 'ts')
-    expect(tokens.some(t => t.kind === 'comment' && t.text === '// note')).toBe(true)
-    expect(tokens.some(t => t.kind === 'keyword' && t.text === 'const')).toBe(true)
-    expect(tokens.some(t => t.kind === 'number' && t.text === '42')).toBe(true)
-    expect(tokens.some(t => t.kind === 'function' && t.text === 'fetchJson')).toBe(true)
-    expect(tokens.some(t => t.kind === 'string' && t.text === '"https://example.invalid"')).toBe(true)
-
-    const oversized = 'const x = 1;\n'.repeat(500)
-    expect(highlightCode(oversized, 'ts')).toEqual([{ kind: 'plain', text: oversized }])
   })
 })

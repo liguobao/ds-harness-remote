@@ -9,7 +9,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
-import { isIPv6 } from 'node:net'
+import { isIPv4, isIPv6 } from 'node:net'
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 import type {
   RtcCandidateSummary,
@@ -26,6 +26,12 @@ import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@
 import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from './logging.js'
 import { externalNativeRtcFailureReason, isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
+import {
+  parseWindowsIpv4DefaultGatewayInterfaces,
+  probeWindowsGatewayHostIpv4Candidates,
+} from './windows-gateway-routes.js'
+
+export { parseWindowsIpv4DefaultGatewayInterfaces }
 
 interface WeriftModule {
   RTCPeerConnection: new (config?: WeriftConfig) => WeriftPeerConnection
@@ -53,6 +59,7 @@ interface WeriftCandidatePair {
 }
 
 interface WeriftPeerConnection {
+  setConfiguration(config: WeriftConfig): void
   connectionState: string
   iceConnectionState: string
   iceGatheringState: string
@@ -154,19 +161,22 @@ export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Pr
     : inProcess
       ? await loadNativeRtcFactory().catch(() => undefined)
       : await loadExternalNativeRtcFactory().catch(() => undefined)
-  // Resolve once for the native SDP/trickle filter and any werift fallback.
-  // Avoid adding a route probe to native hosts without Hyper-V adapters.
-  if (options.preferredHostIpv4Candidates === undefined && options.routeTargets?.length
-    && (process.platform === 'win32' || options.interfaces !== undefined)
-    && Object.keys(options.interfaces ?? networkInterfaces()).some(name => HYPERV_SWITCH.test(name))) {
-    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs)
-    options = { ...options, preferredHostIpv4Candidates }
+  // Share one bounded route-probe cache across native SDP/trickle filtering,
+  // werift construction, and native->werift fallback so all paths stay in sync
+  // across DHCP renewals, route changes, probe timeouts, and late Hyper-V switches.
+  const routeCache = createHyperVRouteCache(options)
+  if (routeCache !== undefined && hasHyperVSwitch(readInterfaces(options))) {
+    await routeCache.refresh(readInterfaces(options))
   }
   const factory = nativeFactory === undefined
-    ? await loadWeriftFactory(options)
-    : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options)
+    ? await loadWeriftFactoryInternal(options, routeCache)
+    : inProcess
+      ? nativeFactory
+      : wrapNativeRuntimeFallbackFactory(nativeFactory, options, () => loadWeriftFactoryInternal(options, routeCache))
   if (!useWerift && !inProcess && nativeFactory === undefined && factory !== undefined) warnNativeFallback(options.logger)
-  return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
+  return factory === undefined
+    ? undefined
+    : wrapLocalCandidateFilterFactory(factory, options, routeCache)
 }
 
 const warnedFallback = new WeakSet<SafeLogger>()
@@ -206,14 +216,37 @@ function linuxGlibcVersion(): string | undefined {
 
 /** Load (once) a werift-backed factory, or `undefined` when it cannot be loaded. */
 export async function loadWeriftFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
-  const cacheable = isCacheableFactoryOptions(options)
+  return loadWeriftFactoryInternal(options)
+}
+
+async function loadWeriftFactoryInternal(
+  options: WeriftFactoryOptions = {},
+  sharedRouteCache?: HyperVRouteCache,
+): Promise<RtcPeerConnectionFactory | undefined> {
+  const cacheable = sharedRouteCache === undefined && isCacheableFactoryOptions(options)
   if (cacheable && cachedFactory !== undefined) return cachedFactory
   try {
     const werift = cachedWerift ?? ((await import('werift')) as unknown as WeriftModule)
     cachedWerift = werift
-    const routeCandidates = options.preferredHostIpv4Candidates
-      ?? await detectRouteHostIpv4Candidates(options.routeTargets ?? [], options.routeProbeTimeoutMs)
-    const factory = buildWeriftFactory(werift, { ...options, preferredHostIpv4Candidates: routeCandidates })
+    let routeCache = sharedRouteCache
+    let factoryOptions = options
+    const currentInterfaces = readInterfaces(options)
+    const hasHyperV = hasHyperVSwitch(currentInterfaces)
+    if (routeCache !== undefined) {
+      if (routeCache.needsRefresh(currentInterfaces)) await routeCache.refresh(currentInterfaces)
+    } else if (options.preferredHostIpv4Candidates === undefined) {
+      routeCache = createHyperVRouteCache(options)
+      if (routeCache !== undefined && hasHyperV) {
+        await routeCache.refresh(currentInterfaces)
+      }
+    }
+    // Preserve baseline werift UDP route prioritization on hosts without Hyper-V adapters
+    // (including Windows multi-NIC hosts where routeCache stays idle until a Hyper-V switch appears).
+    if (!hasHyperV && options.preferredHostIpv4Candidates === undefined && (options.routeTargets?.length ?? 0) > 0) {
+      const routeCandidates = await detectRouteHostIpv4Candidates(options.routeTargets!, options.routeProbeTimeoutMs)
+      factoryOptions = { ...options, preferredHostIpv4Candidates: routeCandidates }
+    }
+    const factory = buildWeriftFactoryInternal(werift, factoryOptions, routeCache)
     if (cacheable) cachedFactory = factory
     return factory
   } catch {
@@ -426,7 +459,7 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
   private readonly channels: Array<{ label: string; options?: RtcDataChannelInit; wrapper: DeferredFallbackDataChannel }> = []
   private readonly ready: Promise<RtcPeerConnection>
 
-  constructor(realPromise: Promise<RtcPeerConnection | undefined>, private readonly onClose?: () => void) {
+  constructor(realPromise: Promise<RtcPeerConnection | undefined>) {
     this.ready = realPromise.then(real => {
       if (real === undefined) {
         if (!this.closed) this.markFailed()
@@ -511,7 +544,6 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
   close(): void {
     if (this.closed) return
     this.closed = true
-    this.onClose?.()
     for (const entry of this.channels) entry.wrapper.close()
     this.real?.close()
   }
@@ -531,15 +563,20 @@ class DeferredFallbackPeerConnection implements RtcPeerConnection {
 export interface WeriftFactoryOptions {
   logger?: SafeLogger
   interfaces?: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>
+  readInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[] | undefined>
   preferredHostIpv4Candidates?: readonly string[]
   routeTargets?: readonly string[]
   routeProbeTimeoutMs?: number
+  routeCacheTtlMs?: number
+  routeFailureRetryMs?: number
+  now?: () => number
   stunProbeTimeoutMs?: number
+  detectGatewayHostIpv4Candidates?: (timeoutMs: number) => Promise<readonly string[]>
 }
 
 type WeriftPeerConfiguration = Parameters<RtcPeerConnectionFactory['create']>[0]
 
-const DEFAULT_STUN_PROBE_TIMEOUT_MS = 1_500
+const DEFAULT_STUN_PROBE_TIMEOUT_MS = 500
 const STUN_BINDING_REQUEST = 0x0001
 const STUN_BINDING_SUCCESS_RESPONSE = 0x0101
 const STUN_MAGIC_COOKIE = 0x2112_a442
@@ -547,26 +584,40 @@ const STUN_MAGIC_COOKIE = 0x2112_a442
 interface ParsedStunServer {
   host: string
   port: number
-  ipv6: boolean
 }
 
 /** Synchronous factory for tests and callers that already resolved werift. */
 export function buildWeriftFactory(werift: WeriftModule, options: WeriftFactoryOptions = {}): RtcPeerConnectionFactory {
+  return buildWeriftFactoryInternal(werift, options)
+}
+
+function buildWeriftFactoryInternal(
+  werift: WeriftModule,
+  options: WeriftFactoryOptions = {},
+  routeCache?: HyperVRouteCache,
+): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const orderedIceServers = stripIpv6StunUrls(orderIceServersForWerift(configuration.iceServers ?? []))
-      if (configuration.iceTransportPolicy === 'relay' || collectProbeableStunUrls(orderedIceServers).length <= 1) {
-        return buildWeriftPeerConnection(werift, orderedIceServers, configuration, options)
+      const servers = weriftIceServers(orderIceServersForWerift(configuration.iceServers ?? []))
+      const interfaces = readInterfaces(options)
+      if (routeCache?.needsRefresh(interfaces)) {
+        return new DeferredFallbackPeerConnection(
+          routeCache.refresh(interfaces).then(preferred =>
+            buildWeriftPeerConnection(werift, servers, configuration, {
+              ...options,
+              interfaces,
+              preferredHostIpv4Candidates: preferred,
+            }),
+          ),
+        )
       }
-      const controller = new AbortController()
-      const resolved = resolveWeriftStunIceServers(orderedIceServers, {
-        timeoutMs: options.stunProbeTimeoutMs,
-        logger: options.logger,
-        signal: controller.signal,
-      }).then(iceServers => controller.signal.aborted
-        ? undefined
-        : buildWeriftPeerConnection(werift, iceServers, configuration, options))
-      return new DeferredFallbackPeerConnection(resolved, () => controller.abort())
+      return buildWeriftPeerConnection(werift, servers, configuration, {
+        ...options,
+        interfaces,
+        preferredHostIpv4Candidates: routeCache !== undefined && hasHyperVSwitch(interfaces)
+          ? routeCache.current()
+          : options.preferredHostIpv4Candidates,
+      })
     },
   }
 }
@@ -577,9 +628,9 @@ function buildWeriftPeerConnection(
   configuration: WeriftPeerConfiguration,
   options: WeriftFactoryOptions,
 ): RtcPeerConnection {
-  const interfaces = options.interfaces ?? networkInterfaces()
+  const interfaces = readInterfaces(options)
   const hostIpv4Candidates = detectHostIpv4Candidates(interfaces, options.preferredHostIpv4Candidates)
-  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces)
+  const hostIpv6Candidates = detectHostIpv6Candidates(interfaces, options.preferredHostIpv4Candidates)
   const allowedHostAddresses = new Set([...hostIpv4Candidates, ...hostIpv6Candidates])
   const raw = new werift.RTCPeerConnection({
     iceServers: [...orderedIceServers] as RtcIceServer[],
@@ -606,6 +657,18 @@ function buildWeriftPeerConnection(
   })
 
   const stunUrlCount = collectProbeableStunUrls(orderedIceServers).length
+  // werift accepts ICE server changes up to the first local description.
+  // Overlap the probe with SDP creation and remote description processing.
+  const probe = configuration.iceTransportPolicy !== 'relay' && stunUrlCount > 1 ? new AbortController() : undefined
+  const selection = probe && resolveWeriftStunIceServers(orderedIceServers, {
+    timeoutMs: options.stunProbeTimeoutMs,
+    logger: options.logger,
+    signal: probe.signal,
+  }).then(iceServers => {
+    if (!probe.signal.aborted) raw.setConfiguration({ iceServers })
+  }).catch(() => {
+    if (!probe.signal.aborted) options.logger?.warn('STUN selection failed; keeping configured order', { stunUrlCount })
+  })
   let sawReflexiveCandidate = false
   let warnedNoReflexiveCandidate = false
   let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
@@ -663,40 +726,30 @@ function buildWeriftPeerConnection(
     },
     createOffer() { return raw.createOffer() },
     createAnswer() { return raw.createAnswer() },
-    setLocalDescription(description) { return raw.setLocalDescription(description).then(() => undefined) },
+    async setLocalDescription(description) {
+      if (selection) await selection
+      if (probe?.signal.aborted) throw new Error('Peer connection closed')
+      await raw.setLocalDescription(description)
+    },
     setRemoteDescription(description) { return raw.setRemoteDescription(description) },
     addIceCandidate(candidate) { return raw.addIceCandidate(candidate) },
     getStats() { return raw.getStats() },
-    close() { void raw.close().catch(() => undefined) },
+    close() {
+      probe?.abort()
+      void raw.close().catch(() => undefined)
+    },
   }
 }
 
-export function parseStunServerUrl(url: string): ParsedStunServer | undefined {
-  const matched = /^(stuns?):(.+)$/i.exec(url.trim())
+function parseStunServerUrl(url: string): ParsedStunServer | undefined {
+  const matched = /^stun:(?:\/\/)?([^\s:/?#\[\]]+)(?::(\d+))?(?:\?(.*))?$/i.exec(url.trim())
   if (!matched) return undefined
-  const scheme = matched[1]!.toLowerCase()
-  const [authority] = matched[2]!.split('?', 1)
-  if (authority === undefined || authority.length === 0) return undefined
-  const value = authority.startsWith('//') ? authority.slice(2) : authority
-  if (value.length === 0) return undefined
-  const defaultPort = scheme === 'stuns' ? 5349 : 3478
-  if (value.startsWith('[')) {
-    const end = value.indexOf(']')
-    if (end <= 1) return undefined
-    const host = value.slice(1, end)
-    const rest = value.slice(end + 1)
-    if (rest.length === 0) return { host, port: defaultPort, ipv6: true }
-    if (!rest.startsWith(':')) return undefined
-    const port = Number(rest.slice(1))
-    return isValidPort(port) ? { host, port, ipv6: true } : undefined
+  const [, host, rawPort, query] = matched
+  for (const [key, value] of new URLSearchParams(query)) {
+    if (key.toLowerCase() === 'transport' && value.toLowerCase() !== 'udp') return undefined
   }
-  const colon = value.indexOf(':')
-  if (colon === -1) return { host: value, port: defaultPort, ipv6: isIPv6(value) }
-  if (value.indexOf(':', colon + 1) !== -1) return { host: value, port: defaultPort, ipv6: true }
-  const host = value.slice(0, colon)
-  const port = Number(value.slice(colon + 1))
-  if (host.length === 0 || !isValidPort(port)) return undefined
-  return { host, port, ipv6: isIPv6(host) }
+  const port = rawPort === undefined ? 3478 : Number(rawPort)
+  return isValidPort(port) ? { host: host!, port } : undefined
 }
 
 function isValidPort(port: number): boolean {
@@ -711,7 +764,7 @@ export function collectProbeableStunUrls(iceServers: readonly RtcIceServer[]): s
     for (const url of list) {
       const trimmed = url.trim()
       const parsed = parseStunServerUrl(trimmed)
-      if (seen.has(trimmed) || parsed === undefined || parsed.ipv6) continue
+      if (seen.has(trimmed) || parsed === undefined) continue
       seen.add(trimmed)
       urls.push(trimmed)
     }
@@ -719,13 +772,15 @@ export function collectProbeableStunUrls(iceServers: readonly RtcIceServer[]): s
   return urls
 }
 
-export function stripIpv6StunUrls(iceServers: readonly RtcIceServer[]): RtcIceServer[] {
+// werift gathers srflx only on IPv4 sockets and treats stuns: as plain UDP.
+// Do not downgrade secure endpoints or change TURN or IPv6 host candidates.
+function weriftIceServers(iceServers: readonly RtcIceServer[]): RtcIceServer[] {
   const result: RtcIceServer[] = []
   for (const server of iceServers) {
     const source = Array.isArray(server.urls) ? server.urls : [server.urls]
     const urls = source.filter(url => {
-      const parsed = parseStunServerUrl(url.trim())
-      return parsed === undefined || !parsed.ipv6
+      if (!/^stuns?:/i.test(url.trim())) return true
+      return parseStunServerUrl(url) !== undefined
     })
     if (urls.length === 0) continue
     result.push({ ...server, urls: Array.isArray(server.urls) ? urls : urls[0]! })
@@ -737,10 +792,11 @@ export async function resolveWeriftStunIceServers(
   iceServers: readonly RtcIceServer[],
   options: { timeoutMs?: number; logger?: SafeLogger; signal?: AbortSignal } = {},
 ): Promise<RtcIceServer[]> {
-  const usableIceServers = stripIpv6StunUrls(iceServers)
+  const usableIceServers = weriftIceServers(iceServers)
   const stunUrls = collectProbeableStunUrls(usableIceServers)
   if (stunUrls.length <= 1) return usableIceServers
-  const reachable = await firstReachableStunUrl(stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal)
+  const { parseMessage } = await import('werift')
+  const reachable = await firstReachableStunUrl(parseMessage, stunUrls, options.timeoutMs ?? DEFAULT_STUN_PROBE_TIMEOUT_MS, options.signal)
   if (options.signal?.aborted) return usableIceServers
   if (reachable === undefined) {
     options.logger?.warn('no configured STUN server responded; keeping configured order', { stunUrlCount: stunUrls.length })
@@ -768,7 +824,10 @@ function prioritizeStunUrl(iceServers: readonly RtcIceServer[], targetUrl: strin
   return result
 }
 
+type ParseStunMessage = typeof import('werift').parseMessage
+
 function firstReachableStunUrl(
+  parseMessage: ParseStunMessage,
   urls: readonly string[],
   timeoutMs: number,
   signal?: AbortSignal,
@@ -776,7 +835,7 @@ function firstReachableStunUrl(
   if (signal?.aborted) return Promise.resolve(undefined)
   const candidates = urls
     .map(url => ({ url, address: parseStunServerUrl(url) }))
-    .filter((entry): entry is { url: string; address: ParsedStunServer } => entry.address !== undefined && !entry.address.ipv6)
+    .filter((entry): entry is { url: string; address: ParsedStunServer } => entry.address !== undefined)
   if (candidates.length === 0) return Promise.resolve(undefined)
   return new Promise(resolve => {
     let pending = candidates.length
@@ -793,7 +852,7 @@ function firstReachableStunUrl(
     onAbort = () => settle(undefined)
     signal?.addEventListener('abort', onAbort, { once: true })
     for (const { url, address } of candidates) {
-      cancels.push(startStunProbe(address, timeoutMs, reachable => {
+      cancels.push(startStunProbe(parseMessage, address, timeoutMs, reachable => {
         if (settled) return
         if (reachable) settle(url)
         else if (--pending === 0) settle(undefined)
@@ -803,6 +862,7 @@ function firstReachableStunUrl(
 }
 
 function startStunProbe(
+  parseMessage: ParseStunMessage,
   address: ParsedStunServer,
   timeoutMs: number,
   onResult: (reachable: boolean) => void,
@@ -833,11 +893,12 @@ function startStunProbe(
   socket.on('message', message => {
     if (message.length < 20 || message.readUInt16BE(0) !== STUN_BINDING_SUCCESS_RESPONSE) return
     if (message.readUInt32BE(4) !== STUN_MAGIC_COOKIE || !message.subarray(8, 20).equals(transactionId)) return
-    finish(true)
+    const mapped: unknown = parseMessage(message)?.getAttributeValue('XOR-MAPPED-ADDRESS')
+    if (Array.isArray(mapped) && isIPv4(mapped[0]) && mapped[0] !== '0.0.0.0' && isValidPort(mapped[1])) finish(true)
   })
   try {
-    socket.send(request, address.port, address.host, error => {
-      if (error) finish(false)
+    socket.connect(address.port, address.host, () => {
+      if (!settled) socket.send(request, error => { if (error) finish(false) })
     })
   } catch {
     finish(false)
@@ -993,10 +1054,14 @@ export async function detectRouteHostIpv4Candidates(
   return [...new Set(detected.filter((ip): ip is string => ip !== undefined && isUsableIpv4(ip)))]
 }
 
-function detectHostIpv6Candidates(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): string[] {
+export function detectHostIpv6Candidates(
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>,
+  preferredHostIpv4Candidates: readonly string[] = [],
+): string[] {
+  const routedIpv4s = new Set(preferredHostIpv4Candidates)
   const candidates: string[] = []
   for (const [name, addresses = []] of Object.entries(interfaces)) {
-    if (physicalInterfaceScore(name) === undefined) continue
+    if (physicalInterfaceScore(name, interfaceHasRoutedIpv4(addresses, routedIpv4s)) === undefined) continue
     for (const { address, internal } of addresses) {
       if (internal) continue
       // Only global unicast candidates. Keep ULA and scoped addresses out of ICE.
@@ -1035,14 +1100,35 @@ function shouldUseLocalCandidate(candidate: WeriftCandidate, allowedHostAddresse
  */
 export function wrapLocalCandidateFilterFactory(
   factory: RtcPeerConnectionFactory,
-  options: Pick<WeriftFactoryOptions, 'interfaces' | 'preferredHostIpv4Candidates'> = {},
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'readInterfaces' | 'preferredHostIpv4Candidates'> & {
+    refreshPreferredHostIpv4Candidates?: () => Promise<readonly string[] | undefined>
+  } = {},
+  routeCache?: HyperVRouteCache,
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(
-        options.interfaces ?? networkInterfaces(),
-        options.preferredHostIpv4Candidates,
+      let currentPreferred = routeCache !== undefined && hasHyperVSwitch(readInterfaces(options))
+        ? routeCache.current()
+        : options.preferredHostIpv4Candidates
+      let blockedHostAddresses = detectBlockedHostAddresses(
+        readInterfaces(options),
+        currentPreferred,
       )
+      const refreshBlockedAddresses = async (): Promise<void> => {
+        const currentInterfaces = readInterfaces(options)
+        if (routeCache !== undefined) {
+          currentPreferred = hasHyperVSwitch(currentInterfaces)
+            ? await routeCache.ensureFresh(currentInterfaces)
+            : options.preferredHostIpv4Candidates
+          blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred)
+          return
+        }
+        if (options.refreshPreferredHostIpv4Candidates === undefined) return
+        const refreshed = await options.refreshPreferredHostIpv4Candidates().catch(() => undefined)
+        if (refreshed === undefined) return
+        currentPreferred = refreshed
+        blockedHostAddresses = detectBlockedHostAddresses(currentInterfaces, currentPreferred)
+      }
       const raw = factory.create(configuration)
       let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
 
@@ -1111,9 +1197,16 @@ export function wrapLocalCandidateFilterFactory(
         set ondatachannel(value) { raw.ondatachannel = value },
         get ondatachannel() { return raw.ondatachannel },
         createDataChannel(label, init) { return raw.createDataChannel(label, init) },
-        async createOffer() { return filterDescription(await raw.createOffer(), true) },
-        async createAnswer() { return filterDescription(await raw.createAnswer(), true) },
-        setLocalDescription(description) {
+        async createOffer() {
+          await refreshBlockedAddresses()
+          return filterDescription(await raw.createOffer(), true)
+        },
+        async createAnswer() {
+          await refreshBlockedAddresses()
+          return filterDescription(await raw.createAnswer(), true)
+        },
+        async setLocalDescription(description) {
+          await refreshBlockedAddresses()
           return raw.setLocalDescription(description === undefined ? undefined : filterDescription(description, false))
         },
         setRemoteDescription(description) { return raw.setRemoteDescription(description) },
@@ -1135,9 +1228,11 @@ export function detectBlockedHostAddresses(
 ): Set<string> {
   const allowed = new Set<string>()
   const blocked = new Set<string>()
+  const routedIpv4s = new Set(preferredHostIpv4Candidates)
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    for (const { address, internal } of addresses) {
+    const interfaceRouted = interfaceHasRoutedIpv4(addresses, routedIpv4s)
+    for (const { address, family, internal } of addresses) {
       if (internal) continue
       const normalized = normalizeHostAddress(address)
       if (normalized.length === 0) continue
@@ -1149,7 +1244,8 @@ export function detectBlockedHostAddresses(
         }
         continue
       }
-      if (physicalInterfaceScore(name, preferredHostIpv4Candidates.includes(address)) !== undefined) {
+      const routed = isIpv4Family(family) ? routedIpv4s.has(address) : interfaceRouted
+      if (physicalInterfaceScore(name, routed) !== undefined) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized)
         continue
       }
@@ -1260,10 +1356,165 @@ async function detectRouteHostIpv4(target: ParsedRouteTarget, timeoutMs: number)
   }
 }
 
+const DEFAULT_ROUTE_CACHE_TTL_MS = 30_000
+const DEFAULT_ROUTE_FAILURE_RETRY_MS = 2_000
+
+interface HyperVRouteCache {
+  current(): readonly string[]
+  needsRefresh(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean
+  refresh(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]>
+  ensureFresh(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]>
+}
+
 function isCacheableFactoryOptions(options: WeriftFactoryOptions): boolean {
   return options.interfaces === undefined
+    && options.readInterfaces === undefined
     && options.preferredHostIpv4Candidates === undefined
     && options.routeTargets === undefined
+    && options.routeCacheTtlMs === undefined
+    && options.routeFailureRetryMs === undefined
+    && options.now === undefined
+    && options.detectGatewayHostIpv4Candidates === undefined
+}
+
+function readInterfaces(
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'readInterfaces'>,
+): NodeJS.Dict<NetworkInterfaceInfo[] | undefined> {
+  return options.readInterfaces?.() ?? options.interfaces ?? networkInterfaces()
+}
+
+function createHyperVRouteCache(options: WeriftFactoryOptions): HyperVRouteCache | undefined {
+  if (options.preferredHostIpv4Candidates !== undefined) return undefined
+  const canProbeGateways = process.platform === 'win32' || options.detectGatewayHostIpv4Candidates !== undefined
+  const hasRouteTargets = (options.routeTargets?.length ?? 0) > 0
+  if (!canProbeGateways && !hasRouteTargets) return undefined
+  if (!canProbeGateways && options.interfaces === undefined && options.readInterfaces === undefined) return undefined
+
+  const ttlMs = options.routeCacheTtlMs ?? DEFAULT_ROUTE_CACHE_TTL_MS
+  const failureRetryMs = options.routeFailureRetryMs ?? DEFAULT_ROUTE_FAILURE_RETRY_MS
+  const now = options.now ?? Date.now
+  const gatewayProbe: (timeoutMs: number) => Promise<{ candidates: readonly string[]; ok: boolean }> =
+    options.detectGatewayHostIpv4Candidates !== undefined
+      ? async timeoutMs => {
+          try {
+            return { candidates: await options.detectGatewayHostIpv4Candidates!(timeoutMs), ok: true }
+          } catch {
+            return { candidates: [], ok: false }
+          }
+        }
+      : process.platform === 'win32'
+        ? probeWindowsGatewayHostIpv4Candidates
+        : async () => ({ candidates: [], ok: true })
+
+  let cachedPreferred: readonly string[] = []
+  let lastSignature = ''
+  let lastResolvedAt: number | undefined
+  let lastRetryDelayMs = ttlMs
+  let probeGeneration = 0
+  let inFlight: { signature: string; generation: number; promise: Promise<readonly string[]> } | undefined
+
+  const needsRefresh = (interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean => {
+    if (!hasHyperVSwitch(interfaces)) {
+      if (lastSignature !== '' || lastResolvedAt !== undefined) {
+        probeGeneration += 1
+        inFlight = undefined
+        lastSignature = ''
+        lastResolvedAt = undefined
+        cachedPreferred = []
+      }
+      return false
+    }
+    const nextSignature = hyperVInterfaceSignature(interfaces)
+    if (lastResolvedAt === undefined || nextSignature !== lastSignature) return true
+    const elapsed = now() - lastResolvedAt
+    return elapsed < 0 || elapsed >= lastRetryDelayMs
+  }
+
+  const refresh = async (interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): Promise<readonly string[]> => {
+    if (!hasHyperVSwitch(interfaces)) {
+      probeGeneration += 1
+      inFlight = undefined
+      lastSignature = ''
+      lastResolvedAt = undefined
+      cachedPreferred = []
+      return cachedPreferred
+    }
+    const probeSignature = hyperVInterfaceSignature(interfaces)
+    if (inFlight !== undefined && inFlight.signature === probeSignature) {
+      return await inFlight.promise
+    }
+    const generation = ++probeGeneration
+    const promise = detectHyperVRouteHostIpv4Candidates(
+      options.routeTargets ?? [],
+      options.routeProbeTimeoutMs,
+      gatewayProbe,
+    ).then(({ candidates, ok }) => {
+      if (generation === probeGeneration) {
+        cachedPreferred = candidates
+        lastSignature = probeSignature
+        lastResolvedAt = now()
+        const hasUnverifiedCustomSwitch = probeSignature.length > 0 && candidates.length === 0
+        lastRetryDelayMs = !ok || hasUnverifiedCustomSwitch ? failureRetryMs : ttlMs
+      }
+      return candidates
+    }).finally(() => {
+      if (inFlight?.generation === generation) inFlight = undefined
+    })
+    inFlight = { signature: probeSignature, generation, promise }
+    return await promise
+  }
+
+  return {
+    current: () => cachedPreferred,
+    needsRefresh,
+    refresh,
+    ensureFresh: interfaces => (needsRefresh(interfaces) ? refresh(interfaces) : Promise.resolve(cachedPreferred)),
+  }
+}
+
+async function detectHyperVRouteHostIpv4Candidates(
+  routeTargets: readonly string[],
+  timeoutMs: number | undefined,
+  probeGateways: (timeoutMs: number) => Promise<{ candidates: readonly string[]; ok: boolean }> = probeWindowsGatewayHostIpv4Candidates,
+): Promise<{ candidates: string[]; ok: boolean }> {
+  const effectiveTimeout = timeoutMs ?? 500
+  const [probeCandidates, gatewayResult] = await Promise.all([
+    routeTargets.length > 0 ? detectRouteHostIpv4Candidates(routeTargets, effectiveTimeout) : Promise.resolve([]),
+    probeGateways(effectiveTimeout).catch(() => ({ candidates: [] as readonly string[], ok: false })),
+  ])
+  return {
+    candidates: [...new Set([
+      ...probeCandidates,
+      ...gatewayResult.candidates.filter(ip => isUsableIpv4(ip) && !isCgnat(ip)),
+    ])],
+    ok: gatewayResult.ok,
+  }
+}
+
+function hasHyperVSwitch(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): boolean {
+  return Object.keys(interfaces).some(name => HYPERV_SWITCH.test(name))
+}
+
+function hyperVInterfaceSignature(interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>): string {
+  const entries: string[] = []
+  for (const [name, addresses = []] of Object.entries(interfaces)) {
+    const switchName = HYPERV_SWITCH.exec(name)?.[1]?.trim()
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) continue
+    for (const address of addresses) {
+      if (address.internal || !isIpv4Family(address.family) || !isUsableIpv4(address.address)) continue
+      entries.push(`${name}=${address.address}`)
+    }
+  }
+  entries.sort()
+  return entries.join('|')
+}
+
+function interfaceHasRoutedIpv4(
+  addresses: readonly NetworkInterfaceInfo[],
+  routedIpv4s: ReadonlySet<string>,
+): boolean {
+  if (routedIpv4s.size === 0) return false
+  return addresses.some(entry => !entry.internal && isIpv4Family(entry.family) && routedIpv4s.has(entry.address))
 }
 
 function parseIceCandidate(candidate: RtcIceCandidateInit): WeriftCandidate | undefined {

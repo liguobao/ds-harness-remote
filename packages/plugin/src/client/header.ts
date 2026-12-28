@@ -114,15 +114,7 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
         viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,
         strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
       }, React.createElement('rect', { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement('path', { d: 'M8 21h8M12 17v4' })),
-      React.createElement('span', {
-        className: 'dshRemoteScopeAnchor',
-        'data-scope-hint': t('remotePluginScopeHint', { name: status.target?.name ?? t('host') }),
-      }, React.createElement('span', {
-        className: 'dshRemoteSessionTarget',
-        role: 'note',
-        tabIndex: 0,
-        'aria-label': `${t('remoteModeLabel', { name: status.target?.name ?? t('host') })}. ${t('remotePluginScopeHint', { name: status.target?.name ?? t('host') })}`,
-      }, t('remoteModeLabel', { name: status.target?.name ?? t('host') }))),
+      React.createElement('span', { className: 'dshRemoteSessionTarget' }, t('remoteModeLabel', { name: status.target?.name ?? t('host') })),
       status.clientAuthRequired ? React.createElement('button', {
         type: 'button', className: 'dshRemoteNetwork isOffline', onClick: props.onSignIn,
       }, t('clientSignInAgain')) : React.createElement('button', {

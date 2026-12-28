@@ -131,3 +131,46 @@ describe('streamed workspace downloads', () => {
     }
   })
 })
+
+it('serializes queued reads and invalidates the window on close or file change', async () => {
+  await runScenarios(['success', 'close', 'changed', 'legacy'].map(name => ({ name, run: async () => {
+    const step = HARNESS_API_TRANSFER_CHUNK_BYTES
+    const source = { absolutePath: '/workspace/test.bin', version: 'v1', bytes: 5 * step }
+    const reads: number[] = []
+    let busy = false
+    const peer = new WorkspaceDownloadPeer(async (endpoint, args) => {
+      if (endpoint === 'stat') return { ok: true, value: source }
+      expect(busy).toBe(false)
+      busy = true
+      const { offset } = args.range as { offset: number }
+      reads.push(offset / step)
+      await Promise.resolve()
+      busy = false
+      const version = name === 'changed' && offset === step ? 'v2' : 'v1'
+      return { ok: true, value: { ...source, offset, version, data: new Uint8Array(step), eof: offset === 4 * step } }
+    }, () => source.bytes)
+    const window = name === 'legacy' ? undefined : 4
+    const opened = await peer.open({ ...file, window })
+    expect(opened.window).toBe(window)
+    const chunk = (index: number) => peer.chunk({ transferId: opened.transferId, index })
+    const count = window ?? 1
+    const results = Promise.allSettled(Array.from({ length: count }, (_, i) => chunk(i)))
+    const overflow = chunk(count)
+    if (name === 'close') peer.close({ transferId: opened.transferId })
+    await expect(overflow).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+    const settled = await results
+    if (name === 'close') {
+      expect(reads).toEqual([])
+      expect(settled.every(item => item.status === 'rejected')).toBe(true)
+    } else if (name === 'changed') {
+      expect(reads).toEqual([0, 1])
+      expect(settled[1]).toMatchObject({ status: 'rejected', reason: { code: 'WORKSPACE_CHANGED' } })
+      expect(settled.slice(2).every(item => item.status === 'rejected')).toBe(true)
+    } else {
+      expect(settled.every(item => item.status === 'fulfilled')).toBe(true)
+      await chunk(count)
+      expect(reads).toEqual(window ? [0, 1, 2, 3, 4] : [0, 1])
+    }
+    peer.closeAll()
+  } })))
+})

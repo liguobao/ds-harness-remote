@@ -11,7 +11,7 @@ import { cursorNativeId } from '../services/cursor'
 import { createNativeRpcId } from '../services/rpc-id'
 import type { ChatFile, ChatItem, PromptImage, RemoteSession, SendMessageResult } from '../types'
 import { acpClientForBackend } from './acp-backend-helpers'
-import { withCodexPermissionState } from './codex-session-state'
+import { mergeCodexTitle, withCodexPermissionState } from './codex-session-state'
 import { inboxRpcIds } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
 import { isRecord, record, stringValue } from './session-state'
@@ -72,8 +72,9 @@ export function validateSendPreconditions(
 async function executeCodexGoalRequest(
   client: ReturnType<SessionAccess['runtime']['connection']['requireCodex']>,
   threadId: string,
-  argument: string | undefined,
+  argument: string | { objective: string } | undefined,
 ) {
+  if (typeof argument === 'object') return client.setGoal(threadId, argument)
   switch (argument) {
     case 'clear':
       await client.clearGoal(threadId)
@@ -88,10 +89,29 @@ async function executeCodexGoalRequest(
   }
 }
 
+/** Explicit panel actions do not reinterpret objective text as slash commands. */
+export async function updateCodexGoal(
+  access: SessionAccess,
+  sessionId: string,
+  update: { objective: string } | { status: 'active' | 'paused' },
+): Promise<boolean> {
+  const state = access.get()
+  const session = state.selectedSession
+  if (session?.sessionId !== sessionId || session.backend !== 'codex'
+    || state.connection.phase !== 'connected' || state.busyAction !== undefined
+    || !isCodexSessionReady(access, session)) return false
+  if ('objective' in update) {
+    const objective = update.objective.trim()
+    if (!objective || objective.length > 64 * 1024) return false
+    return await dispatchCodexGoalCommand(access, session, { objective }, [], []) === 'sent'
+  }
+  return await dispatchCodexGoalCommand(access, session, update.status === 'active' ? 'resume' : 'pause', [], []) === 'sent'
+}
+
 async function dispatchCodexGoalCommand(
   { get, set, runtime }: SessionAccess,
   session: RemoteSession,
-  argument: string | undefined,
+  argument: string | { objective: string } | undefined,
   images: PromptImage[],
   files: ChatFile[],
 ): Promise<SendMessageResult> {
@@ -99,7 +119,10 @@ async function dispatchCodexGoalCommand(
   const threadId = codexThreadId(session)
   const stream = runtime.activeCodexStream
   const generation = runtime.sessionLoadGeneration
-  const isCurrent = () => runtime.activeCodexStream === stream
+  const connectionGeneration = runtime.connectionGeneration
+  const isCurrent = () => runtime.sessionLoadGeneration === generation
+    && runtime.connectionGeneration === connectionGeneration
+    && runtime.activeCodexStream === stream
     && get().selectedSession?.sessionId === session.sessionId
     && get().connection.phase === 'connected'
   runtime.flushPendingCodexFrames()
@@ -400,20 +423,25 @@ function markCodexTurnRunning(
   sessionId: string,
   threadId: string,
   turnId: string | undefined,
+  firstPrompt?: string,
 ): void {
   const alreadyCompleted = turnId !== undefined && runtime.isCodexTurnCompleted(threadId, turnId)
-  if (alreadyCompleted) return
-  if (runtime.activeCodexTimeline?.session.nativeId === threadId) {
+  if (alreadyCompleted && !firstPrompt) return
+  if (!alreadyCompleted && runtime.activeCodexTimeline?.session.nativeId === threadId) {
     runtime.activeCodexTimeline = {
       ...runtime.activeCodexTimeline,
       ...(turnId === undefined ? {} : { activeTurnId: turnId }),
       session: { ...runtime.activeCodexTimeline.session, status: 'running' },
     }
   }
+  const update = (item: RemoteSession) => {
+    const next = alreadyCompleted ? item : { ...item, running: true }
+    return firstPrompt ? mergeCodexTitle(next, undefined, firstPrompt) : next
+  }
   set(state => ({
-    sessions: state.sessions.map(item => item.sessionId === sessionId ? { ...item, running: true } : item),
+    sessions: state.sessions.map(item => item.sessionId === sessionId ? update(item) : item),
     selectedSession: state.selectedSession?.sessionId === sessionId
-      ? { ...state.selectedSession, running: true }
+      ? update(state.selectedSession)
       : state.selectedSession,
   }))
 }
@@ -460,7 +488,8 @@ export async function startCodexTurn(
   }
   const turnId = stringValue(record(result.turn).id)
   if (turnId !== undefined) confirmCodexPrompt(set, session.sessionId, optimisticId, turnId, 'start')
-  markCodexTurnRunning(access, session.sessionId, threadId, turnId)
+  const firstPrompt = session.blank ? promptInput.find(part => part.type === 'text')?.text : undefined
+  markCodexTurnRunning(access, session.sessionId, threadId, turnId, firstPrompt)
   return undefined
 }
 

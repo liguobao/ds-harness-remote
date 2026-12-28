@@ -1,3 +1,4 @@
+import { clearDownloadTasks } from '../state/download-tasks'
 import { decryptFrame, encryptFrame, fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
 import { base64ToBytes } from '@ds-harness-remote/protocol'
 import type { RemoteDevice, ServerConfig } from '../types'
@@ -5,7 +6,7 @@ import type { BotFileDownloadTarget } from './bot-media'
 import type { WorkspaceFileStat } from './session-tools'
 import {
   MAX_PDF_PREVIEW_BYTES, PREVIEW_CHUNK_BYTES,
-  sameFileIdentity, type WorkspacePreview, type WorkspaceReader,
+  classifyWorkspaceFile, sameFileIdentity, type WorkspacePreview, type WorkspaceReader,
 } from './workspace-file-preview'
 
 const LIMIT = 500 * 1024 * 1024
@@ -116,6 +117,7 @@ async function publish(s: Store, entries: Entry[]) {
 }
 
 export function clearDownloads(): Promise<void> {
+  clearDownloadTasks()
   ++epoch
   return exclusive(async () => {
     store = undefined
@@ -299,6 +301,22 @@ export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | u
     }
     return { reader, stat, office: !!office }
   }).catch(() => undefined)
+}
+
+// An inbox entry refers to the saved revision, even if the workspace path
+// has since been reused. Never feed a mutable public export to a renderer.
+export async function findSavedDownload(ref: DownloadRef | undefined, saved?: WorkspaceFileStat) {
+  if (!saved) return
+  const local = await findDownload(ref)
+  return local && sameFileIdentity(saved, local.stat) ? local : undefined
+}
+
+export async function findSavedPreview(ref: DownloadRef | undefined, path: string, saved?: WorkspaceFileStat) {
+  const kind = classifyWorkspaceFile(path)
+  if (kind === 'unsupported' || !saved) return
+  const local = await findSavedDownload(ref, saved)
+  if (!local || (kind === 'office' && !local.office)) return
+  return local
 }
 
 export class DownloadUnavailable extends Error {}

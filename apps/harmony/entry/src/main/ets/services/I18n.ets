@@ -219,7 +219,7 @@ function buildEnglish(): Map<string, string> {
   map.set('使用 Google 继续', 'Continue with Google');
   map.set('请选择与远端设备相同的登录方式', 'Choose the same sign-in method as on your remote device to continue your work.');
   map.set('一次只连接一台主机，切换时会断开上一台主机。', 'Connects to one host at a time; switching disconnects the previous host.');
-  map.set('新对话', 'New chat');
+  map.set('新对话', 'New Session');
   map.set('保存', 'Save');
   map.set('连接', 'Connect');
   map.set('改名', 'Rename');
@@ -352,7 +352,7 @@ function buildEnglish(): Map<string, string> {
   map.set('无法打开链接', 'Could not open link');
   map.set('点击预览', 'Tap to preview');
   map.set('打开', 'Open');
-  map.set('新建会话', 'New session');
+  map.set('新建会话', 'New Session');
   map.set('选择工作区（会话创建后不能修改）', 'Pick a workspace (fixed after creation)');
   map.set('当前工作区', 'Current workspace');
   map.set('沿用上一个会话的目录', 'Reuse the previous session folder');
@@ -473,7 +473,7 @@ function buildEnglish(): Map<string, string> {
   map.set('下一页', 'Next page');
   map.set('缩小', 'Zoom out');
   map.set('放大', 'Zoom in');
-  map.set('对话全程加密，远程操作受 DeepSeek Harness 权限控制。', 'Chats are encrypted. DeepSeek Harness controls remote access.');
+  map.set('对话全程加密，远程操作受 DeepSeek Harness 权限控制。', 'End-to-end encrypted. Harness permissions apply.');
   map.set('账号', 'Account');
   map.set('选择', 'Choose');
   map.set('通用', 'General');

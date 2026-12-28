@@ -96,9 +96,11 @@ export type HardwareEnterActionInput = {
   stopping: boolean
   /** Whether the dual busy-send actions (`steer` / `queue`) are currently active. */
   busyActionsActive: boolean
+  /** Whether the `/` or `@` suggestion popover is open with a selectable item. */
+  mentionOpen?: boolean
 }
 
-export type HardwareEnterAction = 'submit' | 'busy-preferred' | 'ignore'
+export type HardwareEnterAction = 'submit' | 'busy-preferred' | 'mention' | 'ignore'
 
 /**
  * Resolve what a plain hardware-keyboard Enter press should do in the composer.
@@ -106,7 +108,9 @@ export type HardwareEnterAction = 'submit' | 'busy-preferred' | 'ignore'
  * gates of both the regular Send button and the dual busy-send actions.
  */
 export function resolveHardwareEnterAction(input: HardwareEnterActionInput): HardwareEnterAction {
-  if (!input.editable || input.sending || input.sendDisabled) return 'ignore'
+  if (!input.editable) return 'ignore'
+  if (input.mentionOpen === true) return 'mention'
+  if (input.sending || input.sendDisabled) return 'ignore'
   if (input.busyActionsActive) {
     return input.stopping ? 'ignore' : 'busy-preferred'
   }

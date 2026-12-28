@@ -3,6 +3,14 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { connectionFailure, connectionLog, connectionLogEntries, connectionLogText, subscribeConnectionLog } from '../src/services/connection-log'
 
 describe('connection diagnostics', () => {
+  it('exports numeric startup and relay durations without device or account fields', () => {
+    const timing = { bootstrapMs: 10, directoryMs: 8, credentialLoadMs: 2, autoConnectWaitMs: 12,
+      gatewayResolveMs: 4, relaySocketOpenMs: 5, relayAttachMs: 6, hostDescribeMs: 3, startupToReadyMs: 30 }
+    connectionLog('startup', { ...timing, deviceId: 'private-id', account: 'private-account' })
+    const line = connectionLogEntries().at(-1)!
+    expect(JSON.parse(line.slice(line.indexOf('{')))).toEqual(timing)
+  })
+
   it('identifies a gateway and distinguishes Relay nodes on the same endpoint from control forwarding', () => {
     const gateway = 'https://Gateway.example.com:8443/private-path?ticket=secret'
     const node = { path: 'node' as const, host: 'relay.example.com:9000', id: 'opaque-node-id' }
@@ -88,12 +96,13 @@ describe('connection diagnostics', () => {
       phase: 'backoff', preferLan: true, delayMs: 30_000, reason: 'turn:secret-host',
       sdp: 'private-sdp', candidate: 'private-candidate', identity: 'private-identity',
     })
-    connectionLog('carrier-check', { reason: 'route-change', outcome: 'kept', durationMs: 124, from: '10.0.0.2' })
+    connectionLog('carrier-check', { reason: 'route-change', outcome: 'kept', durationMs: 124, networkType: 'cellular', timeoutMs: 5_000, ssid: 'private-network', from: '10.0.0.2' })
     const diagnostics = connectionLogEntries().slice(-2).join()
     expect(diagnostics).toContain('"preferLan":true')
     expect(diagnostics).toContain('"delayMs":30000')
     expect(diagnostics).toContain('"reason":"route-change","outcome":"kept"')
     for (const value of ['secret-host', 'private-', '10.0.0.2']) expect(diagnostics).not.toContain(value)
+    expect(diagnostics).toContain('"networkType":"cellular","timeoutMs":5000')
     const received: string[] = []
     const unsubscribe = subscribeConnectionLog(line => received.push(line))
     connectionLog('devices', { listed: 2, resolved: 1, unpinned: 0, keyMismatch: 1, lookupFailed: 0, missingTrusted: 0, deviceId: 'secret-host-id' })

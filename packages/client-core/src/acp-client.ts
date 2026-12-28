@@ -17,6 +17,7 @@ import type {
 import {
   ACP_FORK_MESSAGE_CAPABILITY,
   ACP_HISTORY_PAGE_CAPABILITY,
+  ACP_SESSION_TOOLS_CAPABILITY,
   AGENT_ACP_TRANSFER_CHUNK_BYTES,
   MAX_AGENT_ACP_TRANSFER_BYTES,
 } from '@ds-harness-remote/protocol'
@@ -47,7 +48,7 @@ export const ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 270_000
 export interface AcpRemoteSession {
   sessionId: string
   cwd?: string
-  mode?: 'agent' | 'plan' | 'ask'
+  mode?: 'agent' | 'plan' | 'ask' | 'build'
 }
 
 export interface AcpStream {
@@ -71,6 +72,10 @@ export class AgentAcpClient {
 
   supportsArchive(backend: string): boolean {
     return backend === 'opencode' && this.capabilities.includes('agent.acp.opencode.archive.v1')
+  }
+
+  supportsSessionListPagination(): boolean {
+    return this.capabilities.includes(ACP_SESSION_TOOLS_CAPABILITY)
   }
 
   supportsHistoryPagination(): boolean {
@@ -232,9 +237,10 @@ export class AgentAcpClient {
 
   async reorderWorkspaces(backend: AcpAgentBackend, paths: string[], signal?: AbortSignal): Promise<string[]> {
     const result = await this.call('dsh/workspaceReorder', { backend, paths }, signal)
-    return isRecord(result) && Array.isArray(result.paths)
-      ? result.paths.filter((item): item is string => typeof item === 'string')
-      : paths
+    if (!isRecord(result) || !Array.isArray(result.paths) || !result.paths.every(item => typeof item === 'string')) {
+      throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP did not confirm the workspace order.')
+    }
+    return result.paths
   }
 
   async pinSession(sessionId: string, backend: AcpAgentBackend, signal?: AbortSignal): Promise<string[]> {
@@ -422,10 +428,13 @@ export class AgentAcpClient {
     }, signal)
     const sessionId = readString(result, 'sessionId')
     if (sessionId === undefined) throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP session/new did not return sessionId.')
+    // OpenCode can ignore the requested mode and start in build. Never
+    // present an input hint as an acknowledgement from the agent.
+    const current = backend === 'opencode' ? readString(result, 'currentModeId') : mode
     return {
       sessionId,
       cwd,
-      ...(mode === undefined ? {} : { mode }),
+      ...(current === 'agent' || current === 'plan' || current === 'ask' || current === 'build' ? { mode: current } : {}),
     }
   }
 

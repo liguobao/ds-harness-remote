@@ -1,4 +1,5 @@
 const remoteEndpoints = new Map([
+  ['session/events', 'session/page'],
   ['models/catalog', 'session/modelCatalog'],
   ['models/initializeDefaultModel', 'session/initializeDefaultModel'],
   ['desktopFiles/canOpen', 'session/canOpenWorkspacePath'],
