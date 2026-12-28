@@ -1,4 +1,4 @@
-import { codexReplyOptions } from './chat/codex-reply-options'
+import { textReplyOptions } from './chat/text-reply-options'
 import { useAttentionStore } from '../state/attention-store'
 import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
@@ -1452,8 +1452,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
   const [dismissedQuestion, setDismissedQuestion] = useState<string>()
   const replyQuestion = useMemo(
-    () => session?.backend === 'codex' ? codexReplyOptions(messages) : undefined,
-    [messages, session?.backend],
+    () => acpReadOnly ? undefined : textReplyOptions(messages),
+    [messages, acpReadOnly],
   )
   const replyKey = replyQuestion && JSON.stringify([memoryKey, replyQuestion])
   const searchActive = searchOpen && !trajectory
@@ -3031,7 +3031,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 onAnswer={async (selected, custom) => {
                   const live = useAppStore.getState()
                   if (live.selectedSession?.sessionId !== session.sessionId) return
-                  const latest = codexReplyOptions(live.messages[session.sessionId] ?? [])
+                  const latest = textReplyOptions(live.messages[session.sessionId] ?? [])
                   if (!latest || JSON.stringify([memoryKey, latest]) !== replyKey) return
                   const answer = custom[replyQuestion.id]?.trim() || selected[replyQuestion.id]?.[0]
                   if (answer) await submit(answer)
