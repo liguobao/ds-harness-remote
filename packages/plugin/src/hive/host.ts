@@ -11,7 +11,7 @@ import { codexHistoryPages } from '../codex/thread-pages.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
 import { goAcpHistory, goCodexHistory } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
-import { createDsh, dshWorkspaces, DshSession, type DshCarrier } from './dsh.js'
+import { ChooseWorkspace, createDsh, dshWorkspaces, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
 import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.js'
 import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
@@ -622,7 +622,7 @@ export class HiveHost {
   private async acpHistory(backend: string, sessionId: string, cwd?: string, limit = 100) {
     const workspacePath = cwd && cwd !== '~' ? cwd :
       (await this.acpSessions(backend)).find(item => item.id === sessionId)?.cwd
-    if (!workspacePath) throw new Error('choose-workspace')
+    if (!workspacePath) throw new ChooseWorkspace()
     // The gateway verifies the backend and canonical directory against its own catalog.
     const page = await this.acp!.call({ method: 'dsh/sessionHistory', params: {
       backend, sessionId: backend + ':' + sessionId, workspacePath, maxMessages: Math.min(limit, 200),
@@ -684,7 +684,7 @@ export class HiveHost {
         let cwd = target.cwd
         if (!cwd || cwd === '~') {
           const roots = array(await this.acp!.call({ method: 'dsh/workspaceList', params: { backend: agent.acp } }))
-          if (roots.length !== 1) throw new Error('choose-workspace')
+          if (roots.length !== 1) throw new ChooseWorkspace()
           cwd = hiveFolder.parse(record(roots[0]).path)
         }
         if (this.closed) throw new Error('closed')
@@ -695,7 +695,7 @@ export class HiveHost {
         if (!cwd || cwd === '~') {
           const projects = record(await this.peer.call({ method: 'project/list', params: { limit: 2 } }))
           const roots = array(projects.data).flatMap(project => array(record(project).roots))
-          if (roots.length !== 1 || projects.nextCursor) throw new Error('choose-workspace')
+          if (roots.length !== 1 || projects.nextCursor) throw new ChooseWorkspace()
           cwd = hiveFolder.parse(record(roots[0]).path)
         }
         if (this.closed) throw new Error('closed')
@@ -784,11 +784,16 @@ export class HiveHost {
       if (error instanceof RoomLimit) {
         return { ok: false, error: { code: 'busy', message: 'This connection has too many active room members. Remove a member or delete a room.' } }
       }
+      const operation = parsed.data.args.request.op
+      if (error instanceof ChooseWorkspace) {
+        logger?.warn('hive request rejected', { operation, field: 'cwd', reason: 'choose-workspace' })
+        return { ok: false, error: { code: 'choose-workspace', message: 'Select a workspace on the host. If none are available, add one first.' } }
+      }
       if (error instanceof ModeUnavailable) {
-        const operation = parsed.data.args.request.op
         logger?.warn('hive request rejected', { operation, field: 'mode', reason: 'unavailable' })
         return { ok: false, error: { code: 'unsupported', message: 'This agent does not offer the selected mode. Choose its default mode.' } }
       }
+      logger?.warn('hive request failed', { operation })
       return { ok: false, error: { code: 'failed', message: 'Agent operation could not be confirmed.' } }
     }
   }

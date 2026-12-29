@@ -142534,6 +142534,8 @@ var HiveFeeds = class {
 
 // packages/plugin/src/hive/dsh.ts
 import { randomUUID as randomUUID27 } from "node:crypto";
+var ChooseWorkspace = class extends Error {
+};
 async function call(carrier, endpoint, request2) {
   const result = await carrier.bridge.call({ endpoint, payload: { args: { request: request2 } } });
   if (!result.ok) throw new Error("dsh-refused");
@@ -142556,7 +142558,7 @@ async function dshWorkspaces(carrier, lifetime2) {
 }
 async function createDsh(carrier, requested, lifetime2) {
   const matches = (await dshWorkspaces(carrier, lifetime2)).filter((row) => !requested || requested === "~" || row.path === requested);
-  if (matches.length !== 1) throw new Error("choose-workspace");
+  if (matches.length !== 1) throw new ChooseWorkspace();
   const cwd2 = string4(matches[0].path);
   const workspaceId = string4(matches[0].workspaceId);
   if (!cwd2 || !workspaceId) throw new Error("invalid-workspace");
@@ -143897,7 +143899,7 @@ var HiveHost = class {
   }
   async acpHistory(backend, sessionId, cwd2, limit = 100) {
     const workspacePath = cwd2 && cwd2 !== "~" ? cwd2 : (await this.acpSessions(backend)).find((item) => item.id === sessionId)?.cwd;
-    if (!workspacePath) throw new Error("choose-workspace");
+    if (!workspacePath) throw new ChooseWorkspace();
     const page = await this.acp.call({ method: "dsh/sessionHistory", params: {
       backend,
       sessionId: backend + ":" + sessionId,
@@ -143957,7 +143959,7 @@ var HiveHost = class {
         let cwd2 = target3.cwd;
         if (!cwd2 || cwd2 === "~") {
           const roots = array2(await this.acp.call({ method: "dsh/workspaceList", params: { backend: agent.acp } }));
-          if (roots.length !== 1) throw new Error("choose-workspace");
+          if (roots.length !== 1) throw new ChooseWorkspace();
           cwd2 = hiveFolder.parse(record5(roots[0]).path);
         }
         if (this.closed) throw new Error("closed");
@@ -143968,7 +143970,7 @@ var HiveHost = class {
         if (!cwd2 || cwd2 === "~") {
           const projects = record5(await this.peer.call({ method: "project/list", params: { limit: 2 } }));
           const roots = array2(projects.data).flatMap((project2) => array2(record5(project2).roots));
-          if (roots.length !== 1 || projects.nextCursor) throw new Error("choose-workspace");
+          if (roots.length !== 1 || projects.nextCursor) throw new ChooseWorkspace();
           cwd2 = hiveFolder.parse(record5(roots[0]).path);
         }
         if (this.closed) throw new Error("closed");
@@ -144053,11 +144055,16 @@ var HiveHost = class {
       if (error62 instanceof RoomLimit) {
         return { ok: false, error: { code: "busy", message: "This connection has too many active room members. Remove a member or delete a room." } };
       }
+      const operation = parsed.data.args.request.op;
+      if (error62 instanceof ChooseWorkspace) {
+        logger2?.warn("hive request rejected", { operation, field: "cwd", reason: "choose-workspace" });
+        return { ok: false, error: { code: "choose-workspace", message: "Select a workspace on the host. If none are available, add one first." } };
+      }
       if (error62 instanceof ModeUnavailable) {
-        const operation = parsed.data.args.request.op;
         logger2?.warn("hive request rejected", { operation, field: "mode", reason: "unavailable" });
         return { ok: false, error: { code: "unsupported", message: "This agent does not offer the selected mode. Choose its default mode." } };
       }
+      logger2?.warn("hive request failed", { operation });
       return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };
     }
   }
