@@ -24,7 +24,6 @@ function createPillStyles(colors: ThemeColors) {
       minHeight: 36,
       minWidth: 36,
       borderRadius: radius.pill,
-      backgroundColor: colors.card,
       overflow: 'hidden',
     },
     inboxPillActive: {
