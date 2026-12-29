@@ -601,13 +601,13 @@ export class HiveHost {
     }
   }
 
-  private async acpSessions(backend: string, cwd?: string) {
+  private async acpSessionPage(backend: string, cwd?: string, offset = 0) {
     const path = cwd && cwd !== '~' ? cwd : ''
     const page = record(await this.acp!.call({ method: 'dsh/sessionList', params: {
-      backend, path, offset: 0, limit: 100, prewarm: false,
+      backend, path, offset, limit: 100, prewarm: false,
     } }))
     if (this.closed || !Array.isArray(page.items)) throw new Error('unavailable')
-    return page.items.flatMap(value => {
+    const sessions = page.items.flatMap(value => {
       const item = record(value)
       const id = string(item.conversationId)
       const folder = string(item.cwd)
@@ -617,12 +617,28 @@ export class HiveHost {
         typeof date === 'number' && Number.isSafeInteger(date) && date > 0)
       return [{ id, cwd: folder, title: string(item.title), updatedAt }]
     })
+    // The gateway counts raw rows, including entries without a usable cwd.
+    const firstId = string(record(page.items[0]).conversationId)
+    const nextOffset = page.hasMore === true && page.items.length > 0 ? offset + page.items.length : undefined
+    return { sessions, firstId, nextOffset }
+  }
+
+  private async acpHistoryCwd(backend: string, sessionId: string) {
+    const seen = new Set<string>()
+    // Stop at the gateway's offset limit or if the catalog ignores pagination.
+    for (let offset = 0; offset <= 100_000;) {
+      const { sessions, firstId, nextOffset } = await this.acpSessionPage(backend, undefined, offset)
+      const match = sessions.find(item => item.id === sessionId)
+      if (match) return match.cwd
+      if (nextOffset === undefined || !firstId || seen.has(firstId)) break
+      seen.add(firstId)
+      offset = nextOffset
+    }
+    throw new Error('unavailable')
   }
 
   private async acpHistory(backend: string, sessionId: string, cwd?: string, limit = 100) {
-    const workspacePath = cwd && cwd !== '~' ? cwd :
-      (await this.acpSessions(backend)).find(item => item.id === sessionId)?.cwd
-    if (!workspacePath) throw new ChooseWorkspace()
+    const workspacePath = cwd && cwd !== '~' ? cwd : await this.acpHistoryCwd(backend, sessionId)
     // The gateway verifies the backend and canonical directory against its own catalog.
     const page = await this.acp!.call({ method: 'dsh/sessionHistory', params: {
       backend, sessionId: backend + ':' + sessionId, workspacePath, maxMessages: Math.min(limit, 200),
@@ -820,7 +836,7 @@ export class HiveHost {
     }
     if (req.op === 'sessions') {
       const agent = this.agent(req.backend)
-      if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) }
+      if (agent.acp) return { sessions: (await this.acpSessionPage(agent.acp, req.cwd)).sessions }
       if (agent.id !== 'codex') return { sessions: [] }
       const filter = req.cwd && req.cwd !== '~' ? { cwd: req.cwd } : {}
       // The Go sessions response has no continuation token. Follow all bounded

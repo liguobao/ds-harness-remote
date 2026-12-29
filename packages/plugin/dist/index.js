@@ -143878,17 +143878,17 @@ var HiveHost = class {
       throw error62;
     }
   }
-  async acpSessions(backend, cwd2) {
+  async acpSessionPage(backend, cwd2, offset2 = 0) {
     const path = cwd2 && cwd2 !== "~" ? cwd2 : "";
     const page = record5(await this.acp.call({ method: "dsh/sessionList", params: {
       backend,
       path,
-      offset: 0,
+      offset: offset2,
       limit: 100,
       prewarm: false
     } }));
     if (this.closed || !Array.isArray(page.items)) throw new Error("unavailable");
-    return page.items.flatMap((value) => {
+    const sessions = page.items.flatMap((value) => {
       const item = record5(value);
       const id7 = string4(item.conversationId);
       const folder2 = string4(item.cwd);
@@ -143896,10 +143896,24 @@ var HiveHost = class {
       const updatedAt = [item.updatedAt, item.createdAt].find((date6) => typeof date6 === "number" && Number.isSafeInteger(date6) && date6 > 0);
       return [{ id: id7, cwd: folder2, title: string4(item.title), updatedAt }];
     });
+    const firstId = string4(record5(page.items[0]).conversationId);
+    const nextOffset = page.hasMore === true && page.items.length > 0 ? offset2 + page.items.length : void 0;
+    return { sessions, firstId, nextOffset };
+  }
+  async acpHistoryCwd(backend, sessionId) {
+    const seen = /* @__PURE__ */ new Set();
+    for (let offset2 = 0; offset2 <= 1e5; ) {
+      const { sessions, firstId, nextOffset } = await this.acpSessionPage(backend, void 0, offset2);
+      const match = sessions.find((item) => item.id === sessionId);
+      if (match) return match.cwd;
+      if (nextOffset === void 0 || !firstId || seen.has(firstId)) break;
+      seen.add(firstId);
+      offset2 = nextOffset;
+    }
+    throw new Error("unavailable");
   }
   async acpHistory(backend, sessionId, cwd2, limit = 100) {
-    const workspacePath = cwd2 && cwd2 !== "~" ? cwd2 : (await this.acpSessions(backend)).find((item) => item.id === sessionId)?.cwd;
-    if (!workspacePath) throw new ChooseWorkspace();
+    const workspacePath = cwd2 && cwd2 !== "~" ? cwd2 : await this.acpHistoryCwd(backend, sessionId);
     const page = await this.acp.call({ method: "dsh/sessionHistory", params: {
       backend,
       sessionId: backend + ":" + sessionId,
@@ -144093,7 +144107,7 @@ var HiveHost = class {
     }
     if (req.op === "sessions") {
       const agent = this.agent(req.backend);
-      if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) };
+      if (agent.acp) return { sessions: (await this.acpSessionPage(agent.acp, req.cwd)).sessions };
       if (agent.id !== "codex") return { sessions: [] };
       const filter = req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {};
       const sessions = /* @__PURE__ */ new Map();

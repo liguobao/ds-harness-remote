@@ -429,6 +429,54 @@ describe('DSH Go Hive', () => {
     } })))
   })
 
+  it('finds later ACP history pages and never asks for a workspace on a catalog miss', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => ({ conversationId: String(i), cwd: i ? '/other' : '' }))
+    await runScenarios(['preview', 'resume'].flatMap(op => [true, false].map(found => ({
+      name: op + (found ? ' page two' : ' expired'),
+      run: async () => {
+        const { hive, acp } = fixture()
+        acp.call.mockResolvedValueOnce({ items: first, hasMore: true })
+          .mockResolvedValueOnce({ items: [{ conversationId: found ? 'target' : 'other', cwd: '/saved' }], hasMore: found })
+          .mockResolvedValueOnce({ events: [], running: false, hasMore: false })
+          .mockResolvedValueOnce({ sessionId: 'target' })
+        acp.callHive.mockResolvedValueOnce({})
+        const result = await hive.call(envelope(op === 'preview'
+          ? { op, backend: 'claude', sessionId: 'target' }
+          : { op: 'open', backend: 'claude', feed: true, target: { kind: 'resume', sessionId: 'target', cwd: '~' } }))
+        if (found) {
+          expect(result.ok).toBe(true)
+          expect(acp.call).toHaveBeenNthCalledWith(3, { method: 'dsh/sessionHistory', params: {
+            backend: 'claude', sessionId: 'claude:target', workspacePath: '/saved', maxMessages: 100,
+          } })
+          expect(acp.call).toHaveBeenCalledTimes(op === 'preview' ? 3 : 4)
+        } else {
+          expect(result).toMatchObject({ ok: false, error: { code: 'failed' } })
+          expect(acp.call).toHaveBeenCalledTimes(2)
+          expect(acp.openStream).not.toHaveBeenCalled()
+        }
+        expect(acp.call).toHaveBeenNthCalledWith(2, { method: 'dsh/sessionList', params: {
+          backend: 'claude', path: '', offset: 100, limit: 100, prewarm: false,
+        } })
+        hive.close()
+      },
+    }))))
+  })
+
+  it('stops ACP history lookup on empty or repeated pages even if hasMore stays true', async () => {
+    await runScenarios([false, true].map(empty => ({
+      name: empty ? 'empty' : 'repeated',
+      run: async () => {
+        const { hive, acp } = fixture()
+        const page = { items: empty ? [] : [{ conversationId: 'stale', cwd: '/old' }], hasMore: true }
+        acp.call.mockResolvedValueOnce(page).mockResolvedValueOnce(page)
+        const result = await hive.call(envelope({ op: 'preview', backend: 'claude', sessionId: 'expired' }))
+        expect(result).toMatchObject({ ok: false, error: { code: 'failed' } })
+        expect(acp.call).toHaveBeenCalledTimes(empty ? 1 : 2)
+        hive.close()
+      },
+    })))
+  })
+
   it('uses only the selected ACP session catalog and requires the adapter to confirm the mode', async () => {
     await runScenarios([
       { id: 'kimi', mode: 'plan' },
