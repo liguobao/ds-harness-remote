@@ -229,8 +229,10 @@ describe('RemoteTypertGateway', () => {
       { options: { range: { offset: 0, length: 1024 } } },
     ]) {
       const calls: string[] = []
-      const rpc = vi.fn(async (method: string) => {
+      const requests: unknown[] = []
+      const rpc = vi.fn(async (method: string, request?: unknown) => {
         calls.push(method)
+        requests.push(request)
         if (method === 'harness.transport.describe') return { capabilities: ['workspace.read.binary.v1'] }
         return { ok: true, value: { absolutePath: '/workspace/big.bin', version: 'v1', bytes: 2, offset: 0, data: 'aGk=', eof: false } }
       })
@@ -241,6 +243,10 @@ describe('RemoteTypertGateway', () => {
         new AbortController().signal,
       )).resolves.toMatchObject({ ok: true, value: { bytes: 2, eof: false } })
       expect(calls).toEqual(['harness.remote.call'])
+      expect(requests).toEqual([{
+        endpoint: 'workspaceFiles/readBytes',
+        payload: { args: { workspaceFileScopeId: 'codex:one', path: 'big.bin', ...windowArgs } },
+      }])
     }
   })
 

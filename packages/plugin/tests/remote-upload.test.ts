@@ -126,7 +126,7 @@ describe('Remote attachment upload', () => {
     await expect(online.upload(`${base}api/session/uploadFileBinary?sessionId=s&mediaType=image/png`, { method: 'POST', body: new ReadableStream({ start(controller) { const chunk = new Uint8Array(1024 * 1024); for (let i = 0; i <= REMOTE_UPLOAD_MAX_BYTES / chunk.length; i++) controller.enqueue(chunk); controller.close() } }), duplex: 'half' } as RequestInit & { duplex: string })).rejects.toThrow('transfer safety limit')
     expect(online.calls).toHaveLength(1)
   })
-  it('reports the 192 MiB browser carrier ceiling with the localized upload limit even when the Server limit is higher', async () => {
+  it('reports the 192 MiB browser carrier ceiling with the localized transfer safety limit', async () => {
     const calls: string[] = []
     const original = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body))
@@ -135,7 +135,7 @@ describe('Remote attachment upload', () => {
         body.method === 'status' ? { mode: 'remote', connected: true, target: { deviceId: 'host-1' } } : { status: 200, json: { ok: true } } } })
     }) as unknown as typeof fetch
     const t = ((key: string, params?: Record<string, string | number>) =>
-      key === 'uploadTooLarge' ? `limit:${String(params?.size)}` : key) as Parameters<typeof createRemoteUploadFetch>[2]
+      key === 'uploadTransferSafetyLimit' ? `transfer-limit:${String(params?.size)}` : key) as Parameters<typeof createRemoteUploadFetch>[2]
     const upload = createRemoteUploadFetch(original, base, t)
     await expect(upload(`${base}api/session/uploadFileBinary?sessionId=s`, {
       method: 'POST',
@@ -147,7 +147,7 @@ describe('Remote attachment upload', () => {
         },
       }),
       duplex: 'half',
-    } as RequestInit & { duplex: string })).rejects.toThrow('limit:192 MiB')
+    } as RequestInit & { duplex: string })).rejects.toThrow('transfer-limit:192 MiB')
     expect(calls).toEqual(['status'])
   })
 
