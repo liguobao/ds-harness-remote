@@ -95,6 +95,7 @@ type AttentionStoreSetter = (
 const PROBE_FOLLOW_TIMEOUT_MS = 5_000
 const MAX_CACHED_HOSTS = 16
 const MAX_PENDING_FOLLOW_EVENTS = 512
+const MAX_SNAPSHOT_RESYNC_ATTEMPTS = 3
 const UNREAD_STATUSES: ReadonlySet<AttentionStatus> = new Set(['completed_unread', 'failed_unread'])
 
 let activeGeneration = 0
@@ -235,14 +236,25 @@ async function runAttachFollowTask(params: {
 }): Promise<void> {
   const { hostId, generation, advertisedSupported, client, abort, set } = params
   const pendingEvents: AttentionFollowEvent[] = []
+  let pendingOverflowed = false
   let live = false
+  let subscription: AttentionFollowSubscription | undefined
+  const callOptions = {
+    signal: abort.signal,
+    ...(advertisedSupported ? {} : { timeoutMs: PROBE_FOLLOW_TIMEOUT_MS }),
+  }
   try {
-    const subscription = await client.follow(
+    subscription = await client.follow(
       {
         onEvent: event => {
           if (generation !== activeGeneration || abort.signal.aborted) return
           if (!live) {
-            if (pendingEvents.length >= MAX_PENDING_FOLLOW_EVENTS) pendingEvents.shift()
+            if (pendingOverflowed) return
+            if (pendingEvents.length >= MAX_PENDING_FOLLOW_EVENTS) {
+              pendingEvents.length = 0
+              pendingOverflowed = true
+              return
+            }
             pendingEvents.push(event)
             return
           }
@@ -252,10 +264,7 @@ async function runAttachFollowTask(params: {
           // Keep last validated snapshot; never throw into transport receive path.
         },
       },
-      {
-        signal: abort.signal,
-        ...(advertisedSupported ? {} : { timeoutMs: PROBE_FOLLOW_TIMEOUT_MS }),
-      },
+      callOptions,
     )
 
     if (generation !== activeGeneration || abort.signal.aborted) {
@@ -265,22 +274,56 @@ async function runAttachFollowTask(params: {
     }
 
     activeSubscription = subscription
-    const initialBatch = pendingEvents.splice(0, pendingEvents.length)
-    commitInitialSnapshot(set, hostId, generation, subscription.initial, initialBatch)
-    while (pendingEvents.length > 0) {
+    let snapshot: AttentionListResult = subscription.initial
+    let resyncAttempts = 0
+
+    while (true) {
+      while (pendingOverflowed) {
+        if (resyncAttempts >= MAX_SNAPSHOT_RESYNC_ATTEMPTS) {
+          throw new Error('Attention follow pending buffer overflowed repeatedly.')
+        }
+        resyncAttempts += 1
+        pendingEvents.length = 0
+        pendingOverflowed = false
+        snapshot = await client.list(callOptions)
+        if (generation !== activeGeneration || abort.signal.aborted) {
+          pendingEvents.length = 0
+          if (activeSubscription === subscription) activeSubscription = undefined
+          await subscription.stop().catch(() => undefined)
+          return
+        }
+      }
+
+      const initialBatch = pendingEvents.splice(0, pendingEvents.length)
+      commitInitialSnapshot(set, hostId, generation, snapshot, initialBatch)
       if (generation !== activeGeneration || abort.signal.aborted) {
         pendingEvents.length = 0
         return
       }
-      const reentrant = pendingEvents.splice(0, pendingEvents.length)
-      for (const event of reentrant) {
-        if (generation !== activeGeneration || abort.signal.aborted) return
-        set(current => applyLiveFollowEvent(current, hostId, generation, event))
+
+      while (!pendingOverflowed && pendingEvents.length > 0) {
+        if (generation !== activeGeneration || abort.signal.aborted) {
+          pendingEvents.length = 0
+          return
+        }
+        const reentrant = pendingEvents.splice(0, pendingEvents.length)
+        for (const event of reentrant) {
+          if (generation !== activeGeneration || abort.signal.aborted) return
+          if (pendingOverflowed) break
+          set(current => applyLiveFollowEvent(current, hostId, generation, event))
+        }
       }
+
+      if (!pendingOverflowed) break
     }
+
     live = true
   } catch {
     pendingEvents.length = 0
+    if (subscription !== undefined) {
+      if (activeSubscription === subscription) activeSubscription = undefined
+      await subscription.stop().catch(() => undefined)
+    }
     if (generation !== activeGeneration) return
     if (activeAbort === abort) activeAbort = undefined
     set({
@@ -468,7 +511,6 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
     if (ids.length === 0) return
 
     const idSet = new Set(ids)
-    const generation = activeGeneration
     const client = activeClient
     const supported = get().supported
 
@@ -476,15 +518,9 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
 
     if (supported && client !== undefined) {
       try {
-        const result = await client.ackUnread(ids)
-        if (generation !== activeGeneration) return
-        set(current => (
-          current.connectionGeneration === generation && !current.loading && result.revision > current.revision
-            ? { revision: result.revision }
-            : current
-        ))
+        await client.ackUnread(ids)
       } catch {
-        // Optimistic local ack already cleared unread items; server snapshot will reconcile.
+        // Optimistic local ack already cleared unread items; server follow stream will reconcile.
       }
     }
   },

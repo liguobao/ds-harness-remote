@@ -485,6 +485,152 @@ describe('RemoteAttentionClient', () => {
           expect(received).toEqual([event6])
         },
       },
+      {
+        name: 'resyncs via attention.list instead of silently dropping events when handshake buffer overflows',
+        run: async () => {
+          let resolveFollow!: (value: unknown) => void
+          let resolveList!: (value: unknown) => void
+          const mock = createMockTransport(async method => {
+            if (method === 'attention.follow') {
+              return new Promise(resolve => { resolveFollow = resolve })
+            }
+            if (method === 'attention.list') {
+              return new Promise(resolve => { resolveList = resolve })
+            }
+            return {}
+          })
+          const client = createRemoteAttentionClient(mock.transport)
+          const received: AttentionFollowEvent[] = []
+          const followPromise = client.follow({ onEvent: event => received.push(event) })
+
+          // Emit 513 events during handshake (> 512 buffer cap), starting with rev 2 removing approval-old.
+          mock.emit('attention.follow.event', {
+            type: 'remove',
+            revision: 2,
+            digest: makeDigest({ revision: 2, runningSessions: 1 }),
+            itemId: 'approval-old',
+          } satisfies AttentionFollowEvent)
+          for (let rev = 3; rev <= 514; rev += 1) {
+            mock.emit('attention.follow.event', {
+              type: 'upsert',
+              revision: rev,
+              digest: makeDigest({ revision: rev, runningSessions: 1 }),
+              item: makeItem({ id: 'running', status: 'running', updatedAt: rev }),
+            } satisfies AttentionFollowEvent)
+          }
+
+          resolveFollow({
+            revision: 1,
+            digest: makeDigest({ revision: 1, pendingApprovals: 1, runningSessions: 1 }),
+            items: [
+              makeItem({ id: 'approval-old', status: 'waiting_approval', updatedAt: 1 }),
+              makeItem({ id: 'running', status: 'running', updatedAt: 1 }),
+            ],
+          } satisfies AttentionListResult)
+
+          await vi.waitFor(() => { expect(resolveList).toEqual(expect.any(Function)) })
+
+          // Events arriving during the resync attention.list RPC must be reconciled on top of the fresh snapshot.
+          const postResyncEvent: AttentionFollowEvent = {
+            type: 'upsert',
+            revision: 515,
+            digest: makeDigest({ revision: 515, pendingQuestions: 1, runningSessions: 1 }),
+            item: makeItem({ id: 'question-new', status: 'waiting_question', updatedAt: 515 }),
+          }
+          mock.emit('attention.follow.event', postResyncEvent)
+
+          resolveList({
+            revision: 514,
+            digest: makeDigest({ revision: 514, runningSessions: 1 }),
+            items: [makeItem({ id: 'running', status: 'running', updatedAt: 514 })],
+          } satisfies AttentionListResult)
+
+          const subscription = await followPromise
+          expect(subscription.initial.revision).toBe(514)
+          expect(subscription.initial.items.map(item => item.id)).toEqual(['running'])
+          expect(received).toEqual([postResyncEvent])
+          expect(mock.call.mock.calls.filter(([method]) => method === 'attention.list')).toHaveLength(1)
+
+          await subscription.stop()
+        },
+      },
+      {
+        name: 'fails closed and unfollows when handshake buffer overflows repeatedly across resync attempts',
+        run: async () => {
+          const emitBurst = (mock: ReturnType<typeof createMockTransport>, startRev: number) => {
+            for (let offset = 0; offset < 513; offset += 1) {
+              const rev = startRev + offset
+              mock.emit('attention.follow.event', {
+                type: 'upsert',
+                revision: rev,
+                digest: makeDigest({ revision: rev, runningSessions: 1 }),
+                item: makeItem({ id: 'running', status: 'running', updatedAt: rev }),
+              } satisfies AttentionFollowEvent)
+            }
+          }
+
+          let nextRev = 2
+          const mock = createMockTransport(async method => {
+            if (method === 'attention.follow') {
+              emitBurst(mock, nextRev)
+              nextRev += 513
+              return { revision: 1, digest: makeDigest({ revision: 1 }), items: [] } satisfies AttentionListResult
+            }
+            if (method === 'attention.list') {
+              emitBurst(mock, nextRev)
+              const snapshotRev = nextRev
+              nextRev += 513
+              return { revision: snapshotRev, digest: makeDigest({ revision: snapshotRev }), items: [] } satisfies AttentionListResult
+            }
+            return {}
+          })
+          const client = createRemoteAttentionClient(mock.transport)
+
+          await expect(client.follow({ onEvent: () => undefined })).rejects.toMatchObject({
+            code: 'FOLLOW_BUFFER_OVERFLOW',
+          })
+          expect(mock.call.mock.calls.filter(([method]) => method === 'attention.list')).toHaveLength(3)
+          expect(mock.listenerCount('attention.follow.event')).toBe(0)
+          expect(mock.call).toHaveBeenCalledWith('attention.unfollow', {})
+        },
+      },
+      {
+        name: 'aborts cleanly and unfollows when AbortSignal fires during overflow resync attention.list',
+        run: async () => {
+          let resolveFollow!: (value: unknown) => void
+          let resolveList!: (value: unknown) => void
+          const mock = createMockTransport(async method => {
+            if (method === 'attention.follow') {
+              return new Promise(resolve => { resolveFollow = resolve })
+            }
+            if (method === 'attention.list') {
+              return new Promise(resolve => { resolveList = resolve })
+            }
+            return {}
+          })
+          const controller = new AbortController()
+          const client = createRemoteAttentionClient(mock.transport)
+          const followPromise = client.follow({ onEvent: () => undefined }, { signal: controller.signal })
+
+          for (let rev = 2; rev <= 514; rev += 1) {
+            mock.emit('attention.follow.event', {
+              type: 'upsert',
+              revision: rev,
+              digest: makeDigest({ revision: rev }),
+              item: makeItem({ id: 'running', status: 'running', updatedAt: rev }),
+            } satisfies AttentionFollowEvent)
+          }
+          resolveFollow({ revision: 1, digest: makeDigest({ revision: 1 }), items: [] } satisfies AttentionListResult)
+
+          await vi.waitFor(() => { expect(resolveList).toEqual(expect.any(Function)) })
+          controller.abort('switch-host')
+          resolveList({ revision: 514, digest: makeDigest({ revision: 514 }), items: [] } satisfies AttentionListResult)
+
+          await expect(followPromise).rejects.toMatchObject({ code: 'RPC_ABORTED' })
+          expect(mock.listenerCount('attention.follow.event')).toBe(0)
+          expect(mock.call).toHaveBeenCalledWith('attention.unfollow', {})
+        },
+      },
     ])
   })
 
