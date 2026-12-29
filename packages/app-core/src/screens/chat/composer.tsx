@@ -101,7 +101,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const inputChildren = useMemo(
     () => (hasTokens
       ? (
-        <Text style={{ fontSize: 16, lineHeight: 22 }}>
+        <Text>
           {draftSegments.map((segment, index) => (
             <Text key={index} style={segment.token ? styles.draftReference : styles.draftText}>{segment.text}</Text>
           ))}
@@ -226,7 +226,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               style={[
                 styles.composerInput,
                 isStacked && styles.composerInputStacked,
-                localDraft.length === 0 && styles.composerInputEmpty,
                 compactComposer && { maxHeight: composerInputMaxHeight },
               ]}
               value={!hasTokens ? localDraft : undefined}
