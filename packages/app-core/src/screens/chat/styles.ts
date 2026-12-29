@@ -952,11 +952,11 @@ export function createStyles(
       paddingHorizontal: 0,
       includeFontPadding: false,
       textAlignVertical: 'center',
-      // Keep the placeholder and draft on the same visual baseline. iOS starts
-      // at the top inset, while Android centers the native line within the insets.
+      // iOS starts at the top inset. Android centers the native line before
+      // applying the font-specific offset for the inline composer.
       ...(Platform.OS === 'ios'
         ? { lineHeight: 22, paddingTop: 5.5, paddingBottom: 8.5 }
-        : { lineHeight: undefined, paddingTop: 0, paddingBottom: 2.5 }),
+        : { lineHeight: undefined, paddingTop: 0, paddingBottom: 0 }),
     },
     composerInputStacked: {
       lineHeight: 22,
