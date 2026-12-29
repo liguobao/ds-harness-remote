@@ -69,19 +69,20 @@ export function ChatInboxButton({ onPress }: { onPress: () => void }) {
   const counts = useInboxCounts()
   const unread = Math.max(0, counts.totalActive - counts.runningSessions)
   const visible = unread > 0
-  const { colors, scheme, highContrast } = useTheme()
-  const tint = attentionSurfacePalette(colors, scheme, highContrast).running.fg
+  const { colors } = useTheme()
+  const buttonWidth = unread > 99 ? 52 : 44
+  const targetWidth = visible ? buttonWidth : 0
   const reduced = useReduceMotion()
-  const width = useRef(new Animated.Value(visible ? 44 : 0)).current
+  const width = useRef(new Animated.Value(targetWidth)).current
   useEffect(() => {
     const animation = Animated.timing(width, {
-      toValue: visible ? 44 : 0,
+      toValue: targetWidth,
       duration: reduced ? 0 : motionTokens.duration.micro,
       useNativeDriver: false,
     })
     animation.start()
     return () => animation.stop()
-  }, [visible, reduced, width])
+  }, [targetWidth, reduced, width])
 
   return (
     <Animated.View style={{ width, overflow: 'hidden' }}>
@@ -91,16 +92,21 @@ export function ChatInboxButton({ onPress }: { onPress: () => void }) {
           accessibilityLabel={strings.attention.pillA11y(counts.totalUrgent, unread)}
           onPress={onPress}
           style={({ pressed }) => ({
-            width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
-            paddingRight: unread > 99 ? 18 : 12, opacity: pressed ? 0.7 : 1,
+            width: buttonWidth, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+            paddingEnd: 6, opacity: pressed ? 0.7 : 1,
           })}
         >
-          <Bell size={20} color={tint} strokeWidth={2.05} />
-          <Text maxFontSizeMultiplier={1.2} style={{
-            position: 'absolute', top: 6, right: 8, minWidth: 16, lineHeight: 16, includeFontPadding: false,
-            fontSize: 10, fontWeight: '700', textAlign: 'center', borderRadius: 8,
-            overflow: 'hidden', backgroundColor: colors.elevated, color: colors.ink,
-          }}>{unread > 99 ? '99+' : unread}</Text>
+          <Bell size={20} color={colors.primary} strokeWidth={2.05} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={{
+              bottom: 8, lineHeight: 16, includeFontPadding: false,
+              fontSize: 10, fontWeight: '700', color: colors.primary,
+            }}
+          >
+            {unread > 99 ? '99+' : unread}
+          </Text>
         </Pressable>
       )}
     </Animated.View>
