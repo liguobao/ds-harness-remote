@@ -23,11 +23,13 @@ class RemoteComposerMetricsModule(
       try {
         val input = UIManagerHelper.getUIManagerForReactTag(context, reactTag)
           ?.resolveView(reactTag) as? EditText
-        promise.resolve(input?.let {
-          Arguments.createMap().apply {
-            putDouble("cjk", offset(it, "中"))
-            putDouble("latin", offset(it, "Ag"))
-          }
+        if (input == null || input.height == 0 || input.layout?.lineCount != 1) {
+          promise.resolve(null)
+          return@runOnUiQueueThread
+        }
+        promise.resolve(Arguments.createMap().apply {
+          putDouble("cjk", offset(input, "中"))
+          putDouble("latin", offset(input, "Ag"))
         })
       } catch (error: RuntimeException) {
         // The input may already have unmounted.
@@ -36,20 +38,32 @@ class RemoteComposerMetricsModule(
     }
   }
 
-  // Android centers the whole line, including the font's descent. The hint can
-  // use a different fallback font from the empty editable, so lay out a stable
-  // sample with the input's own paint and line metrics for each script.
+  // Use the laid-out EditText baseline, including the platform's vertical
+  // positioning. Never measure the draft or change the editable's spans.
   private fun offset(input: EditText, sample: String): Double {
     val paint = input.paint
     val bounds = Rect()
     paint.getTextBounds(sample, 0, sample.length, bounds)
+    var baseline = input.baseline - input.scrollY
+    if (input.length() == 0) {
+      // An empty input reports its own baseline even when the hint uses a
+      // taller fallback font, e.g. a Chinese hint on an English system.
+      val hint = sampleLine(input, sample)
+      if (hint.height > input.layout.height) {
+        baseline = (input.height - hint.height).coerceAtLeast(0) / 2 + hint.getLineBaseline(0)
+      }
+    }
+    val shift = input.height / 2f - baseline - bounds.exactCenterY()
+    return (shift / input.resources.displayMetrics.density).toDouble()
+  }
+
+  private fun sampleLine(input: EditText, sample: String): StaticLayout {
+    val paint = input.paint
     val width = ceil(paint.measureText(sample)).toInt() + 1
     val builder = StaticLayout.Builder.obtain(sample, 0, sample.length, paint, width)
       .setIncludePad(input.includeFontPadding)
     if (Build.VERSION.SDK_INT >= 28) builder.setUseLineSpacingFromFallbacks(input.isFallbackLineSpacing)
     if (Build.VERSION.SDK_INT >= 35) builder.setMinimumFontMetrics(input.layout?.minimumFontMetrics)
-    val line = builder.build()
-    val shift = line.height / 2f - line.getLineBaseline(0) - bounds.exactCenterY()
-    return (shift / input.resources.displayMetrics.density).toDouble()
+    return builder.build()
   }
 }

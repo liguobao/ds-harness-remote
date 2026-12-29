@@ -172,7 +172,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
     },
   })
   const isStacked = dual || hasQuotes || localDraft.includes('\n') || (localDraft.length > 0 && wrapsInline)
-  const textOffset = useComposerTextOffset(localInputRef, isStacked ? '' : localDraft || resolvedPlaceholder)
+  const textOffset = useComposerTextOffset(localInputRef, isStacked ? '' : localDraft || resolvedPlaceholder, contentHeight)
   const showExpand = isStacked && onOpenExpand !== undefined && shouldShowExpandCorner({
     draft: localDraft,
     contentHeight: effectiveContentHeight,
