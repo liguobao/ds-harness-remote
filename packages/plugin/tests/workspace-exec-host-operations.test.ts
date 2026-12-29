@@ -10,7 +10,7 @@ import { WorkspaceGitHost } from '../src/workspace-git.js'
 import { WorkspaceUploadHost } from '../src/workspace-upload.js'
 import { WorkspaceUploadBudget } from '../src/workspace-upload-budget.js'
 import { WorkspaceTurnDiffStore } from '../src/workspace-turn-diff.js'
-import { createExec, createFakeExecHostRegistry } from './exec-host-fixture.js'
+import { createExec, createFakeExecHostRegistry, gitArgvOfExec } from './exec-host-fixture.js'
 
 const HOST_ID = 'wsl-Ubuntu'
 
@@ -379,7 +379,7 @@ describe('exec-host workspace operations', () => {
       const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
         exec: async (argv, options) => {
           const result = await createExec(argv, options)
-          if (result.exitCode === 0 && argv.includes('status')) {
+          if (result.exitCode === 0 && gitArgvOfExec(argv).includes('--porcelain=v1')) {
             return {
               ...result,
               stderr: `${result.stderr}warning: in the working copy of 'not recognized.txt', LF will be replaced by CRLF in a.txt.\n`,
@@ -446,7 +446,7 @@ describe('exec-host workspace operations', () => {
       const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
         exec: async (argv, options) => {
           const result = await createExec(argv, options)
-          if (result.exitCode === 0 && argv.includes('status')) {
+          if (result.exitCode === 0 && gitArgvOfExec(argv).includes('--porcelain=v1')) {
             return {
               ...result,
               stderr: `${result.stderr}warning: in the working copy of 'dubious ownership.txt', LF will be replaced by CRLF in a.txt.\n`,
@@ -586,5 +586,18 @@ describe('exec-host workspace operations', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('decodes nested PowerShell-encoded git argv in the exec fixture', () => {
+    const gitArgs = ['git', '--literal-pathspecs', 'rev-parse', '--show-toplevel', '--absolute-git-dir']
+    const payload = Buffer.from(JSON.stringify(gitArgs), 'utf8').toString('base64')
+    const script = `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json; & $a[0] @($a[1..($a.Length-1)])`
+    const argv = [
+      'powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand',
+      Buffer.from(script, 'utf16le').toString('base64'),
+    ]
+    expect(gitArgvOfExec(argv)).toEqual(gitArgs)
+    expect(gitArgvOfExec(['/bin/sh', '-c', 'exec git "$@"', 'sh', '--literal-pathspecs', 'status', '--porcelain=v1']))
+      .toEqual(['--literal-pathspecs', 'status', '--porcelain=v1'])
   })
 })

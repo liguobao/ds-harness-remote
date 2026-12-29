@@ -38,6 +38,30 @@ export interface FakeExecHostRootMap {
   readonly real: string
 }
 
+/**
+ * Recovers the git arguments from the platform wrapper that
+ * `execHostGitRunner` passes to `env.exec`.
+ */
+export function gitArgvOfExec(argv: readonly string[]): readonly string[] {
+  const encodedIndex = argv.indexOf('-EncodedCommand')
+  if (encodedIndex >= 0) {
+    // win32: outer PowerShell -EncodedCommand (UTF-16LE base64) wraps the git
+    // argv as JSON, itself base64-encoded inside FromBase64String('...').
+    try {
+      const script = Buffer.from(argv[encodedIndex + 1] ?? '', 'base64').toString('utf16le')
+      const payload = /FromBase64String\('([^']+)'\)/.exec(script)?.[1]
+      if (payload === undefined) return []
+      const parsed = JSON.parse(Buffer.from(payload, 'base64').toString('utf8')) as unknown
+      return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  // POSIX: ['/bin/sh', '-c', cleanEnv, 'sh', ...gitArgs].
+  const shIndex = argv.indexOf('sh')
+  return shIndex >= 0 ? argv.slice(shIndex + 1) : argv
+}
+
 /** Evaluates runner source in an isolated VM context, like the real daemon. */
 export function createFakeExecHostRegistry(
   platform: NodeJS.Platform = process.platform,
@@ -59,9 +83,14 @@ export function createFakeExecHostRegistry(
   // may be a symlink (macOS `/var` -> `/private/var`) and win32 paths mix `/`
   // and `\` between Node and the git output.
   const normalize = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
+  const fold = (path: string): string => platform === 'win32' ? path.toLowerCase() : path
   const realRoot = map === undefined ? undefined : normalize(realpathSync(map.real))
   const virtualRoot = map === undefined ? undefined : normalize(map.virtual)
-  const under = (path: string, root: string): boolean => path === root || path.startsWith(`${root}/`)
+  const under = (path: string, root: string): boolean => {
+    const foldedPath = fold(path)
+    const foldedRoot = fold(root)
+    return foldedPath === foldedRoot || foldedPath.startsWith(`${foldedRoot}/`)
+  }
   const toReal = (path: string): string => {
     if (realRoot === undefined || virtualRoot === undefined) return path
     const normalized = normalize(path)
@@ -72,19 +101,8 @@ export function createFakeExecHostRegistry(
     const normalized = normalize(path)
     return under(normalized, realRoot) ? `${virtualRoot}${normalized.slice(realRoot.length)}` : path
   }
-  const rewritesHostPaths = (argv: readonly string[]): boolean => {
-    if (argv.some(arg => arg === '--show-toplevel' || arg === '--absolute-git-dir')) return true
-    // On win32 the git argv is base64-encoded inside the PowerShell wrapper.
-    const index = argv.indexOf('-EncodedCommand')
-    const encoded = index >= 0 ? argv[index + 1] : undefined
-    if (encoded === undefined) return false
-    try {
-      const script = Buffer.from(encoded, 'base64').toString('utf16le')
-      return script.includes('--show-toplevel') || script.includes('--absolute-git-dir')
-    } catch {
-      return false
-    }
-  }
+  const rewritesHostPaths = (argv: readonly string[]): boolean =>
+    gitArgvOfExec(argv).some(arg => arg === '--show-toplevel' || arg === '--absolute-git-dir')
 
   const execWithMap: ExecHostRunnerEnv['exec'] = async (argv, options) => {
     const cwd = options?.cwd === undefined ? undefined : toReal(options.cwd)
@@ -93,7 +111,11 @@ export function createFakeExecHostRegistry(
       return result
     }
     // Git reports host-side absolute paths; present them in the mapped namespace.
-    return { ...result, stdout: normalize(result.stdout).split(realRoot).join(virtualRoot) }
+    const normalized = normalize(result.stdout)
+    const stdout = platform === 'win32'
+      ? normalized.replace(new RegExp(realRoot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), virtualRoot)
+      : normalized.split(realRoot).join(virtualRoot)
+    return { ...result, stdout }
   }
 
   return {
