@@ -97591,6 +97591,11 @@ var REMOTE_EVENT_WATERFALLS = /* @__PURE__ */ new Set([
 function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function isPlainRecord4(value) {
+  if (!isRecord12(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
 function record9(value, message) {
   if (!isRecord12(value)) throw new Error(message);
   return value;
@@ -97616,7 +97621,7 @@ function mapValue(value, key, mapString) {
     });
     return changed2 ? mapped2 : value;
   }
-  if (!isRecord12(value)) return value;
+  if (!isPlainRecord4(value)) return value;
   let changed = false;
   const mapped = {};
   for (const [childKey, child] of Object.entries(value)) {
@@ -97627,7 +97632,7 @@ function mapValue(value, key, mapString) {
   return changed ? mapped : value;
 }
 function mapDataFields(value, mapString) {
-  if (!isRecord12(value)) return value;
+  if (!isPlainRecord4(value)) return value;
   let changed = false;
   const mapped = {};
   for (const [key, child] of Object.entries(value)) {
@@ -97643,7 +97648,7 @@ function mapDataFields(value, mapString) {
   return changed ? mapped : value;
 }
 function mapDirectIds(value, host, inward) {
-  if (!isRecord12(value)) return mapPayload(value, void 0, host, inward);
+  if (!isPlainRecord4(value)) return mapPayload(value, void 0, host, inward);
   let changed = false;
   const mapped = {};
   for (const [key, child] of Object.entries(value)) {
@@ -97820,6 +97825,10 @@ var FederatedSessions = class {
   sourceLifetimes = /* @__PURE__ */ new Map();
   refreshBlockedUntil = /* @__PURE__ */ new Map();
   eventRoutes = /* @__PURE__ */ new Map();
+  /** Sessions a fresh membership read proved outside the current Workspace filter. */
+  excludedEventSessions = /* @__PURE__ */ new Map();
+  /** Coalesce concurrent membership refreshes for one Host. */
+  membershipRefreshes = /* @__PURE__ */ new Map();
   onRemoteFailure;
   /** Hosts currently included in the local composite view. */
   list() {
@@ -97842,6 +97851,7 @@ var FederatedSessions = class {
         ...virtual ? { virtual: true } : {}
       };
       this.sources.set(deviceId, updated);
+      if (nextFilter !== existing.workspaceIds) this.excludedEventSessions.delete(deviceId);
       return updated;
     }
     const host = {
@@ -97867,6 +97877,7 @@ var FederatedSessions = class {
   setWorkspaceSelection(deviceId, workspaceIds) {
     const host = this.sources.get(deviceId);
     if (host === void 0) return;
+    this.excludedEventSessions.delete(deviceId);
     this.sources.set(deviceId, { ...host, workspaceIds: workspaceIds === void 0 ? void 0 : new Set(workspaceIds) });
   }
   workspaceSelection(deviceId) {
@@ -97880,6 +97891,8 @@ var FederatedSessions = class {
     this.sourceLifetimes.get(deviceId)?.abort("federation-source-removed");
     this.sourceLifetimes.delete(deviceId);
     this.refreshBlockedUntil.delete(deviceId);
+    this.excludedEventSessions.delete(deviceId);
+    this.membershipRefreshes.delete(deviceId);
     for (const [eventId, route] of this.eventRoutes) {
       if (route.host.deviceId === deviceId) this.eventRoutes.delete(eventId);
     }
@@ -97892,6 +97905,8 @@ var FederatedSessions = class {
     this.sourceLifetimes.clear();
     this.refreshBlockedUntil.clear();
     this.eventRoutes.clear();
+    this.excludedEventSessions.clear();
+    this.membershipRefreshes.clear();
   }
   /** Whether any Host is currently projected into the local UI. */
   get active() {
@@ -97987,6 +98002,7 @@ var FederatedSessions = class {
     if (catalog === void 0) return;
     catalog.sessions = items.map((item) => mapSessionSummary(item, host));
     catalog.sessionsLoaded = true;
+    this.excludedEventSessions.delete(host.deviceId);
   }
   /**
    * DSH's native sidebar treats every listed Session missing from all
@@ -98044,6 +98060,7 @@ var FederatedSessions = class {
       catalog.archivedSessionIds = Array.isArray(value.archivedSessionIds) ? value.archivedSessionIds.filter((id7) => typeof id7 === "string").map((id7) => scopedId(host, id7)) : [];
       catalog.pinnedSessionIds = Array.isArray(value.pinnedSessionIds) ? value.pinnedSessionIds.filter((id7) => typeof id7 === "string").map((id7) => scopedId(host, id7)) : [];
       catalog.workspacesLoaded = true;
+      this.excludedEventSessions.delete(host.deviceId);
       this.accountOrphanSessions(catalog, host);
     } finally {
       controller.abort("federation-workspace-baseline-read");
@@ -98105,35 +98122,45 @@ var FederatedSessions = class {
   }
   /**
    * A filtered native Host can emit events for a Session created after its
-   * Membership baseline was cached. Refresh that baseline before deciding
-   * whether the Session belongs to one of the checked Workspaces.
+   * Membership baseline was cached. Its event must wait for a fresh baseline,
+   * but never inside the producer loop: other Sessions on this Host must keep
+   * flowing. A Session already proved excluded is remembered until the next
+   * membership read, so repeated approvals do not trigger repeated round trips.
    */
-  async refreshMembershipForEvent(host, frame, signal) {
-    if (host.virtual === true || host.workspaceIds === void 0) return;
-    if (!isRecord12(frame)) return;
+  eventNeedsMembershipRefresh(host, frame) {
+    if (host.virtual === true || host.workspaceIds === void 0) return false;
+    if (!isRecord12(frame)) return false;
     const added = frame.type === "emit" && frame.event === "api-session/added";
-    if (!added && frame.type !== "waterfall") return;
+    if (!added && frame.type !== "waterfall") return false;
     const sessionId = eventSessionId(frame);
-    if (sessionId === void 0) return;
+    if (sessionId === void 0) return false;
     const allowed = this.allowedSessionIds(host);
-    if (allowed === void 0 || allowed.has(scopedId(host, sessionId))) return;
-    const deadlineSignal = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)
-    ]);
-    try {
+    if (allowed === void 0 || allowed.has(scopedId(host, sessionId))) return false;
+    return this.excludedEventSessions.get(host.deviceId)?.has(sessionId) !== true;
+  }
+  /** Refresh membership after each event; shared by concurrent streams on one Host. */
+  refreshMembership(host, signal) {
+    const pending = this.membershipRefreshes.get(host.deviceId);
+    if (pending !== void 0) return pending;
+    const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]);
+    const run2 = (async () => {
       await this.refreshWorkspaces(host, deadlineSignal);
-    } catch (error62) {
-      this.report("events-workspace-membership", host, error62);
-      return;
-    }
-    try {
       await this.refreshSessions(host, deadlineSignal);
       const catalog = this.catalogs.get(host.deviceId);
       if (catalog !== void 0) this.accountOrphanSessions(catalog, host);
-    } catch (error62) {
-      this.report("events-session-membership", host, error62);
+    })().finally(() => {
+      if (this.membershipRefreshes.get(host.deviceId) === run2) this.membershipRefreshes.delete(host.deviceId);
+    });
+    this.membershipRefreshes.set(host.deviceId, run2);
+    return run2;
+  }
+  rememberExcludedSession(host, sessionId) {
+    let excluded = this.excludedEventSessions.get(host.deviceId);
+    if (excluded === void 0) {
+      excluded = /* @__PURE__ */ new Set();
+      this.excludedEventSessions.set(host.deviceId, excluded);
     }
+    excluded.add(sessionId);
   }
   remoteSessions() {
     return [...this.sources.values()].flatMap((host) => {
@@ -98231,11 +98258,13 @@ var FederatedSessions = class {
   }
   async *openSearchStream(local, payload, signal) {
     const sources = [...this.sources.values()];
+    let complete = true;
     await Promise.allSettled(sources.filter((host) => host.workspaceIds !== void 0 && host.virtual !== true).map(async (host) => {
       try {
         await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]));
       } catch (error62) {
         this.report("search-stream-workspaces", host, error62);
+        complete = false;
       }
     }));
     const inputs = [{ stream: local }];
@@ -98250,13 +98279,14 @@ var FederatedSessions = class {
         inputs.push({ host, stream });
       } catch (error62) {
         this.report("search-stream-open", host, error62);
+        complete = false;
       }
     }
     const matches = [];
     let available = false;
-    let complete = true;
     let hasMore = false;
     for (const input4 of inputs) {
+      let sawDone = false;
       try {
         for await (const frame of input4.stream) {
           signal.throwIfAborted();
@@ -98274,11 +98304,13 @@ var FederatedSessions = class {
               matches.push(mapped);
             }
           } else if (frame.type === "done") {
+            sawDone = true;
             if (frame.available !== false) available = true;
             if (frame.complete === false) complete = false;
             if (frame.hasMore === true) hasMore = true;
           }
         }
+        if (!sawDone) complete = false;
       } catch (error62) {
         if (input4.host === void 0) throw error62;
         this.report("search-stream", input4.host, error62);
@@ -98468,23 +98500,16 @@ var FederatedSessions = class {
       for (const { host, sourceLifetime } of seeds) {
         tasks.push((async () => {
           const sourceSignal = AbortSignal.any([lifetime2, sourceLifetime.signal]);
+          const sourceCurrent = () => !lifetime2.aborted && !sourceLifetime.signal.aborted && this.sourceLifetimes.get(host.deviceId) === sourceLifetime;
           try {
             const stream = await this.transport.open(host.deviceId, "$events", { args: {} }, sourceSignal);
             let remoteClientId;
-            for await (const frame of stream) {
-              if (lifetime2.aborted || sourceLifetime.signal.aborted || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break;
-              const current = this.sources.get(host.deviceId);
-              if (current === void 0) break;
-              if (remoteClientId === void 0) {
-                if (isRecord12(frame) && frame.type === "ready" && typeof frame.clientId === "string") {
-                  remoteClientId = frame.clientId;
-                }
-                continue;
-              }
-              await this.refreshMembershipForEvent(current, frame, sourceSignal);
-              if (lifetime2.aborted || sourceLifetime.signal.aborted || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break;
+            let pendingMembership;
+            let pendingFrames = [];
+            const forward = (frame) => {
+              if (!sourceCurrent()) return;
               const fresh = this.sources.get(host.deviceId);
-              if (fresh === void 0) break;
+              if (fresh === void 0) return;
               let mapped;
               try {
                 mapped = mapRemoteEventFrame(
@@ -98496,10 +98521,55 @@ var FederatedSessions = class {
                 );
               } catch (error62) {
                 this.report("events-frame", fresh, error62);
-                continue;
+                return;
               }
               if (mapped !== void 0) queue.push(mapped);
+            };
+            const flushPending = (succeeded) => {
+              pendingMembership = void 0;
+              const frames = pendingFrames;
+              pendingFrames = [];
+              if (frames.length === 0 || !sourceCurrent()) return;
+              const fresh = this.sources.get(host.deviceId);
+              if (fresh === void 0) return;
+              const allowed = this.allowedSessionIds(fresh);
+              for (const frame of frames) {
+                const sessionId = eventSessionId(frame);
+                if (allowed !== void 0 && sessionId !== void 0 && !allowed.has(scopedId(host, sessionId))) {
+                  if (succeeded) this.rememberExcludedSession(fresh, sessionId);
+                  continue;
+                }
+                forward(frame);
+              }
+            };
+            for await (const frame of stream) {
+              if (!sourceCurrent()) break;
+              const current = this.sources.get(host.deviceId);
+              if (current === void 0) break;
+              if (remoteClientId === void 0) {
+                if (isRecord12(frame) && frame.type === "ready" && typeof frame.clientId === "string") {
+                  remoteClientId = frame.clientId;
+                }
+                continue;
+              }
+              if (this.eventNeedsMembershipRefresh(current, frame)) {
+                pendingFrames.push(frame);
+                if (pendingMembership === void 0) {
+                  pendingMembership = this.refreshMembership(current, sourceSignal).then(
+                    () => true,
+                    (error62) => {
+                      if (sourceCurrent()) this.report("events-membership-refresh", current, error62);
+                      return false;
+                    }
+                  ).then((succeeded) => {
+                    flushPending(succeeded);
+                  });
+                }
+                continue;
+              }
+              forward(frame);
             }
+            if (pendingMembership !== void 0) await pendingMembership;
           } catch (error62) {
             if (!lifetime2.aborted && !sourceLifetime.signal.aborted) this.report("events", host, error62);
           } finally {
@@ -142816,11 +142886,11 @@ var HarnessRemoteBridge = class {
   }
 };
 function journalSessionId(payload) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+  if (!isPlainRecord5(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord5(payload.args)) {
     return void 0;
   }
   const args = payload.args;
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord5(args.request)) {
     return void 0;
   }
   const address2 = args.request.address;
@@ -143126,20 +143196,20 @@ async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
   await canonicalRelativeInRoot(root2, resolve12(root2, safeRel));
   return safeRel;
 }
-function isPlainRecord4(value) {
+function isPlainRecord5(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 function parseStrictArgsEnvelope(payload, message) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+  if (!isPlainRecord5(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord5(payload.args)) {
     throw new RpcError("INVALID_MESSAGE", message);
   }
   return { ...payload.args };
 }
 function parseStrictRequestEnvelope(payload, message) {
   const args = parseStrictArgsEnvelope(payload, message);
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord5(args.request)) {
     throw new RpcError("INVALID_MESSAGE", message);
   }
   return { ...args.request };
@@ -146610,7 +146680,7 @@ var HostPluginRuntime = class {
   async codexCloseStream(input4) {
     const peer = this.localCodexPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId2 = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId2 = isPlainRecord6(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId2 === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
     return { closed: false, streamId: streamId2 };
   }
@@ -146633,7 +146703,7 @@ var HostPluginRuntime = class {
   async acpCloseStream(input4) {
     const peer = this.localAcpPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId2 = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId2 = isPlainRecord6(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId2 === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
     return { closed: false, streamId: streamId2 };
   }
@@ -146842,7 +146912,7 @@ var HostPluginRuntime = class {
 function shortId4(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
 }
-function isPlainRecord5(value) {
+function isPlainRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function waitForStartupGrace(startTask, graceMs) {

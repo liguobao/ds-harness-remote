@@ -94,6 +94,17 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * True only for JSON-like plain objects. Typed arrays and other class
+ * instances (Uint8Array binary file data, Date, Map, ...) are opaque content
+ * and must never be walked with Object.entries.
+ */
+function isPlainRecord(value: unknown): value is JsonRecord {
+  if (!isRecord(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
 function record(value: unknown, message: string): JsonRecord {
   if (!isRecord(value)) throw new Error(message)
   return value
@@ -135,7 +146,7 @@ function mapValue(
     })
     return changed ? mapped : value
   }
-  if (!isRecord(value)) return value
+  if (!isPlainRecord(value)) return value
   let changed = false
   const mapped: JsonRecord = {}
   for (const [childKey, child] of Object.entries(value)) {
@@ -152,7 +163,7 @@ function mapValue(
 
 /** Map only direct IDs in a protocol event's data; its nested payload is user content. */
 function mapDataFields(value: unknown, mapString: (value: string, key: string) => string): unknown {
-  if (!isRecord(value)) return value
+  if (!isPlainRecord(value)) return value
   let changed = false
   const mapped: JsonRecord = {}
   for (const [key, child] of Object.entries(value)) {
@@ -170,7 +181,7 @@ function mapDataFields(value: unknown, mapString: (value: string, key: string) =
 
 /** Scope a waterfall/history-level request object without descending into tool payloads. */
 function mapDirectIds(value: unknown, host: FederatedHost, inward: boolean): unknown {
-  if (!isRecord(value)) return mapPayload(value, undefined, host, inward)
+  if (!isPlainRecord(value)) return mapPayload(value, undefined, host, inward)
   let changed = false
   const mapped: JsonRecord = {}
   for (const [key, child] of Object.entries(value)) {
@@ -377,6 +388,10 @@ export class FederatedSessions {
   private readonly sourceLifetimes = new Map<string, AbortController>()
   private readonly refreshBlockedUntil = new Map<string, number>()
   private readonly eventRoutes = new Map<string, RemoteEventRoute>()
+  /** Sessions a fresh membership read proved outside the current Workspace filter. */
+  private readonly excludedEventSessions = new Map<string, Set<string>>()
+  /** Coalesce concurrent membership refreshes for one Host. */
+  private readonly membershipRefreshes = new Map<string, Promise<void>>()
   private readonly onRemoteFailure: FederatedSessionsOptions['onRemoteFailure']
 
   constructor(
@@ -405,6 +420,7 @@ export class FederatedSessions {
         ...(virtual ? { virtual: true } : {}),
       }
       this.sources.set(deviceId, updated)
+      if (nextFilter !== existing.workspaceIds) this.excludedEventSessions.delete(deviceId)
       return updated
     }
     const host: FederatedHost = {
@@ -427,6 +443,7 @@ export class FederatedSessions {
   setWorkspaceSelection(deviceId: string, workspaceIds: readonly string[] | undefined): void {
     const host = this.sources.get(deviceId)
     if (host === undefined) return
+    this.excludedEventSessions.delete(deviceId)
     this.sources.set(deviceId, { ...host, workspaceIds: workspaceIds === undefined ? undefined : new Set(workspaceIds) })
   }
 
@@ -442,6 +459,8 @@ export class FederatedSessions {
     this.sourceLifetimes.get(deviceId)?.abort('federation-source-removed')
     this.sourceLifetimes.delete(deviceId)
     this.refreshBlockedUntil.delete(deviceId)
+    this.excludedEventSessions.delete(deviceId)
+    this.membershipRefreshes.delete(deviceId)
     for (const [eventId, route] of this.eventRoutes) {
       if (route.host.deviceId === deviceId) this.eventRoutes.delete(eventId)
     }
@@ -455,6 +474,8 @@ export class FederatedSessions {
     this.sourceLifetimes.clear()
     this.refreshBlockedUntil.clear()
     this.eventRoutes.clear()
+    this.excludedEventSessions.clear()
+    this.membershipRefreshes.clear()
   }
 
   /** Whether any Host is currently projected into the local UI. */
@@ -559,6 +580,7 @@ export class FederatedSessions {
     if (catalog === undefined) return
     catalog.sessions = items.map((item: unknown) => mapSessionSummary(item, host))
     catalog.sessionsLoaded = true
+    this.excludedEventSessions.delete(host.deviceId)
   }
 
   /**
@@ -625,6 +647,7 @@ export class FederatedSessions {
         ? value.pinnedSessionIds.filter((id): id is string => typeof id === 'string').map(id => scopedId(host, id))
         : []
       catalog.workspacesLoaded = true
+      this.excludedEventSessions.delete(host.deviceId)
       this.accountOrphanSessions(catalog, host)
     } finally {
       controller.abort('federation-workspace-baseline-read')
@@ -690,37 +713,49 @@ export class FederatedSessions {
 
   /**
    * A filtered native Host can emit events for a Session created after its
-   * Membership baseline was cached. Refresh that baseline before deciding
-   * whether the Session belongs to one of the checked Workspaces.
+   * Membership baseline was cached. Its event must wait for a fresh baseline,
+   * but never inside the producer loop: other Sessions on this Host must keep
+   * flowing. A Session already proved excluded is remembered until the next
+   * membership read, so repeated approvals do not trigger repeated round trips.
    */
-  private async refreshMembershipForEvent(host: FederatedHost, frame: unknown, signal: AbortSignal): Promise<void> {
-    if (host.virtual === true || host.workspaceIds === undefined) return
-    if (!isRecord(frame)) return
+  private eventNeedsMembershipRefresh(host: FederatedHost, frame: unknown): boolean {
+    if (host.virtual === true || host.workspaceIds === undefined) return false
+    if (!isRecord(frame)) return false
     const added = frame.type === 'emit' && frame.event === 'api-session/added'
-    if (!added && frame.type !== 'waterfall') return
+    if (!added && frame.type !== 'waterfall') return false
     const sessionId = eventSessionId(frame)
-    if (sessionId === undefined) return
+    if (sessionId === undefined) return false
     const allowed = this.allowedSessionIds(host)
-    if (allowed === undefined || allowed.has(scopedId(host, sessionId))) return
-    const deadlineSignal = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS),
-    ])
-    try {
+    if (allowed === undefined || allowed.has(scopedId(host, sessionId))) return false
+    return this.excludedEventSessions.get(host.deviceId)?.has(sessionId) !== true
+  }
+
+  /** Refresh membership after each event; shared by concurrent streams on one Host. */
+  private refreshMembership(host: FederatedHost, signal: AbortSignal): Promise<void> {
+    const pending = this.membershipRefreshes.get(host.deviceId)
+    if (pending !== undefined) return pending
+    const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)])
+    const run = (async () => {
       await this.refreshWorkspaces(host, deadlineSignal)
-    } catch (error) {
-      this.report('events-workspace-membership', host, error)
-      return
-    }
-    try {
       // A new ungrouped Session is not in workspaces[].sessionIds. Refresh
       // the Session list too so the authoritative orphan set can include it.
       await this.refreshSessions(host, deadlineSignal)
       const catalog = this.catalogs.get(host.deviceId)
       if (catalog !== undefined) this.accountOrphanSessions(catalog, host)
-    } catch (error) {
-      this.report('events-session-membership', host, error)
+    })().finally(() => {
+      if (this.membershipRefreshes.get(host.deviceId) === run) this.membershipRefreshes.delete(host.deviceId)
+    })
+    this.membershipRefreshes.set(host.deviceId, run)
+    return run
+  }
+
+  private rememberExcludedSession(host: FederatedHost, sessionId: string): void {
+    let excluded = this.excludedEventSessions.get(host.deviceId)
+    if (excluded === undefined) {
+      excluded = new Set()
+      this.excludedEventSessions.set(host.deviceId, excluded)
     }
+    excluded.add(sessionId)
   }
 
   private remoteSessions(): JsonRecord[] {
@@ -847,6 +882,7 @@ export class FederatedSessions {
     signal: AbortSignal,
   ): AsyncGenerator<unknown> {
     const sources = [...this.sources.values()]
+    let complete = true
     await Promise.allSettled(sources
       .filter(host => host.workspaceIds !== undefined && host.virtual !== true)
       .map(async host => {
@@ -854,6 +890,7 @@ export class FederatedSessions {
           await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
         } catch (error) {
           this.report('search-stream-workspaces', host, error)
+          complete = false
         }
       }))
     const inputs: Array<{ host?: FederatedHost; stream: AsyncIterable<unknown> }> = [{ stream: local }]
@@ -865,13 +902,14 @@ export class FederatedSessions {
         inputs.push({ host, stream })
       } catch (error) {
         this.report('search-stream-open', host, error)
+        complete = false
       }
     }
     const matches: unknown[] = []
     let available = false
-    let complete = true
     let hasMore = false
     for (const input of inputs) {
+      let sawDone = false
       try {
         for await (const frame of input.stream) {
           signal.throwIfAborted()
@@ -889,11 +927,13 @@ export class FederatedSessions {
               matches.push(mapped)
             }
           } else if (frame.type === 'done') {
+            sawDone = true
             if (frame.available !== false) available = true
             if (frame.complete === false) complete = false
             if (frame.hasMore === true) hasMore = true
           }
         }
+        if (!sawDone) complete = false
       } catch (error) {
         if (input.host === undefined) throw error
         this.report('search-stream', input.host, error)
@@ -1112,12 +1152,50 @@ export class FederatedSessions {
       for (const { host, sourceLifetime } of seeds) {
         tasks.push((async () => {
           const sourceSignal = AbortSignal.any([lifetime, sourceLifetime.signal])
+          const sourceCurrent = (): boolean => !lifetime.aborted && !sourceLifetime.signal.aborted
+            && this.sourceLifetimes.get(host.deviceId) === sourceLifetime
           try {
             const stream = await this.transport.open(host.deviceId, '$events', { args: {} }, sourceSignal)
             let remoteClientId: string | undefined
+            let pendingMembership: Promise<void> | undefined
+            let pendingFrames: unknown[] = []
+            const forward = (frame: unknown): void => {
+              if (!sourceCurrent()) return
+              const fresh = this.sources.get(host.deviceId)
+              if (fresh === undefined) return
+              let mapped: unknown
+              try {
+                mapped = mapRemoteEventFrame(frame, fresh, remoteClientId!, this.eventRoutes,
+                  this.allowedSessionIds(fresh))
+              } catch (error) {
+                // One malformed frame must not permanently end this Host's
+                // event producer; skip it and keep forwarding later events.
+                this.report('events-frame', fresh, error)
+                return
+              }
+              if (mapped !== undefined) queue.push(mapped)
+            }
+            const flushPending = (succeeded: boolean): void => {
+              pendingMembership = undefined
+              const frames = pendingFrames
+              pendingFrames = []
+              if (frames.length === 0 || !sourceCurrent()) return
+              const fresh = this.sources.get(host.deviceId)
+              if (fresh === undefined) return
+              const allowed = this.allowedSessionIds(fresh)
+              for (const frame of frames) {
+                const sessionId = eventSessionId(frame)
+                if (allowed !== undefined && sessionId !== undefined && !allowed.has(scopedId(host, sessionId))) {
+                  // A fresh membership read proved this Session excluded.
+                  // Remember it so repeated events do not repeat the refresh.
+                  if (succeeded) this.rememberExcludedSession(fresh, sessionId)
+                  continue
+                }
+                forward(frame)
+              }
+            }
             for await (const frame of stream) {
-              if (lifetime.aborted || sourceLifetime.signal.aborted
-                || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break
+              if (!sourceCurrent()) break
               const current = this.sources.get(host.deviceId)
               if (current === undefined) break
               if (remoteClientId === undefined) {
@@ -1126,23 +1204,25 @@ export class FederatedSessions {
                 }
                 continue
               }
-              await this.refreshMembershipForEvent(current, frame, sourceSignal)
-              if (lifetime.aborted || sourceLifetime.signal.aborted
-                || this.sourceLifetimes.get(host.deviceId) !== sourceLifetime) break
-              const fresh = this.sources.get(host.deviceId)
-              if (fresh === undefined) break
-              let mapped: unknown
-              try {
-                mapped = mapRemoteEventFrame(frame, fresh, remoteClientId, this.eventRoutes,
-                  this.allowedSessionIds(fresh))
-              } catch (error) {
-                // One malformed frame must not permanently end this Host's
-                // event producer; skip it and keep forwarding later events.
-                this.report('events-frame', fresh, error)
+              if (this.eventNeedsMembershipRefresh(current, frame)) {
+                // Do not await the membership refresh here: other Sessions on
+                // this Host must keep flowing while an unknown Session is
+                // being classified. Its frames are replayed after the read.
+                pendingFrames.push(frame)
+                if (pendingMembership === undefined) {
+                  pendingMembership = this.refreshMembership(current, sourceSignal).then(
+                    () => true,
+                    error => {
+                      if (sourceCurrent()) this.report('events-membership-refresh', current, error)
+                      return false
+                    },
+                  ).then(succeeded => { flushPending(succeeded) })
+                }
                 continue
               }
-              if (mapped !== undefined) queue.push(mapped)
+              forward(frame)
             }
+            if (pendingMembership !== undefined) await pendingMembership
           } catch (error) {
             if (!lifetime.aborted && !sourceLifetime.signal.aborted) this.report('events', host, error)
           } finally {

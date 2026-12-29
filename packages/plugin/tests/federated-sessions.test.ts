@@ -1123,4 +1123,183 @@ describe('FederatedSessions', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     await expect(iterator.next()).rejects.toMatchObject({ code: 'TRANSPORT_CLOSED' })
   })
+
+  it('leaves Uint8Array binary results untouched instead of enumerating their bytes', async () => {
+    const { federation, transport } = setupRemote()
+    const binary = new Uint8Array(32)
+    Object.defineProperty(binary, 'sessionId', { value: 's-binary', enumerable: true, writable: true, configurable: true })
+    const signal = new AbortController().signal
+    vi.mocked(transport.dispatch).mockResolvedValueOnce({ ok: true, value: { data: binary } })
+    const dispatched = await federation.dispatch('workspaceFiles/readBytes', {
+      args: { workspaceFileScopeId: remoteId('s-remote'), path: 'photo.png' },
+    }, signal, async () => ({ ok: true, value: 'local' }))
+    expect(dispatched?.ok).toBe(true)
+    if (dispatched?.ok !== true) throw new Error('Expected a binary result.')
+    const data = (dispatched.value as { data: Uint8Array & { sessionId?: string } }).data
+    expect(data).toBe(binary)
+    expect(data.sessionId).toBe('s-binary')
+
+    vi.mocked(transport.invoke).mockResolvedValueOnce({ data: binary })
+    const invoked = await federation.invoke({
+      namespace: 'workspaceFiles', method: 'readBytes', args: { workspaceFileScopeId: remoteId('s-remote'), path: 'photo.png' },
+      signal,
+    }, async () => ({}))
+    expect((invoked.value as { data: Uint8Array }).data).toBe(binary)
+  })
+
+  it('marks merged search results incomplete when a remote search stream fails or misses done', async () => {
+    const { federation, transport } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    let mode: 'throw' | 'no-done' = 'throw'
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === 'session/searchStream') {
+        if (mode === 'throw') throw new Error('Host offline')
+        return streamOf({ type: 'matches', items: [{ sessionId: 's-remote', snippet: 'hit' }] })
+      }
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const local = async () => streamOf({ type: 'done', available: true, complete: true, hasMore: false })
+    const signal = new AbortController().signal
+    const failed = await federation.open('session/searchStream', { args: { request: { query: 'hit' } } },
+      signal, local)
+    const failedFrames: unknown[] = []
+    for await (const frame of failed!) failedFrames.push(frame)
+    expect(failedFrames).toEqual([{ type: 'done', available: true, complete: false, hasMore: false }])
+
+    mode = 'no-done'
+    const interrupted = await federation.open('session/searchStream', { args: { request: { query: 'hit' } } },
+      signal, local)
+    const interruptedFrames: unknown[] = []
+    for await (const frame of interrupted!) interruptedFrames.push(frame)
+    expect(interruptedFrames).toEqual([
+      { type: 'matches', items: [expect.objectContaining({ sessionId: remoteId('s-remote'), snippet: 'hit' })] },
+      { type: 'done', available: true, complete: false, hasMore: false },
+    ])
+  })
+
+  it('keeps forwarding allowed Session events while a membership refresh is pending', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    workspaceFrame.value.items[0]!.sessionIds.push('s-fresh')
+    const events = controlledStream()
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    let workspaceOpens = 0
+    let releaseWorkspace!: () => void
+    const workspaceGate = new Promise<void>(resolve => { releaseWorkspace = resolve })
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === '$events') return events.iterable
+      if (endpoint === 'workspace/follow') {
+        workspaceOpens += 1
+        return (async function* () {
+          await workspaceGate
+          yield workspaceFrame
+        })()
+      }
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const controller = new AbortController()
+    controller.signal.addEventListener('abort', () => {
+      void events.iterable[Symbol.asyncIterator]().return?.()
+    }, { once: true })
+    const stream = await federation.open('$events', { args: {} }, controller.signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    const iterator = stream![Symbol.asyncIterator]()
+    await iterator.next()
+    try {
+      const immediatePromise = iterator.next()
+      events.push({ type: 'ready', clientId: 'remote-client-gated' })
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-fresh',
+        agentId: 's-fresh', request: { sessionId: 's-fresh', toolName: 'bash' } })
+      await vi.waitFor(() => expect(workspaceOpens).toBe(1))
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-now',
+        agentId: 's-remote', request: { sessionId: 's-remote', toolName: 'bash' } })
+      const immediate = await Promise.race([
+        immediatePromise,
+        new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 300)),
+      ])
+      expect(immediate).not.toBe('timeout')
+      expect(immediate).toMatchObject({ done: false, value: {
+        type: 'waterfall', eventId: remoteId('evt-now'), agentId: remoteId('s-remote'),
+      } })
+      expect(workspaceOpens).toBe(1)
+      releaseWorkspace()
+      await expect(iterator.next()).resolves.toEqual({
+        done: false,
+        value: expect.objectContaining({
+          type: 'waterfall', eventId: remoteId('evt-fresh'), agentId: remoteId('s-fresh'),
+        }),
+      })
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-later',
+        agentId: 's-fresh', request: { sessionId: 's-fresh', toolName: 'bash' } })
+      await expect(iterator.next()).resolves.toEqual({
+        done: false,
+        value: expect.objectContaining({ type: 'waterfall', eventId: remoteId('evt-later') }),
+      })
+      expect(workspaceOpens).toBe(1)
+    } finally {
+      releaseWorkspace()
+      controller.abort()
+      await iterator.return?.().catch(() => undefined)
+    }
+  })
+
+  it('remembers an excluded Session after one refresh instead of refreshing for every event', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    workspaceFrame.value.items.push({
+      workspaceId: 'ws-other', path: '/srv/other', title: 'Other', sessionIds: ['s-excluded'],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+    })
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    const events = controlledStream()
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    let workspaceOpens = 0
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === '$events') return events.iterable
+      if (endpoint === 'workspace/follow') workspaceOpens += 1
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const controller = new AbortController()
+    controller.signal.addEventListener('abort', () => {
+      void events.iterable[Symbol.asyncIterator]().return?.()
+    }, { once: true })
+    const stream = await federation.open('$events', { args: {} }, controller.signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    const iterator = stream![Symbol.asyncIterator]()
+    await iterator.next()
+    try {
+      const allowedEvent = iterator.next()
+      events.push({ type: 'ready', clientId: 'remote-client-negative' })
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-ex-1',
+        agentId: 's-excluded', request: { sessionId: 's-excluded', toolName: 'bash' } })
+      await vi.waitFor(() => expect(workspaceOpens).toBe(1))
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-ex-2',
+        agentId: 's-excluded', request: { sessionId: 's-excluded', toolName: 'bash' } })
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-ok-now',
+        agentId: 's-remote', request: { sessionId: 's-remote', toolName: 'bash' } })
+      await expect(allowedEvent).resolves.toEqual({
+        done: false, value: expect.objectContaining({ eventId: remoteId('evt-ok-now') }),
+      })
+      await new Promise(resolve => setTimeout(resolve, 30))
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-ex-3',
+        agentId: 's-excluded', request: { sessionId: 's-excluded', toolName: 'bash' } })
+      await new Promise(resolve => setTimeout(resolve, 30))
+      expect(workspaceOpens).toBe(1)
+    } finally {
+      controller.abort()
+      await iterator.return?.().catch(() => undefined)
+    }
+  })
 })

@@ -17,7 +17,7 @@ Set `sessionAggregation.enabled: true` on the `ds-harness-remote` plugin entry. 
 
 - Native DSH Sessions and Workspaces are supported, along with optional Codex, Copilot and other ACP virtual Workspaces. Checked non-DSH Workspaces start a dedicated virtual Harness until unchecked, disconnected or DSH closes. When no checkboxes are confirmed, the original whole-window Remote behaviour remains available with aggregation disabled.
 - No local data migration occurs. Remote identities are scoped as `remote~<device id>~<native id>`; only matching requests are forwarded to the owning Host.
-- Workspace membership is read when the local page opens. New remote Workspaces or membership changes require a page refresh. Session output uses the normal `session/follow` stream, while list-level status uses forwarded events.
+- For a filtered Host, Workspace membership is re-read when Sessions are listed or searched and when a new-Session event arrives, so newly created or reassigned Sessions can appear without reloading the page. The Remote picker reloads a Host's Workspace directory each time that Host is selected. A newly created remote Workspace itself appears in the sidebar after the local workspace stream sends a new baseline or after a page refresh. Session output uses the normal `session/follow` stream, while list-level status uses forwarded events.
 - Offline remote requests fail instead of falling back to local execution. Remote content is never written to the local SessionStore.
 
 ## Session presentation
