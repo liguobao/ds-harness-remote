@@ -877,7 +877,7 @@ const deDE = {
     storageQuotaValue: "500 MiB · 512 Einträge",
     storageFooter: "Ausdrücklich gespeicherte Dateien und abgespielte Videos werden pro Server, Konto und vertrauenswürdigem Host verschlüsselt zwischengespeichert. Das Leeren des Caches entfernt keine bereits exportierten Dateien.",
     serverOriginIsolationNote: "Anmeldedaten, Kopplungsidentität und vertrauenswürdige Hosts werden getrennt pro Serveradresse gespeichert.",
-    signOutServerNote: "Meldet sich nur vom aktuellen Server ab. Bei der nächsten Verbindung ist eine erneute Anmeldung erforderlich.",
+    signOutServerNote: "Beim Abmelden werden alle gespeicherten Serverkonfigurationen, Anmeldedaten und Einträge für vertrauenswürdige Geräte von diesem Gerät gelöscht. Einstellungen wie Sprache und Design bleiben erhalten.",
     resetLocalNote: "Geräteweite Aktion: Entfernt alle gespeicherten Server, Anmeldedaten und vertrauenswürdigen Geräte auf diesem Gerät. Dies kann nicht rückgängig gemacht werden.",
     thisDevice: "Dieses Gerät",
     deviceFallback: "Mobilgerät",

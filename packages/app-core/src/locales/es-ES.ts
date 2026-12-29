@@ -877,7 +877,7 @@ const esES = {
     storageQuotaValue: "500 MiB · 512 elementos",
     storageFooter: "Los archivos guardados explícitamente y los videos reproducidos se almacenan cifrados por servidor, cuenta y host de confianza. Borrar la caché no elimina los archivos ya exportados.",
     serverOriginIsolationNote: "Las credenciales, la identidad de emparejamiento y los hosts de confianza se guardan por separado para cada origen de servidor.",
-    signOutServerNote: "Cierra sesión en el servidor actual. Tendrás que volver a iniciar sesión la próxima vez.",
+    signOutServerNote: "Al cerrar sesión se eliminan de este dispositivo todas las configuraciones de servidor, los datos de inicio de sesión y los registros de dispositivos de confianza. Se conservan preferencias como el idioma y el tema.",
     resetLocalNote: "Acción global del dispositivo: elimina todos los servidores, sesiones y dispositivos de confianza guardados en este dispositivo. No se puede deshacer.",
     thisDevice: "Este dispositivo",
     deviceFallback: "Dispositivo móvil",

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { AppRoute } from '../src/lib/navigation'
 import { strings as zhCN } from '../src/locales/i18n'
-import type { RemoteDevice, RemoteSession } from '../src/types'
+import { useSettingsReadsForStack } from '../src/screens/settings/settings-reads'
+import type { DeviceIdentity, RemoteDevice, RemoteSession } from '../src/types'
 import { createDeferred } from './deferred'
 
 const hookHarness = await vi.hoisted(async () => {
@@ -339,6 +340,75 @@ describe('useNavigationStack', () => {
     nav.reset({ name: 'server' })
     nav = hookHarness.flush(() => useNavigationStack())
     expect(nav.routes).toEqual([{ name: 'server' }])
+  })
+
+  it('shares pending and resolved membership across wide sections only for the same settings session and identity', async () => {
+    const render = () => hookHarness.flush(() => {
+      const nav = useNavigationStack()
+      return { nav, reads: useSettingsReadsForStack(nav.stack) }
+    })
+    const { nav } = render()
+    nav.push({ name: 'settings' })
+    const identity = {} as DeviceIdentity
+    const query = () => render().reads.membership(identity, 'https://a.example', 'a')
+    const first = query()
+    const pending = createDeferred<{ status: 'active' }>()
+    const request = vi.fn(() => pending.promise)
+    const result = first.load(request)
+    nav.replaceSettingsSection('storage')
+    render()
+    nav.replaceSettingsSection('account')
+    await query().load(request)
+    pending.resolve({ status: 'active' })
+    await result
+    await query().load(request)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(query().getState().value?.status).toBe('active')
+    const { membership } = render().reads
+    expect(membership({ ...identity }, 'https://a.example', 'a').getState().value).toBeUndefined()
+    expect(membership(identity, 'https://a.example', 'b').getState().value).toBeUndefined()
+    expect(membership(identity, 'https://b.example', 'b').getState().value).toBeUndefined()
+    const previous = query()
+    nav.exitSettings()
+    render()
+    nav.push({ name: 'settings' })
+    expect(query()).not.toBe(previous)
+    await query().load(async () => { throw new Error('offline') })
+    expect(query().getState().value).toBeNull()
+    await query().load(request)
+    expect(query().getState().value?.status).toBe('active')
+  })
+
+  it('reuses DS Bot reads across group and tab layers, and isolates new connections and visits', async () => {
+    const call = vi.fn(async (endpoint: string) => ({ endpoint }))
+    const client = { call }
+    const render = () => hookHarness.flush(() => {
+      const nav = useNavigationStack()
+      return { nav, reads: useSettingsReadsForStack(nav.stack) }
+    })
+    const { nav } = render()
+    nav.push({ name: 'settings' })
+    nav.push({ name: 'settings', page: 'bots' })
+    const root = render().reads.bots(client)
+    root.load(null, null)
+    expect(call.mock.calls.map(([op]) => op)).toEqual(['usage'])
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics' })
+    render().reads.bots(client).load('basics', null)
+    nav.push({ name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' })
+    render().reads.bots(client).load('basics', 'models')
+    await vi.waitFor(() => expect(root.providers.getState().value).toEqual([]))
+    nav.pop()
+    render().reads.bots(client).load('basics', null)
+    nav.pop()
+    render().reads.bots(client).load(null, null)
+    expect(call.mock.calls.map(([op]) => op)).toEqual(['usage', 'providers', 'local-agents'])
+    expect(render().reads.bots({ call }).providers.getState().value).toBeUndefined()
+    root.load('basics', 'models', true)
+    expect(call).toHaveBeenCalledTimes(4)
+    nav.pop()
+    render()
+    nav.push({ name: 'settings', page: 'bots' })
+    expect(render().reads.bots(client)).not.toBe(root)
   })
 
   it('deduplicates consecutive identical pushes across same-frame double-taps and flushes', () => {

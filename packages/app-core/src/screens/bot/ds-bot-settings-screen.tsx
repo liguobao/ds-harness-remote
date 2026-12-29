@@ -34,6 +34,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react-native'
+import { useStore } from 'zustand'
 import { strings as s } from '../../locales/i18n'
 import {
   canDeleteBot,
@@ -70,6 +71,7 @@ import { BRAND_COLORS, radius, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
 import { useThemedStyles } from '../../ui/use-themed-styles'
+import { useSettingsReads } from '../settings/settings-reads'
 import { DsBotInstallCard } from '../bot-sidebar-section'
 import { ModalSurface } from '../chat/modal'
 import { PluginsModal } from '../plugins-modal'
@@ -225,10 +227,6 @@ export function DsBotSettingsModal({
   const [enablingPlugin, setEnablingPlugin] = useState(false)
 
   // Remote-fetched sub-views
-  const [providersData, setProvidersData] = useState<BotObject[] | null>(null)
-  const [localAgentsData, setLocalAgentsData] = useState<BotObject | null>(null)
-  const [usageData, setUsageData] = useState<BotObject | null>(null)
-  const [usageLoading, setUsageLoading] = useState(false)
   const [usageRange, setUsageRange] = useState<UsageRangeId>('7d')
 
   let clientInstance: BotRemoteClient | undefined
@@ -237,6 +235,11 @@ export function DsBotSettingsModal({
   } catch {
     clientInstance = undefined
   }
+
+  const reads = useSettingsReads().bots(clientInstance)
+  const providersData = useStore(reads.providers, snapshot => snapshot.value)
+  const localAgentsData = useStore(reads.localAgents, snapshot => snapshot.value)
+  const { value: usageData, loading: usageLoading } = useStore(reads.usage)
 
   const checkDsBotPluginStatus = useCallback(async () => {
     if (!connected) {
@@ -281,6 +284,7 @@ export function DsBotSettingsModal({
       prevConnectedRef.current = connected
       return
     }
+    if (!active) return
     const justOpened = !prevVisibleRef.current
     const initialTabChanged = prevInitialTabRef.current !== initialTab
     const connectionChanged = prevConnectedRef.current !== connected
@@ -294,35 +298,14 @@ export function DsBotSettingsModal({
     if ((justOpened || connectionChanged) && activeGroup === null && subpage === null) {
       void checkDsBotPluginStatus()
     }
-    if (connected && !state) {
+    if (connected && !state && !useBotTeamStore.getState().loading) {
       void refresh(true)
     }
-  }, [visible, initialTab, connected, state, activeGroup, subpage, isRouteControlled, isGroupControlled, checkDsBotPluginStatus, refresh])
+  }, [visible, active, initialTab, connected, state, activeGroup, subpage, isRouteControlled, isGroupControlled, checkDsBotPluginStatus, refresh])
 
   useEffect(() => {
-    if (!visible || !clientInstance) return
-    const atRoot = activeGroup === null && subpage === null
-    if (subpage === 'models' || (subpage === null && (atRoot || activeGroup === 'basics'))) {
-      void clientInstance
-        .call('providers')
-        .then(res => setProvidersData(objects(object(res).providers)))
-        .catch(() => setProvidersData([]))
-    }
-    if (subpage === 'local-agents' || (subpage === null && (atRoot || activeGroup === 'basics'))) {
-      void clientInstance
-        .call('local-agents')
-        .then(res => setLocalAgentsData(object(res)))
-        .catch(() => setLocalAgentsData(null))
-    }
-    if (subpage === 'usage' || (subpage === null && (atRoot || activeGroup === 'tasks'))) {
-      setUsageLoading(true)
-      void clientInstance
-        .call('usage', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
-        .then(res => setUsageData(object(res)))
-        .catch(() => setUsageData(null))
-        .finally(() => setUsageLoading(false))
-    }
-  }, [visible, activeGroup, subpage, clientInstance])
+    if (visible && active) reads.load(activeGroup, subpage)
+  }, [visible, active, activeGroup, subpage, reads])
 
   const effectiveState = state ?? FALLBACK_PREVIEW_STATE
   const isLiveState = state !== undefined
@@ -364,7 +347,7 @@ export function DsBotSettingsModal({
   )
 
   useEffect(() => {
-    if (!visible || subpage !== 'usage' || !usageView.scanning || !clientInstance) return
+    if (!visible || !active || subpage !== 'usage' || !usageView.scanning || !clientInstance || usageLoading) return
     const control = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const scheduleTick = () => {
@@ -374,7 +357,7 @@ export function DsBotSettingsModal({
           .call('usage', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, control.signal)
           .then(res => {
             if (!control.signal.aborted) {
-              setUsageData(object(res))
+              reads.usage.setState({ value: object(res) })
               scheduleTick()
             }
           })
@@ -388,7 +371,7 @@ export function DsBotSettingsModal({
       control.abort()
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [visible, subpage, usageView.scanning, clientInstance])
+  }, [visible, active, subpage, usageView.scanning, clientInstance, reads, usageLoading])
 
   const [contentMounted, setContentMounted] = useState(visible)
   useEffect(() => {
@@ -615,7 +598,10 @@ export function DsBotSettingsModal({
             <TopBar
               title={activeTabItem?.label ?? activeGroupItem?.title ?? embeddedTitle ?? s.bots.dsBotSettingsTitle}
               onBack={embedded && activeGroup === null && subpage === null ? undefined : handleBack}
-              action={<RefreshAction refreshing={loading || checkingPlugin} onPress={() => void handleRetryAll()} />}
+              action={<RefreshAction refreshing={loading || checkingPlugin} onPress={() => {
+                reads.load(activeGroup, subpage, true)
+                void handleRetryAll()
+              }} />}
             />
           }
         >
@@ -1316,7 +1302,7 @@ export function DsBotSettingsModal({
               {subpage === 'usage' && (
                 <DsBotUsageSubpage
                   effectiveState={effectiveState}
-                  usageData={usageData}
+                  usageData={usageData ?? null}
                   usageLoading={usageLoading}
                   usageRange={usageRange}
                   onChangeRange={setUsageRange}

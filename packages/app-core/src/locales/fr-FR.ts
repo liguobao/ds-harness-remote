@@ -877,7 +877,7 @@ const frFR = {
     storageQuotaValue: "500 Mio · 512 éléments",
     storageFooter: "Les fichiers enregistrés explicitement et les vidéos lues sont mis en cache chiffré par serveur, compte et hôte de confiance. Vider le cache ne supprime pas les fichiers déjà exportés.",
     serverOriginIsolationNote: "Les identifiants, l'identité d'appairage et les hôtes de confiance sont stockés séparément pour chaque serveur.",
-    signOutServerNote: "Déconnecte uniquement du serveur actuel. Une nouvelle connexion sera demandée la prochaine fois.",
+    signOutServerNote: "La déconnexion efface de cet appareil toutes les configurations de serveur, les informations de connexion et la liste des appareils de confiance. Les préférences comme la langue et le thème sont conservées.",
     resetLocalNote: "Action globale : supprime tous les serveurs enregistrés, identifiants et appareils de confiance sur cet appareil. Action irréversible.",
     thisDevice: "Cet appareil",
     deviceFallback: "Appareil mobile",

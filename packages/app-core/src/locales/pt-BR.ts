@@ -877,7 +877,7 @@ const ptBR = {
     storageQuotaValue: "500 MiB · 512 itens",
     storageFooter: "Arquivos salvos explicitamente e vídeos reproduzidos são armazenados em cache criptografado por servidor, conta e host confiável. Limpar o cache não remove arquivos exportados.",
     serverOriginIsolationNote: "Credenciais, identidade de pareamento e hosts confiáveis são armazenados separadamente para cada servidor.",
-    signOutServerNote: "Sai apenas do servidor atual. Será necessário entrar novamente na próxima conexão.",
+    signOutServerNote: "Ao sair, todas as configurações de servidor, informações de login e registros de dispositivos confiáveis são removidos deste dispositivo. Preferências como idioma e tema são mantidas.",
     resetLocalNote: "Ação global do dispositivo: remove todos os servidores salvos, dados de login e dispositivos confiáveis neste dispositivo. Não pode ser desfeito.",
     thisDevice: "Este dispositivo",
     deviceFallback: "Dispositivo móvel",

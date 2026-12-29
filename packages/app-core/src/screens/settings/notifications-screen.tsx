@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as Application from 'expo-application'
 import * as IntentLauncher from 'expo-intent-launcher'
-import { Linking, Platform, StyleSheet, View } from 'react-native'
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native'
 import { BatteryCharging, Bell, BellRing, ExternalLink, Vibrate } from 'lucide-react-native'
 import { strings as zhCN } from '../../locales/i18n'
 import { browsePreference, useBrowseMemory } from '../../services/browse-memory'
@@ -10,6 +10,7 @@ import { useAppStore } from '../../state/store'
 import { Alert } from '../../ui/alert'
 import { BlurHeaderFrame, GroupCard, GroupRow, Screen, SectionFooter, SectionTitle, TopBar } from '../../ui/components'
 import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../../ui/responsive'
+import { type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -72,6 +73,9 @@ export function NotificationsSettingsScreen({
                   disabled={hapticsSaving} onValueChange={value => void toggleHaptics(value)} {...switchColors} />}
               />
             </GroupCard>
+            {comfort.error !== undefined && (
+              <Text style={styles.preferenceError} accessibilityRole="alert">{comfort.error}</Text>
+            )}
             <SectionFooter>{zhCN.settings.notificationAndHapticsNote}</SectionFooter>
 
             <SectionTitle>{zhCN.settings.sectionSystemPermissions}</SectionTitle>
@@ -113,6 +117,7 @@ function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     flex: { flex: 1, backgroundColor: colors.background },
     column: { width: '100%', alignSelf: 'center' },
+    preferenceError: { ...type.caption, color: colors.danger, marginTop: 8, paddingHorizontal: 16 },
     detailColumn: { width: '100%', maxWidth: SETTINGS_DETAIL_MAX_WIDTH, alignSelf: 'center' },
   })
 }

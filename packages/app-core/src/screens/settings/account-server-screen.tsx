@@ -1,8 +1,8 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Check, Clock, Copy, ExternalLink, KeyRound, LogOut, RotateCcw, Server, ShieldCheck, UserRound } from 'lucide-react-native'
+import { useStore } from 'zustand'
 import { strings as zhCN } from '../../locales/i18n'
-import type { AccountMembership } from '../../services/api'
 import { openMembershipPlan, openSettingsUrl } from '../../services/membership'
 import { useAppStore } from '../../state/store'
 import type { DeviceIdentity, LoginMethod } from '../../types'
@@ -14,6 +14,7 @@ import { spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { useTransientValue } from '../../ui/use-transient-value'
+import { useSettingsReads } from './settings-reads'
 import type { ServerAccountProfile } from './types'
 
 function loginMethodLabel(method?: LoginMethod): string {
@@ -25,19 +26,14 @@ function loginMethodLabel(method?: LoginMethod): string {
   return zhCN.common.unknown
 }
 
-function AccountMembershipRows({ active, baseUrl, identity }: { active: boolean; baseUrl: string; identity: DeviceIdentity }) {
+function AccountMembershipRows({ active, baseUrl, account, identity }: { active: boolean; baseUrl: string; account: string; identity: DeviceIdentity }) {
   const language = useAppStore(state => state.language)
   const { colors } = useTheme()
-  const [membership, setMembership] = useState<AccountMembership | null>()
+  const read = useSettingsReads().membership(identity, baseUrl, account)
+  const membership = useStore(read, state => state.value)
   useEffect(() => {
-    if (!active) return
-    let current = true
-    setMembership(undefined)
-    void useAppStore.getState().refreshAccountMembership()
-      .then(result => { if (current && result !== undefined) setMembership(result) })
-      .catch(() => { if (current) setMembership(null) })
-    return () => { current = false }
-  }, [active, baseUrl, identity])
+    if (active) void read.load(() => useAppStore.getState().refreshAccountMembership())
+  }, [active, read])
 
   const labels = zhCN.settings.membership
   const value = membership === undefined ? labels.loading : membership === null ? zhCN.common.unavailable : labels[membership.status]
@@ -129,6 +125,7 @@ export function ServerProfileDetailSection({
           key={JSON.stringify([profile.baseUrl, profile.account, profile.identity.deviceId])}
           active={active}
           baseUrl={profile.baseUrl}
+          account={profile.account}
           identity={profile.identity}
         />
       )}

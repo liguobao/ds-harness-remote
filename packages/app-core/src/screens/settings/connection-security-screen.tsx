@@ -58,6 +58,13 @@ export function ConnectionSecurityScreen({
     )
   }
 
+  const showIdentity = (key: IdentityCopyKey, label: string, value: string) => {
+    Alert.alert(label, value, [
+      { text: zhCN.common.close, style: 'cancel' },
+      { text: zhCN.settings.copyIdentity, onPress: () => copyIdentityField(key, value) },
+    ])
+  }
+
   const copyAccessory = (key: IdentityCopyKey, value?: string) => {
     if (!value) return undefined
     return copiedField === key
@@ -112,7 +119,7 @@ export function ConnectionSecurityScreen({
                 disabled={!identity?.name}
                 chevron={false}
                 accessory={copyAccessory('name', identity?.name)}
-                onPress={identity?.name ? () => copyIdentityField('name', identity.name) : undefined}
+                onPress={identity?.name ? () => showIdentity('name', zhCN.settings.thisDevice, identity.name) : undefined}
               />
               <GroupRow
                 icon={Hash}
@@ -121,7 +128,7 @@ export function ConnectionSecurityScreen({
                 disabled={!identity?.deviceId}
                 chevron={false}
                 accessory={copyAccessory('deviceId', identity?.deviceId)}
-                onPress={identity?.deviceId ? () => copyIdentityField('deviceId', identity.deviceId) : undefined}
+                onPress={identity?.deviceId ? () => showIdentity('deviceId', zhCN.settings.deviceId, identity.deviceId) : undefined}
               />
               <GroupRow
                 icon={Fingerprint}
@@ -130,7 +137,7 @@ export function ConnectionSecurityScreen({
                 disabled={!identity?.publicKey}
                 chevron={false}
                 accessory={copyAccessory('publicKey', identity?.publicKey)}
-                onPress={identity?.publicKey ? () => copyIdentityField('publicKey', identity.publicKey) : undefined}
+                onPress={identity?.publicKey ? () => showIdentity('publicKey', zhCN.settings.publicKey, identity.publicKey) : undefined}
               />
             </GroupCard>
             <SectionFooter>{`${zhCN.settings.identityHint} ${zhCN.settings.keyNote}`}</SectionFooter>

@@ -875,7 +875,7 @@ const zhCN = {
     storageQuotaValue: '500 MiB · 512 项',
     storageFooter: '在对话中明确保存文件或播放视频时，原件会按服务器、账号和已信任主机加密缓存在本机，超出上限自动淘汰最久未使用的副本。清除缓存不会删除已导出到系统「文件」或「照片」的内容。',
     serverOriginIsolationNote: '登录凭据、配对身份与已信任主机目录均绑定在此服务器地址下独立保存。',
-    signOutServerNote: '退出当前服务器的登录会话，下次连接需重新验证。',
+    signOutServerNote: '退出登录会清除此设备上保存的所有服务器配置、登录信息和已信任设备记录，保留语言、主题等偏好设置。',
     resetLocalNote: '设备全局操作：将删除此设备上保存的全部服务器配置、登录信息和已信任设备记录，此操作无法撤销。',
     thisDevice: '此设备',
     deviceFallback: '移动设备',

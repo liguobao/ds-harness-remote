@@ -13,6 +13,7 @@ import { useHardwareBack } from './src/app/use-hardware-back'
 import { useNavigationStack } from './src/app/use-navigation-stack'
 import { resolveDeviceForRoute as findDeviceForRoute, useSessionRouting } from './src/app/use-session-routing'
 import { isRouteActiveScreen, isSettingsDetailSubpage, isSheetConnectionRoute, resolveErrorBannerOwner, shouldSuppressAutoSessionSelect, type AppRoute } from './src/lib/navigation'
+import { SettingsReadsContext, useSettingsReadsForStack } from './src/screens/settings/settings-reads'
 import { strings as zhCN } from './src/locales/i18n'
 import { browseScope, useBrowseMemory } from './src/services/browse-memory'
 import { useAttentionStore } from './src/state/attention-store'
@@ -102,6 +103,7 @@ function AppNavigator() {
   const [serverEditorOpen, setServerEditorOpen] = useState(false)
 
   const nav = useNavigationStack()
+  const settingsReads = useSettingsReadsForStack(nav.stack)
   const { pop, exitSettings, routeRef } = nav
   const hardwareBackPop = useCallback(() => {
     const current = routeRef.current
@@ -204,12 +206,14 @@ function AppNavigator() {
             onEdgeBack={handleEdgeBack}
             onExitComplete={layer.exiting ? () => nav.clearExitingLayer(layer.id) : undefined}
           >
-            {renderRouteScreen({
-              entry: layer.route, index: layer.index, active, exiting: layer.exiting, nav, routing, deepLinks,
-              serverEditorOpen, setServerEditorOpen, autoConnectHost, botMode, hostScope, selectedDevice,
-              suppressAutoSelect, resolveDeviceForRoute, renderMissingRoute: onBack => <MissingRoute onBack={onBack} />,
-              openHomeMenu: () => setHomeMenuOpen(true), setHostSwitcherOpen, setAttentionInboxOpen, setSigningOut,
-            })}
+            <SettingsReadsContext.Provider value={settingsReads}>
+              {renderRouteScreen({
+                entry: layer.route, index: layer.index, active, exiting: layer.exiting, nav, routing, deepLinks,
+                serverEditorOpen, setServerEditorOpen, autoConnectHost, botMode, hostScope, selectedDevice,
+                suppressAutoSelect, resolveDeviceForRoute, renderMissingRoute: onBack => <MissingRoute onBack={onBack} />,
+                openHomeMenu: () => setHomeMenuOpen(true), setHostSwitcherOpen, setAttentionInboxOpen, setSigningOut,
+              })}
+            </SettingsReadsContext.Provider>
           </RouteLayer>
         )
       })}

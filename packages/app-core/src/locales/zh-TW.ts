@@ -875,7 +875,7 @@ const zhTW = {
     storageQuotaValue: '500 MiB · 512 項',
     storageFooter: '在對話中明確儲存檔案或播放影片時，原件會按伺服器、帳號和已信任主機加密快取於本機，超出上限自動淘汰最久未使用的副本。清除快取不會刪除已匯出至系統「檔案」或「照片」的內容。',
     serverOriginIsolationNote: '登入憑證、配對身份與已信任主機目錄均綁定於此伺服器位址下獨立儲存。',
-    signOutServerNote: '登出目前伺服器的登入會話，下次連線需重新驗證。',
+    signOutServerNote: '登出會清除此裝置上儲存的所有伺服器設定、登入資訊和已信任裝置記錄，保留語言、主題等偏好設定。',
     resetLocalNote: '裝置全域操作：將刪除此裝置上儲存的全部伺服器設定、登入資訊與已信任裝置紀錄，此操作無法復原。',
     thisDevice: '此裝置',
     deviceFallback: '行動裝置',

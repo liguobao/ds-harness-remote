@@ -877,7 +877,7 @@ const enUS = {
     storageQuotaValue: '500 MiB · 512 items',
     storageFooter: 'Files you explicitly save or videos you play are encrypted and cached per server, account, and trusted host. Oldest entries are evicted past the limit. Clearing cache does not remove files exported to Files or Photos.',
     serverOriginIsolationNote: 'Sign-in credentials, pairing identity, and trusted hosts are stored separately for each server origin.',
-    signOutServerNote: 'Signs out of the current server. You will need to sign in again next time you connect.',
+    signOutServerNote: 'Signing out removes all saved server configurations, sign-in information, and trusted device records from this device. Preferences such as language and theme are kept.',
     resetLocalNote: 'Device-wide action: removes all saved servers, sign-in information, and trusted devices on this device. This cannot be undone.',
     thisDevice: 'This device',
     deviceFallback: 'Mobile device',
