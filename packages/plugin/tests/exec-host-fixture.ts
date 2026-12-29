@@ -1,4 +1,5 @@
 import * as fsp from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import * as nodePath from 'node:path'
 import { spawn } from 'node:child_process'
 import vm from 'node:vm'
@@ -54,22 +55,45 @@ export function createFakeExecHostRegistry(
   } = {},
 ): ExecHostRegistryLike {
   const map = hooks.rootMap
+  // Resolve the backing directory and compare separator-agnostically: tmpdir
+  // may be a symlink (macOS `/var` -> `/private/var`) and win32 paths mix `/`
+  // and `\` between Node and the git output.
+  const normalize = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
+  const realRoot = map === undefined ? undefined : normalize(realpathSync(map.real))
+  const virtualRoot = map === undefined ? undefined : normalize(map.virtual)
   const under = (path: string, root: string): boolean => path === root || path.startsWith(`${root}/`)
-  const toReal = (path: string): string => map !== undefined && under(path, map.virtual)
-    ? `${map.real}${path.slice(map.virtual.length)}`
-    : path
-  const toVirtual = (path: string): string => map !== undefined && under(path, map.real)
-    ? `${map.virtual}${path.slice(map.real.length)}`
-    : path
+  const toReal = (path: string): string => {
+    if (realRoot === undefined || virtualRoot === undefined) return path
+    const normalized = normalize(path)
+    return under(normalized, virtualRoot) ? `${realRoot}${normalized.slice(virtualRoot.length)}` : path
+  }
+  const toVirtual = (path: string): string => {
+    if (realRoot === undefined || virtualRoot === undefined) return path
+    const normalized = normalize(path)
+    return under(normalized, realRoot) ? `${virtualRoot}${normalized.slice(realRoot.length)}` : path
+  }
+  const rewritesHostPaths = (argv: readonly string[]): boolean => {
+    if (argv.some(arg => arg === '--show-toplevel' || arg === '--absolute-git-dir')) return true
+    // On win32 the git argv is base64-encoded inside the PowerShell wrapper.
+    const index = argv.indexOf('-EncodedCommand')
+    const encoded = index >= 0 ? argv[index + 1] : undefined
+    if (encoded === undefined) return false
+    try {
+      const script = Buffer.from(encoded, 'base64').toString('utf16le')
+      return script.includes('--show-toplevel') || script.includes('--absolute-git-dir')
+    } catch {
+      return false
+    }
+  }
 
   const execWithMap: ExecHostRunnerEnv['exec'] = async (argv, options) => {
     const cwd = options?.cwd === undefined ? undefined : toReal(options.cwd)
     const result = await createExec(argv, cwd === undefined ? undefined : { ...options, cwd })
-    if (map === undefined || !argv.some(arg => arg === '--show-toplevel' || arg === '--absolute-git-dir')) {
+    if (realRoot === undefined || virtualRoot === undefined || !rewritesHostPaths(argv)) {
       return result
     }
     // Git reports host-side absolute paths; present them in the mapped namespace.
-    return { ...result, stdout: result.stdout.split(map.real).join(map.virtual) }
+    return { ...result, stdout: normalize(result.stdout).split(realRoot).join(virtualRoot) }
   }
 
   return {

@@ -141,12 +141,18 @@ describe('exec-host workspace operations', () => {
       try {
         await store.onTurnStarting('s1', 'turn-1')
         await writeFile(join(root, 'a.txt'), 'one\ntwo\n')
+        await writeFile(join(root, 'new.txt'), 'hello\n')
+        await mkdir(join(root, 'dir'))
+        await writeFile(join(root, 'dir', 'nested.txt'), 'nested\n')
         store.onTurnEnded('s1', 'completed', 'turn-1')
         const turns = await store.listTurns('s1')
         expect(turns.turns).toHaveLength(1)
-        expect(turns.turns[0]).toMatchObject({ nativeTurnId: 'turn-1', totalFiles: 1, truncated: false })
+        expect(turns.turns[0]).toMatchObject({ nativeTurnId: 'turn-1', totalFiles: 3, truncated: false })
+        expect(turns.turns[0]!.files.map(file => file.path).sort()).toEqual(['a.txt', 'dir/nested.txt', 'new.txt'])
         const diff = await store.getTurnDiff('s1', turns.turns[0]!.turnId, 'a.txt', 'all', 3)
         expect(diff.diff).toContain('+two')
+        const untrackedDiff = await store.getTurnDiff('s1', turns.turns[0]!.turnId, 'new.txt', 'all', 3)
+        expect(untrackedDiff.diff).toContain('+hello')
       } finally {
         store.close()
         await host.closeAll()
@@ -417,6 +423,43 @@ describe('exec-host workspace operations', () => {
       const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
       try {
         await expect(host.inspectSessionRepo('s1')).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNSAFE_REPO' })
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not flag a successful git command whose warning mentions dubious ownership', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-git-unsafe-warning-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      await writeFile(join(root, 'a.txt'), 'one\n')
+      git('add', 'a.txt')
+      git('commit', '-m', 'initial')
+      await writeFile(join(root, 'a.txt'), 'one\ntwo\n')
+
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        exec: async (argv, options) => {
+          const result = await createExec(argv, options)
+          if (result.exitCode === 0 && argv.includes('status')) {
+            return {
+              ...result,
+              stderr: `${result.stderr}warning: in the working copy of 'dubious ownership.txt', LF will be replaced by CRLF in a.txt.\n`,
+            }
+          }
+          return result
+        },
+      }))
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        const status = await host.status({ sessionId: 's1', scope: 'all' })
+        expect(status).toMatchObject({ isGitRepo: true, branch: 'main' })
+        expect(status.files.find(file => file.path === 'a.txt')).toMatchObject({ status: 'modified' })
       } finally {
         await host.closeAll()
       }

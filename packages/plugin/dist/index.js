@@ -116794,7 +116794,7 @@ var WorkspaceGitHost = class {
             ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
           };
         },
-        isRegularFile: (relPath) => isRegularUntrackedFile(canonicalRoot, relPath, fs4),
+        isRegularFile: (_root, relPath) => isRegularUntrackedFile(canonicalRoot, relPath, fs4),
         expandUntrackedDirs: (targetRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, turnDeadlineMs) => expandWorkspaceUntrackedDirs(
           targetRoot,
           dirRelPaths,
@@ -117680,7 +117680,7 @@ var WorkspaceGitHost = class {
         truncated = true;
       }
       const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
-      if (isDubiousOwnershipStderr(stderr)) {
+      if (result.exitCode !== 0 && isDubiousOwnershipStderr(stderr)) {
         throw new RpcError(
           "WORKSPACE_GIT_UNSAFE_REPO",
           "Git rejected this workspace because of repository ownership checks."
