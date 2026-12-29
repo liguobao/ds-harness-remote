@@ -83723,6 +83723,7 @@ function canonicalBase64ToBytes(value) {
 
 // packages/client-core/dist/attention-client.js
 var MAX_FOLLOW_HANDSHAKE_BUFFER = 512;
+var MAX_FOLLOW_RESYNC_ATTEMPTS = 3;
 function createEmptyAttentionInboxState() {
   return {
     revision: 0,
@@ -83785,6 +83786,8 @@ var RemoteAttentionClient = class {
     }
     let ready = false;
     let stopped = false;
+    let lastRevision = 0;
+    let bufferOverflowed = false;
     let stopPromise;
     const buffered = [];
     const emitEvent = (event2) => {
@@ -83805,11 +83808,20 @@ var RemoteAttentionClient = class {
         return;
       }
       if (!ready) {
-        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER)
-          buffered.shift();
+        if (bufferOverflowed)
+          return;
+        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER) {
+          buffered.length = 0;
+          bufferOverflowed = true;
+          return;
+        }
         buffered.push(parsed.data);
         return;
       }
+      if (parsed.data.revision < lastRevision)
+        return;
+      if (parsed.data.revision > lastRevision)
+        lastRevision = parsed.data.revision;
       emitEvent(parsed.data);
     });
     const onAbort = () => {
@@ -83844,20 +83856,69 @@ var RemoteAttentionClient = class {
       await stop();
       throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.follow result.");
     }
-    const initial = parsedInitial.data;
-    while (!stopped && buffered.length > 0) {
-      const batch = buffered.splice(0, buffered.length);
-      for (const event2 of batch) {
+    let initial = parsedInitial.data;
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
+    let resyncAttempts = 0;
+    const resyncSnapshot = async () => {
+      if (resyncAttempts >= MAX_FOLLOW_RESYNC_ATTEMPTS) {
+        await stop();
+        throw new RemoteGatewayError("FOLLOW_BUFFER_OVERFLOW", "Attention follow handshake buffer overflowed repeatedly.");
+      }
+      resyncAttempts += 1;
+      buffered.length = 0;
+      bufferOverflowed = false;
+      let refreshed;
+      try {
+        refreshed = await this.list(options);
+      } catch (error62) {
+        await stop();
+        throw error62;
+      }
+      if (stopped || options?.signal?.aborted) {
+        await stop();
+        throw createFollowAbortedError(options?.signal?.reason);
+      }
+      return refreshed;
+    };
+    let emittedAny = false;
+    while (!stopped) {
+      if (bufferOverflowed) {
+        while (!stopped && bufferOverflowed) {
+          initial = await resyncSnapshot();
+        }
         if (stopped)
           break;
-        if (event2.revision > initial.revision) {
-          emitEvent(event2);
+        lastRevision = initial.revision;
+        if (emittedAny) {
+          emitEvent({
+            type: "snapshot",
+            revision: initial.revision,
+            digest: initial.digest,
+            items: initial.items
+          });
+          if (stopped || bufferOverflowed)
+            continue;
+        }
+      } else {
+        lastRevision = initial.revision;
+      }
+      while (!stopped && !bufferOverflowed && buffered.length > 0) {
+        const batch = buffered.splice(0, buffered.length);
+        for (const event2 of batch) {
+          if (stopped || bufferOverflowed)
+            break;
+          if (event2.revision > initial.revision && event2.revision >= lastRevision) {
+            lastRevision = event2.revision;
+            emittedAny = true;
+            emitEvent(event2);
+          }
         }
       }
+      if (!bufferOverflowed)
+        break;
     }
     if (!stopped) {
       ready = true;
-      options?.signal?.addEventListener("abort", onAbort, { once: true });
     }
     return { initial, stop };
   }

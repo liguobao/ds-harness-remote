@@ -373,6 +373,458 @@ describe('attentionStore', () => {
     expect(useAttentionStore.getState().items).toEqual([])
   })
 
+  it('installs the initial snapshot before buffered follow events so revisions never regress and resolved approvals never reappear', async () => {
+    const fake = createFakeAttentionTransport()
+    let resolveFollow!: (value: unknown) => void
+    fake.setHandler(async method => {
+      if (method === 'attention.follow') {
+        return new Promise(resolve => { resolveFollow = resolve })
+      }
+      return {}
+    })
+
+    const observed: Array<{ revision: number; ids: string[] }> = []
+    const unsubscribe = useAttentionStore.subscribe(state => {
+      observed.push({ revision: state.revision, ids: state.items.map(item => item.id) })
+    })
+
+    const attachPromise = useAttentionStore.getState().attachConnection({
+      hostId: 'host-1',
+      generation: 1,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fake.transport),
+    })
+
+    await vi.waitFor(() => { expect(resolveFollow).toEqual(expect.any(Function)) })
+
+    // Deterministic event order while attention.follow RPC is still in-flight:
+    // stale rev 4, equal rev 5, rev 6 removing the approval in initial snapshot,
+    // rev 7 adding a new question, and an out-of-order regressed rev 6.
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 4,
+      digest: makeDigest({ revision: 4 }),
+      item: makeItem({ id: 'stale-4', sessionId: 's-4', status: 'running', updatedAt: 400 }),
+    } satisfies AttentionFollowEvent)
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 5,
+      digest: makeDigest({ revision: 5 }),
+      item: makeItem({ id: 'equal-5', sessionId: 's-5', status: 'running', updatedAt: 500 }),
+    } satisfies AttentionFollowEvent)
+    fake.emit('attention.follow.event', {
+      type: 'remove',
+      revision: 6,
+      digest: makeDigest({ revision: 6, runningSessions: 1 }),
+      itemId: 'approval-1',
+    } satisfies AttentionFollowEvent)
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 7,
+      digest: makeDigest({ revision: 7, pendingQuestions: 1, runningSessions: 1 }),
+      item: makeItem({ id: 'question-7', sessionId: 's-7', status: 'waiting_question', updatedAt: 700 }),
+    } satisfies AttentionFollowEvent)
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 6,
+      digest: makeDigest({ revision: 6, pendingApprovals: 1 }),
+      item: makeItem({ id: 'regressed-6', sessionId: 's-reg', status: 'waiting_approval', updatedAt: 600 }),
+    } satisfies AttentionFollowEvent)
+
+    resolveFollow({
+      revision: 5,
+      digest: makeDigest({ revision: 5, pendingApprovals: 1, runningSessions: 1 }),
+      items: [
+        makeItem({ id: 'approval-1', sessionId: 's-apr', status: 'waiting_approval', updatedAt: 200 }),
+        makeItem({ id: 'running-1', sessionId: 's-run', status: 'running', updatedAt: 100 }),
+      ],
+    })
+
+    await attachPromise
+    unsubscribe()
+
+    const state = useAttentionStore.getState()
+    expect(state.revision).toBe(7)
+    expect(state.loading).toBe(false)
+    expect(state.items.map(item => item.id)).toEqual(['question-7', 'running-1'])
+    expect(state.cachedByHost['host-1']?.revision).toBe(7)
+    expect(state.cachedByHost['host-1']?.items.map(item => item.id)).toEqual(['question-7', 'running-1'])
+
+    // Revision must never move backwards and the already-resolved approval must never surface.
+    for (let i = 1; i < observed.length; i += 1) {
+      expect(observed[i]!.revision).toBeGreaterThanOrEqual(observed[i - 1]!.revision)
+    }
+    expect(observed.some(entry => entry.ids.includes('approval-1'))).toBe(false)
+
+    // Delayed older snapshot/upsert after live attach must also be ignored.
+    fake.emit('attention.follow.event', {
+      type: 'snapshot',
+      revision: 5,
+      digest: makeDigest({ revision: 5, pendingApprovals: 1 }),
+      items: [makeItem({ id: 'approval-1', sessionId: 's-apr', status: 'waiting_approval', updatedAt: 200 })],
+    } satisfies AttentionFollowEvent)
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 6,
+      digest: makeDigest({ revision: 6, pendingApprovals: 1 }),
+      item: makeItem({ id: 'late-rev-6', sessionId: 's-late', status: 'waiting_approval', updatedAt: 650 }),
+    } satisfies AttentionFollowEvent)
+
+    expect(useAttentionStore.getState().revision).toBe(7)
+    expect(useAttentionStore.getState().items.map(item => item.id)).toEqual(['question-7', 'running-1'])
+  })
+
+  it('reconciles same-host reconnect snapshots with in-flight ackUnread and buffered removals without losing new items', async () => {
+    const fake1 = createFakeAttentionTransport()
+    fake1.setHandler(async method => method === 'attention.follow'
+      ? {
+          revision: 10,
+          digest: makeDigest({ revision: 10, pendingApprovals: 1, completedUnread: 1 }),
+          items: [
+            makeItem({ id: 'approval-old', sessionId: 's-apr', status: 'waiting_approval', updatedAt: 200 }),
+            makeItem({ id: 'done-old', sessionId: 's-done', status: 'completed_unread', updatedAt: 100 }),
+          ],
+        }
+      : {})
+
+    await useAttentionStore.getState().attachConnection({
+      hostId: 'host-1',
+      generation: 1,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fake1.transport),
+    })
+
+    const fake2 = createFakeAttentionTransport()
+    let resolveFollow2!: (value: unknown) => void
+    fake2.setHandler(async method => {
+      if (method === 'attention.follow') {
+        return new Promise(resolve => { resolveFollow2 = resolve })
+      }
+      if (method === 'attention.ackUnread') {
+        return { ok: true, revision: 11 }
+      }
+      return {}
+    })
+
+    const reconnectPromise = useAttentionStore.getState().attachConnection({
+      hostId: 'host-1',
+      generation: 2,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fake2.transport),
+    })
+    await vi.waitFor(() => { expect(resolveFollow2).toEqual(expect.any(Function)) })
+
+    // ackUnread settles with rev 11 BEFORE attention.follow returns initial rev 10.
+    await useAttentionStore.getState().ackUnread(['done-old'])
+    fake2.emit('attention.follow.event', {
+      type: 'remove',
+      revision: 11,
+      digest: makeDigest({ revision: 11, pendingApprovals: 1, runningSessions: 1 }),
+      itemId: 'done-old',
+    } satisfies AttentionFollowEvent)
+    fake2.emit('attention.follow.event', {
+      type: 'remove',
+      revision: 12,
+      digest: makeDigest({ revision: 12, runningSessions: 1 }),
+      itemId: 'approval-old',
+    } satisfies AttentionFollowEvent)
+
+    resolveFollow2({
+      revision: 10,
+      digest: makeDigest({ revision: 10, pendingApprovals: 1, runningSessions: 1, completedUnread: 1 }),
+      items: [
+        makeItem({ id: 'approval-old', sessionId: 's-apr', status: 'waiting_approval', updatedAt: 200 }),
+        makeItem({ id: 'running-new', sessionId: 's-new', status: 'running', updatedAt: 300 }),
+        makeItem({ id: 'done-old', sessionId: 's-done', status: 'completed_unread', updatedAt: 100 }),
+      ],
+    })
+
+    await reconnectPromise
+    const state = useAttentionStore.getState()
+    expect(state.revision).toBe(12)
+    expect(state.loading).toBe(false)
+    expect(state.items.map(item => item.id)).toEqual(['running-new'])
+  })
+
+  it('does not advance revision from ackUnread RPC responses so earlier in-flight follow events are never dropped', async () => {
+    const fake = createFakeAttentionTransport()
+    fake.setHandler(async method => {
+      if (method === 'attention.follow') {
+        return {
+          revision: 10,
+          digest: makeDigest({ revision: 10, completedUnread: 1 }),
+          items: [
+            makeItem({ id: 'done-old', sessionId: 's-done', status: 'completed_unread', updatedAt: 100 }),
+          ],
+        }
+      }
+      if (method === 'attention.ackUnread') {
+        // Host already processed rev 11 (approval-new) and rev 12 (remove done-old),
+        // returning global revision 12 before the queued rev 11 follow event arrives.
+        return { ok: true, revision: 12 }
+      }
+      return {}
+    })
+
+    await useAttentionStore.getState().attachConnection({
+      hostId: 'host-1',
+      generation: 1,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fake.transport),
+    })
+
+    // ACK RPC resolves with revision 12 before rev 11 follow event arrives.
+    await useAttentionStore.getState().ackUnread(['done-old'])
+    expect(useAttentionStore.getState().items).toEqual([])
+    expect(useAttentionStore.getState().revision).toBe(10)
+
+    // Queued rev 11 approval arrives after ACK response, followed by rev 12 removal.
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 11,
+      digest: makeDigest({ revision: 11, pendingApprovals: 1, completedUnread: 1 }),
+      item: makeItem({ id: 'approval-new', sessionId: 's-apr-new', status: 'waiting_approval', updatedAt: 200 }),
+    } satisfies AttentionFollowEvent)
+    fake.emit('attention.follow.event', {
+      type: 'remove',
+      revision: 12,
+      digest: makeDigest({ revision: 12, pendingApprovals: 1 }),
+      itemId: 'done-old',
+    } satisfies AttentionFollowEvent)
+
+    const state = useAttentionStore.getState()
+    expect(state.revision).toBe(12)
+    expect(state.items.map(item => item.id)).toEqual(['approval-new'])
+  })
+
+  it('resyncs a full snapshot via attention.list when pre-live follow buffer overflows instead of dropping early removals', async () => {
+    const fake = createFakeAttentionTransport()
+    let resolveFollow!: (value: unknown) => void
+    let resolveList!: (value: unknown) => void
+    fake.setHandler(async method => {
+      if (method === 'attention.follow') {
+        return new Promise(resolve => { resolveFollow = resolve })
+      }
+      if (method === 'attention.list') {
+        return new Promise(resolve => { resolveList = resolve })
+      }
+      return {}
+    })
+
+    const observedIds: string[][] = []
+    const unsubscribe = useAttentionStore.subscribe(state => {
+      observedIds.push(state.items.map(item => item.id))
+    })
+
+    const attachPromise = useAttentionStore.getState().attachConnection({
+      hostId: 'host-1',
+      generation: 1,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fake.transport),
+    })
+    await vi.waitFor(() => { expect(resolveFollow).toEqual(expect.any(Function)) })
+
+    // 512 handshake events fill client-core's buffer without overflowing it; rev 2 removes approval-old.
+    fake.emit('attention.follow.event', {
+      type: 'remove',
+      revision: 2,
+      digest: makeDigest({ revision: 2, runningSessions: 1 }),
+      itemId: 'approval-old',
+    } satisfies AttentionFollowEvent)
+    for (let rev = 3; rev <= 513; rev += 1) {
+      fake.emit('attention.follow.event', {
+        type: 'upsert',
+        revision: rev,
+        digest: makeDigest({ revision: rev, runningSessions: 1 }),
+        item: makeItem({ id: 'running', sessionId: 's-run', status: 'running', updatedAt: rev }),
+      } satisfies AttentionFollowEvent)
+    }
+
+    // Resolve attention.follow so client-core replays all 512 events into store's pendingEvents,
+    // then deliver the 513th event in the microtask before attachConnection installs the snapshot.
+    resolveFollow({
+      revision: 1,
+      digest: makeDigest({ revision: 1, pendingApprovals: 1, runningSessions: 1 }),
+      items: [
+        makeItem({ id: 'approval-old', sessionId: 's-apr', status: 'waiting_approval', updatedAt: 1 }),
+        makeItem({ id: 'running', sessionId: 's-run', status: 'running', updatedAt: 1 }),
+      ],
+    })
+    queueMicrotask(() => {
+      fake.emit('attention.follow.event', {
+        type: 'upsert',
+        revision: 514,
+        digest: makeDigest({ revision: 514, runningSessions: 1 }),
+        item: makeItem({ id: 'running', sessionId: 's-run', status: 'running', updatedAt: 514 }),
+      } satisfies AttentionFollowEvent)
+    })
+
+    await vi.waitFor(() => { expect(resolveList).toEqual(expect.any(Function)) })
+
+    // A follow event arriving while the resync snapshot is in flight must be applied on top of it.
+    fake.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 515,
+      digest: makeDigest({ revision: 515, pendingQuestions: 1, runningSessions: 1 }),
+      item: makeItem({ id: 'question-after-resync', sessionId: 's-q', status: 'waiting_question', updatedAt: 515 }),
+    } satisfies AttentionFollowEvent)
+
+    resolveList({
+      revision: 514,
+      digest: makeDigest({ revision: 514, runningSessions: 1 }),
+      items: [makeItem({ id: 'running', sessionId: 's-run', status: 'running', updatedAt: 514 })],
+    })
+
+    await attachPromise
+    unsubscribe()
+
+    const state = useAttentionStore.getState()
+    expect(state.revision).toBe(515)
+    expect(state.loading).toBe(false)
+    expect(state.supported).toBe(true)
+    expect(state.items.map(item => item.id)).toEqual(['question-after-resync', 'running'])
+    expect(fake.calls.filter(c => c.method === 'attention.list')).toHaveLength(1)
+    expect(observedIds.some(ids => ids.includes('approval-old'))).toBe(false)
+  })
+
+  it('stops the follow subscription and falls back safely when pre-live overflow resync fails', async () => {
+    const fake = createFakeAttentionTransport()
+    let resolveFollow!: (value: unknown) => void
+    fake.setHandler(async method => {
+      if (method === 'attention.follow') {
+        return new Promise(resolve => { resolveFollow = resolve })
+      }
+      if (method === 'attention.list') {
+        throw new Error('LIST_FAILED')
+      }
+      return {}
+    })
+
+    const attachPromise = useAttentionStore.getState().attachConnection({
+      hostId: 'host-1',
+      generation: 1,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fake.transport),
+    })
+    await vi.waitFor(() => { expect(resolveFollow).toEqual(expect.any(Function)) })
+
+    for (let rev = 2; rev <= 513; rev += 1) {
+      fake.emit('attention.follow.event', {
+        type: 'upsert',
+        revision: rev,
+        digest: makeDigest({ revision: rev, runningSessions: 1 }),
+        item: makeItem({ id: 'running', sessionId: 's-run', status: 'running', updatedAt: rev }),
+      } satisfies AttentionFollowEvent)
+    }
+
+    resolveFollow({
+      revision: 1,
+      digest: makeDigest({ revision: 1, pendingApprovals: 1 }),
+      items: [makeItem({ id: 'approval-old', sessionId: 's-apr', status: 'waiting_approval', updatedAt: 1 })],
+    })
+    queueMicrotask(() => {
+      fake.emit('attention.follow.event', {
+        type: 'upsert',
+        revision: 514,
+        digest: makeDigest({ revision: 514, runningSessions: 1 }),
+        item: makeItem({ id: 'running', sessionId: 's-run', status: 'running', updatedAt: 514 }),
+      } satisfies AttentionFollowEvent)
+    })
+
+    await attachPromise
+
+    const state = useAttentionStore.getState()
+    expect(state.supported).toBe(false)
+    expect(state.loading).toBe(false)
+    expect(state.items).toEqual([])
+    expect(fake.calls.some(c => c.method === 'attention.unfollow')).toBe(true)
+  })
+
+  it('drops in-flight follow resolutions, buffered events, and late events after switching Host or detaching', async () => {
+    const fakeA = createFakeAttentionTransport()
+    let resolveFollowA!: (value: unknown) => void
+    fakeA.setHandler(async method => {
+      if (method === 'attention.follow') {
+        return new Promise(resolve => { resolveFollowA = resolve })
+      }
+      return {}
+    })
+
+    const attachA = useAttentionStore.getState().attachConnection({
+      hostId: 'host-a',
+      generation: 1,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fakeA.transport),
+    })
+    await vi.waitFor(() => { expect(resolveFollowA).toEqual(expect.any(Function)) })
+
+    fakeA.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 6,
+      digest: makeDigest({ revision: 6, pendingApprovals: 1 }),
+      item: makeItem({ id: 'host-a-buffered', sessionId: 'sa-buf', status: 'waiting_approval', updatedAt: 600 }),
+    } satisfies AttentionFollowEvent)
+
+    // Switch to Host B while Host A's attention.follow is still pending.
+    const fakeB = createFakeAttentionTransport()
+    fakeB.setHandler(async method => method === 'attention.follow'
+      ? {
+          revision: 2,
+          digest: makeDigest({ revision: 2, runningSessions: 1 }),
+          items: [makeItem({ id: 'host-b-run', sessionId: 'sb-1', status: 'running', updatedAt: 200 })],
+        }
+      : {})
+
+    await useAttentionStore.getState().attachConnection({
+      hostId: 'host-b',
+      generation: 2,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fakeB.transport),
+    })
+
+    // Host A's old follow RPC resolves late and emits another late event.
+    resolveFollowA({
+      revision: 5,
+      digest: makeDigest({ revision: 5, pendingApprovals: 1 }),
+      items: [makeItem({ id: 'host-a-stale', sessionId: 'sa-1', status: 'waiting_approval', updatedAt: 500 })],
+    })
+    await attachA
+    fakeA.emit('attention.follow.event', {
+      type: 'upsert',
+      revision: 99,
+      digest: makeDigest({ revision: 99, pendingQuestions: 1 }),
+      item: makeItem({ id: 'host-a-late', sessionId: 'sa-late', status: 'waiting_question', updatedAt: 999 }),
+    } satisfies AttentionFollowEvent)
+
+    expect(useAttentionStore.getState().hostId).toBe('host-b')
+    expect(useAttentionStore.getState().connectionGeneration).toBe(2)
+    expect(useAttentionStore.getState().revision).toBe(2)
+    expect(useAttentionStore.getState().items.map(item => item.id)).toEqual(['host-b-run'])
+    expect(useAttentionStore.getState().cachedByHost['host-a']).toBeUndefined()
+
+    // Synchronous attach followed immediately by detach must leave the store detached.
+    const fakeC = createFakeAttentionTransport()
+    fakeC.setHandler(async method => method === 'attention.follow'
+      ? {
+          revision: 1,
+          digest: makeDigest({ revision: 1, runningSessions: 1 }),
+          items: [makeItem({ id: 'host-c-run', sessionId: 'sc-1', status: 'running', updatedAt: 300 })],
+        }
+      : {})
+    const attachC = useAttentionStore.getState().attachConnection({
+      hostId: 'host-c',
+      generation: 3,
+      advertisedSupported: true,
+      client: createRemoteAttentionClient(fakeC.transport),
+    })
+    const detachC = useAttentionStore.getState().detachConnection()
+    await Promise.all([attachC, detachC])
+
+    expect(useAttentionStore.getState().hostId).toBeUndefined()
+    expect(useAttentionStore.getState().items).toEqual([])
+    expect(useAttentionStore.getState().cachedByHost['host-c']).toBeUndefined()
+  })
+
   it('falls back gracefully on legacy Hosts and includes DS-Bot approvals, questions, and work', async () => {
     const fake = createFakeAttentionTransport()
     fake.setHandler(async () => {
