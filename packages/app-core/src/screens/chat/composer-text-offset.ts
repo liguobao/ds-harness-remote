@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
+import { useLocales } from 'expo-localization'
 import { findNodeHandle, NativeModules, Platform, useWindowDimensions, type TextInput } from 'react-native'
 
 type Offsets = { cjk: number; latin: number }
@@ -6,6 +7,9 @@ type ComposerMetrics = { measure: (tag: number) => Promise<Offsets | null> }
 
 export function useComposerTextOffset(inputRef: RefObject<TextInput | null>, text: string, contentHeight: number) {
   const { scale, fontScale } = useWindowDimensions()
+  // Android can update the minimum line metrics on a locale change without
+  // resizing the input or dispatching another content size event.
+  const locales = useLocales()
   const [offsets, setOffsets] = useState<Offsets | null>(null)
   const enabled = Platform.OS === 'android' && text.length > 0
   // The native line can change after mount without changing the field's
@@ -22,7 +26,7 @@ export function useComposerTextOffset(inputRef: RefObject<TextInput | null>, tex
       if (active) setOffsets(null)
     })
     return () => { active = false }
-  }, [inputRef, enabled, contentHeight, scale, fontScale])
+  }, [inputRef, enabled, contentHeight, scale, fontScale, locales])
 
   if (!offsets || !enabled) return 0
   // Use stable samples so punctuation and individual keystrokes don't move the
