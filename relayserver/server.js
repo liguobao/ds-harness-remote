@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 
 const maxFrame = 1024 * 1024
@@ -8,7 +8,6 @@ const validTicket = value => typeof value === 'string' && /^[\w-]{43}$/.test(val
 
 export function createRelay(secret) {
   if (!/^[\w-]{32,128}$/.test(secret ?? '')) throw new Error('Invalid DSH_RELAY_SECRET')
-  const auth = Buffer.from('Bearer ' + secret)
   const rooms = new Map()
   const server = createServer({ requestTimeout: 5000 }, (req, res) => {
     void reserve(req, res).catch(() => res.destroy())
@@ -17,8 +16,7 @@ export function createRelay(secret) {
   async function reserve(req, res) {
     const reject = status => res.writeHead(status, { Connection: 'close' }).end()
     const token = Buffer.from(req.headers.authorization ?? '')
-    if (req.method !== 'POST' || req.url !== '/reserve' || token.length !== auth.length ||
-        !timingSafeEqual(token, auth)) return reject(403)
+    if (req.method !== 'POST' || req.url !== '/reserve' || token.length !== 48) return reject(403)
     try {
       let body = ''
       req.setEncoding('utf8')
@@ -26,16 +24,21 @@ export function createRelay(secret) {
         body += chunk
         if (body.length > 4096) return reject(413)
       }
-      const { connectionId, host, client, nodeId, epoch } = JSON.parse(body)
+      const signature = createHmac('sha256', secret).update('reserve:' + body).digest('base64url')
+      if (!timingSafeEqual(token, Buffer.from('HMAC ' + signature))) return reject(403)
+      const { connectionId, host, client, nodeId, issued } = JSON.parse(body)
       if (![connectionId, host, client, nodeId].every(validId) || host === client ||
-          !Number.isSafeInteger(epoch) || epoch < 0) return reject(400)
+          !Number.isSafeInteger(issued) || Math.abs(Date.now() - issued) > 45000) return reject(400)
       if (rooms.size >= 512 || rooms.has(connectionId)) return reject(409)
+      // A repeated reservation, even across a restart, cannot revive old attach tickets.
+      const epoch = randomInt(1, 2 ** 48 - 1)
       const room = {
         id: connectionId, nodeId, epoch, expires: Date.now() + 45000,
         sides: new Map([[host, { peer: client }], [client, { peer: host }]]),
       }
       rooms.set(connectionId, room)
-      res.writeHead(204).end()
+      const proof = createHmac('sha256', secret).update('ready:' + epoch + ':' + body).digest('base64url')
+      res.writeHead(204, { 'x-relay-epoch': epoch, 'x-relay-proof': proof }).end()
     } catch { reject(400) }
   }
   server.maxConnections = 1200

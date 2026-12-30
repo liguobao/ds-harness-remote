@@ -19,13 +19,15 @@ await test('one-time attach is bound to both devices and closes both sockets on 
   await once(server, 'listening')
   const nodeId = '127.0.0.1:' + server.address().port
   const connectionId = randomUUID()
-  const epoch = Date.now()
+  const body = JSON.stringify({ connectionId, host: 'host', client: 'client', nodeId, issued: Date.now() })
   const reserve = key => fetch('http://' + nodeId + '/reserve', {
-    method: 'POST', headers: { authorization: 'Bearer ' + key },
-    body: JSON.stringify({ connectionId, host: 'host', client: 'client', nodeId, epoch }),
+    method: 'POST', body,
+    headers: { authorization: 'HMAC ' + createHmac('sha256', key).update('reserve:' + body).digest('base64url') },
   })
   assert.equal((await reserve(randomUUID())).status, 403)
-  assert.equal((await reserve(secret)).status, 204)
+  const response = await reserve(secret)
+  assert.equal(response.status, 204)
+  const epoch = Number(response.headers.get('x-relay-epoch'))
   assert.equal((await reserve(secret)).status, 409)
   async function attach(deviceId, peerDeviceId, accepted) {
     const socket = new WebSocket('ws://' + nodeId + '/ws')
@@ -49,5 +51,8 @@ await test('one-time attach is bound to both devices and closes both sockets on 
   client.send(data)
   assert.equal(JSON.parse((await once(host, 'message'))[0]).type, 'relay.detach')
   await closed
+  const renewed = await reserve(secret)
+  assert.equal(renewed.status, 204)
+  assert.notEqual(Number(renewed.headers.get('x-relay-epoch')), epoch)
   await attach('client', 'host', false)
 })

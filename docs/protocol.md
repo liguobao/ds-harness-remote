@@ -733,8 +733,8 @@ Relay node 验证 ticket 的签名、`aud`、`nodeId`、`connectionId`、设备�
 只接受目标匹配的 `relay` frame 和心跳。任一端断开时，另一端收到 `relay.detach`，必须关闭
 当前 Noise connection 并重新建立完整的 connection，不能继续复用旧的 Noise 状态。
 
-自部署实现使用同一套 attach 帧。Server 经 HTTPS 向[单节点 Relay](../relayserver/README.md)
-预留连接，节点在内存中保存 45 秒。票据是对 UTF-8 JSON 数组
+自部署实现使用同一套 attach 帧。Server 使用 HTTP 或 HTTPS 向[单节点 Relay](../relayserver/README.md)
+预留连接，请求与回执均使用 HMAC-SHA256 签名。节点为每次预留生成随机 epoch，在内存中保存 45 秒。票据是对 UTF-8 JSON 数组
 `["relay.attach", nodeId, epoch, connectionId, deviceId, peerDeviceId]` 的 HMAC-SHA256
 无填充 base64url 签名。每端独立核验并立即返回 ready，避免 Client 等待 ready 才通知 Host
 选择 Relay 导致相互等待。未发送选择帧的纯 Relay Client 在首个握手帧前由 Server 通知 Host。

@@ -11,20 +11,20 @@
 ```sh
 docker build -t dsh-relay .
 docker run -d --restart unless-stopped --name dsh-relay \
-  -e DSH_RELAY_SECRET -p 127.0.0.1:8787:8787 dsh-relay
+  -e DSH_RELAY_SECRET -p 8787:8787 dsh-relay
 ```
 
-使用有效证书在同机反向代理上提供 HTTPS 和 WSS。例如以下 Caddy 配置，域名替换为你的节点域名。
+放行一个 TCP 端口即可。Docker 可用 `-p 9000:8787` 更换外部端口，直接运行 Node 时可设置 `DSH_RELAY_PORT=9000`。在 `apps/server/.env` 填入三端都能访问的 IP 和外部端口，密钥与节点一致。
 
-```caddyfile
-relay.example.com {
-    reverse_proxy 127.0.0.1:8787
-}
+```dotenv
+DSH_RELAY_ENDPOINT=192.0.2.10:8787
+DSH_RELAY_SECRET=<替换为同一份随机密钥>
 ```
 
-仅向 Server 开放 `POST /reserve` 即可，Host 和 Client 需要访问 `/ws`。两个路径必须指向同一进程。Node 直接运行时请用防火墙限制 8787 端口。
+在 `apps/server` 下运行 `docker compose up -d --build`。Server 自动补齐 `ws://` 和 `/ws`。使用官方托管 Server 时，仅部署此节点不会生效。
 
-在 `apps/server/.env` 设置 `DSH_RELAY_ENDPOINT=wss://relay.example.com/ws` 和同一份 `DSH_RELAY_SECRET`，然后在 `apps/server` 下运行 `docker compose up -d --build`。公网仅支持 WSS，本机联调允许 `ws://127.0.0.1:8787/ws`，此时三端需要共享回环网络。使用官方托管 Server 时，仅部署此节点不会生效。
+- Server 经同一端口访问 `POST /reserve`，Host 和 Client 访问 `/ws`。预留请求与响应均有签名，长期密钥不会在网络上传输。请保持两台服务器时间同步，允许偏差 45 秒。
+- WS 下业务仍由 Noise 加密，但网络上的观察者能看到设备标识和一次性票据，主动拦截可能干扰绑定。公网建议在外部终止 TLS，设置 `DSH_RELAY_ENDPOINT=wss://relay.example.com/ws`。HTTPS 网页和限制明文流量的移动系统可能阻止 WS。节点本身无需配置域名或证书。
 
 ## 连接和故障
 

@@ -211,7 +211,7 @@ it('routes an unchanged secure RelayTransport through the independent node and f
   node.listen(0, '127.0.0.1')
   await once(node, 'listening')
   try {
-    const endpoint = 'ws://127.0.0.1:' + node.address().port + '/ws'
+    const endpoint = '127.0.0.1:' + node.address().port
     await app.close()
     await start(password, [], { independentRelay: { endpoint, secret } })
     accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
