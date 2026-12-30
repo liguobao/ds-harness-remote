@@ -8,6 +8,7 @@ import { create } from 'zustand'
 import { getActiveLanguage } from '../locales/i18n'
 import { DEFAULT_CHAT_APPEARANCE } from '../ui/theme'
 import { createAccountActions } from './account-actions'
+import { AccountEffects } from './account-effects'
 import { reconcileCodexSessionIfNeeded } from './codex-reconcile'
 import { createConnectionActions } from './connection-actions'
 import { createPreferenceActions } from './preference-actions'
@@ -21,10 +22,11 @@ import type { AppState } from './store-state'
 import { disconnected } from './store-state'
 import { createWorkspaceActions } from './workspace-actions'
 
+const accountEffects = new AccountEffects()
 const runtime: SessionRuntime = new SessionRuntime({
   get: (): AppState => useAppStore.getState(),
   set: partial => useAppStore.setState(partial),
-}, listener => useAppStore.subscribe(listener))
+}, listener => useAppStore.subscribe(listener), accountEffects)
 
 /** Only exposes the authenticated native carrier of the current connection. */
 export const requireProxy = () => runtime.connection.requireProxy()
@@ -55,11 +57,11 @@ export const supportsPushWake = () => runtime.connection.supportsPushWake?.() ==
 export const stopConnectionRecovery = () => runtime.connection.stopRecovery().catch(() => undefined)
 
 export const useAppStore = create<AppState>((set, get) => ({
-  ...createConnectionActions({ set, get, runtime }),
+  ...createConnectionActions({ set, get, runtime }, accountEffects),
   ...createSessionActions({ set, get, runtime }),
   ...createPromptActions({ set, get, runtime }),
   ...createSessionEventActions({ set, get, runtime }),
-  ...createAccountActions({ set, get }),
+  ...createAccountActions({ set, get }, accountEffects),
   ...createPreferenceActions({ set, get, runtime }),
   ...createScheduleActions({
     set,
@@ -73,7 +75,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     closeActiveCursorStream: notifyRemote => runtime.closeActiveCursorStream(notifyRemote),
     reconcileCodexSession: (selected, previousSelected) =>
       reconcileCodexSessionIfNeeded({ get, set, runtime }, selected, previousSelected),
-  }),
+  }, accountEffects),
   bootPhase: 'loading',
   devices: [],
   connection: disconnected,
