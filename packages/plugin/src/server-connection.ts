@@ -1,3 +1,4 @@
+import { relayConfig, reserveRelay } from './independent-relay.js'
 import { reconnectDelay } from './reconnect-delay.js'
 import { AgentShareLease } from './agent-share.js'
 import { createHash } from 'node:crypto'
@@ -19,6 +20,7 @@ import {
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_PREVIOUS_LEG_DRAIN_MS,
   PROTOCOL_VERSION,
+  PRIVATE_RELAY_CAPABILITY,
   SequencedCiphertextReorderBuffer,
   wireFromTransportTier,
   FAST_LAN_CAPABILITY,
@@ -118,6 +120,7 @@ interface PendingTunnel {
   pendingHandshake?: SecureHandshakePayload
   /** ICE candidates that arrived while the offer handler was still preparing the RTC backend. */
   pendingIce?: SignalIcePayload['candidate'][]
+  privateRelay?: boolean
   relayAssignment?: RelayAssignment
   dataSocket?: WebSocketLike
   dataReady?: boolean
@@ -157,6 +160,8 @@ export class HostServerConnection {
   private failedCredentialRevision: StoredAuthorizationRevision | undefined
   private authRecoveryAttempted = false
   private rtcFactory?: RtcPeerConnectionFactory
+  private readonly personalRelay = relayConfig()
+  private readonly relayRetryAfter = new Map<string, number>()
   private negotiatedCapabilities: string[] = ['transport.relay']
   private serverWebRtcEnabled = true
   private controlFrameLimits: ControlFrameByteLimits = {}
@@ -347,6 +352,7 @@ export class HostServerConnection {
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
+    if (this.personalRelay) offeredCapabilities.push(PRIVATE_RELAY_CAPABILITY)
     offeredCapabilities.push(AGENT_SHARE_CAPABILITY, AGENT_SHARE_CLOSE_CAPABILITY)
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
     let socket: WebSocketLike
@@ -966,6 +972,17 @@ export class HostServerConnection {
           })
     }
     if (this.socket !== sourceSocket) return
+    let personal: Awaited<ReturnType<typeof reserveRelay>>
+    if (payload.privateRelay && this.personalRelay && payload.authorization === 'account'
+      && (payload.privateRelay !== 'wss' || this.personalRelay.endpoint.startsWith('wss://'))
+      && payload.preferredTransports.includes('relay')
+      && this.negotiatedCapabilities.includes(PRIVATE_RELAY_CAPABILITY)
+      && this.negotiatedCapabilities.includes('transport.relay.attach')
+      && (this.relayRetryAfter.get(peer.deviceId) ?? 0) <= Date.now()) {
+      personal = await reserveRelay(this.personalRelay, payload.connectionId, this.identity.deviceId, peer.deviceId)
+        .catch(() => undefined)
+      if (this.stopped || this.socket !== sourceSocket) return
+    }
     const noise = new NoiseIkSession({
       role: 'responder',
       localPrivateKey: this.identity.privateKey,
@@ -977,7 +994,7 @@ export class HostServerConnection {
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       maxUploadBytes: payload.maxUploadBytes,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : undefined,
-      relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
+      relayRecoveryTicket: !personal && this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
       connectionId: payload.connectionId,
       membershipId,
       share,
@@ -986,12 +1003,16 @@ export class HostServerConnection {
       fastLan: payload.fastLan,
       noise,
       transport: 'negotiating',
-      ...(typeof payload.relayEndpoint === 'string' && typeof payload.relayTicket === 'string'
+      ...(personal ? { privateRelay: true, relayAssignment: { ...personal.host, relayNodeId: 'private' } }
+        : typeof payload.relayEndpoint === 'string' && typeof payload.relayTicket === 'string'
         ? { relayAssignment: payload as RelayAssignment }
         : {}),
     }
     this.tunnels.set(payload.connectionId, tunnel)
-    this.sendControl('connect.accepted', { connectionId: payload.connectionId })
+    this.sendControl('connect.accepted', {
+      connectionId: payload.connectionId,
+      ...(personal && { privateRelay: personal.client }),
+    })
     if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider
       && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY)
       && this.tunnelAllowsWebRtc(tunnel)) {
@@ -1874,6 +1895,11 @@ export class HostServerConnection {
   }
 
   private async closeTunnelTransport(tunnel: PendingTunnel): Promise<void> {
+    if (tunnel.privateRelay && !tunnel.channel && (tunnel.transport === 'relay' || tunnel.transport === 'negotiating')) {
+      const now = Date.now()
+      for (const [deviceId, until] of this.relayRetryAfter) if (until <= now) this.relayRetryAfter.delete(deviceId)
+      this.relayRetryAfter.set(tunnel.peer.deviceId, now + 60_000)
+    }
     tunnel.iceRequest?.controller.abort()
     clearTimeout(tunnel.shareCloseTimer)
     tunnel.share?.stop()

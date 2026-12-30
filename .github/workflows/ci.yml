@@ -233,7 +233,7 @@ jobs:
         run: pnpm -r test
 
       - name: Test independent Relay
-        run: node --test relayserver/server.test.js
+        run: node --test relayserver/server.test.js scripts/private-relay.test.mjs
 
       # The HarmonyOS client cannot be built on a GitHub-hosted runner (no HarmonyOS SDK),
       # but its hand-written Noise IK implementation is plain TypeScript and can be verified

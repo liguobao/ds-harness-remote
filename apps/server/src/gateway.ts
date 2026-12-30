@@ -1,4 +1,3 @@
-import { reserveRelay, relayConfig } from './independent-relay.js'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import type { P2pSignaling } from './p2p.js'
@@ -38,7 +37,6 @@ export interface GatewayOptions extends GatewayTimingOptions {
   webrtcFallbackTimeoutMs?: number
   /** Optional TURN/Relay file-transfer limit handed to the Host per connection. */
   maxUploadBytes?: number
-  independentRelay?: import('./independent-relay.js').RelayConfig
   /** Called when an online Host updates its accepted `AttentionDigest`. */
   onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
   /** Called when a Host disconnects, is replaced, or is invalidated. */
@@ -54,12 +52,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
 type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; modern: boolean; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
-type Link = {
-  assignment?: Awaited<ReturnType<typeof reserveRelay>>
-  selected?: TransportName
-  offered?: boolean
-  fastLan: boolean; id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number
-}
+type Link = { fastLan: boolean; id: string; host: string; client: string; hostPeer: Peer; clientPeer: Peer; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
 type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
 
@@ -170,8 +163,6 @@ export class Gateway {
   readonly turnEnabled: boolean
   readonly webrtcEnabled: boolean
   private readonly webrtcFallbackTimeoutMs?: number
-  private readonly relayCooldown = new Map<string, number>()
-  private readonly independentRelay?: GatewayOptions['independentRelay']
   private readonly maxUploadBytes?: number
   readonly helloTimeoutMs: number
   readonly heartbeatIntervalMs: number
@@ -194,7 +185,6 @@ export class Gateway {
     this.turnEnabled = options.turnEnabled === true
     this.webrtcEnabled = options.webrtcEnabled !== false
     this.webrtcFallbackTimeoutMs = parseWebrtcFallbackTimeoutMs(options.webrtcFallbackTimeoutMs)
-    this.independentRelay = relayConfig(options.independentRelay?.endpoint, options.independentRelay?.secret)
     this.maxUploadBytes = parseMaxUploadBytes(options.maxUploadBytes)
     this.onAttentionSignal = options.onAttentionSignal
     this.onAttentionClear = options.onAttentionClear
@@ -258,7 +248,6 @@ export class Gateway {
       for (const link of this.links.values()) {
         if (link.stage !== 'ready' && Date.now() - link.created > 30_000) this.drop(link, 'CONNECTION_FAILED')
       }
-      for (const [pair, until] of this.relayCooldown) if (until <= Date.now()) this.relayCooldown.delete(pair)
       this.pruneDroppedLinks(Date.now())
     }, this.heartbeatIntervalMs)
     this.heartbeat.unref()
@@ -365,11 +354,6 @@ export class Gateway {
     peer.ws.send(JSON.stringify(frame))
   }
   private drop(link: Link, code: string): void {
-    if (link.assignment && code === 'CONNECTION_FAILED' && (link.stage === 'accepted' || link.stage === 'handshake')
-      && (!link.selected || link.selected === 'relay')) {
-      // Client may not be able to reach a node reachable from the Server.
-      this.relayCooldown.set(JSON.stringify([link.host, link.client]), Date.now() + 60_000)
-    }
     this.links.delete(link.id)
     this.recordDroppedLink(link)
     const retryable = code !== 'MEMBERSHIP_REQUIRED'
@@ -467,7 +451,6 @@ export class Gateway {
       ...(this.webrtcEnabled
         ? SUPPORTED_TRANSPORTS.filter(capability => capability !== 'transport.turn' || this.turnEnabled)
         : ['transport.relay']),
-      ...(this.independentRelay ? ['transport.relay.attach'] : []),
       ATTENTION_SIGNAL_CAPABILITY,
     ]
   }
@@ -698,20 +681,6 @@ export class Gateway {
       }
     })
   }
-  private offerLink(link: Link): void {
-    link.offered = true
-    this.send(link.hostPeer, createControlFrame('connect.incoming', {
-      connectionId: link.id,
-      clientDeviceId: link.client,
-      clientIdentityKey: this.store.get(link.client).descriptor.identityKey,
-      authorization: 'account',
-      preferredTransports: link.preferredTransports,
-      ...link.assignment?.host,
-      ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
-      ...(link.fastLan && { fastLan: true }),
-    }))
-  }
-
   private handle(peer: Peer, frame: ControlFrame): void {
     const p = frame.payload as Record<string, unknown>
     if (frame.type === 'ping') { this.send(peer, createControlFrame('pong', { nonce: p.nonce })); return }
@@ -795,23 +764,15 @@ export class Gateway {
         iceCandidates: 0,
       }
       this.links.set(link.id, link)
-      if (this.independentRelay && (this.relayCooldown.get(JSON.stringify([host.id, peer.id])) ?? 0) <= Date.now()
-        && peer.capabilities.includes('transport.relay.attach')
-        && host.capabilities.includes('transport.relay.attach')) {
-        void reserveRelay(this.independentRelay, link.id, host.id, peer.id)
-          .catch(() => undefined)
-          .then(assignment => {
-            if (this.closed || this.links.get(link.id) !== link) return
-            try {
-              if (!this.isPeerActive(host) || !this.isPeerActive(peer) || !this.store.membershipFor(peer.id, host.id)) {
-                this.drop(link, 'MEMBERSHIP_REQUIRED')
-                return
-              }
-              link.assignment = assignment
-              this.offerLink(link)
-            } catch { this.drop(link, 'CONNECTION_FAILED') }
-          })
-      } else this.offerLink(link)
+      this.send(host, createControlFrame('connect.incoming', {
+        connectionId: link.id,
+        clientDeviceId: peer.id,
+        clientIdentityKey: this.store.get(peer.id).descriptor.identityKey,
+        authorization: 'account',
+        preferredTransports: link.preferredTransports,
+        ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
+        ...(link.fastLan && { fastLan: true }),
+      }))
       return
     }
     if (frame.type === 'host.attention.signal') {
@@ -828,7 +789,7 @@ export class Gateway {
     if (frame.type === 'connect.accepted' || frame.type === 'connect.rejected') {
       if (peer !== link.hostPeer || link.stage !== 'pending') throw new ApiError('INVALID_MESSAGE')
       // Only the gateway can select the probe for this pair.
-      if (!link.offered || 'fastLan' in p || Object.keys(p).some(key => key.startsWith('relay'))) throw new ApiError('INVALID_MESSAGE')
+      if ('fastLan' in p) throw new ApiError('INVALID_MESSAGE')
       if (frame.type === 'connect.rejected') {
         this.links.delete(link.id)
         this.recordDroppedLink(link)
@@ -836,7 +797,7 @@ export class Gateway {
       } else {
         link.stage = 'accepted'
         this.send(other, createControlFrame('connect.accepted', {
-          ...p, ...link.assignment?.client, ...(peer.modern && { parallelConnections: true }), ...(link.fastLan && { fastLan: true }),
+          ...p, ...(peer.modern && { parallelConnections: true }), ...(link.fastLan && { fastLan: true }),
         }))
       }
       return
@@ -852,13 +813,8 @@ export class Gateway {
     }
     if (frame.type === 'secure.handshake') {
       const step = (frame.payload as SecureHandshakePayload).step
-      if (step === 1 && peer === link.clientPeer && link.stage === 'accepted') {
-        // RelayTransport sends step 1 directly, without transport.selected.
-        if (link.assignment && !link.selected) {
-          this.forwardTransportSelected(link, peer, other, { connectionId: link.id, targetDeviceId: link.host, transport: 'relay' })
-        }
-        link.stage = 'handshake'
-      } else if (step === 2 && peer === link.hostPeer && link.stage === 'handshake') {
+      if (step === 1 && peer === link.clientPeer && link.stage === 'accepted') link.stage = 'handshake'
+      else if (step === 2 && peer === link.hostPeer && link.stage === 'handshake') {
         link.stage = 'ready'
         if (peer.modern) {
           for (const old of [...this.links.values()]) {
@@ -870,7 +826,7 @@ export class Gateway {
       } else throw new ApiError('INVALID_MESSAGE')
     } else if (frame.type === 'relay') {
       const counter = (frame.payload as RelayPayload).counter
-      if (link.assignment || link.stage !== 'ready' || counter <= (link.counters.get(peer.id) ?? -1)) throw new ApiError('INVALID_MESSAGE')
+      if (link.stage !== 'ready' || counter <= (link.counters.get(peer.id) ?? -1)) throw new ApiError('INVALID_MESSAGE')
       link.counters.set(peer.id, counter)
     } else throw new ApiError('INVALID_MESSAGE')
     this.send(other, frame)
@@ -967,7 +923,6 @@ export class Gateway {
       ? 'p2p'
       : transport
     if (!link.preferredTransports.includes(selected)) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
-    link.selected = selected
     if (selected === 'relay' && !other.modern) return
     this.send(other, selected === transport
       ? createControlFrame('transport.selected', { ...payload })

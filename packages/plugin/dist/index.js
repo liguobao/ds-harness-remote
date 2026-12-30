@@ -65843,6 +65843,7 @@ var errorCodes = [
 var AGENT_SHARE_CLOSE_CAPABILITY = "agent-share.close.v1";
 var AGENT_SHARE_CAPABILITY = "agent-share-v1";
 var AGENT_SHARE_SCOPE = "dsh-agent-share/sshDevice";
+var PRIVATE_RELAY_CAPABILITY = "transport.relay.private.v1";
 var selectedTransports = ["lan", "p2p", "turn", "relay"];
 function normalizeSdpMLineIndex(value) {
   if (value === void 0)
@@ -66154,6 +66155,7 @@ var connectRequestPayloadSchema = external_exports.object({
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum))
 });
 var connectIncomingPayloadSchema = external_exports.object({
+  privateRelay: external_exports.union([external_exports.literal(true), external_exports.literal("wss")]).optional(),
   fastLan: external_exports.literal(true).optional(),
   memberUploadExpiresAt: external_exports.number().int().positive().optional(),
   maxUploadBytes: external_exports.number().int().positive().max(MAX_WORKSPACE_UPLOAD_BYTES).optional(),
@@ -66173,6 +66175,11 @@ var connectIncomingPayloadSchema = external_exports.object({
   relayEpoch: external_exports.number().int().nonnegative().optional()
 }).refine((value) => value.authorization === "account" ? value.grantId === void 0 && value.scope === void 0 && value.leaseExpiresAt === void 0 : value.grantId !== void 0 && value.scope !== void 0 && value.leaseExpiresAt !== void 0 && value.recoveryTicket === void 0 && value.relayRecoveryTicket === void 0);
 var connectAcceptedPayloadSchema = external_exports.object({
+  privateRelay: external_exports.object({
+    relayEndpoint: external_exports.string().max(128).url(),
+    relayTicket: external_exports.string().regex(/^[a-zA-Z0-9_-]{43}$/),
+    relayEpoch: external_exports.number().int().positive().max(2 ** 48 - 1)
+  }).strict().optional(),
   fastLan: external_exports.literal(true).optional(),
   webrtcFallbackTimeoutMs: external_exports.number().int().positive().max(2147483647).optional(),
   parallelConnections: external_exports.boolean().optional(),
@@ -136904,6 +136911,49 @@ function errorResponse2(requestId2, error62) {
   );
 }
 
+// packages/plugin/src/independent-relay.ts
+import { createHmac as createHmac7, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+function relayConfig(env = process.env) {
+  const endpoint = env.DSH_RELAY_ENDPOINT;
+  const secret = env.DSH_RELAY_SECRET;
+  if (!endpoint || !secret || !/^[\w-]{32,128}$/.test(secret)) return void 0;
+  const input4 = endpoint.includes("://") ? endpoint : "ws://" + endpoint;
+  const url2 = URL.parse(input4);
+  if (!url2 || !["ws:", "wss:"].includes(url2.protocol) || !["/", "/ws"].includes(url2.pathname) || url2.port === "0" || url2.username || url2.password || /[?#@\\\s]/.test(input4) || !/^\d+\.\d+\.\d+\.\d+$/.test(url2.hostname)) return void 0;
+  const [a, b, c] = url2.hostname.split(".").map(Number);
+  if (a === 0 || a === 10 || a === 127 || a >= 224 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && (b === 0 || b === 168 || b === 88 && c === 99) || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100) || a === 203 && b === 0 && c === 113) return void 0;
+  url2.pathname = "/ws";
+  return { endpoint: url2.href, secret };
+}
+async function reserveRelay(config2, connectionId, host, client) {
+  const issued = Date.now();
+  const url2 = new URL("/reserve", config2.endpoint);
+  url2.protocol = url2.protocol === "wss:" ? "https:" : "http:";
+  const body = JSON.stringify({ connectionId, host, client, nodeId: url2.host, issued });
+  const signature = createHmac7("sha256", config2.secret).update("reserve:" + body).digest("base64url");
+  const response = await fetch(url2, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(1500),
+    headers: { authorization: "HMAC " + signature, "content-type": "application/json" },
+    body
+  });
+  if (response.status !== 204) {
+    await response.body?.cancel();
+    return void 0;
+  }
+  const epoch = Number(response.headers.get("x-relay-epoch"));
+  const proof = Buffer.from(response.headers.get("x-relay-proof") ?? "");
+  const expected = createHmac7("sha256", config2.secret).update("ready:" + epoch + ":" + body).digest("base64url");
+  if (!Number.isSafeInteger(epoch) || epoch <= 0 || epoch >= 2 ** 48 || proof.length !== expected.length || !timingSafeEqual2(proof, Buffer.from(expected))) return void 0;
+  const assignment = (device, peer) => ({
+    relayEndpoint: config2.endpoint,
+    relayEpoch: epoch,
+    relayTicket: createHmac7("sha256", config2.secret).update(JSON.stringify(["relay.attach", url2.host, epoch, connectionId, device, peer])).digest("base64url")
+  });
+  return { host: assignment(host, client), client: assignment(client, host) };
+}
+
 // packages/plugin/src/server-connection.ts
 import { createHash as createHash11 } from "node:crypto";
 
@@ -136988,6 +137038,8 @@ var HostServerConnection = class {
   failedCredentialRevision;
   authRecoveryAttempted = false;
   rtcFactory;
+  personalRelay = relayConfig();
+  relayRetryAfter = /* @__PURE__ */ new Map();
   negotiatedCapabilities = ["transport.relay"];
   serverWebRtcEnabled = true;
   controlFrameLimits = {};
@@ -137148,6 +137200,7 @@ var HostServerConnection = class {
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
+    if (this.personalRelay) offeredCapabilities.push(PRIVATE_RELAY_CAPABILITY);
     offeredCapabilities.push(AGENT_SHARE_CAPABILITY, AGENT_SHARE_CLOSE_CAPABILITY);
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
     let socket;
@@ -137700,6 +137753,11 @@ var HostServerConnection = class {
       });
     }
     if (this.socket !== sourceSocket) return;
+    let personal;
+    if (payload.privateRelay && this.personalRelay && payload.authorization === "account" && (payload.privateRelay !== "wss" || this.personalRelay.endpoint.startsWith("wss://")) && payload.preferredTransports.includes("relay") && this.negotiatedCapabilities.includes(PRIVATE_RELAY_CAPABILITY) && this.negotiatedCapabilities.includes("transport.relay.attach") && (this.relayRetryAfter.get(peer.deviceId) ?? 0) <= Date.now()) {
+      personal = await reserveRelay(this.personalRelay, payload.connectionId, this.identity.deviceId, peer.deviceId).catch(() => void 0);
+      if (this.stopped || this.socket !== sourceSocket) return;
+    }
     const noise = new NoiseIkSession({
       role: "responder",
       localPrivateKey: this.identity.privateKey,
@@ -137711,7 +137769,7 @@ var HostServerConnection = class {
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       maxUploadBytes: payload.maxUploadBytes,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
-      relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
+      relayRecoveryTicket: !personal && this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
       connectionId: payload.connectionId,
       membershipId,
       share,
@@ -137720,10 +137778,13 @@ var HostServerConnection = class {
       fastLan: payload.fastLan,
       noise,
       transport: "negotiating",
-      ...typeof payload.relayEndpoint === "string" && typeof payload.relayTicket === "string" ? { relayAssignment: payload } : {}
+      ...personal ? { privateRelay: true, relayAssignment: { ...personal.host, relayNodeId: "private" } } : typeof payload.relayEndpoint === "string" && typeof payload.relayTicket === "string" ? { relayAssignment: payload } : {}
     };
     this.tunnels.set(payload.connectionId, tunnel);
-    this.sendControl("connect.accepted", { connectionId: payload.connectionId });
+    this.sendControl("connect.accepted", {
+      connectionId: payload.connectionId,
+      ...personal && { privateRelay: personal.client }
+    });
     if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY) && this.tunnelAllowsWebRtc(tunnel)) {
       void this.startIceRequest(tunnel, true);
     }
@@ -138490,6 +138551,11 @@ var HostServerConnection = class {
     }
   }
   async closeTunnelTransport(tunnel) {
+    if (tunnel.privateRelay && !tunnel.channel && (tunnel.transport === "relay" || tunnel.transport === "negotiating")) {
+      const now = Date.now();
+      for (const [deviceId, until] of this.relayRetryAfter) if (until <= now) this.relayRetryAfter.delete(deviceId);
+      this.relayRetryAfter.set(tunnel.peer.deviceId, now + 6e4);
+    }
     tunnel.iceRequest?.controller.abort();
     clearTimeout(tunnel.shareCloseTimer);
     tunnel.share?.stop();

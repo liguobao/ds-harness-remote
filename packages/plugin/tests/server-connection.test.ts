@@ -14,7 +14,7 @@ import { filterSessionListProjections } from '../src/session-list-cache.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 import { PLUGIN_VERSION } from '../src/version.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -637,7 +637,7 @@ describe('HostServerConnection', () => {
     })))
   })
 
-  async function openAssignedRelay(handshakeFirst: boolean) {
+  async function openAssignedRelay(handshakeFirst: boolean, personal?: 'ready' | 'failed' | 'web') {
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(71))
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(72))
     const identity: HostIdentity = {
@@ -695,8 +695,9 @@ describe('HostServerConnection', () => {
     server.start()
     await flush()
     control.open()
-    control.receive(createControlFrame('hello.ack', { ...helloAck('control-relay'), capabilities: ['transport.relay', 'transport.relay.attach'] }))
+    control.receive(createControlFrame('hello.ack', { ...helloAck('control-relay'), capabilities: ['transport.relay', 'transport.relay.attach', ...(personal ? ['transport.relay.private.v1'] : [])] }))
     const incoming = {
+      ...(personal && { privateRelay: personal === 'web' ? 'wss' : true }),
       connectionId: 'connection-relay',
       clientDeviceId: peer.deviceId,
       clientIdentityKey: peer.publicKey,
@@ -725,9 +726,12 @@ describe('HostServerConnection', () => {
         connectionId: 'connection-relay',
         deviceId: identity.deviceId,
         peerDeviceId: peer.deviceId,
-        ticket: 'dshrt.host-ticket',
+        ticket: personal === 'ready' ? expect.any(String) : 'dshrt.host-ticket',
       },
     })
+    if (personal) {
+      expect(createWebSocket).toHaveBeenLastCalledWith(personal === 'ready' ? 'ws://8.8.8.8:8787/ws' : incoming.relayEndpoint)
+    }
     const clientNoise = new NoiseIkSession({
       role: 'initiator',
       localPrivateKey: clientKeys.privateKey,
@@ -759,6 +763,44 @@ describe('HostServerConnection', () => {
     expect(accepted).toBeDefined()
     return { server, connections, accepted: accepted!, identity, peer, clientKeys, hostKeys, incoming, sockets, control, data, clientNoise }
   }
+
+  it('offers only the Client ticket on a verified reservation and keeps the official assignment on failure', async () => {
+    const secret = 'a'.repeat(64)
+    const sign = (value: string) => createHmac('sha256', secret).update(value).digest('base64url')
+    try {
+      vi.stubEnv('DSH_RELAY_ENDPOINT', '8.8.8.8:8787')
+      vi.stubEnv('DSH_RELAY_SECRET', secret)
+      await runScenarios((['ready', 'failed', 'web'] as const).map(outcome => ({
+        name: outcome,
+        run: async () => {
+          const reserve = vi.fn(async (_: string, init: RequestInit) => new Response(null, {
+            status: 204, headers: { 'x-relay-epoch': '4',
+              'x-relay-proof': outcome === 'ready' ? sign('ready:4:' + init.body) : 'unverified' },
+          }))
+          vi.stubGlobal('fetch', reserve)
+          const { server, control, data } = await openAssignedRelay(true, outcome)
+          try {
+            expect(reserve).toHaveBeenCalledTimes(outcome === 'web' ? 0 : 1)
+            expect(control.sent.join('')).not.toContain(secret)
+            const offer = JSON.parse(control.sent[1]!).payload.privateRelay
+            if (outcome !== 'ready') expect(offer).toBeUndefined()
+            else {
+              const ticket = (device: string, peer: string) => sign(JSON.stringify([
+                'relay.attach', '8.8.8.8:8787', 4, 'connection-relay', device, peer,
+              ]))
+              expect(offer).toEqual({ relayEndpoint: 'ws://8.8.8.8:8787/ws', relayEpoch: 4,
+                relayTicket: ticket('client-relay', 'host-relay') })
+              expect(JSON.parse(data.sent[0]!).payload.ticket).toBe(ticket('host-relay', 'client-relay'))
+              expect(control.sent.join('')).not.toContain(ticket('host-relay', 'client-relay'))
+            }
+          } finally { await server.stop() }
+        },
+      })))
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
+  })
 
   it('attaches assigned Relay data sockets and keeps ciphertext off control', async () => {
     const { server, accepted, identity, peer, control, data, clientNoise } = await openAssignedRelay(false)

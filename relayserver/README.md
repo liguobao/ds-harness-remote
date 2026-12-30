@@ -1,6 +1,8 @@
 # 自部署独立 Relay
 
-适用于本仓库的单账号 `apps/server`。只需配置 Server 和一个节点。Host、Client 继续连接原 Server，双方支持 `transport.relay.attach` 时自动获取各自的短期票据。LAN、P2P、TURN 选路不变。只有选中 Relay 才使用节点的 WebSocket 转发 Noise 密文。
+保留 `https://dsh.r2049.cn` 的账号、配对、授权和连接协调。只在 Host 和自己的节点上配置密钥，Client 沿用现有独立 Relay 协议。节点不加入公共池，只服务配置它的 Host。LAN、P2P、TURN 的优先级不变。
+
+需要公共网关与 Host 同时支持 `transport.relay.private.v1`，Client 支持 `transport.relay.attach`。旧网关和本仓库的最小 `apps/server` 沿用原选路。
 
 ## 部署
 
@@ -14,21 +16,21 @@ docker run -d --restart unless-stopped --name dsh-relay \
   -e DSH_RELAY_SECRET -p 8787:8787 dsh-relay
 ```
 
-放行一个 TCP 端口即可。Docker 可用 `-p 9000:8787` 更换外部端口，直接运行 Node 时可设置 `DSH_RELAY_PORT=9000`。在 `apps/server/.env` 填入三端都能访问的 IP 和外部端口，密钥与节点一致。
+放行一个 TCP 端口即可。Docker 可用 `-p 9000:8787` 更换外部端口，直接运行 Node 时可设置 `DSH_RELAY_PORT=9000`。在启动 Harness 的 **Host 进程环境** 中设置以下两个变量，替换成双方可达的公网 IPv4 和端口，重启 Host 使其生效。
 
 ```dotenv
-DSH_RELAY_ENDPOINT=192.0.2.10:8787
+DSH_RELAY_ENDPOINT=<公网IPv4>:8787
 DSH_RELAY_SECRET=<替换为同一份随机密钥>
 ```
 
-在 `apps/server` 下运行 `docker compose up -d --build`。Server 自动补齐 `ws://` 和 `/ws`。使用官方托管 Server 时，仅部署此节点不会生效。
+Host 自动补齐 `ws://` 和 `/ws`。公共网关只接收本次连接的地址、epoch 和 Client 票据，不接触长期密钥或 Host 的私有节点票据。网关限制为公网 IPv4 字面地址和固定路径，防止 Host 引导 Client 访问本机或内网。
 
-- Server 经同一端口访问 `POST /reserve`，Host 和 Client 访问 `/ws`。预留请求与响应均有签名，长期密钥不会在网络上传输。请保持两台服务器时间同步，允许偏差 45 秒。
-- WS 下业务仍由 Noise 加密，但网络上的观察者能看到设备标识和一次性票据，主动拦截可能干扰绑定。公网建议在外部终止 TLS，设置 `DSH_RELAY_ENDPOINT=wss://relay.example.com/ws`。HTTPS 网页和限制明文流量的移动系统可能阻止 WS。节点本身无需配置域名或证书。
+- Host 经同一端口访问 `POST /reserve`，两端通过 `/ws` 传输。请求和响应均有签名。Host 和节点时钟偏差应小于 45 秒。
+- WS 下业务由 Noise 加密，但网络观察者能看到设备标识和一次性票据，主动拦截可能干扰绑定。限制明文流量的系统可能阻止 WS。Web 仅使用 WSS，否则沿用官方节点。可在外部终止 TLS 并设置 `wss://<公网IPv4>:端口/ws`，证书须对该 IP 有效。
 
 ## 连接和故障
 
-- Server 预留连接最多等待 1.5 秒。预留失败、未配置或任一端不支持时沿用内置中继。关闭功能时清空两个环境变量并重启 Server。
-- 节点仅在内存中保存连接 ID、设备对、节点标识、epoch 和套接字状态。每个票据限对应设备使用一次，有效期 45 秒。节点最多同时保留 512 个连接，包括未完成的预留。
-- 票据发出后单端不可达，需要重新建连。Server 在等待绑定或握手时收到连接失败，会为该设备对暂停分配 60 秒。会话中断后重新执行 Noise 握手，不恢复旧套接字，不重放业务请求。
-- 本目录运行 `npm test` 验证绑定和重放保护。在仓库根目录运行 `pnpm --dir apps/server test` 验证分配、密文收发及回退。
+- Host 校验设备身份后预留节点，最多等待 1.5 秒。预留失败、未配置、Agent Share 或能力不匹配时保留原分配。移除 Host 的两个变量并重启即可停用。
+- 节点在内存中保存连接 ID、设备对、节点标识、epoch 和套接字状态。每端票据限用一次，有效期 45 秒。最多同时保留 512 个连接，包括未完成的预留。
+- 票据发出后单端不可达，需要重新建连。Host 清理尚未完成 Relay 握手的连接后，会为该 Client 暂停分配 60 秒。掉线后重新执行 Noise 握手，不恢复旧套接字，不重放业务请求。
+- 本目录运行 `npm test` 验证节点绑定与重放保护。在仓库根目录运行 `pnpm --dir packages/plugin exec vitest run tests/server-connection.test.ts` 验证 Host 分配与回退。

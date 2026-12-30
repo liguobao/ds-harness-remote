@@ -21,7 +21,7 @@
 - Plugin 的官方 Typert / Session V3 tunnel、加密、重连和 capability 行为
 - Android / iOS 共享 Client、HarmonyOS 原生 Client、Browser Launcher 和协议互操作向量
 
-`apps/server` 实现本文的单账号注册/刷新、设备发现、Control、WebRTC signaling/TURN credential 与 Relay 子集；范围见 [最小 Server](../apps/server/README.md)。其余多账号、主机匹配码、Browser 授权、独立 Relay resume 与 Admin 能力仍属于独立 Server，不得把未实现的能力声明为可用。
+`apps/server` 实现本文的单账号注册/刷新、设备发现、Control、WebRTC signaling/TURN credential 与 Relay 子集；范围见 [最小 Server](../apps/server/README.md)。其余多账号、主机匹配码、Browser 授权、独立 Relay attach/resume 与 Admin 能力仍属于独立 Server，不得把未实现的能力声明为可用。
 
 任何与本文不一致的示例代码都视为未完成实现，不能反向修改协议语义。退役的 Android 自定义业务 RPC 不兼容；破坏现有线协议兼容性的变更必须提升协议版本。
 
@@ -573,6 +573,17 @@ commit 以及下载/读取额度检查中重新校验。缺少该字段时保持
 Client 必须分别使用自己收到的 ticket 连接该 endpoint；ticket 不能发送到 Control WebSocket
 或复用到另一条 connection。缺少这些字段时，双方继续使用旧的 Control WebSocket Relay 兼容路径。
 
+公共网关与 Host 可另行协商 `transport.relay.private.v1`（[部署说明](../relayserver/README.md)）。
+仅限账号授权且双方支持 attach 的 Relay 候选连接。网关在 `connect.incoming` 附带
+`privateRelay: true`（Web 为 `"wss"`）及原有备用分配。Host 校验设备后向本地配置的
+节点发起签名预留。成功时 Host 的 `connect.accepted` 附带
+`privateRelay: { relayEndpoint, relayTicket, relayEpoch }`，仅包含 Client 票据。
+网关验证来源、授权、能力、公网 IPv4 及固定路径后，将三字段提升至普通 Client 分配，
+设置 `relayNodeId: "private"`，不下发官方 Relay 恢复票据，不纳入共享节点调度。
+未带此对象则沿用原分配。节点以 45 秒内存预留核验 HMAC-SHA256 票据，签名输入为 UTF-8 JSON
+数组 `["relay.attach", endpointAuthority, epoch, connectionId, deviceId, peerDeviceId]`。
+每端单独返回 ready，纯 Relay Client 省略选择帧时，网关在首个握手帧前向 Host 通知选择。
+
 当 Host、Client 和实时 Relay 节点同时声明 `transport.relay.resume.v1` 时，Server 还可以
 附带可选的 `relayRecoveryTicket`。该票据绑定 connection、双方身份、Relay 节点和 epoch，
 只用于 Server 重启后的双端 control lease 恢复，不能用于重新附着 Relay data socket。
@@ -732,13 +743,6 @@ Relay node 验证 ticket 的签名、`aud`、`nodeId`、`connectionId`、设备�
 并确保每个设备端在同一 connection 只有一个 active attach。成功后返回 `relay.ready`；之后
 只接受目标匹配的 `relay` frame 和心跳。任一端断开时，另一端收到 `relay.detach`，必须关闭
 当前 Noise connection 并重新建立完整的 connection，不能继续复用旧的 Noise 状态。
-
-自部署实现使用同一套 attach 帧。Server 使用 HTTP 或 HTTPS 向[单节点 Relay](../relayserver/README.md)
-预留连接，请求与回执均使用 HMAC-SHA256 签名。节点为每次预留生成随机 epoch，在内存中保存 45 秒。票据是对 UTF-8 JSON 数组
-`["relay.attach", nodeId, epoch, connectionId, deviceId, peerDeviceId]` 的 HMAC-SHA256
-无填充 base64url 签名。每端独立核验并立即返回 ready，避免 Client 等待 ready 才通知 Host
-选择 Relay 导致相互等待。未发送选择帧的纯 Relay Client 在首个握手帧前由 Server 通知 Host。
-独立数据面不接收 Control 上的业务密文，未实现租约恢复。
 
 ## 14. WebRTC Signaling
 
