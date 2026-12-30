@@ -78564,7 +78564,7 @@ var DshWebPeer = class {
       const dial = new URL(allocation.connectUrl);
       const lease = { id: allocation.sessionId, stop: new AbortController(), request: { ...input4, leaseExpiresAt: allocation.leaseExpiresAt } };
       this.active = lease;
-      if (dial.protocol !== "wss:" || dial.port || dial.href !== `wss://${dial.hostname}/api/tunnels/${lease.id}/connect` || publicUrl.protocol !== "https:" || publicUrl.href !== publicUrl.origin + "/" || lease.request.leaseExpiresAt <= Date.now() || lease.request.leaseExpiresAt > maxLeaseExpiresAt) {
+      if (dial.protocol !== "wss:" || dial.port !== publicUrl.port || dial.href !== `wss://${dial.host}/api/tunnels/${lease.id}/connect` || publicUrl.protocol !== "https:" || publicUrl.href !== publicUrl.origin + "/" || lease.request.leaseExpiresAt <= Date.now() || lease.request.leaseExpiresAt > maxLeaseExpiresAt) {
         throw new RpcError("TUNNEL_UNAVAILABLE", "The Server returned an invalid tunnel.");
       }
       const listenSignal = AbortSignal.any([signal, lease.stop.signal]);
