@@ -1012,6 +1012,21 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteAuthorizationSetting:has(> .dshRemoteEntryStyleChoices) > div:first-child { flex-basis: 120px; }
     .dshRemoteDevelopmentSettings { container-type: inline-size; }
+    .dshRemoteAuthorizationSetting.dshRemoteUpdateRow {
+      gap: clamp(6px, 3cqi, 24px); padding: 10px 0; white-space: nowrap;
+      color: var(--dsw-alias-label-primary); font-size: 13px;
+    }
+    .dshRemoteUpdateRow label { display: flex; align-items: center; min-width: 38px; gap: 8px; }
+    .dshRemoteUpdateRow strong, .dshRemoteUpdateRow span { overflow: hidden; text-overflow: ellipsis; }
+    .dshRemoteUpdateRow button { min-width: 0; padding-inline: 4px; }
+    .dshRemoteUpdateShort { display: none; }
+    @container (max-width: 420px) {
+      .dshRemoteUpdateFull { display: none; }
+      .dshRemoteUpdateShort { display: block; }
+      .dshRemoteAuthorizationSetting.dshRemoteUpdateRow, .dshRemoteUpdateRow strong { font-size: 12px; }
+      .dshRemoteUpdateRow label { gap: 4px; }
+      .dshRemoteUpdateRow button { padding-inline: 0; }
+    }
     .dshRemoteSwitchCard {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));

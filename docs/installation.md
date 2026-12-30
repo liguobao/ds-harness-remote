@@ -16,9 +16,9 @@ dsh plugin --profile desktop add -w ds-harness-remote@latest
 
 For a Web Host, use its actual launcher, `DSH_HOME` and profile (usually `web`). Restart when requested after switching sources, then check versions in Plugin management. Keep the profile and Remote credential directory.
 
-Local Remote settings show the installed version, last successful check, latest channel version and a link to release notes. Select **Check for updates** at any time. With the local control UI enabled, checks start about 90 seconds after startup and repeat every six hours. Stable (default) accepts only a stable npm `latest`. Preview also considers `next`, `beta`, `rc` and `alpha`, taking the highest version without downgrading.
+Local Remote settings show the current version. Select **Check for updates** to check manually. By default, Remote checks only the stable npm `latest` release. With the local control UI enabled, checks start about 90 seconds after startup and repeat every six hours after a successful check.
 
-**Allow automatic updates when idle** defaults to off. Enable it locally in Remote settings. The local profile stores permission and changing channels clears it. Enabling it requires an updatable npm installation, Harness alone (other Agent backends and Hive disabled), and Host activity services. You can always revoke saved permission.
+**Auto-update** defaults to off. Enable it locally in Remote settings. The local profile stores permission. Enabling it requires an updatable npm installation, Harness alone (other Agent backends and Hive disabled), and Host activity services. You can always revoke saved permission.
 
 When a scheduled check finds an update, Remote checks for live sessions, Agents, background jobs, scheduled tasks (including paused or ended records), shared terminals and remote connections before and after checking installation eligibility. Even idle sessions in memory block installation. A remote connection attempt, Agent disposal, server switch or enabling another backend suspends automatic installation until a clean restart because work may outlive its owner. You can also finish tasks, disconnect devices and update manually. **Check for updates** only queries versions.
 

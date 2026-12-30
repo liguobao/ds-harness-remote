@@ -2074,13 +2074,13 @@ If a code was sent, recover the original submission without changing it.`,
     pluginUpdateFailed: "Update failed",
     pluginUpdateUnknown: "Update status unknown, click to retry",
     updateCheck: "Check for updates",
-    updateChecked: "Last checked {time} \xB7 Latest {version}",
-    updateCheckFailed: "Could not check for updates",
-    updateChannel: "Release channel",
-    updateStable: "Stable",
-    updatePreview: "Preview",
-    updateIdle: "Allow automatic updates when idle",
-    updateIdleHint: "Only before any remote connection attempt since startup, with no live sessions, agents, jobs or scheduled tasks. Changing channels resets permission.",
+    updateCheckShort: "Check",
+    updateCurrentVersion: "Current version {version}",
+    updateVersionShort: "{version}",
+    updateCheckFailed: "Check failed",
+    updateLatest: "Latest {version}",
+    updateIdle: "Auto-update",
+    updateIdleHint: "Only before any remote connection attempt since startup, with no live sessions, agents, jobs or scheduled tasks.",
     updateIdleBlocked: "Paused. Requires an updatable npm installation, Harness only and activity services. Restart after switching servers or disabling other backends.",
     pluginUpdateManual: "Releases",
     updateBadge: "Update available",
@@ -2603,13 +2603,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     pluginUpdateFailed: "\u5347\u7EA7\u5931\u8D25",
     pluginUpdateUnknown: "\u5347\u7EA7\u72B6\u6001\u672A\u77E5\uFF0C\u70B9\u51FB\u91CD\u8BD5",
     updateCheck: "\u68C0\u67E5\u66F4\u65B0",
-    updateChecked: "\u4E0A\u6B21\u68C0\u67E5 {time} \xB7 \u6700\u65B0\u7248\u672C {version}",
-    updateCheckFailed: "\u68C0\u67E5\u66F4\u65B0\u5931\u8D25",
-    updateChannel: "\u66F4\u65B0\u6E20\u9053",
-    updateStable: "\u7A33\u5B9A\u7248",
-    updatePreview: "\u9884\u53D1\u5E03\u7248",
-    updateIdle: "\u5141\u8BB8\u7A7A\u95F2\u65F6\u81EA\u52A8\u5347\u7EA7",
-    updateIdleHint: "\u4EC5\u5728\u542F\u52A8\u540E\u4ECE\u672A\u5C1D\u8BD5\u8FDC\u7A0B\u8FDE\u63A5\uFF0C\u4E14\u65E0\u5B58\u6D3B\u4F1A\u8BDD\u3001Agent\u3001\u540E\u53F0\u4F5C\u4E1A\u548C\u8BA1\u5212\u4EFB\u52A1\u65F6\u5347\u7EA7\u3002\u5207\u6362\u6E20\u9053\u5C06\u64A4\u9500\u6388\u6743\u3002",
+    updateCheckShort: "\u68C0\u67E5\u66F4\u65B0",
+    updateCurrentVersion: "\u5F53\u524D\u7248\u672C {version}",
+    updateVersionShort: "\u5F53\u524D\u7248\u672C {version}",
+    updateCheckFailed: "\u68C0\u67E5\u5931\u8D25",
+    updateLatest: "\u6700\u65B0\u7248\u672C {version}",
+    updateIdle: "\u81EA\u52A8\u5347\u7EA7",
+    updateIdleHint: "\u4EC5\u5728\u542F\u52A8\u540E\u4ECE\u672A\u5C1D\u8BD5\u8FDC\u7A0B\u8FDE\u63A5\uFF0C\u4E14\u65E0\u5B58\u6D3B\u4F1A\u8BDD\u3001Agent\u3001\u540E\u53F0\u4F5C\u4E1A\u548C\u8BA1\u5212\u4EFB\u52A1\u65F6\u5347\u7EA7\u3002",
     updateIdleBlocked: "\u5DF2\u6682\u505C\u3002\u9700\u8981\u652F\u6301\u66F4\u65B0\u7684 npm \u5B89\u88C5\u3001\u4EC5\u542F\u7528 Harness \u5E76\u63D0\u4F9B\u6D3B\u52A8\u67E5\u8BE2\u670D\u52A1\u3002\u5207\u6362\u670D\u52A1\u5668\u6216\u5173\u95ED\u5176\u4ED6\u540E\u7AEF\u540E\u8BF7\u91CD\u542F\u3002",
     pluginUpdateManual: "\u53D1\u5E03\u9875",
     updateBadge: "\u6709\u53EF\u7528\u66F4\u65B0",
@@ -3132,13 +3132,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     pluginUpdateFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
     pluginUpdateUnknown: "\u0421\u0442\u0430\u0442\u0443\u0441 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D, \u043D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
     updateCheck: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F",
-    updateChecked: "\u041F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E {time} \xB7 \u041F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F \u0432\u0435\u0440\u0441\u0438\u044F {version}",
-    updateCheckFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F",
-    updateChannel: "\u041A\u0430\u043D\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439",
-    updateStable: "\u0421\u0442\u0430\u0431\u0438\u043B\u044C\u043D\u044B\u0439",
-    updatePreview: "\u041F\u0440\u0435\u0434\u0432\u0430\u0440\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0439",
-    updateIdle: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0430\u0432\u0442\u043E\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u043F\u0440\u0438 \u043F\u0440\u043E\u0441\u0442\u043E\u0435",
-    updateIdleHint: "\u0422\u043E\u043B\u044C\u043A\u043E \u0434\u043E \u043F\u0435\u0440\u0432\u043E\u0439 \u043F\u043E\u043F\u044B\u0442\u043A\u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043F\u043E\u0441\u043B\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430, \u0431\u0435\u0437 \u0441\u0435\u0430\u043D\u0441\u043E\u0432, \u0430\u0433\u0435\u043D\u0442\u043E\u0432, \u0444\u043E\u043D\u043E\u0432\u044B\u0445 \u0438 \u043F\u043B\u0430\u043D\u043E\u0432\u044B\u0445 \u0437\u0430\u0434\u0430\u0447. \u0421\u043C\u0435\u043D\u0430 \u043A\u0430\u043D\u0430\u043B\u0430 \u0441\u0431\u0440\u043E\u0441\u0438\u0442 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435.",
+    updateCheckShort: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C",
+    updateCurrentVersion: "\u0412\u0435\u0440\u0441\u0438\u044F {version}",
+    updateVersionShort: "{version}",
+    updateCheckFailed: "\u041E\u0448\u0438\u0431\u043A\u0430",
+    updateLatest: "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F {version}",
+    updateIdle: "\u0410\u0432\u0442\u043E\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435",
+    updateIdleHint: "\u0422\u043E\u043B\u044C\u043A\u043E \u0434\u043E \u043F\u0435\u0440\u0432\u043E\u0439 \u043F\u043E\u043F\u044B\u0442\u043A\u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043F\u043E\u0441\u043B\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430, \u0431\u0435\u0437 \u0441\u0435\u0430\u043D\u0441\u043E\u0432, \u0430\u0433\u0435\u043D\u0442\u043E\u0432, \u0444\u043E\u043D\u043E\u0432\u044B\u0445 \u0438 \u043F\u043B\u0430\u043D\u043E\u0432\u044B\u0445 \u0437\u0430\u0434\u0430\u0447.",
     updateIdleBlocked: "\u041F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E. \u041D\u0443\u0436\u043D\u044B \u043E\u0431\u043D\u043E\u0432\u043B\u044F\u0435\u043C\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 npm, \u0442\u043E\u043B\u044C\u043A\u043E Harness \u0438 \u0441\u043B\u0443\u0436\u0431\u044B \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0441\u0442\u0438. \u041F\u043E\u0441\u043B\u0435 \u0441\u043C\u0435\u043D\u044B \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0438\u043B\u0438 \u043E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0434\u0440\u0443\u0433\u0438\u0445 \u0431\u044D\u043A\u0435\u043D\u0434\u043E\u0432 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u043F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u0435.",
     pluginUpdateManual: "\u0420\u0435\u043B\u0438\u0437\u044B",
     updateBadge: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435",
@@ -3661,13 +3661,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     pluginUpdateFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043E\u043D\u043E\u0432\u0438\u0442\u0438",
     pluginUpdateUnknown: "\u0421\u0442\u0430\u043D \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439, \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0438",
     updateCheck: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F",
-    updateChecked: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E {time} \xB7 \u041E\u0441\u0442\u0430\u043D\u043D\u044F \u0432\u0435\u0440\u0441\u0456\u044F {version}",
-    updateCheckFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F",
-    updateChannel: "\u041A\u0430\u043D\u0430\u043B \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u044C",
-    updateStable: "\u0421\u0442\u0430\u0431\u0456\u043B\u044C\u043D\u0438\u0439",
-    updatePreview: "\u041F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439",
-    updateIdle: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u0430\u0432\u0442\u043E\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0456\u0434 \u0447\u0430\u0441 \u043F\u0440\u043E\u0441\u0442\u043E\u044E",
-    updateIdleHint: "\u041B\u0438\u0448\u0435 \u0434\u043E \u043F\u0435\u0440\u0448\u043E\u0457 \u0441\u043F\u0440\u043E\u0431\u0438 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u043F\u0456\u0441\u043B\u044F \u0437\u0430\u043F\u0443\u0441\u043A\u0443, \u0431\u0435\u0437 \u0441\u0435\u0430\u043D\u0441\u0456\u0432, \u0430\u0433\u0435\u043D\u0442\u0456\u0432, \u0444\u043E\u043D\u043E\u0432\u0438\u0445 \u0456 \u043F\u043B\u0430\u043D\u043E\u0432\u0438\u0445 \u0437\u0430\u0432\u0434\u0430\u043D\u044C. \u0417\u043C\u0456\u043D\u0430 \u043A\u0430\u043D\u0430\u043B\u0443 \u0441\u043A\u0430\u0441\u0443\u0454 \u0434\u043E\u0437\u0432\u0456\u043B.",
+    updateCheckShort: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438",
+    updateCurrentVersion: "\u0412\u0435\u0440\u0441\u0456\u044F {version}",
+    updateVersionShort: "{version}",
+    updateCheckFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430",
+    updateLatest: "\u041E\u0441\u0442\u0430\u043D\u043D\u044F {version}",
+    updateIdle: "\u0410\u0432\u0442\u043E\u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F",
+    updateIdleHint: "\u041B\u0438\u0448\u0435 \u0434\u043E \u043F\u0435\u0440\u0448\u043E\u0457 \u0441\u043F\u0440\u043E\u0431\u0438 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u043F\u0456\u0441\u043B\u044F \u0437\u0430\u043F\u0443\u0441\u043A\u0443, \u0431\u0435\u0437 \u0441\u0435\u0430\u043D\u0441\u0456\u0432, \u0430\u0433\u0435\u043D\u0442\u0456\u0432, \u0444\u043E\u043D\u043E\u0432\u0438\u0445 \u0456 \u043F\u043B\u0430\u043D\u043E\u0432\u0438\u0445 \u0437\u0430\u0432\u0434\u0430\u043D\u044C.",
     updateIdleBlocked: "\u041F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E. \u041F\u043E\u0442\u0440\u0456\u0431\u043D\u0456 \u043E\u043D\u043E\u0432\u043B\u044E\u0432\u0430\u043D\u0430 \u0456\u043D\u0441\u0442\u0430\u043B\u044F\u0446\u0456\u044F npm, \u043B\u0438\u0448\u0435 Harness \u0456 \u0441\u043B\u0443\u0436\u0431\u0438 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0441\u0442\u0456. \u041F\u0456\u0441\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0447\u0438 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0456\u043D\u0448\u0438\u0445 \u0431\u0435\u043A\u0435\u043D\u0434\u0456\u0432 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u043D\u043E\u043A.",
     pluginUpdateManual: "\u0412\u0438\u043F\u0443\u0441\u043A\u0438",
     updateBadge: "\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u0435 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F",
@@ -5781,7 +5781,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         subscribeStatus,
         getStatusSnapshot,
         getStatusSnapshot
-      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), [rpcError, setRpcError] = React.useState(void 0), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [hiveOpen, setHiveOpen] = React.useState(!1), [hiveBusy, setHiveBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [updatesBusy, setUpdatesBusy] = React.useState(!1), [checkFailed, setCheckFailed] = React.useState(!1), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), [rpcError, setRpcError] = React.useState(void 0), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [hiveOpen, setHiveOpen] = React.useState(!1), [hiveBusy, setHiveBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [updatesBusy, setUpdatesBusy] = React.useState(!1), [checkResult, setCheckResult] = React.useState(void 0), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [completionFailed, setCompletionFailed] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -6352,80 +6352,60 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           remoteRpcAllowlistDirty ? React.createElement("span", { className: "dshRemoteNotice", role: "status" }, t("remoteRpcAllowlistUnsaved")) : null,
           manualRpcSetting
         )
-      ), channel = settingsView?.config.updates?.channel ?? "stable", autoUpgrade = settingsView?.config.updates?.autoUpgrade === !0, checked = modeStatus?.update, updateSettings = async (preferences) => {
-        setUpdatesBusy(!0), setCheckFailed(!1);
+      ), channel = settingsView?.config.updates?.channel ?? "stable", autoUpgrade = settingsView?.config.updates?.autoUpgrade === !0;
+      React.useEffect(() => {
+        if (checkResult === void 0) return;
+        let timer = setTimeout(() => setCheckResult(void 0), 4e3);
+        return () => clearTimeout(timer);
+      }, [checkResult]);
+      let updateSettings = async (enabled) => {
+        setUpdatesBusy(!0), setCheckResult(void 0);
         try {
-          if (preferences && applyView(await props.control("settings.updates.set", preferences)), !preferences || preferences.channel !== channel) {
-            let result = await props.control("plugin.check");
-            setCheckFailed(!result.checked);
-          }
+          if (enabled === void 0) {
+            let latest = (await props.control("plugin.check")).checked ? (await props.control("status")).update?.latestVersion : void 0;
+            setCheckResult(latest ? t("updateLatest", { version: latest }) : t("updateCheckFailed"));
+          } else
+            applyView(await props.control("settings.updates.set", { channel, autoUpgrade: enabled }));
         } catch (reason) {
           reportError(reason);
         } finally {
           setUpdatesBusy(!1);
         }
-      }, updateSetting = React.createElement(
+      }, installed = { version: modeStatus?.pluginVersion ?? "\u2014" }, version = t("updateCurrentVersion", installed), responsiveText = (full, short) => React.createElement(
+        React.Fragment,
+        null,
+        React.createElement("span", { className: "dshRemoteUpdateFull" }, full),
+        React.createElement("span", { className: "dshRemoteUpdateShort" }, short)
+      ), checkLabel = t("updateCheck"), updateSetting = React.createElement(
         "section",
         { className: "dshRemoteDevelopmentSettings" },
         React.createElement(
           "div",
-          { className: "dshRemoteAuthorizationSetting" },
+          { className: "dshRemoteAuthorizationSetting dshRemoteUpdateRow" },
+          React.createElement("strong", { title: version }, responsiveText(version, t("updateVersionShort", installed))),
           React.createElement(
-            "div",
-            null,
-            React.createElement("strong", null, t("pluginVersion", { version: modeStatus?.pluginVersion ?? "\u2014" })),
-            React.createElement("p", { role: "status" }, t("updateChecked", {
-              time: checked ? formatLocalTime(checked.checkedAt) : "\u2014",
-              version: checked?.latestVersion ?? "\u2014"
-            })),
-            checkFailed && React.createElement("p", { role: "alert" }, t("updateCheckFailed")),
-            React.createElement("a", {
-              href: "https://github.com/liguobao/ds-harness-remote/releases",
-              target: "_blank",
-              rel: "noreferrer"
-            }, t("pluginUpdateManual"))
+            "label",
+            {
+              title: t(settingsView?.supportsAutoUpgrade ? "updateIdleHint" : "updateIdleBlocked")
+            },
+            React.createElement("span", null, t("updateIdle")),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              className: "dshRemoteSwitch",
+              checked: autoUpgrade,
+              disabled: busy || updatesBusy || !writable || !autoUpgrade && !settingsView?.supportsAutoUpgrade,
+              onChange: (event) => void updateSettings(event.target.checked)
+            })
           ),
           React.createElement("button", {
             type: "button",
-            className: "dshRemoteAcpActionBtn",
+            className: "dshRemoteAcpActionBtn isConfigure",
             disabled: busy || updatesBusy,
+            title: checkResult ?? checkLabel,
+            "aria-label": checkLabel,
             onClick: () => void updateSettings()
-          }, updatesBusy ? "\u2026" : t("updateCheck"))
-        ),
-        React.createElement(
-          "label",
-          { className: "dshRemoteAuthorizationSetting" },
-          t("updateChannel"),
-          React.createElement(
-            "select",
-            {
-              value: channel,
-              disabled: busy || updatesBusy || !writable,
-              onChange: (event) => void updateSettings({
-                channel: event.target.value === "preview" ? "preview" : "stable",
-                autoUpgrade: !1
-              })
-            },
-            React.createElement("option", { value: "stable" }, t("updateStable")),
-            React.createElement("option", { value: "preview" }, t("updatePreview"))
-          )
-        ),
-        React.createElement(
-          "label",
-          { className: "dshRemoteAuthorizationSetting" },
-          React.createElement(
-            "div",
-            null,
-            React.createElement("strong", null, t("updateIdle")),
-            React.createElement("p", null, t(settingsView?.supportsAutoUpgrade ? "updateIdleHint" : "updateIdleBlocked"))
-          ),
-          React.createElement("input", {
-            type: "checkbox",
-            role: "switch",
-            checked: autoUpgrade,
-            disabled: busy || updatesBusy || !writable || !autoUpgrade && !settingsView?.supportsAutoUpgrade,
-            onChange: (event) => void updateSettings({ channel, autoUpgrade: event.target.checked })
-          })
+          }, updatesBusy ? "\u2026" : checkResult === void 0 ? responsiveText(checkLabel, t("updateCheckShort")) : React.createElement("span", { role: "status" }, checkResult))
         )
       ), taskNotificationSetting = React.createElement(
         "div",
@@ -6807,7 +6787,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           acpDocEndPunctuation
         ), acpSummaryCount),
         acpBackends.length === 0 ? null : React.createElement("div", { className: "dshRemoteAcpList dshRemoteAgentList" }, acpBackends.map((item) => {
-          let diag = acpDiagnostics?.[item.id], builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : void 0, implementation = builtin && t("backendImplementation", { implementation: builtin.implementation }), available = acpAvailability[item.id] === !0, checkResult = acpChecks[item.id], checking = checkResult === "checking", installing = acpInstalling[item.id] === !0, showConfigure = writable && !busy && !checking && !available && builtin !== void 0, statusMeta = checkResult === void 0 ? void 0 : acpCheckStatuses[checkResult], diagDetail = !checking && diag && (diag.auth.authStatus === "auth_required" || diag.state === "unavailable") ? [
+          let diag = acpDiagnostics?.[item.id], builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : void 0, implementation = builtin && t("backendImplementation", { implementation: builtin.implementation }), available = acpAvailability[item.id] === !0, checkResult2 = acpChecks[item.id], checking = checkResult2 === "checking", installing = acpInstalling[item.id] === !0, showConfigure = writable && !busy && !checking && !available && builtin !== void 0, statusMeta = checkResult2 === void 0 ? void 0 : acpCheckStatuses[checkResult2], diagDetail = !checking && diag && (diag.auth.authStatus === "auth_required" || diag.state === "unavailable") ? [
             diag.auth.authStatus === "auth_required" ? `${t("acpAuthRequired")}: ` : "",
             diag.auth.guidance ?? diag.errorCode ?? "",
             diag.auth.loginCommand ? ` \xB7 ${t("acpLoginCommand", { command: diag.auth.loginCommand })}` : ""
@@ -8453,6 +8433,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteAuthorizationSetting:has(> .dshRemoteEntryStyleChoices) > div:first-child { flex-basis: 120px; }
     .dshRemoteDevelopmentSettings { container-type: inline-size; }
+    .dshRemoteAuthorizationSetting.dshRemoteUpdateRow {
+      gap: clamp(6px, 3cqi, 24px); padding: 10px 0; white-space: nowrap;
+      color: var(--dsw-alias-label-primary); font-size: 13px;
+    }
+    .dshRemoteUpdateRow label { display: flex; align-items: center; min-width: 38px; gap: 8px; }
+    .dshRemoteUpdateRow strong, .dshRemoteUpdateRow span { overflow: hidden; text-overflow: ellipsis; }
+    .dshRemoteUpdateRow button { min-width: 0; padding-inline: 4px; }
+    .dshRemoteUpdateShort { display: none; }
+    @container (max-width: 420px) {
+      .dshRemoteUpdateFull { display: none; }
+      .dshRemoteUpdateShort { display: block; }
+      .dshRemoteAuthorizationSetting.dshRemoteUpdateRow, .dshRemoteUpdateRow strong { font-size: 12px; }
+      .dshRemoteUpdateRow label { gap: 4px; }
+      .dshRemoteUpdateRow button { padding-inline: 0; }
+    }
     .dshRemoteSwitchCard {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));

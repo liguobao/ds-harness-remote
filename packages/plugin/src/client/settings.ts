@@ -137,7 +137,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [hiveBusy, setHiveBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
     const [updatesBusy, setUpdatesBusy] = React.useState(false)
-    const [checkFailed, setCheckFailed] = React.useState(false)
+    const [checkResult, setCheckResult] = React.useState<string | undefined>(undefined)
     const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
     const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
@@ -1004,15 +1004,23 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
 
     const channel = settingsView?.config.updates?.channel ?? 'stable'
     const autoUpgrade = settingsView?.config.updates?.autoUpgrade === true
-    const checked = modeStatus?.update
-    const updateSettings = async (preferences?: { channel: 'stable' | 'preview'; autoUpgrade: boolean }): Promise<void> => {
+    React.useEffect(() => {
+      if (checkResult === undefined) return
+      const timer = setTimeout(() => setCheckResult(undefined), 4000)
+      return () => clearTimeout(timer)
+    }, [checkResult])
+
+    const updateSettings = async (enabled?: boolean): Promise<void> => {
       setUpdatesBusy(true)
-      setCheckFailed(false)
+      setCheckResult(undefined)
       try {
-        if (preferences) applyView(await props.control<PluginSettingsView>('settings.updates.set', preferences))
-        if (!preferences || preferences.channel !== channel) {
+        if (enabled === undefined) {
           const result = await props.control<{ checked: boolean }>('plugin.check')
-          setCheckFailed(!result.checked)
+          // The status stream may still contain the previous check's snapshot.
+          const latest = result.checked ? (await props.control<RemoteStatus>('status')).update?.latestVersion : undefined
+          setCheckResult(latest ? t('updateLatest', { version: latest }) : t('updateCheckFailed'))
+        } else {
+          applyView(await props.control<PluginSettingsView>('settings.updates.set', { channel, autoUpgrade: enabled }))
         }
       } catch (reason) {
         reportError(reason)
@@ -1020,40 +1028,30 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         setUpdatesBusy(false)
       }
     }
+    const installed = { version: modeStatus?.pluginVersion ?? '—' }
+    const version = t('updateCurrentVersion', installed)
+    const responsiveText = (full: string, short: string) => React.createElement(React.Fragment, null,
+      React.createElement('span', { className: 'dshRemoteUpdateFull' }, full),
+      React.createElement('span', { className: 'dshRemoteUpdateShort' }, short))
+    const checkLabel = t('updateCheck')
     const updateSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
-      React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-        React.createElement('div', null,
-          React.createElement('strong', null, t('pluginVersion', { version: modeStatus?.pluginVersion ?? '—' })),
-          React.createElement('p', { role: 'status' }, t('updateChecked', {
-            time: checked ? formatLocalTime(checked.checkedAt) : '—', version: checked?.latestVersion ?? '—',
+      React.createElement('div', { className: 'dshRemoteAuthorizationSetting dshRemoteUpdateRow' },
+        React.createElement('strong', { title: version }, responsiveText(version, t('updateVersionShort', installed))),
+        React.createElement('label', {
+          title: t(settingsView?.supportsAutoUpgrade ? 'updateIdleHint' : 'updateIdleBlocked'),
+        },
+          React.createElement('span', null, t('updateIdle')),
+          React.createElement('input', {
+            type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch', checked: autoUpgrade,
+            disabled: busy || updatesBusy || !writable || (!autoUpgrade && !settingsView?.supportsAutoUpgrade),
+            onChange: (event: Event) => void updateSettings((event.target as HTMLInputElement).checked),
           })),
-          checkFailed && React.createElement('p', { role: 'alert' }, t('updateCheckFailed')),
-          React.createElement('a', {
-            href: 'https://github.com/liguobao/ds-harness-remote/releases', target: '_blank', rel: 'noreferrer',
-          }, t('pluginUpdateManual'))),
         React.createElement('button', {
-          type: 'button', className: 'dshRemoteAcpActionBtn', disabled: busy || updatesBusy,
-          onClick: () => void updateSettings(),
-        }, updatesBusy ? '…' : t('updateCheck'))),
-      React.createElement('label', { className: 'dshRemoteAuthorizationSetting' },
-        t('updateChannel'),
-        React.createElement('select', {
-          value: channel, disabled: busy || updatesBusy || !writable,
-          onChange: (event: Event) => void updateSettings({
-            channel: (event.target as HTMLSelectElement).value === 'preview' ? 'preview' : 'stable',
-            autoUpgrade: false,
-          }),
-        }, React.createElement('option', { value: 'stable' }, t('updateStable')),
-        React.createElement('option', { value: 'preview' }, t('updatePreview')))),
-      React.createElement('label', { className: 'dshRemoteAuthorizationSetting' },
-        React.createElement('div', null,
-          React.createElement('strong', null, t('updateIdle')),
-          React.createElement('p', null, t(settingsView?.supportsAutoUpgrade ? 'updateIdleHint' : 'updateIdleBlocked'))),
-        React.createElement('input', {
-          type: 'checkbox', role: 'switch', checked: autoUpgrade,
-          disabled: busy || updatesBusy || !writable || (!autoUpgrade && !settingsView?.supportsAutoUpgrade),
-          onChange: (event: Event) => void updateSettings({ channel, autoUpgrade: (event.target as HTMLInputElement).checked }),
-        })))
+          type: 'button', className: 'dshRemoteAcpActionBtn isConfigure', disabled: busy || updatesBusy,
+          title: checkResult ?? checkLabel, 'aria-label': checkLabel, onClick: () => void updateSettings(),
+        }, updatesBusy ? '…' : checkResult === undefined
+          ? responsiveText(checkLabel, t('updateCheckShort'))
+          : React.createElement('span', { role: 'status' }, checkResult))))
 
     const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
