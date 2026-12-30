@@ -31,6 +31,7 @@ const webOwners = new WeakMap<WebRoute, { fiber: Fiber; handler: unknown }>()
 const webPrefixOwners = new WeakMap<WebServer, Set<{ route: WebRoute; fiber: Fiber; handler: unknown }>>()
 
 export type HttpRouteResolution =
+  | { kind: 'builtin' }
   | { kind: 'none' }
   | { kind: 'forwardable'; packageName: string }
   | { kind: 'blocked' }
@@ -195,6 +196,30 @@ function connectionChannelOwners(ctx: Context): Map<string, 'built-in' | 'non-bu
   return channels
 }
 
+function isLiveBuiltInTypertRpc(ctx: Context, endpoint: string): boolean {
+  try {
+    const gateway = ctx.reflect._getImpl('typertGateway')
+    const gwCtx = gateway?.ctx ?? ctx
+    const registry = gwCtx.get('typert', false) as {
+      local?: { get?(endpoint: string): { id?: string; service?: string } | undefined }
+    } | undefined
+    const descriptor = registry?.local?.get?.(endpoint)
+    if (!descriptor || typeof descriptor.id !== 'string') return false
+    const pkg = descriptor.id.split('#', 1)[0]
+    if (!pkg || descriptor.id !== `${pkg}#${endpoint}` || !isBuiltInPluginPackage(pkg)) return false
+    if (typeof descriptor.service === 'string') {
+      const provider = gwCtx.reflect._getImpl(descriptor.service)
+      if (provider?.ctx.fiber) {
+        const owner = loaderName(gwCtx, provider.ctx.fiber)
+        return owner !== undefined && isBuiltInPluginPackage(owner)
+      }
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 function resolveWebRoute(
   ctx: Context,
   key: string,
@@ -214,7 +239,7 @@ function resolveWebRoute(
     }
     const name = loaderName(ctx, owner.fiber)
     if (!name) return { kind: 'blocked' }
-    if (isBuiltInPluginPackage(name)) return { kind: 'none' }
+    if (isBuiltInPluginPackage(name)) return { kind: 'builtin' }
     const forwardableMethods = route.resource ? ['GET'] : route.methods ?? ['GET']
     if (allowForward && validHttpEndpoint(key) && isThirdPartyPackage(name)
       && (route.auth === undefined || route.auth === 'required')
@@ -225,19 +250,27 @@ function resolveWebRoute(
   }
   const channelOwners = connectionChannelOwners(ctx)
   const checkedRoutes = new Set<WebRoute>()
+  let matchedBuiltInPrefix = false
   for (const route of storedPrefixRoutes(server)) {
     if (route.kind !== 'prefix' || !matchesPrefix(route.path, parsed.path)) continue
     checkedRoutes.add(route)
+    const normalized = normalizePrefix(route.path)
     const owner = webOwners.get(route)
     if (owner) {
       if (typeof owner.handler !== 'function' || owner.handler !== (route.handler ?? route.resource)) {
         return { kind: 'blocked' }
       }
       const name = loaderName(ctx, owner.fiber)
-      if (name && isBuiltInPluginPackage(name)) continue
+      if (name && isBuiltInPluginPackage(name)) {
+        if (normalized !== '/api') matchedBuiltInPrefix = true
+        continue
+      }
       return { kind: 'blocked' }
     }
-    if (channelOwners.get(normalizePrefix(route.path)) === 'built-in') continue
+    if (channelOwners.get(normalized) === 'built-in') {
+      if (normalized !== '/api') matchedBuiltInPrefix = true
+      continue
+    }
     return { kind: 'blocked' }
   }
   const prefixes = rawServer ? webPrefixOwners.get(rawServer) : undefined
@@ -250,21 +283,26 @@ function resolveWebRoute(
         return { kind: 'blocked' }
       }
       const name = loaderName(ctx, entry.fiber)
-      if (name && isBuiltInPluginPackage(name)) continue
+      if (name && isBuiltInPluginPackage(name)) {
+        if (normalizePrefix(entry.route.path) !== '/api') matchedBuiltInPrefix = true
+        continue
+      }
       return { kind: 'blocked' }
     }
   }
   for (const [channel, kind] of channelOwners) {
-    if (kind === 'non-built-in' && matchesPrefix(channel, parsed.path)) return { kind: 'blocked' }
+    if (!matchesPrefix(channel, parsed.path)) continue
+    if (kind === 'non-built-in') return { kind: 'blocked' }
+    if (channel !== '/api') matchedBuiltInPrefix = true
   }
-  return { kind: 'none' }
+  return matchedBuiltInPrefix ? { kind: 'builtin' } : { kind: 'none' }
 }
 
 /**
  * Resolve local HTTP route ownership independently from remote forwarding
- * eligibility. Built-in or unregistered routes return `none`; uniquely owned,
- * policy-approved routes return `forwardable`; owned non-forwardable or
- * ambiguously owned routes return `blocked` so Remote mode fails closed.
+ * eligibility. Confirmed built-in routes return `builtin`, unregistered routes
+ * return `none`, uniquely owned policy-approved routes return `forwardable`,
+ * and owned non-forwardable or ambiguously owned routes return `blocked`.
  */
 export function resolveHttpRoute(
   ctx: Context,
@@ -297,7 +335,7 @@ export function resolveHttpRoute(
         }
       }
       if (unresolved || count !== 1 || !owner) return { kind: 'blocked' }
-      if (isBuiltInPluginPackage(owner)) return { kind: 'none' }
+      if (isBuiltInPluginPackage(owner)) return { kind: 'builtin' }
       if (key !== BOT_ENDPOINT && validHttpEndpoint(key) && isThirdPartyPackage(owner)
         && route.requestBody === 'buffered' && typeof route.fetch === 'function'
         && typeof connection?.createSharedFetchHandler === 'function') {
@@ -305,7 +343,12 @@ export function resolveHttpRoute(
       }
       return { kind: 'blocked' }
     }
-    return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, false)
+    const webResult = resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, false)
+    if (webResult.kind !== 'none') return webResult
+    if (parsed.method === 'POST' && isLiveBuiltInTypertRpc(ctx, parsed.path.slice('/api/'.length))) {
+      return { kind: 'builtin' }
+    }
+    return { kind: 'none' }
   }
   return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, true)
 }

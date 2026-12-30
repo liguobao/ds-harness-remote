@@ -1,4 +1,4 @@
-import { BOT_ENDPOINT, isLocalOnlyBypassPath, routeFallbackScope, validHttpEndpoint } from './plugin-http-policy.js'
+import { BOT_ENDPOINT, isLocalOnlyBypassPath, validHttpEndpoint } from './plugin-http-policy.js'
 import { CONTROL_RPC_PREFIX } from './control-route.js'
 
 type Fetch = typeof globalThis.fetch
@@ -56,31 +56,18 @@ export interface PluginRouteClientOptions {
 }
 
 const MAX_KNOWN_ROUTES = 512
-const MAX_OVERFLOW_SCOPES = 128
+
+function isBuiltInResolution(value: unknown): boolean {
+  return isRecord(value) && value.kind === 'builtin'
+}
 
 /** Route authority is read before each plugin request, including the first page load. */
 export function createPluginRouteFetch(original: Fetch, baseUrl: string, options: PluginRouteClientOptions = {}): Fetch {
   const routeUrl = new URL('api/bot', baseUrl)
   const root = new URL('.', baseUrl)
   const knownRoutes = new Set<string>()
-  const overflowScopes = new Set<string>()
-  let overflowAll = false
+  let knownRoutesSaturated = false
   let nextRpcId = 0
-
-  const rememberRoute = (key: string) => {
-    if (knownRoutes.has(key)) return
-    if (knownRoutes.size < MAX_KNOWN_ROUTES) {
-      knownRoutes.add(key)
-      return
-    }
-    const scope = routeFallbackScope(key)
-    if (overflowScopes.has(scope)) return
-    if (overflowScopes.size < MAX_OVERFLOW_SCOPES) overflowScopes.add(scope)
-    else overflowAll = true
-  }
-
-  const isKnownRoute = (key: string): boolean =>
-    knownRoutes.has(key) || overflowAll || (overflowScopes.size > 0 && overflowScopes.has(routeFallbackScope(key)))
 
   const control = async (method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> => {
     const rpcId = `plugin-route-${++nextRpcId}`
@@ -158,10 +145,14 @@ export function createPluginRouteFetch(original: Fetch, baseUrl: string, options
         // Only forward paths also registered by this Client's own local plugin.
         // A remote Host cannot nominate local URLs whose bodies it would like to receive.
         const resolved = await control('plugin.route.resolve', { key }, lifetime)
+        if (isBuiltInResolution(resolved)) return original(input, init)
         if (resolved === null) {
-          if (!isKnownRoute(key)) return original(input, init)
+          if (!knownRoutes.has(key) && !knownRoutesSaturated) return original(input, init)
         } else if (typeof resolved === 'string') {
-          rememberRoute(key)
+          if (!knownRoutes.has(key)) {
+            if (knownRoutes.size < MAX_KNOWN_ROUTES) knownRoutes.add(key)
+            else knownRoutesSaturated = true
+          }
           if (resolved.length > 0 && key !== BOT_ENDPOINT && validHttpEndpoint(key)) {
             packageName = resolved
             forwardable = true

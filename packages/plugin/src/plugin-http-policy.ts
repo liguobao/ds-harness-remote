@@ -29,29 +29,6 @@ export function isLocalOnlyBypassPath(path: string, method = 'GET', controlPrefi
   return path === '/' || staticPathPattern.test(path) || staticFilePattern.test(path)
 }
 
-/** Coarse non-reserved route scope used to stay fail-closed if the exact-route cache saturates. */
-export function routeFallbackScope(key: string): string {
-  const parsed = parseHttpEndpointKey(key)
-  if (!parsed) return key
-  const segments = parsed.path.slice(1).split('/').filter(Boolean)
-  if (segments.length === 0) return `${parsed.kind} /`
-  if (parsed.kind === 'fetch') {
-    const ns = segments[1]
-    if (!ns) return 'fetch /api'
-    if (RESERVED_REMOTE_RPC_NAMESPACES.has(ns.toLowerCase())) {
-      return `fetch /api/${segments.slice(1, 3).join('/')}`
-    }
-    return `fetch /api/${ns}`
-  }
-  if (segments[0] === 'plugin' && segments[1] && !RESERVED_REMOTE_RPC_NAMESPACES.has(segments[1].toLowerCase())) {
-    return `web /plugin/${segments[1]}`
-  }
-  if (RESERVED_REMOTE_RPC_NAMESPACES.has(segments[0]!.toLowerCase())) {
-    return `web /${segments.slice(0, 2).join('/')}`
-  }
-  return `web /${segments[0]}`
-}
-
 /** Parse any local plugin route lookup key without applying remote forwarding allowlist rules. */
 export function parseHttpEndpointKey(key: string): ParsedHttpEndpoint | undefined {
   if (typeof key !== 'string' || key.length === 0) return

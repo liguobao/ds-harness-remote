@@ -76797,6 +76797,27 @@ function connectionChannelOwners(ctx) {
   }
   return channels;
 }
+function isLiveBuiltInTypertRpc(ctx, endpoint) {
+  try {
+    const gateway = ctx.reflect._getImpl("typertGateway");
+    const gwCtx = gateway?.ctx ?? ctx;
+    const registry2 = gwCtx.get("typert", false);
+    const descriptor2 = registry2?.local?.get?.(endpoint);
+    if (!descriptor2 || typeof descriptor2.id !== "string") return false;
+    const pkg = descriptor2.id.split("#", 1)[0];
+    if (!pkg || descriptor2.id !== `${pkg}#${endpoint}` || !isBuiltInPluginPackage(pkg)) return false;
+    if (typeof descriptor2.service === "string") {
+      const provider = gwCtx.reflect._getImpl(descriptor2.service);
+      if (provider?.ctx.fiber) {
+        const owner = loaderName(gwCtx, provider.ctx.fiber);
+        return owner !== void 0 && isBuiltInPluginPackage(owner);
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
   const rawServer = ctx.reflect._getImpl("webServer")?.value;
   const server = rawServer ?? ctx.get("webServer", false);
@@ -76809,7 +76830,7 @@ function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
     }
     const name2 = loaderName(ctx, owner.fiber);
     if (!name2) return { kind: "blocked" };
-    if (isBuiltInPluginPackage(name2)) return { kind: "none" };
+    if (isBuiltInPluginPackage(name2)) return { kind: "builtin" };
     const forwardableMethods = route.resource ? ["GET"] : route.methods ?? ["GET"];
     if (allowForward && validHttpEndpoint(key) && isThirdPartyPackage(name2) && (route.auth === void 0 || route.auth === "required") && forwardableMethods.includes(parsed.method)) {
       return { kind: "forwardable", packageName: name2 };
@@ -76818,19 +76839,27 @@ function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
   }
   const channelOwners = connectionChannelOwners(ctx);
   const checkedRoutes = /* @__PURE__ */ new Set();
+  let matchedBuiltInPrefix = false;
   for (const route of storedPrefixRoutes(server)) {
     if (route.kind !== "prefix" || !matchesPrefix(route.path, parsed.path)) continue;
     checkedRoutes.add(route);
+    const normalized = normalizePrefix(route.path);
     const owner = webOwners.get(route);
     if (owner) {
       if (typeof owner.handler !== "function" || owner.handler !== (route.handler ?? route.resource)) {
         return { kind: "blocked" };
       }
       const name2 = loaderName(ctx, owner.fiber);
-      if (name2 && isBuiltInPluginPackage(name2)) continue;
+      if (name2 && isBuiltInPluginPackage(name2)) {
+        if (normalized !== "/api") matchedBuiltInPrefix = true;
+        continue;
+      }
       return { kind: "blocked" };
     }
-    if (channelOwners.get(normalizePrefix(route.path)) === "built-in") continue;
+    if (channelOwners.get(normalized) === "built-in") {
+      if (normalized !== "/api") matchedBuiltInPrefix = true;
+      continue;
+    }
     return { kind: "blocked" };
   }
   const prefixes = rawServer ? webPrefixOwners.get(rawServer) : void 0;
@@ -76843,14 +76872,19 @@ function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
         return { kind: "blocked" };
       }
       const name2 = loaderName(ctx, entry2.fiber);
-      if (name2 && isBuiltInPluginPackage(name2)) continue;
+      if (name2 && isBuiltInPluginPackage(name2)) {
+        if (normalizePrefix(entry2.route.path) !== "/api") matchedBuiltInPrefix = true;
+        continue;
+      }
       return { kind: "blocked" };
     }
   }
   for (const [channel, kind] of channelOwners) {
-    if (kind === "non-built-in" && matchesPrefix(channel, parsed.path)) return { kind: "blocked" };
+    if (!matchesPrefix(channel, parsed.path)) continue;
+    if (kind === "non-built-in") return { kind: "blocked" };
+    if (channel !== "/api") matchedBuiltInPrefix = true;
   }
-  return { kind: "none" };
+  return matchedBuiltInPrefix ? { kind: "builtin" } : { kind: "none" };
 }
 function resolveHttpRoute(ctx, key, isThirdPartyPackage) {
   const parsed = parseHttpEndpointKey(key);
@@ -76879,13 +76913,18 @@ function resolveHttpRoute(ctx, key, isThirdPartyPackage) {
         }
       }
       if (unresolved || count !== 1 || !owner) return { kind: "blocked" };
-      if (isBuiltInPluginPackage(owner)) return { kind: "none" };
+      if (isBuiltInPluginPackage(owner)) return { kind: "builtin" };
       if (key !== BOT_ENDPOINT && validHttpEndpoint(key) && isThirdPartyPackage(owner) && route.requestBody === "buffered" && typeof route.fetch === "function" && typeof connection?.createSharedFetchHandler === "function") {
         return { kind: "forwardable", packageName: owner };
       }
       return { kind: "blocked" };
     }
-    return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, false);
+    const webResult = resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, false);
+    if (webResult.kind !== "none") return webResult;
+    if (parsed.method === "POST" && isLiveBuiltInTypertRpc(ctx, parsed.path.slice("/api/".length))) {
+      return { kind: "builtin" };
+    }
+    return { kind: "none" };
   }
   return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, true);
 }
@@ -144958,6 +144997,7 @@ var HostPluginRuntime = class {
   pluginHttpOwner(endpoint) {
     const resolved = this.rpcCatalog?.resolveHttp(endpoint);
     if (!resolved || resolved.kind === "none") return void 0;
+    if (resolved.kind === "builtin") return { kind: "builtin" };
     return resolved.kind === "forwardable" ? resolved.packageName : "";
   }
   remoteRpcPlugins() {

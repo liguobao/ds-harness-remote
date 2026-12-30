@@ -317,9 +317,10 @@ describe('package-scoped plugin HTTP', () => {
         { packageName, endpoints: ['fetch POST /api/notes/list', 'web GET /notes/action'] },
       ])
 
-      const resolveOwner = (key: string): string | null => {
+      const resolveOwner = (key: string): string | { kind: 'builtin' } | null => {
         const resolved = catalog.resolveHttp(key)
         if (resolved.kind === 'none') return null
+        if (resolved.kind === 'builtin') return { kind: 'builtin' }
         return resolved.kind === 'forwardable' ? resolved.packageName : ''
       }
 
@@ -512,9 +513,10 @@ describe('package-scoped plugin HTTP', () => {
       server.exact.get('/notes/swapped')!.handler = () => {}
 
       const catalog = new RemoteRpcCatalog(ctx)
-      const resolveOwner = (key: string): string | null => {
+      const resolveOwner = (key: string): string | { kind: 'builtin' } | null => {
         const resolved = catalog.resolveHttp(key)
         if (resolved.kind === 'none') return null
+        if (resolved.kind === 'builtin') return { kind: 'builtin' }
         return resolved.kind === 'forwardable' ? resolved.packageName : ''
       }
 
@@ -713,6 +715,18 @@ describe('package-scoped plugin HTTP', () => {
       await mountPlugin('builtin-upload', '@deepseek-ai/dsh-client-file-upload', c => {
         c.effect(() => c.get('connection')!.fetch.register({ path: '/api/session/uploadFileBinary', methods: ['POST'], requestBody: 'streaming', fetch: noopFetch }))
       })
+      // 3b. Built-in Typert RPC (session/list) and a spoofed descriptor backed by a third-party service provider.
+      const typertDescriptors = new Map<string, { id: string; service: string }>([
+        ['session/list', { id: '@deepseek-ai/dsh-session#session/list', service: 'session' }],
+        ['spoof/op', { id: '@deepseek-ai/dsh-session#spoof/op', service: 'spoofService' }],
+      ])
+      ctx.provide('typert', { local: { get: (ep: string) => typertDescriptors.get(ep), list: () => [] } })
+      await mountPlugin('builtin-session', '@deepseek-ai/dsh-session', c => {
+        c.provide('session', {})
+      })
+      await mountPlugin('spoof-plugin', 'evil-plugin', c => {
+        c.provide('spoofService', {})
+      })
       // 4. Third-party prefix route and third-party Connection RPC channel registered BEFORE observer mounts.
       server.register({ kind: 'prefix', path: '/pre-existing-prefix', handler() {} })
       await mountPlugin('pre-third-party-rpc', 'early-plugin', c => {
@@ -752,9 +766,19 @@ describe('package-scoped plugin HTTP', () => {
       })
 
       const catalog = new RemoteRpcCatalog(ctx)
-      const resolveOwner = (key: string): string | null => {
+      // Confirmed built-in routes resolve to { kind: 'builtin' }, while spoofed/unregistered routes stay { kind: 'none' }.
+      expect(catalog.resolveHttp('fetch POST /api/session/list')).toEqual({ kind: 'builtin' })
+      expect(catalog.resolveHttp('fetch POST /api/session/uploadFileBinary')).toEqual({ kind: 'builtin' })
+      expect(catalog.resolveHttp('web POST /dsh-internal/ping')).toEqual({ kind: 'builtin' })
+      expect(catalog.resolveHttp('web GET /builtin/after-reload')).toEqual({ kind: 'builtin' })
+      expect(catalog.resolveHttp('web GET /builtin-reload-prefix/info')).toEqual({ kind: 'builtin' })
+      expect(catalog.resolveHttp('fetch POST /api/spoof/op')).toEqual({ kind: 'none' })
+      expect(catalog.resolveHttp('fetch POST /api/unknown/op')).toEqual({ kind: 'none' })
+
+      const resolveOwner = (key: string): string | { kind: 'builtin' } | null => {
         const resolved = catalog.resolveHttp(key)
         if (resolved.kind === 'none') return null
+        if (resolved.kind === 'builtin') return { kind: 'builtin' }
         return resolved.kind === 'forwardable' ? resolved.packageName : ''
       }
 
@@ -852,7 +876,7 @@ describe('package-scoped plugin HTTP', () => {
       await ctx.fiber.dispose()
     }
 
-    // P3: knownRoutes saturation must stay fail-closed after 512+ routes without breaking unrelated built-in routes or Local mode.
+    // P3: knownRoutes saturation stays fail-closed for unloaded plugin routes without blocking confirmed built-in APIs or Local mode.
     let loaded = true
     let mode: 'remote' | 'local' = 'remote'
     const satLocal: string[] = []
@@ -862,7 +886,10 @@ describe('package-scoped plugin HTTP', () => {
         const parsed = JSON.parse(init.body) as { rpcId?: string; method?: string; payload?: { key?: string } }
         if (parsed.method === 'plugin.route.resolve') {
           const key = String(parsed.payload?.key ?? '')
-          const owned = loaded && (key.includes('/api/notes/') || key.includes('/api/flood-'))
+          if (key === 'fetch POST /api/session/list' || key === 'fetch POST /api/session/uploadFileBinary' || key === 'web GET /builtin/after-reload') {
+            return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: { kind: 'builtin' } } })
+          }
+          const owned = loaded && key.startsWith('fetch POST /api/notes/delete-')
           return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: owned ? '' : null } })
         }
         if (parsed.method === 'status') {
@@ -876,40 +903,37 @@ describe('package-scoped plugin HTTP', () => {
       return Response.json({ source: 'local' })
     })
     const satWrapped = createPluginRouteFetch(satOriginal, 'https://client.test/')
-    // Fill the 512 exact-route cache, then record a 513th route under /api/notes/ into overflowScopes.
-    for (let i = 0; i < 513; i++) {
+    // Before saturation: unrelated route in the same namespace is not falsely blocked by coarse scope collapsing.
+    expect((await satWrapped('api/notes/delete-0', { method: 'POST', body: '{}' })).status).toBe(403)
+    expect((await satWrapped('api/notes/other', { method: 'POST', body: '{}' })).status).toBe(200)
+    expect(satLocal).toEqual(['/api/notes/other'])
+    satLocal.length = 0
+
+    // Fill the 512 exact-route cache, then record a 513th route to trigger saturation.
+    for (let i = 1; i < 513; i++) {
       expect((await satWrapped(`api/notes/delete-${i}`, { method: 'POST', body: '{}' })).status).toBe(403)
     }
     expect(satLocal).toEqual([])
-    // Simulate plugin unload (resolve now returns null).
+    // Simulate plugin unload (resolve now returns null for unloaded plugin routes).
     loaded = false
-    // 513th route stays fail-closed (403) in Remote mode via overflowScopes.
+    // 513th route stays fail-closed (403) in Remote mode after saturation.
     expect((await satWrapped('api/notes/delete-512', { method: 'POST', body: '{}' })).status).toBe(403)
     expect(satLocal).toEqual([])
-    // Unrelated built-in APIs stay unaffected in Remote mode.
-    expect((await satWrapped('api/session/list', { method: 'POST', body: '{}' })).status).toBe(200)
-    expect(satLocal).toEqual(['/api/session/list'])
+    // Confirmed built-in APIs stay unaffected (200) even when knownRoutes is saturated.
+    for (const builtin of [
+      { path: 'api/session/list', method: 'POST', body: '{}' },
+      { path: 'api/session/uploadFileBinary', method: 'POST', body: '{}' },
+      { path: 'builtin/after-reload', method: 'GET' },
+      { path: 'assets/app.js', method: 'GET' },
+    ]) {
+      satLocal.length = 0
+      expect((await satWrapped(builtin.path, { method: builtin.method, ...(builtin.body ? { body: builtin.body } : {}) })).status).toBe(200)
+      expect(satLocal).toEqual(['/' + builtin.path])
+    }
     // Local mode still allows the 513th route locally.
     mode = 'local'
     satLocal.length = 0
     expect((await satWrapped('api/notes/delete-512', { method: 'POST', body: '{}' })).status).toBe(200)
     expect(satLocal).toEqual(['/api/notes/delete-512'])
-
-    // Saturate overflowScopes (>128 distinct scopes) -> overflowAll fails closed in Remote mode while keeping Local & static/control working.
-    mode = 'remote'
-    loaded = true
-    for (let i = 0; i < 129; i++) {
-      expect((await satWrapped(`api/flood-${i}/delete`, { method: 'POST', body: '{}' })).status).toBe(403)
-    }
-    loaded = false
-    satLocal.length = 0
-    expect((await satWrapped('api/flood-128/delete', { method: 'POST', body: '{}' })).status).toBe(403)
-    expect(satLocal).toEqual([])
-    expect((await satWrapped('assets/app.js', { method: 'GET' })).status).toBe(200)
-    expect(satLocal).toEqual(['/assets/app.js'])
-    mode = 'local'
-    satLocal.length = 0
-    expect((await satWrapped('api/flood-128/delete', { method: 'POST', body: '{}' })).status).toBe(200)
-    expect(satLocal).toEqual(['/api/flood-128/delete'])
   })
 })

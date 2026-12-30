@@ -460,9 +460,10 @@ export class HostPluginRuntime {
     this.terminalEnabled = enabled
   }
 
-  pluginHttpOwner(endpoint: string): string | undefined {
+  pluginHttpOwner(endpoint: string): string | { kind: 'builtin' } | undefined {
     const resolved = this.rpcCatalog?.resolveHttp(endpoint)
     if (!resolved || resolved.kind === 'none') return undefined
+    if (resolved.kind === 'builtin') return { kind: 'builtin' }
     return resolved.kind === 'forwardable' ? resolved.packageName : ''
   }
 
