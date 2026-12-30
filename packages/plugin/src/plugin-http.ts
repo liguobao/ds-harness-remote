@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { MAX_SECURE_MESSAGE_BYTES, type PluginHttpCall } from '@ds-harness-remote/protocol'
 import { browserCookie, resolvePluginWebRuntime } from './dsh-web-upstream.js'
-import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
+import { BOT_ENDPOINT, isBuiltInPluginPackage, parseHttpEndpointKey, validHttpEndpoint, type ParsedHttpEndpoint } from './plugin-http-policy.js'
 import { withSignal } from './plugin-route-dispatcher.js'
 import { RpcError } from './safe-error.js'
 
@@ -22,32 +22,56 @@ interface WebRoute {
 interface WebServer {
   ctx: Context
   exact: Map<string, WebRoute>
-  register(route: WebRoute): () => void
+  register(route: WebRoute): () => void | Promise<void>
   readResource?(req: Request, peer: unknown): Promise<Response>
 }
 const webOwners = new WeakMap<WebRoute, { fiber: Fiber; handler: unknown }>()
+const webPrefixOwners = new WeakMap<WebServer, Set<{ route: WebRoute; fiber: Fiber; handler: unknown }>>()
+
+export type HttpRouteResolution =
+  | { kind: 'none' }
+  | { kind: 'forwardable'; packageName: string }
+  | { kind: 'blocked' }
 
 // WebServer keeps the exact route object, but drops its registering Context.
 // Capture only successful registrations. Never attribute an existing route by prefix.
 export function observeWebRoutes(ctx: Context): void {
   const server = ctx.reflect._getImpl('webServer')?.value as WebServer | undefined
   if (!server || !(server.exact instanceof Map) || typeof server.register !== 'function' || !Object.isExtensible(server)) return
-  const previous = server.register
-  const descriptor = Object.getOwnPropertyDescriptor(server, 'register')
+  const target = server
+  const previous = target.register
+  const descriptor = Object.getOwnPropertyDescriptor(target, 'register')
   if (descriptor && !descriptor.writable) return
   ctx.effect(() => {
     function register(this: WebServer, route: WebRoute) {
       const dispose = previous.call(this, route)
-      if (route.kind === 'exact' && this.ctx?.fiber) {
-        webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource })
+      if (this.ctx?.fiber) {
+        if (route.kind === 'exact') {
+          webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource })
+        } else if (route.kind === 'prefix' && typeof route.path === 'string' && route.path.startsWith('/')) {
+          const entry = { route, fiber: this.ctx.fiber, handler: route.handler ?? route.resource }
+          let prefixes = webPrefixOwners.get(target)
+          if (!prefixes) {
+            prefixes = new Set()
+            webPrefixOwners.set(target, prefixes)
+          }
+          prefixes.add(entry)
+          if (typeof dispose === 'function') {
+            return () => {
+              prefixes.delete(entry)
+              return dispose()
+            }
+          }
+        }
       }
       return dispose
     }
-    server.register = register
+    target.register = register
     return () => {
-      if (server.register !== register) return
-      if (descriptor) Object.defineProperty(server, 'register', descriptor)
-      else Reflect.deleteProperty(server, 'register')
+      webPrefixOwners.delete(target)
+      if (target.register !== register) return
+      if (descriptor) Object.defineProperty(target, 'register', descriptor)
+      else Reflect.deleteProperty(target, 'register')
     }
   }, 'Remote WebServer route ownership')
 }
@@ -55,7 +79,8 @@ export function observeWebRoutes(ctx: Context): void {
 function loaderName(ctx: Context, fiber: Fiber): string | undefined {
   // Cordis FiberState.ACTIVE (the const enum is erased in the runtime bundle).
   if (fiber.uid === null || fiber.state !== 2) return
-  const loader = ctx.get('loader') as { locate(f: Fiber): string | undefined; resolve(id: string): { options: { name: string; disabled?: boolean } } }
+  const loader = ctx.get('loader') as { locate(f: Fiber): string | undefined; resolve(id: string): { options: { name: string; disabled?: boolean } } } | undefined
+  if (!loader) return
   const id = loader.locate(fiber)
   if (!id) return
   try {
@@ -110,6 +135,103 @@ export function httpOwners(ctx: Context, only?: string): Map<string, string> {
     for (const method of route.resource ? ['GET'] : route.methods ?? ['GET']) add(`web ${method} ${path}`, name)
   }
   return owners
+}
+
+function matchesPrefix(prefix: string, path: string): boolean {
+  const normalized = prefix.length > 1 && prefix.endsWith('/') ? prefix.slice(0, -1) : prefix
+  if (normalized === '' || normalized === '/') return false
+  return path === normalized || path.startsWith(`${normalized}/`)
+}
+
+function resolveWebRoute(
+  ctx: Context,
+  key: string,
+  parsed: ParsedHttpEndpoint,
+  isThirdPartyPackage: (name: string) => boolean,
+  allowForward: boolean,
+): HttpRouteResolution {
+  const rawServer = ctx.reflect._getImpl('webServer')?.value as WebServer | undefined
+  const server = (rawServer ?? ctx.get('webServer', false)) as WebServer | undefined
+  if (!server) return { kind: 'none' }
+  if (server.exact instanceof Map && server.exact.has(parsed.path)) {
+    const route = server.exact.get(parsed.path)!
+    const owner = webOwners.get(route)
+    if (!owner || typeof owner.handler !== 'function' || route.kind !== 'exact' || parsed.path !== route.path
+      || owner.handler !== (route.handler ?? route.resource)) {
+      return { kind: 'blocked' }
+    }
+    const name = loaderName(ctx, owner.fiber)
+    if (!name) return { kind: 'blocked' }
+    if (isBuiltInPluginPackage(name)) return { kind: 'none' }
+    const forwardableMethods = route.resource ? ['GET'] : route.methods ?? ['GET']
+    if (allowForward && validHttpEndpoint(key) && isThirdPartyPackage(name)
+      && (route.auth === undefined || route.auth === 'required')
+      && forwardableMethods.includes(parsed.method)) {
+      return { kind: 'forwardable', packageName: name }
+    }
+    return { kind: 'blocked' }
+  }
+  const prefixes = rawServer ? webPrefixOwners.get(rawServer) : undefined
+  if (prefixes) {
+    for (const entry of prefixes) {
+      if (entry.route.kind !== 'prefix' || typeof entry.route.path !== 'string') continue
+      if (!matchesPrefix(entry.route.path, parsed.path)) continue
+      const name = loaderName(ctx, entry.fiber)
+      if (name && isBuiltInPluginPackage(name)) continue
+      return { kind: 'blocked' }
+    }
+  }
+  return { kind: 'none' }
+}
+
+/**
+ * Resolve local HTTP route ownership independently from remote forwarding
+ * eligibility. Built-in or unregistered routes return `none`; uniquely owned,
+ * policy-approved routes return `forwardable`; owned non-forwardable or
+ * ambiguously owned routes return `blocked` so Remote mode fails closed.
+ */
+export function resolveHttpRoute(
+  ctx: Context,
+  key: string,
+  isThirdPartyPackage: (name: string) => boolean,
+): HttpRouteResolution {
+  const parsed = parseHttpEndpointKey(key)
+  if (!parsed) return { kind: 'none' }
+  if (parsed.kind === 'fetch') {
+    const connection = ctx.get('connection', false) as Connection | undefined
+    const route = connection?.fetchRoutes instanceof Map ? connection.fetchRoutes.get(parsed.path) : undefined
+    if (route) {
+      if (!(route.methods instanceof Set)) return { kind: 'blocked' }
+      if (!route.methods.has(parsed.method)) {
+        return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, false)
+      }
+      const impl = ctx.reflect._getImpl('connection')
+      let owner: string | undefined
+      let count = 0
+      let unresolved = false
+      for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+        if (fiber.ctx.reflect._getImpl('connection') !== impl) continue
+        for (const label of labels(fiber.getEffects())) {
+          const path = /^client-connection: (\/api\/\S+) Fetch route$/.exec(label)?.[1]
+          if (path !== parsed.path) continue
+          count += 1
+          const name = loaderName(ctx, fiber)
+          if (!name) unresolved = true
+          else owner = name
+        }
+      }
+      if (unresolved || count !== 1 || !owner) return { kind: 'blocked' }
+      if (isBuiltInPluginPackage(owner)) return { kind: 'none' }
+      if (key !== BOT_ENDPOINT && validHttpEndpoint(key) && isThirdPartyPackage(owner)
+        && route.requestBody === 'buffered' && typeof route.fetch === 'function'
+        && typeof connection?.createSharedFetchHandler === 'function') {
+        return { kind: 'forwardable', packageName: owner }
+      }
+      return { kind: 'blocked' }
+    }
+    return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, false)
+  }
+  return resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, true)
 }
 
 function refused(): never {

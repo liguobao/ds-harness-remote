@@ -250,6 +250,22 @@ describe('PluginControlRuntime settings setup', () => {
     expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/read'], [notes], true, true)
   })
 
+  it('preserves empty-string blocked marker vs null unowned marker on plugin.route.resolve', async () => {
+    const settings = settingsBinding({})
+    const host = {
+      pluginHttpOwner(key: string) {
+        if (key === 'fetch POST /api/notes/list') return 'sample-notes'
+        if (key === 'fetch POST /api/notes/delete') return ''
+        return undefined
+      },
+    } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/notes/list' }, signal())).toEqual({ ok: true, value: 'sample-notes' })
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/notes/delete' }, signal())).toEqual({ ok: true, value: '' })
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/session/list' }, signal())).toEqual({ ok: true, value: null })
+    expect(await handler('plugin.route.resolve', { key: 123 }, signal())).toEqual({ ok: true, value: null })
+  })
+
   it('persists the default Agent Share opt-out and activates it only after saving', async () => {
     const stream = 'stream dsh-agent-share/sshDevice'
     const plugin = { packageName: 'dsh-agent-share', endpoints: [stream] }

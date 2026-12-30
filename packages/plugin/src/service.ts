@@ -461,7 +461,9 @@ export class HostPluginRuntime {
   }
 
   pluginHttpOwner(endpoint: string): string | undefined {
-    return this.rpcCatalog?.http(endpoint).get(endpoint)
+    const resolved = this.rpcCatalog?.resolveHttp(endpoint)
+    if (!resolved || resolved.kind === 'none') return undefined
+    return resolved.kind === 'forwardable' ? resolved.packageName : ''
   }
 
   remoteRpcPlugins(): RemoteRpcPlugin[] {
