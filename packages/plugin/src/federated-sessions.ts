@@ -731,10 +731,16 @@ export class FederatedSessions {
   }
 
   /** Refresh membership after each event; shared by concurrent streams on one Host. */
-  private refreshMembership(host: FederatedHost, signal: AbortSignal): Promise<void> {
+  private refreshMembership(host: FederatedHost): Promise<void> {
     const pending = this.membershipRefreshes.get(host.deviceId)
     if (pending !== undefined) return pending
-    const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)])
+    // The shared refresh belongs to the Host, not to the first event stream
+    // that requested it: one consumer closing must not abort it for others.
+    const hostLifetime = this.sourceLifetimes.get(host.deviceId)
+    const deadlineSignal = AbortSignal.any([
+      ...(hostLifetime === undefined ? [] : [hostLifetime.signal]),
+      AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS),
+    ])
     const run = (async () => {
       await this.refreshWorkspaces(host, deadlineSignal)
       // A new ungrouped Session is not in workspaces[].sessionIds. Refresh
@@ -1210,7 +1216,7 @@ export class FederatedSessions {
                 // being classified. Its frames are replayed after the read.
                 pendingFrames.push(frame)
                 if (pendingMembership === undefined) {
-                  pendingMembership = this.refreshMembership(current, sourceSignal).then(
+                  pendingMembership = this.refreshMembership(current).then(
                     () => true,
                     error => {
                       if (sourceCurrent()) this.report('events-membership-refresh', current, error)

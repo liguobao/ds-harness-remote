@@ -1302,4 +1302,73 @@ describe('FederatedSessions', () => {
       await iterator.return?.().catch(() => undefined)
     }
   })
+
+  it('keeps a shared membership refresh alive when the first event stream closes', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    workspaceFrame.value.items[0]!.sessionIds.push('s-fresh')
+    const first = controlledStream()
+    const second = controlledStream()
+    let eventStreams = 0
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    let workspaceOpens = 0
+    let releaseWorkspace!: () => void
+    const workspaceGate = new Promise<void>(resolve => { releaseWorkspace = resolve })
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === '$events') return (eventStreams++ === 0 ? first : second).iterable
+      if (endpoint === 'workspace/follow') {
+        workspaceOpens += 1
+        return (async function* () {
+          await workspaceGate
+          yield workspaceFrame
+        })()
+      }
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const controllerA = new AbortController()
+    controllerA.signal.addEventListener('abort', () => {
+      void first.iterable[Symbol.asyncIterator]().return?.()
+    }, { once: true })
+    const controllerB = new AbortController()
+    controllerB.signal.addEventListener('abort', () => {
+      void second.iterable[Symbol.asyncIterator]().return?.()
+    }, { once: true })
+    const streamA = await federation.open('$events', { args: {} }, controllerA.signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-a' }))
+    const streamB = await federation.open('$events', { args: {} }, controllerB.signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-b' }))
+    const iteratorA = streamA![Symbol.asyncIterator]()
+    const iteratorB = streamB![Symbol.asyncIterator]()
+    await iteratorA.next()
+    await iteratorB.next()
+    try {
+      const nextA = iteratorA.next()
+      const nextB = iteratorB.next()
+      first.push({ type: 'ready', clientId: 'remote-a' })
+      second.push({ type: 'ready', clientId: 'remote-b' })
+      first.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-a',
+        agentId: 's-fresh', request: { sessionId: 's-fresh', toolName: 'bash' } })
+      await vi.waitFor(() => expect(workspaceOpens).toBe(1))
+      // Stream B joins the refresh that stream A started.
+      second.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-b',
+        agentId: 's-fresh', request: { sessionId: 's-fresh', toolName: 'bash' } })
+      controllerA.abort()
+      releaseWorkspace()
+      await expect(nextA).resolves.toEqual({ done: true, value: undefined })
+      await expect(nextB).resolves.toEqual({
+        done: false,
+        value: expect.objectContaining({ type: 'waterfall', eventId: remoteId('evt-b') }),
+      })
+    } finally {
+      releaseWorkspace()
+      controllerA.abort()
+      controllerB.abort()
+      await iteratorB.return?.().catch(() => undefined)
+      await iteratorA.return?.().catch(() => undefined)
+    }
+  })
 })

@@ -98139,10 +98139,14 @@ var FederatedSessions = class {
     return this.excludedEventSessions.get(host.deviceId)?.has(sessionId) !== true;
   }
   /** Refresh membership after each event; shared by concurrent streams on one Host. */
-  refreshMembership(host, signal) {
+  refreshMembership(host) {
     const pending = this.membershipRefreshes.get(host.deviceId);
     if (pending !== void 0) return pending;
-    const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]);
+    const hostLifetime = this.sourceLifetimes.get(host.deviceId);
+    const deadlineSignal = AbortSignal.any([
+      ...hostLifetime === void 0 ? [] : [hostLifetime.signal],
+      AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)
+    ]);
     const run2 = (async () => {
       await this.refreshWorkspaces(host, deadlineSignal);
       await this.refreshSessions(host, deadlineSignal);
@@ -98555,7 +98559,7 @@ var FederatedSessions = class {
               if (this.eventNeedsMembershipRefresh(current, frame)) {
                 pendingFrames.push(frame);
                 if (pendingMembership === void 0) {
-                  pendingMembership = this.refreshMembership(current, sourceSignal).then(
+                  pendingMembership = this.refreshMembership(current).then(
                     () => true,
                     (error62) => {
                       if (sourceCurrent()) this.report("events-membership-refresh", current, error62);
