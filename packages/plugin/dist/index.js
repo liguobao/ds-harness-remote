@@ -76673,7 +76673,9 @@ function observeWebRoutes(ctx) {
         if (route.kind === "exact") {
           webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource });
         } else if (route.kind === "prefix" && typeof route.path === "string" && route.path.startsWith("/")) {
-          const entry2 = { route, fiber: this.ctx.fiber, handler: route.handler ?? route.resource };
+          const owner = { fiber: this.ctx.fiber, handler: route.handler ?? route.resource };
+          webOwners.set(route, owner);
+          const entry2 = { route, ...owner };
           let prefixes = webPrefixOwners.get(target3);
           if (!prefixes) {
             prefixes = /* @__PURE__ */ new Set();
@@ -76692,7 +76694,6 @@ function observeWebRoutes(ctx) {
     }
     target3.register = register2;
     return () => {
-      webPrefixOwners.delete(target3);
       if (target3.register !== register2) return;
       if (descriptor2) Object.defineProperty(target3, "register", descriptor2);
       else Reflect.deleteProperty(target3, "register");
@@ -76751,10 +76752,50 @@ function httpOwners(ctx, only) {
   }
   return owners;
 }
+function normalizePrefix(prefix) {
+  return prefix.length > 1 && prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+}
 function matchesPrefix(prefix, path) {
-  const normalized = prefix.length > 1 && prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+  const normalized = normalizePrefix(prefix);
   if (normalized === "" || normalized === "/") return false;
   return path === normalized || path.startsWith(`${normalized}/`);
+}
+function isWebRoute(value) {
+  return typeof value === "object" && value !== null && typeof value.path === "string";
+}
+function storedPrefixRoutes(server) {
+  const routes = [];
+  for (const collection of [server.prefix, server.prefixes]) {
+    if (collection instanceof Map) {
+      for (const route of collection.values()) if (isWebRoute(route)) routes.push(route);
+    } else if (collection instanceof Set || Array.isArray(collection)) {
+      for (const route of collection) if (isWebRoute(route)) routes.push(route);
+    }
+  }
+  return routes;
+}
+function connectionChannelOwners(ctx) {
+  const channels = /* @__PURE__ */ new Map();
+  const impl = ctx.reflect._getImpl("connection");
+  if (!impl) return channels;
+  const record15 = (prefix, fiber) => {
+    const normalized = normalizePrefix(prefix);
+    const name2 = loaderName(ctx, fiber);
+    const kind = name2 && isBuiltInPluginPackage(name2) ? "built-in" : "non-built-in";
+    channels.set(normalized, channels.has(normalized) ? "non-built-in" : kind);
+  };
+  for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+    if (fiber.ctx.reflect._getImpl("connection") !== impl) continue;
+    for (const label of labels(fiber.getEffects())) {
+      if (label === "client-connection: /api route") {
+        record15("/api", fiber);
+        continue;
+      }
+      const channel = /^client-connection: (\/\S+) rpc channel$/.exec(label)?.[1];
+      if (channel) record15(channel, fiber);
+    }
+  }
+  return channels;
 }
 function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
   const rawServer = ctx.reflect._getImpl("webServer")?.value;
@@ -76775,15 +76816,39 @@ function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
     }
     return { kind: "blocked" };
   }
+  const channelOwners = connectionChannelOwners(ctx);
+  const checkedRoutes = /* @__PURE__ */ new Set();
+  for (const route of storedPrefixRoutes(server)) {
+    if (route.kind !== "prefix" || !matchesPrefix(route.path, parsed.path)) continue;
+    checkedRoutes.add(route);
+    const owner = webOwners.get(route);
+    if (owner) {
+      if (typeof owner.handler !== "function" || owner.handler !== (route.handler ?? route.resource)) {
+        return { kind: "blocked" };
+      }
+      const name2 = loaderName(ctx, owner.fiber);
+      if (name2 && isBuiltInPluginPackage(name2)) continue;
+      return { kind: "blocked" };
+    }
+    if (channelOwners.get(normalizePrefix(route.path)) === "built-in") continue;
+    return { kind: "blocked" };
+  }
   const prefixes = rawServer ? webPrefixOwners.get(rawServer) : void 0;
   if (prefixes) {
     for (const entry2 of prefixes) {
+      if (checkedRoutes.has(entry2.route)) continue;
       if (entry2.route.kind !== "prefix" || typeof entry2.route.path !== "string") continue;
       if (!matchesPrefix(entry2.route.path, parsed.path)) continue;
+      if (typeof entry2.handler !== "function" || entry2.handler !== (entry2.route.handler ?? entry2.route.resource)) {
+        return { kind: "blocked" };
+      }
       const name2 = loaderName(ctx, entry2.fiber);
       if (name2 && isBuiltInPluginPackage(name2)) continue;
       return { kind: "blocked" };
     }
+  }
+  for (const [channel, kind] of channelOwners) {
+    if (kind === "non-built-in" && matchesPrefix(channel, parsed.path)) return { kind: "blocked" };
   }
   return { kind: "none" };
 }

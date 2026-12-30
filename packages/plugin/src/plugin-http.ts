@@ -22,6 +22,8 @@ interface WebRoute {
 interface WebServer {
   ctx: Context
   exact: Map<string, WebRoute>
+  prefix?: Map<string, WebRoute> | Set<WebRoute> | readonly WebRoute[]
+  prefixes?: Map<string, WebRoute> | Set<WebRoute> | readonly WebRoute[]
   register(route: WebRoute): () => void | Promise<void>
   readResource?(req: Request, peer: unknown): Promise<Response>
 }
@@ -49,7 +51,9 @@ export function observeWebRoutes(ctx: Context): void {
         if (route.kind === 'exact') {
           webOwners.set(route, { fiber: this.ctx.fiber, handler: route.handler ?? route.resource })
         } else if (route.kind === 'prefix' && typeof route.path === 'string' && route.path.startsWith('/')) {
-          const entry = { route, fiber: this.ctx.fiber, handler: route.handler ?? route.resource }
+          const owner = { fiber: this.ctx.fiber, handler: route.handler ?? route.resource }
+          webOwners.set(route, owner)
+          const entry = { route, ...owner }
           let prefixes = webPrefixOwners.get(target)
           if (!prefixes) {
             prefixes = new Set()
@@ -68,7 +72,6 @@ export function observeWebRoutes(ctx: Context): void {
     }
     target.register = register
     return () => {
-      webPrefixOwners.delete(target)
       if (target.register !== register) return
       if (descriptor) Object.defineProperty(target, 'register', descriptor)
       else Reflect.deleteProperty(target, 'register')
@@ -137,10 +140,59 @@ export function httpOwners(ctx: Context, only?: string): Map<string, string> {
   return owners
 }
 
+function normalizePrefix(prefix: string): string {
+  return prefix.length > 1 && prefix.endsWith('/') ? prefix.slice(0, -1) : prefix
+}
+
 function matchesPrefix(prefix: string, path: string): boolean {
-  const normalized = prefix.length > 1 && prefix.endsWith('/') ? prefix.slice(0, -1) : prefix
+  const normalized = normalizePrefix(prefix)
   if (normalized === '' || normalized === '/') return false
   return path === normalized || path.startsWith(`${normalized}/`)
+}
+
+function isWebRoute(value: unknown): value is WebRoute {
+  return typeof value === 'object' && value !== null && typeof (value as WebRoute).path === 'string'
+}
+
+function storedPrefixRoutes(server: WebServer): WebRoute[] {
+  const routes: WebRoute[] = []
+  for (const collection of [server.prefix, server.prefixes]) {
+    if (collection instanceof Map) {
+      for (const route of collection.values()) if (isWebRoute(route)) routes.push(route)
+    } else if (collection instanceof Set || Array.isArray(collection)) {
+      for (const route of collection) if (isWebRoute(route)) routes.push(route)
+    }
+  }
+  return routes
+}
+
+/**
+ * Resolve Connection-owned prefix mounts (`client-connection: /api route` and
+ * `client-connection: <channel> rpc channel`) from Cordis fibers so ownership
+ * remains verifiable even when registered before `observeWebRoutes()`.
+ */
+function connectionChannelOwners(ctx: Context): Map<string, 'built-in' | 'non-built-in'> {
+  const channels = new Map<string, 'built-in' | 'non-built-in'>()
+  const impl = ctx.reflect._getImpl('connection')
+  if (!impl) return channels
+  const record = (prefix: string, fiber: Fiber) => {
+    const normalized = normalizePrefix(prefix)
+    const name = loaderName(ctx, fiber)
+    const kind = name && isBuiltInPluginPackage(name) ? 'built-in' : 'non-built-in'
+    channels.set(normalized, channels.has(normalized) ? 'non-built-in' : kind)
+  }
+  for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+    if (fiber.ctx.reflect._getImpl('connection') !== impl) continue
+    for (const label of labels(fiber.getEffects())) {
+      if (label === 'client-connection: /api route') {
+        record('/api', fiber)
+        continue
+      }
+      const channel = /^client-connection: (\/\S+) rpc channel$/.exec(label)?.[1]
+      if (channel) record(channel, fiber)
+    }
+  }
+  return channels
 }
 
 function resolveWebRoute(
@@ -171,15 +223,39 @@ function resolveWebRoute(
     }
     return { kind: 'blocked' }
   }
+  const channelOwners = connectionChannelOwners(ctx)
+  const checkedRoutes = new Set<WebRoute>()
+  for (const route of storedPrefixRoutes(server)) {
+    if (route.kind !== 'prefix' || !matchesPrefix(route.path, parsed.path)) continue
+    checkedRoutes.add(route)
+    const owner = webOwners.get(route)
+    if (owner) {
+      if (typeof owner.handler !== 'function' || owner.handler !== (route.handler ?? route.resource)) {
+        return { kind: 'blocked' }
+      }
+      const name = loaderName(ctx, owner.fiber)
+      if (name && isBuiltInPluginPackage(name)) continue
+      return { kind: 'blocked' }
+    }
+    if (channelOwners.get(normalizePrefix(route.path)) === 'built-in') continue
+    return { kind: 'blocked' }
+  }
   const prefixes = rawServer ? webPrefixOwners.get(rawServer) : undefined
   if (prefixes) {
     for (const entry of prefixes) {
+      if (checkedRoutes.has(entry.route)) continue
       if (entry.route.kind !== 'prefix' || typeof entry.route.path !== 'string') continue
       if (!matchesPrefix(entry.route.path, parsed.path)) continue
+      if (typeof entry.handler !== 'function' || entry.handler !== (entry.route.handler ?? entry.route.resource)) {
+        return { kind: 'blocked' }
+      }
       const name = loaderName(ctx, entry.fiber)
       if (name && isBuiltInPluginPackage(name)) continue
       return { kind: 'blocked' }
     }
+  }
+  for (const [channel, kind] of channelOwners) {
+    if (kind === 'non-built-in' && matchesPrefix(channel, parsed.path)) return { kind: 'blocked' }
   }
   return { kind: 'none' }
 }

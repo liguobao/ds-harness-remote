@@ -5700,10 +5700,30 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   ]);
 
   // packages/plugin/src/plugin-http-policy.ts
-  var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
-  var staticPathPattern = /^\/(?:assets|static|node_modules)\//, staticFilePattern = /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i;
+  var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i, httpMethodPattern = /^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]{0,31}$/, staticPathPattern = /^\/(?:assets|static|node_modules)\//, staticFilePattern = /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i;
   function isLocalOnlyBypassPath(path, method = "GET", controlPrefix = "/ds-harness-remote") {
-    return path === controlPrefix || path.startsWith(`${controlPrefix}/`) || path === "/__remote" || path.startsWith("/__remote/") || path === "/connect" ? !0 : method !== "GET" && method !== "HEAD" ? !1 : path === "/" || staticPathPattern.test(path) || staticFilePattern.test(path);
+    return path === controlPrefix || path.startsWith(`${controlPrefix}/`) || path === "/__remote" || path.startsWith("/__remote/") || path === "/connect" ? !0 : method !== "GET" && method !== "HEAD" || path.startsWith("/api/") ? !1 : path === "/" || staticPathPattern.test(path) || staticFilePattern.test(path);
+  }
+  function routeFallbackScope(key) {
+    let parsed = parseHttpEndpointKey(key);
+    if (!parsed) return key;
+    let segments = parsed.path.slice(1).split("/").filter(Boolean);
+    if (segments.length === 0) return `${parsed.kind} /`;
+    if (parsed.kind === "fetch") {
+      let ns = segments[1];
+      return ns ? RESERVED_REMOTE_RPC_NAMESPACES.has(ns.toLowerCase()) ? `fetch /api/${segments.slice(1, 3).join("/")}` : `fetch /api/${ns}` : "fetch /api";
+    }
+    return segments[0] === "plugin" && segments[1] && !RESERVED_REMOTE_RPC_NAMESPACES.has(segments[1].toLowerCase()) ? `web /plugin/${segments[1]}` : RESERVED_REMOTE_RPC_NAMESPACES.has(segments[0].toLowerCase()) ? `web /${segments.slice(0, 2).join("/")}` : `web /${segments[0]}`;
+  }
+  function parseHttpEndpointKey(key) {
+    if (typeof key != "string" || key.length === 0) return;
+    let first = key.indexOf(" ");
+    if (first <= 0) return;
+    let second = key.indexOf(" ", first + 1);
+    if (second <= first + 1 || second === key.length - 1) return;
+    let kind = key.slice(0, first), method = key.slice(first + 1, second), path = key.slice(second + 1);
+    if (!(kind !== "fetch" && kind !== "web" || !httpMethodPattern.test(method) || !path.startsWith("/") || /\s/.test(path)) && !(kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")))
+      return { kind, method, path };
   }
   function validHttpEndpoint(key) {
     if (key === BOT_ENDPOINT) return !0;
@@ -10886,8 +10906,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function isAbortFailure(error, signal) {
     return signal?.aborted === !0 ? !0 : typeof error == "object" && error !== null && error.name === "AbortError";
   }
+  var MAX_KNOWN_ROUTES = 512, MAX_OVERFLOW_SCOPES = 128;
   function createPluginRouteFetch(original, baseUrl, options = {}) {
-    let routeUrl = new URL("api/bot", baseUrl), root = new URL(".", baseUrl), knownRoutes = /* @__PURE__ */ new Set(), nextRpcId = 0, control = async (method, payload, signal) => {
+    let routeUrl = new URL("api/bot", baseUrl), root = new URL(".", baseUrl), knownRoutes = /* @__PURE__ */ new Set(), overflowScopes = /* @__PURE__ */ new Set(), overflowAll = !1, nextRpcId = 0, rememberRoute = (key) => {
+      if (knownRoutes.has(key)) return;
+      if (knownRoutes.size < MAX_KNOWN_ROUTES) {
+        knownRoutes.add(key);
+        return;
+      }
+      let scope = routeFallbackScope(key);
+      overflowScopes.has(scope) || (overflowScopes.size < MAX_OVERFLOW_SCOPES ? overflowScopes.add(scope) : overflowAll = !0);
+    }, isKnownRoute = (key) => knownRoutes.has(key) || overflowAll || overflowScopes.size > 0 && overflowScopes.has(routeFallbackScope(key)), control = async (method, payload, signal) => {
       let rpcId = `plugin-route-${++nextRpcId}`, response;
       try {
         response = await original(new URL(`${CONTROL_RPC_PREFIX.slice(1)}/${method}`, baseUrl), {
@@ -10932,8 +10961,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (!bot) {
           let resolved = await control("plugin.route.resolve", { key }, lifetime);
           if (resolved === null) {
-            if (!knownRoutes.has(key)) return original(input, init);
-          } else typeof resolved == "string" && (knownRoutes.size < 512 && knownRoutes.add(key), resolved.length > 0 && key !== BOT_ENDPOINT && validHttpEndpoint(key) && (packageName = resolved, forwardable = !0));
+            if (!isKnownRoute(key)) return original(input, init);
+          } else typeof resolved == "string" && (rememberRoute(key), resolved.length > 0 && key !== BOT_ENDPOINT && validHttpEndpoint(key) && (packageName = resolved, forwardable = !0));
         }
         let status, probeTimeout = AbortSignal.timeout(1e4), probeSignal = AbortSignal.any([lifetime, probeTimeout]);
         try {

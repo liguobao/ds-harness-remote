@@ -665,4 +665,251 @@ describe('package-scoped plugin HTTP', () => {
       await ctx.fiber.dispose()
     }
   })
+
+  it('handles pre-observer load order, dynamic /api static-extension routes, observer reloads, and knownRoutes saturation', async () => {
+    const ctx = new Context()
+    const loaderEntries = new Map<string, { options: { name: string; disabled?: boolean } }>()
+    const fiberToEntry = new WeakMap<object, string>()
+    ctx.provide('loader', {
+      locate(fiber: { parent?: object }) {
+        for (let cur: { parent?: object } | undefined = fiber; cur; cur = cur.parent) {
+          const id = fiberToEntry.get(cur)
+          if (id) return id
+        }
+        return undefined
+      },
+      resolve(id: string) {
+        const entry = loaderEntries.get(id)
+        if (!entry) throw new Error('missing entry')
+        return entry
+      },
+    })
+    new ConnectionAuthentication(ctx)
+    new HostConnectionService(ctx, [])
+    const server = new TestWebServer(ctx)
+    const noopFetch = async () => Response.json({ ok: true })
+    const mountPlugin = async (id: string, name: string, setup: (c: Context) => void) => {
+      loaderEntries.set(id, { options: { name, disabled: false } })
+      const fiber = ctx.plugin((c: Context) => {
+        fiberToEntry.set(c.fiber, id)
+        setup(c)
+      })
+      await fiber.await()
+      return fiber
+    }
+
+    try {
+      // --- Register routes BEFORE observeWebRoutes() (real Harness boot order) ---
+      // 1. Built-in exact routes (/ and /connect) directly on webServer before observer mounts.
+      server.register({ kind: 'exact', path: '/', methods: ['GET'], handler() {} })
+      server.register({ kind: 'exact', path: '/connect', methods: ['GET', 'POST'], handler() {} })
+      // 2. Built-in Connection /api prefix and built-in RPC channel registered before observer mounts.
+      await mountPlugin('builtin-conn', '@deepseek-ai/dsh-client-connection', c => {
+        const webSrv = c.get('webServer') as unknown as TestWebServer
+        c.effect(() => webSrv.register({ kind: 'prefix', path: '/api', handler() {} }), 'client-connection: /api route')
+        c.effect(() => c.get('connection')!.rpc.handle('/dsh-internal', async () => ({ ok: true, value: {} })))
+      })
+      // 3. Built-in Fetch route registered before observer mounts.
+      await mountPlugin('builtin-upload', '@deepseek-ai/dsh-client-file-upload', c => {
+        c.effect(() => c.get('connection')!.fetch.register({ path: '/api/session/uploadFileBinary', methods: ['POST'], requestBody: 'streaming', fetch: noopFetch }))
+      })
+      // 4. Third-party prefix route and third-party Connection RPC channel registered BEFORE observer mounts.
+      server.register({ kind: 'prefix', path: '/pre-existing-prefix', handler() {} })
+      await mountPlugin('pre-third-party-rpc', 'early-plugin', c => {
+        c.effect(() => c.get('connection')!.rpc.handle('/early-rpc', async () => ({ ok: true, value: {} })))
+      })
+      // 5. Dynamic /api/ Fetch routes ending in static-looking extensions (.svg, .png).
+      await mountPlugin('notes', packageName, c => {
+        const conn = c.get('connection')!
+        c.effect(() => conn.fetch.register({ path: '/api/notes/preview.svg', methods: ['GET'], requestBody: 'buffered', fetch: noopFetch }))
+        c.effect(() => conn.fetch.register({ path: '/api/notes/avatar.svg', methods: ['GET'], requestBody: 'streaming', fetch: noopFetch }))
+        c.effect(() => conn.fetch.register({ path: '/api/notes/download/item.png', methods: ['GET'], requestBody: 'buffered', fetch: noopFetch }))
+      })
+
+      // Now install observeWebRoutes() on a reloadable child fiber.
+      let observerFiber = ctx.plugin(c => { observeWebRoutes(c) })
+      await observerFiber.await()
+
+      // Register both third-party and built-in routes while the first observer is active.
+      await mountPlugin('reload-notes', packageName, c => {
+        const webSrv = c.get('webServer') as unknown as TestWebServer
+        c.effect(() => webSrv.register({ kind: 'exact', path: '/notes/after-reload', methods: ['GET'], handler() {} }))
+        c.effect(() => webSrv.register({ kind: 'prefix', path: '/notes-reload-prefix', handler() {} }))
+      })
+      await mountPlugin('reload-builtin', '@deepseek-ai/dsh-web-app', c => {
+        const webSrv = c.get('webServer') as unknown as TestWebServer
+        c.effect(() => webSrv.register({ kind: 'exact', path: '/builtin/after-reload', methods: ['GET'], handler() {} }))
+        c.effect(() => webSrv.register({ kind: 'prefix', path: '/builtin-reload-prefix', handler() {} }))
+      })
+
+      // Reload the observer fiber and register one more route after reload.
+      await observerFiber.dispose()
+      observerFiber = ctx.plugin(c => { observeWebRoutes(c) })
+      await observerFiber.await()
+      await mountPlugin('post-reload', packageName, c => {
+        const webSrv = c.get('webServer') as unknown as TestWebServer
+        c.effect(() => webSrv.register({ kind: 'prefix', path: '/post-reload-prefix', handler() {} }))
+      })
+
+      const catalog = new RemoteRpcCatalog(ctx)
+      const resolveOwner = (key: string): string | null => {
+        const resolved = catalog.resolveHttp(key)
+        if (resolved.kind === 'none') return null
+        return resolved.kind === 'forwardable' ? resolved.packageName : ''
+      }
+
+      let status: Record<string, unknown> = {
+        mode: 'remote', connected: true, connectedTargetDeviceId: 'host-1',
+        backend: 'harness', remoteFeatures: { pluginRoute: true },
+      }
+      const localCalls: string[] = []
+      const forwardedCalls: unknown[] = []
+      const controlCalls: string[] = []
+      const original = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), 'https://client.test/')
+        if (url.pathname.startsWith('/ds-harness-remote/') && typeof init?.body === 'string') {
+          const parsed = JSON.parse(init.body) as { rpcId?: string; method?: string; payload?: { key?: string } }
+          if (typeof parsed.rpcId === 'string' && parsed.rpcId.startsWith('plugin-route-') && typeof parsed.method === 'string') {
+            controlCalls.push(parsed.method)
+            if (parsed.method === 'plugin.route.resolve') {
+              return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: typeof parsed.payload?.key === 'string' ? resolveOwner(parsed.payload.key) : null } })
+            }
+            if (parsed.method === 'status') {
+              return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: status } })
+            }
+            forwardedCalls.push(parsed.payload)
+            return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: { status: 200, json: { source: 'remote' } } } })
+          }
+        }
+        const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+        localCalls.push(`${method} ${url.pathname}`)
+        return Response.json({ source: 'local' })
+      })
+      const wrapped = createPluginRouteFetch(original, 'https://client.test/')
+
+      // P1: Pre-observer third-party prefix routes (both raw webServer.prefixes and connection.rpc.handle) must fail closed in Remote mode.
+      await runScenarios([
+        { name: 'pre-observer webServer prefix route', path: 'pre-existing-prefix/delete', method: 'POST', body: '{}' },
+        { name: 'pre-observer third-party connection.rpc.handle channel', path: 'early-rpc/delete', method: 'POST', body: '{}' },
+        { name: 'streaming /api route with .svg extension', path: 'api/notes/avatar.svg', method: 'GET' },
+        { name: 'forbidden /api route with .png extension', path: 'api/notes/download/item.png', method: 'GET' },
+        { name: 'third-party prefix route preserved across observer reload', path: 'notes-reload-prefix/delete', method: 'POST', body: '{}' },
+        { name: 'third-party prefix route added after observer reload', path: 'post-reload-prefix/write', method: 'POST', body: '{}' },
+      ].map(row => ({
+        name: `Remote blocks ${row.name}`,
+        async run() {
+          status = { mode: 'remote', connected: true, connectedTargetDeviceId: 'host-1', backend: 'harness', remoteFeatures: { pluginRoute: true } }
+          localCalls.length = 0
+          forwardedCalls.length = 0
+          expect((await wrapped(row.path, { method: row.method, ...(row.body ? { body: row.body } : {}) })).status).toBe(403)
+          expect(localCalls).toEqual([])
+          expect(forwardedCalls).toEqual([])
+
+          status = { mode: 'local' }
+          expect((await wrapped(row.path, { method: row.method, ...(row.body ? { body: row.body } : {}) })).status).toBe(200)
+          expect(localCalls).toHaveLength(1)
+        },
+      })))
+
+      // P2: Forwardable /api route with .svg extension and exact route across observer reload must forward to Remote Host, never fall back locally.
+      status = { mode: 'remote', connected: true, connectedTargetDeviceId: 'host-1', backend: 'harness', remoteFeatures: { pluginRoute: true } }
+      for (const row of [
+        { path: 'api/notes/preview.svg', endpoint: 'fetch GET /api/notes/preview.svg' },
+        { path: 'notes/after-reload', endpoint: 'web GET /notes/after-reload' },
+      ]) {
+        localCalls.length = 0
+        forwardedCalls.length = 0
+        const response = await wrapped(row.path, { method: 'GET' })
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ source: 'remote' })
+        expect(localCalls).toEqual([])
+        expect(forwardedCalls).toEqual([{ route: 'plugin.http', targetDeviceId: 'host-1', body: { packageName, endpoint: row.endpoint } }])
+      }
+
+      // P2: Built-in routes registered before observer or kept across observer reload stay unaffected in Remote mode.
+      await runScenarios([
+        { name: 'pre-observer built-in root /', path: './', method: 'GET', zeroControl: true },
+        { name: 'pre-observer built-in /connect', path: 'connect', method: 'POST', body: '{}', zeroControl: true },
+        { name: 'non-/api static .png asset', path: 'notes/icon.png', method: 'GET', zeroControl: true },
+        { name: 'built-in Typert RPC under pre-observer /api prefix', path: 'api/session/list', method: 'POST', body: '{}', zeroControl: false },
+        { name: 'pre-observer built-in connection.rpc.handle channel', path: 'dsh-internal/ping', method: 'POST', body: '{}', zeroControl: false },
+        { name: 'pre-observer built-in Fetch uploadFileBinary', path: 'api/session/uploadFileBinary?sessionId=s1', method: 'POST', body: '{}', zeroControl: false },
+        { name: 'built-in exact route across observer reload', path: 'builtin/after-reload', method: 'GET', zeroControl: false },
+        { name: 'built-in prefix route across observer reload', path: 'builtin-reload-prefix/info', method: 'GET', zeroControl: false },
+      ].map(row => ({
+        name: `Remote keeps ${row.name} unaffected`,
+        async run() {
+          localCalls.length = 0
+          forwardedCalls.length = 0
+          controlCalls.length = 0
+          expect((await wrapped(row.path, { method: row.method, ...(row.body ? { body: row.body } : {}) })).status).toBe(200)
+          expect(forwardedCalls).toEqual([])
+          expect(localCalls).toHaveLength(1)
+          if (row.zeroControl) expect(controlCalls).toEqual([])
+        },
+      })))
+    } finally {
+      await ctx.fiber.dispose()
+    }
+
+    // P3: knownRoutes saturation must stay fail-closed after 512+ routes without breaking unrelated built-in routes or Local mode.
+    let loaded = true
+    let mode: 'remote' | 'local' = 'remote'
+    const satLocal: string[] = []
+    const satOriginal = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'https://client.test/')
+      if (url.pathname.startsWith('/ds-harness-remote/') && typeof init?.body === 'string') {
+        const parsed = JSON.parse(init.body) as { rpcId?: string; method?: string; payload?: { key?: string } }
+        if (parsed.method === 'plugin.route.resolve') {
+          const key = String(parsed.payload?.key ?? '')
+          const owned = loaded && (key.includes('/api/notes/') || key.includes('/api/flood-'))
+          return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: owned ? '' : null } })
+        }
+        if (parsed.method === 'status') {
+          return Response.json({
+            type: 'server-response', rpcId: parsed.rpcId,
+            result: { ok: true, value: mode === 'local' ? { mode: 'local' } : { mode: 'remote', connected: true, connectedTargetDeviceId: 'host-1', backend: 'harness', remoteFeatures: { pluginRoute: true } } },
+          })
+        }
+      }
+      satLocal.push(url.pathname)
+      return Response.json({ source: 'local' })
+    })
+    const satWrapped = createPluginRouteFetch(satOriginal, 'https://client.test/')
+    // Fill the 512 exact-route cache, then record a 513th route under /api/notes/ into overflowScopes.
+    for (let i = 0; i < 513; i++) {
+      expect((await satWrapped(`api/notes/delete-${i}`, { method: 'POST', body: '{}' })).status).toBe(403)
+    }
+    expect(satLocal).toEqual([])
+    // Simulate plugin unload (resolve now returns null).
+    loaded = false
+    // 513th route stays fail-closed (403) in Remote mode via overflowScopes.
+    expect((await satWrapped('api/notes/delete-512', { method: 'POST', body: '{}' })).status).toBe(403)
+    expect(satLocal).toEqual([])
+    // Unrelated built-in APIs stay unaffected in Remote mode.
+    expect((await satWrapped('api/session/list', { method: 'POST', body: '{}' })).status).toBe(200)
+    expect(satLocal).toEqual(['/api/session/list'])
+    // Local mode still allows the 513th route locally.
+    mode = 'local'
+    satLocal.length = 0
+    expect((await satWrapped('api/notes/delete-512', { method: 'POST', body: '{}' })).status).toBe(200)
+    expect(satLocal).toEqual(['/api/notes/delete-512'])
+
+    // Saturate overflowScopes (>128 distinct scopes) -> overflowAll fails closed in Remote mode while keeping Local & static/control working.
+    mode = 'remote'
+    loaded = true
+    for (let i = 0; i < 129; i++) {
+      expect((await satWrapped(`api/flood-${i}/delete`, { method: 'POST', body: '{}' })).status).toBe(403)
+    }
+    loaded = false
+    satLocal.length = 0
+    expect((await satWrapped('api/flood-128/delete', { method: 'POST', body: '{}' })).status).toBe(403)
+    expect(satLocal).toEqual([])
+    expect((await satWrapped('assets/app.js', { method: 'GET' })).status).toBe(200)
+    expect(satLocal).toEqual(['/assets/app.js'])
+    mode = 'local'
+    satLocal.length = 0
+    expect((await satWrapped('api/flood-128/delete', { method: 'POST', body: '{}' })).status).toBe(200)
+    expect(satLocal).toEqual(['/api/flood-128/delete'])
+  })
 })
