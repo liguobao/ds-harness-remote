@@ -1,3 +1,5 @@
+import { createRelay } from '../../../relayserver/server.js'
+import { createRelayDataFrame } from '@ds-harness-remote/protocol'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -143,8 +145,9 @@ async function handshake(ctx: Awaited<ReturnType<typeof connection>>) {
   initiator.readHandshake(fromBase64Url((await client.next('secure.handshake')).data))
   return { initiator, responder }
 }
-async function secureConnection() {
-  const h = await device('host'), c = await device(), host = await socket(h)
+async function secureConnection(independent = false) {
+  const h = await device('host'), c = await device(), host = await socket(h, independent
+    ? { capabilities: [...fullCapabilities, 'transport.relay.attach'] } : {})
   await host.next('hello.ack')
   const relay = new RelayTransport(base.replace('http:', 'ws:') + '/ws/v1/connect', {
     role: 'client', deviceId: c.deviceId, accessToken: c.accessToken, targetDeviceId: h.deviceId,
@@ -167,13 +170,25 @@ async function secureConnection() {
     remotePublicKey: c.identityKey, prologue: createNoisePrologue(connectionId, h.deviceId, c.deviceId),
   })
   noiseSessions.push(responder)
+  let data = host
+  if (independent) {
+    expect(await host.next('transport.selected')).toMatchObject({ connectionId, transport: 'relay' })
+    const ws = new WebSocket(incoming.relayEndpoint)
+    sockets.push(ws)
+    data = new Wire(ws)
+    await once(ws, 'open')
+    ws.send(JSON.stringify(createRelayDataFrame('relay.attach', {
+      connectionId, deviceId: h.deviceId, peerDeviceId: c.deviceId, ticket: incoming.relayTicket,
+    })))
+    expect(await data.next('relay.ready')).toMatchObject({ connectionId, epoch: incoming.relayEpoch })
+  }
   const first = await host.next('secure.handshake')
   expect(first).toMatchObject({ connectionId, targetDeviceId: h.deviceId, step: 1 })
   responder.readHandshake(fromBase64Url(first.data))
   host.send('secure.handshake', { connectionId, targetDeviceId: c.deviceId, step: 2, data: toBase64Url(responder.writeHandshake()) })
   const error = await connecting
   if (error) throw error
-  return { h, c, host, secure, responder, connectionId, received }
+  return { h, c, host, data, secure, responder, connectionId, received }
 }
 const prepareScenario1 = async () => {
   dir = mkdtempSync(join(tmpdir(), 'dsh-server-'))
@@ -189,6 +204,46 @@ const cleanupScenario2 = async () => {
   rmSync(dir, { recursive: true, force: true })
 }
 afterEach(cleanupScenario2)
+
+it('routes an unchanged secure RelayTransport through the independent node and falls back before assignment', async () => {
+  const secret = randomUUID()
+  const node = createRelay(secret)
+  node.listen(0, '127.0.0.1')
+  await once(node, 'listening')
+  try {
+    const endpoint = 'ws://127.0.0.1:' + node.address().port + '/ws'
+    await app.close()
+    await start(password, [], { independentRelay: { endpoint, secret } })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    const capabilities = [...fullCapabilities, 'transport.relay.attach']
+    const legacy = await connection({ hostCapabilities: capabilities })
+    expect(legacy.incoming.relayEndpoint).toBeUndefined()
+    expect(legacy.accepted.relayTicket).toBeUndefined()
+    const ctx = await secureConnection(true)
+    await ctx.secure.send(new TextEncoder().encode('synthetic request'))
+    const frame = await ctx.data.next('relay')
+    expect(new TextDecoder().decode(ctx.responder.decrypt(fromBase64Url(frame.ciphertext)))).toBe('synthetic request')
+    ctx.data.send('relay', { connectionId: ctx.connectionId, targetDeviceId: ctx.c.deviceId, counter: 0,
+      ciphertext: toBase64Url(ctx.responder.encrypt(new TextEncoder().encode('synthetic response'))) })
+    await expect.poll(() => ctx.received).toEqual(['synthetic response'])
+    expect(ctx.host.messages.some(m => m.type === 'relay')).toBe(false)
+    const interrupted = await connection({ hostCapabilities: capabilities, clientCapabilities: capabilities })
+    expect(interrupted.accepted.relayTicket).not.toEqual(interrupted.incoming.relayTicket)
+    interrupted.client.ws.terminate()
+    expect(await interrupted.host.next('error')).toMatchObject({ code: 'CONNECTION_FAILED' })
+    const retry = await socket(interrupted.c, { capabilities })
+    await retry.next('hello.ack')
+    retry.send('connect.request', { hostDeviceId: interrupted.h.deviceId, preferredTransports: ['relay'] })
+    expect((await interrupted.host.next('connect.incoming')).relayEndpoint).toBeUndefined()
+    node.close()
+    const fallback = await connection({ hostCapabilities: capabilities, clientCapabilities: capabilities })
+    expect(fallback.incoming.relayTicket).toBeUndefined()
+    expect(fallback.accepted.relayEndpoint).toBeUndefined()
+    await handshake(fallback)
+  } finally {
+    if (node.listening) node.close()
+  }
+})
 
 describe('account and device authorization', () => {
   it('returns complete authorized Host descriptors only to device clients and keeps the legacy list keyless', async () => {

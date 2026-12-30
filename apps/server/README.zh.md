@@ -6,6 +6,8 @@
 
 当前版本定位为继续维护的最小自部署 Server。完整 Server Web 的产品形态仍在调整，暂不承诺在本仓库开源当前或未来的完整站点。
 
+可选的[独立 Relay 部署指南](../../relayserver/README.md)说明如何将中继流量转移到自己的节点，无需修改 Host 和 Client。
+
 ## 自部署页面
 
 首页地址是 `/`，点击“开始使用”进入登录页；登录成功后进入 `/app/remote` 设备列表。Host 和客户端都填写同一个 Server 地址，并使用相同的账号密码登录。设备凭据由 Server 保存，Web 登录会话使用 HttpOnly Cookie。

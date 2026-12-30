@@ -25,6 +25,7 @@ export const SENSITIVE_KEYS: readonly string[] = [
   'accesstoken',
   'refreshtoken',
   'token',
+  'ticket',
   'password',
   'passwd',
   'secret',
@@ -50,7 +51,7 @@ const MAX_DEPTH = 8
 // Key vocabulary shared by every string pattern below: snake_case, kebab-case
 // and camelCase spellings all match, while substrings of longer identifiers
 // ("tokens", "mytokenizer") do not.
-const KEY_VOCABULARY = 'access[_-]?token|refresh[_-]?token|token|password|passwd|secret|sdp|ciphertext|authorization|cookie|api[_-]?key'
+const KEY_VOCABULARY = 'access[_-]?token|refresh[_-]?token|token|relay[_-]?ticket|ticket|password|passwd|secret|sdp|ciphertext|authorization|cookie|api[_-]?key'
 const KEY_START = '(?<![A-Za-z0-9])'
 const KEY_END = '(?![A-Za-z0-9])'
 

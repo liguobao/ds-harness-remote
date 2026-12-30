@@ -199,7 +199,7 @@ jobs:
         run: pnpm -r check
 
       - name: Lint TypeScript and React
-        run: pnpm exec oxlint --type-aware --quiet packages apps scripts
+        run: pnpm exec oxlint --type-aware --quiet packages apps scripts relayserver
 
       - name: Lint shell scripts
         run: |
@@ -231,6 +231,9 @@ jobs:
 
       - name: Run tests
         run: pnpm -r test
+
+      - name: Test independent Relay
+        run: node --test relayserver/server.test.js
 
       # The HarmonyOS client cannot be built on a GitHub-hosted runner (no HarmonyOS SDK),
       # but its hand-written Noise IK implementation is plain TypeScript and can be verified

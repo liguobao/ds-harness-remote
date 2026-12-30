@@ -1,3 +1,4 @@
+import { relayConfig } from './independent-relay.js'
 import { resolve } from 'node:path'
 import {
   createRemoteServer,
@@ -22,6 +23,7 @@ const maxFramesPerSec = parseMaxFramesPerSec(process.env.DSH_SERVER_MAX_FRAMES_P
 const logLevel = parseLogLevel(process.env.DSH_SERVER_LOG_LEVEL)
 
 const app = createRemoteServer({
+  independentRelay: relayConfig(process.env.DSH_RELAY_ENDPOINT, process.env.DSH_RELAY_SECRET),
   refreshPolicy: parseRefreshPolicy(process.env),
   account: process.env.DSH_SERVER_ACCOUNT ?? '',
   password: process.env.DSH_SERVER_PASSWORD ?? '',

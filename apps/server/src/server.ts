@@ -55,6 +55,7 @@ export interface Config {
   helloTimeoutMs?: number
   webrtcFallbackTimeoutMs?: number
   maxUploadBytes?: number
+  independentRelay?: import('./independent-relay.js').RelayConfig
   webrtcEnabled?: boolean
   heartbeatIntervalMs?: number
   heartbeatDisconnectMs?: number
@@ -269,6 +270,7 @@ export function createRemoteServer(config: Config) {
     p2p,
     ...timing,
     webrtcFallbackTimeoutMs: config.webrtcFallbackTimeoutMs,
+    independentRelay: config.independentRelay,
     maxUploadBytes: config.maxUploadBytes,
     webrtcEnabled: config.webrtcEnabled,
     maxFramesPerSec: normalizeMaxFramesPerSec(config.maxFramesPerSec),

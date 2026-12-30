@@ -6,6 +6,8 @@ A single-account Remote Server with WebRTC (LAN / P2P / TURN) and end-to-end enc
 
 This remains a small self-hosted Server that we intend to maintain. The product shape of the full Server Web is still evolving, so this repository does not promise to open source the current or future full site.
 
+To move encrypted Relay traffic to a separate node without changing the Host or Client, see the [independent Relay guide](../../relayserver/README.md).
+
 ## Self-hosted Web flow
 
 The `/` landing page links to `/app/login`; a successful sign-in continues to `/app/remote`. Point both Host and Client at the same Server URL and use the same account and password. Device credentials are persisted by the Server, while Web sessions use an HttpOnly cookie.

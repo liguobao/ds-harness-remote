@@ -21,7 +21,7 @@
 - Plugin 的官方 Typert / Session V3 tunnel、加密、重连和 capability 行为
 - Android / iOS 共享 Client、HarmonyOS 原生 Client、Browser Launcher 和协议互操作向量
 
-`apps/server` 实现本文的单账号注册/刷新、设备发现、Control、WebRTC signaling/TURN credential 与 Relay 子集；范围见 [最小 Server](../apps/server/README.md)。其余多账号、主机匹配码、Browser 授权、独立 Relay attach/resume 与 Admin 能力仍属于独立 Server，不得把未实现的能力声明为可用。
+`apps/server` 实现本文的单账号注册/刷新、设备发现、Control、WebRTC signaling/TURN credential 与 Relay 子集；范围见 [最小 Server](../apps/server/README.md)。其余多账号、主机匹配码、Browser 授权、独立 Relay resume 与 Admin 能力仍属于独立 Server，不得把未实现的能力声明为可用。
 
 任何与本文不一致的示例代码都视为未完成实现，不能反向修改协议语义。退役的 Android 自定义业务 RPC 不兼容；破坏现有线协议兼容性的变更必须提升协议版本。
 
@@ -732,6 +732,13 @@ Relay node 验证 ticket 的签名、`aud`、`nodeId`、`connectionId`、设备�
 并确保每个设备端在同一 connection 只有一个 active attach。成功后返回 `relay.ready`；之后
 只接受目标匹配的 `relay` frame 和心跳。任一端断开时，另一端收到 `relay.detach`，必须关闭
 当前 Noise connection 并重新建立完整的 connection，不能继续复用旧的 Noise 状态。
+
+自部署实现使用同一套 attach 帧。Server 经 HTTPS 向[单节点 Relay](../relayserver/README.md)
+预留连接，节点在内存中保存 45 秒。票据是对 UTF-8 JSON 数组
+`["relay.attach", nodeId, epoch, connectionId, deviceId, peerDeviceId]` 的 HMAC-SHA256
+无填充 base64url 签名。每端独立核验并立即返回 ready，避免 Client 等待 ready 才通知 Host
+选择 Relay 导致相互等待。未发送选择帧的纯 Relay Client 在首个握手帧前由 Server 通知 Host。
+独立数据面不接收 Control 上的业务密文，未实现租约恢复。
 
 ## 14. WebRTC Signaling
 
