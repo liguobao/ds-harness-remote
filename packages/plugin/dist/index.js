@@ -97537,6 +97537,9 @@ var SESSION_LIST_MAX_ROWS = 2048;
 var EVENT_QUEUE_MAX_FRAMES = 256;
 var EVENT_QUEUE_MAX_BYTES = 4 * 1024 * 1024;
 var eventQueueEncoder = new TextEncoder();
+function encodedFrameBytes(value) {
+  return eventQueueEncoder.encode(JSON.stringify(value) ?? "").byteLength;
+}
 var ARRAY_ID_FIELDS = /* @__PURE__ */ new Set([
   "sessionIds",
   "archivedSessionIds",
@@ -97778,7 +97781,7 @@ var AsyncQueue = class {
     const waiter = this.waiters.shift();
     if (waiter !== void 0) waiter.resolve({ done: false, value });
     else {
-      const bytes = eventQueueEncoder.encode(JSON.stringify(value) ?? "").byteLength;
+      const bytes = encodedFrameBytes(value);
       if (this.values.length >= EVENT_QUEUE_MAX_FRAMES || this.bytes + bytes > EVENT_QUEUE_MAX_BYTES) {
         this.values.length = 0;
         this.bytes = 0;
@@ -98071,6 +98074,7 @@ var FederatedSessions = class {
     await Promise.allSettled([...this.sources.values()].map(async (host) => {
       if ((this.refreshBlockedUntil.get(host.deviceId) ?? 0) > Date.now()) return;
       const catalogSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]);
+      const requiresMembership = host.workspaceIds !== void 0 && host.virtual !== true;
       let failed = false;
       let membershipReady = false;
       try {
@@ -98080,11 +98084,13 @@ var FederatedSessions = class {
         failed = true;
         this.report("refresh-workspaces", host, error62);
       }
-      try {
-        await this.refreshSessions(host, catalogSignal);
-      } catch (error62) {
-        failed = true;
-        this.report("refresh-sessions", host, error62);
+      if (!requiresMembership || membershipReady) {
+        try {
+          await this.refreshSessions(host, catalogSignal);
+        } catch (error62) {
+          failed = true;
+          this.report("refresh-sessions", host, error62);
+        }
       }
       const catalog = this.catalogs.get(host.deviceId);
       if (catalog !== void 0 && membershipReady) this.accountOrphanSessions(catalog, host);
@@ -98098,8 +98104,9 @@ var FederatedSessions = class {
       let failed = false;
       try {
         const catalog = this.catalogs.get(host.deviceId);
+        const requiresMembership = host.workspaceIds !== void 0 && host.virtual !== true;
         let membershipReady = catalog?.workspacesLoaded === true;
-        if (catalog !== void 0 && (!catalog.workspacesLoaded || host.workspaceIds !== void 0 && host.virtual !== true)) {
+        if (catalog !== void 0 && (!catalog.workspacesLoaded || requiresMembership)) {
           try {
             await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]));
             membershipReady = true;
@@ -98109,9 +98116,11 @@ var FederatedSessions = class {
             this.report("list-workspaces", host, error62);
           }
         }
-        await this.refreshSessions(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]));
-        const current = this.catalogs.get(host.deviceId);
-        if (current !== void 0 && membershipReady) this.accountOrphanSessions(current, host);
+        if (!requiresMembership || membershipReady) {
+          await this.refreshSessions(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]));
+          const current = this.catalogs.get(host.deviceId);
+          if (current !== void 0 && membershipReady) this.accountOrphanSessions(current, host);
+        }
       } catch (error62) {
         failed = true;
         this.report("list-sessions", host, error62);
@@ -98288,6 +98297,7 @@ var FederatedSessions = class {
     }
     const matches = [];
     let available = false;
+    let allAvailable = true;
     let hasMore = false;
     for (const input4 of inputs) {
       let sawDone = false;
@@ -98309,7 +98319,8 @@ var FederatedSessions = class {
             }
           } else if (frame.type === "done") {
             sawDone = true;
-            if (frame.available !== false) available = true;
+            if (frame.available === false) allAvailable = false;
+            else available = true;
             if (frame.complete === false) complete = false;
             if (frame.hasMore === true) hasMore = true;
           }
@@ -98321,13 +98332,13 @@ var FederatedSessions = class {
         complete = false;
       }
     }
+    if (available && !allAvailable) complete = false;
     signal.throwIfAborted();
     if (matches.length > 0) yield { type: "matches", items: matches };
     yield { type: "done", available, complete, hasMore };
   }
   /** Try to serve an in-process Gateway invocation; returns undefined for local routing. */
   async invoke(request2, localInvoke) {
-    if (!this.active) return { handled: false };
     const endpoint = `${request2.namespace}/${request2.method}`;
     if (endpoint === "$events/result") {
       const result = await this.dispatchEventResult({
@@ -98343,6 +98354,7 @@ var FederatedSessions = class {
       }
       return { handled: true, value: result.value };
     }
+    if (!this.active) return { handled: false };
     if (endpoint === "session/list") {
       const local = await localInvoke(request2);
       await this.refreshSessionRows(request2.signal ?? new AbortController().signal);
@@ -98361,8 +98373,8 @@ var FederatedSessions = class {
   }
   /** Try to serve one carrier-level unary request. */
   async dispatch(endpoint, payload, signal, localDispatch) {
-    if (!this.active) return void 0;
     if (endpoint === "$events/result") return await this.dispatchEventResult(payload, signal);
+    if (!this.active) return void 0;
     if (endpoint === "session/list") {
       const local = await localDispatch();
       if (!local.ok) return local;
@@ -98388,7 +98400,17 @@ var FederatedSessions = class {
     const args = payload.args;
     if (typeof args.eventId !== "string") return void 0;
     const route = this.eventRoutes.get(args.eventId);
-    if (route === void 0) return void 0;
+    if (route === void 0) {
+      if (!args.eventId.startsWith(SCOPED_ID_PREFIX)) return void 0;
+      return {
+        ok: false,
+        error: {
+          code: "EVENT_ROUTE_LOST",
+          message: "The Remote event is no longer connected to a projected Host; reopen Remote sessions and try again.",
+          details: {}
+        }
+      };
+    }
     const mapped = {
       ...payload,
       args: { ...args, clientId: route.remoteClientId, eventId: route.remoteEventId }
@@ -98510,6 +98532,7 @@ var FederatedSessions = class {
             let remoteClientId;
             let pendingMembership;
             let pendingFrames = [];
+            let pendingBytes = 0;
             const forward = (frame) => {
               if (!sourceCurrent()) return;
               const fresh = this.sources.get(host.deviceId);
@@ -98529,10 +98552,27 @@ var FederatedSessions = class {
               }
               if (mapped !== void 0) queue.push(mapped);
             };
+            const bufferPending = (frame) => {
+              const bytes = encodedFrameBytes(frame);
+              if (pendingFrames.length >= EVENT_QUEUE_MAX_FRAMES || pendingBytes + bytes > EVENT_QUEUE_MAX_BYTES) {
+                pendingFrames = [];
+                pendingBytes = 0;
+                queue.fail(new ClientModeError(
+                  "TRANSPORT_CLOSED",
+                  "Federated Remote event replay buffer exceeded its budget; reopen Remote sessions to recover.",
+                  true
+                ));
+                return false;
+              }
+              pendingFrames.push(frame);
+              pendingBytes += bytes;
+              return true;
+            };
             const flushPending = (succeeded) => {
               pendingMembership = void 0;
               const frames = pendingFrames;
               pendingFrames = [];
+              pendingBytes = 0;
               if (frames.length === 0 || !sourceCurrent()) return;
               const fresh = this.sources.get(host.deviceId);
               if (fresh === void 0) return;
@@ -98557,7 +98597,7 @@ var FederatedSessions = class {
                 continue;
               }
               if (this.eventNeedsMembershipRefresh(current, frame)) {
-                pendingFrames.push(frame);
+                if (!bufferPending(frame)) return;
                 if (pendingMembership === void 0) {
                   pendingMembership = this.refreshMembership(current).then(
                     () => true,
@@ -98573,7 +98613,7 @@ var FederatedSessions = class {
               }
               forward(frame);
             }
-            if (pendingMembership !== void 0) await pendingMembership;
+            if (pendingMembership !== void 0 && sourceCurrent()) await pendingMembership;
           } catch (error62) {
             if (!lifetime2.aborted && !sourceLifetime.signal.aborted) this.report("events", host, error62);
           } finally {

@@ -64,6 +64,9 @@ const SESSION_LIST_MAX_ROWS = 2_048
 const EVENT_QUEUE_MAX_FRAMES = 256
 const EVENT_QUEUE_MAX_BYTES = 4 * 1024 * 1024
 const eventQueueEncoder = new TextEncoder()
+function encodedFrameBytes(value: unknown): number {
+  return eventQueueEncoder.encode(JSON.stringify(value) ?? '').byteLength
+}
 const ARRAY_ID_FIELDS = new Set([
   'sessionIds', 'archivedSessionIds', 'pinnedSessionIds', 'workspaceIds', 'agentIds',
 ])
@@ -340,7 +343,7 @@ class AsyncQueue<T> {
     const waiter = this.waiters.shift()
     if (waiter !== undefined) waiter.resolve({ done: false, value })
     else {
-      const bytes = eventQueueEncoder.encode(JSON.stringify(value) ?? '').byteLength
+      const bytes = encodedFrameBytes(value)
       if (this.values.length >= EVENT_QUEUE_MAX_FRAMES || this.bytes + bytes > EVENT_QUEUE_MAX_BYTES) {
         this.values.length = 0
         this.bytes = 0
@@ -659,6 +662,7 @@ export class FederatedSessions {
     await Promise.allSettled([...this.sources.values()].map(async host => {
       if ((this.refreshBlockedUntil.get(host.deviceId) ?? 0) > Date.now()) return
       const catalogSignal = AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)])
+      const requiresMembership = host.workspaceIds !== undefined && host.virtual !== true
       let failed = false
       let membershipReady = false
       try {
@@ -668,11 +672,16 @@ export class FederatedSessions {
         failed = true
         this.report('refresh-workspaces', host, error)
       }
-      try {
-        await this.refreshSessions(host, catalogSignal)
-      } catch (error) {
-        failed = true
-        this.report('refresh-sessions', host, error)
+      // Never combine a new Session list with a stale membership snapshot: a
+      // Session from an unchecked Workspace could otherwise look like an
+      // ungrouped Session and leak into the projected view.
+      if (!requiresMembership || membershipReady) {
+        try {
+          await this.refreshSessions(host, catalogSignal)
+        } catch (error) {
+          failed = true
+          this.report('refresh-sessions', host, error)
+        }
       }
       const catalog = this.catalogs.get(host.deviceId)
       if (catalog !== undefined && membershipReady) this.accountOrphanSessions(catalog, host)
@@ -687,9 +696,9 @@ export class FederatedSessions {
       let failed = false
       try {
         const catalog = this.catalogs.get(host.deviceId)
+        const requiresMembership = host.workspaceIds !== undefined && host.virtual !== true
         let membershipReady = catalog?.workspacesLoaded === true
-        if (catalog !== undefined && (!catalog.workspacesLoaded
-          || (host.workspaceIds !== undefined && host.virtual !== true))) {
+        if (catalog !== undefined && (!catalog.workspacesLoaded || requiresMembership)) {
           try {
             await this.refreshWorkspaces(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
             membershipReady = true
@@ -699,9 +708,13 @@ export class FederatedSessions {
             this.report('list-workspaces', host, error)
           }
         }
-        await this.refreshSessions(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
-        const current = this.catalogs.get(host.deviceId)
-        if (current !== undefined && membershipReady) this.accountOrphanSessions(current, host)
+        // Keep the previous Session snapshot when a filtered Host's membership
+        // refresh failed; the cached Workspace ownership stays authoritative.
+        if (!requiresMembership || membershipReady) {
+          await this.refreshSessions(host, AbortSignal.any([signal, AbortSignal.timeout(FEDERATION_CATALOG_TIMEOUT_MS)]))
+          const current = this.catalogs.get(host.deviceId)
+          if (current !== undefined && membershipReady) this.accountOrphanSessions(current, host)
+        }
       } catch (error) {
         failed = true
         this.report('list-sessions', host, error)
@@ -913,6 +926,7 @@ export class FederatedSessions {
     }
     const matches: unknown[] = []
     let available = false
+    let allAvailable = true
     let hasMore = false
     for (const input of inputs) {
       let sawDone = false
@@ -934,7 +948,8 @@ export class FederatedSessions {
             }
           } else if (frame.type === 'done') {
             sawDone = true
-            if (frame.available !== false) available = true
+            if (frame.available === false) allAvailable = false
+            else available = true
             if (frame.complete === false) complete = false
             if (frame.hasMore === true) hasMore = true
           }
@@ -946,6 +961,10 @@ export class FederatedSessions {
         complete = false
       }
     }
+    // One source with its search index disabled is not a complete merged
+    // result: keep available=true for the sources that answered, but tell the
+    // client that other Hosts were not searched.
+    if (available && !allAvailable) complete = false
     signal.throwIfAborted()
     if (matches.length > 0) yield { type: 'matches', items: matches }
     yield { type: 'done', available, complete, hasMore }
@@ -953,7 +972,6 @@ export class FederatedSessions {
 
   /** Try to serve an in-process Gateway invocation; returns undefined for local routing. */
   async invoke(request: TypertGatewayRequest, localInvoke: (request: TypertGatewayRequest) => Promise<unknown>): Promise<{ handled: boolean; value?: unknown }> {
-    if (!this.active) return { handled: false }
     const endpoint = `${request.namespace}/${request.method}`
     if (endpoint === '$events/result') {
       const result = await this.dispatchEventResult({
@@ -969,6 +987,7 @@ export class FederatedSessions {
       }
       return { handled: true, value: result.value }
     }
+    if (!this.active) return { handled: false }
     if (endpoint === 'session/list') {
       const local = await localInvoke(request)
       await this.refreshSessionRows(request.signal ?? new AbortController().signal)
@@ -994,8 +1013,8 @@ export class FederatedSessions {
     signal: AbortSignal,
     localDispatch: () => Promise<TypertRpcResult>,
   ): Promise<TypertRpcResult | undefined> {
-    if (!this.active) return undefined
     if (endpoint === '$events/result') return await this.dispatchEventResult(payload, signal)
+    if (!this.active) return undefined
     if (endpoint === 'session/list') {
       const local = await localDispatch()
       if (!local.ok) return local
@@ -1026,7 +1045,19 @@ export class FederatedSessions {
     const args = payload.args
     if (typeof args.eventId !== 'string') return undefined
     const route = this.eventRoutes.get(args.eventId)
-    if (route === undefined) return undefined
+    if (route === undefined) {
+      // A scoped Remote event whose route is gone (Host removed, cleared or
+      // evicted) must fail here instead of falling back to the local Host.
+      if (!args.eventId.startsWith(SCOPED_ID_PREFIX)) return undefined
+      return {
+        ok: false,
+        error: {
+          code: 'EVENT_ROUTE_LOST',
+          message: 'The Remote event is no longer connected to a projected Host; reopen Remote sessions and try again.',
+          details: {},
+        },
+      }
+    }
     const mapped = {
       ...payload,
       args: { ...args, clientId: route.remoteClientId, eventId: route.remoteEventId },
@@ -1165,6 +1196,7 @@ export class FederatedSessions {
             let remoteClientId: string | undefined
             let pendingMembership: Promise<void> | undefined
             let pendingFrames: unknown[] = []
+            let pendingBytes = 0
             const forward = (frame: unknown): void => {
               if (!sourceCurrent()) return
               const fresh = this.sources.get(host.deviceId)
@@ -1181,10 +1213,28 @@ export class FederatedSessions {
               }
               if (mapped !== undefined) queue.push(mapped)
             }
+            const bufferPending = (frame: unknown): boolean => {
+              const bytes = encodedFrameBytes(frame)
+              if (pendingFrames.length >= EVENT_QUEUE_MAX_FRAMES
+                || pendingBytes + bytes > EVENT_QUEUE_MAX_BYTES) {
+                pendingFrames = []
+                pendingBytes = 0
+                queue.fail(new ClientModeError(
+                  'TRANSPORT_CLOSED',
+                  'Federated Remote event replay buffer exceeded its budget; reopen Remote sessions to recover.',
+                  true,
+                ))
+                return false
+              }
+              pendingFrames.push(frame)
+              pendingBytes += bytes
+              return true
+            }
             const flushPending = (succeeded: boolean): void => {
               pendingMembership = undefined
               const frames = pendingFrames
               pendingFrames = []
+              pendingBytes = 0
               if (frames.length === 0 || !sourceCurrent()) return
               const fresh = this.sources.get(host.deviceId)
               if (fresh === undefined) return
@@ -1214,7 +1264,7 @@ export class FederatedSessions {
                 // Do not await the membership refresh here: other Sessions on
                 // this Host must keep flowing while an unknown Session is
                 // being classified. Its frames are replayed after the read.
-                pendingFrames.push(frame)
+                if (!bufferPending(frame)) return
                 if (pendingMembership === undefined) {
                   pendingMembership = this.refreshMembership(current).then(
                     () => true,
@@ -1228,7 +1278,9 @@ export class FederatedSessions {
               }
               forward(frame)
             }
-            if (pendingMembership !== undefined) await pendingMembership
+            // A closing stream no longer consumes the shared refresh; do not
+            // make unsubscribe wait for its catalog deadline.
+            if (pendingMembership !== undefined && sourceCurrent()) await pendingMembership
           } catch (error) {
             if (!lifetime.aborted && !sourceLifetime.signal.aborted) this.report('events', host, error)
           } finally {

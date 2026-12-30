@@ -546,7 +546,10 @@ describe('FederatedSessions', () => {
     ])
     await expect(federation.dispatch('$events/result', {
       args: { eventId: remoteId('evt-other'), clientId: 'x', outcome: { kind: 'result', value: 'allow' } },
-    }, new AbortController().signal, async () => ({ ok: true, value: undefined }))).resolves.toBeUndefined()
+    }, new AbortController().signal, async () => ({ ok: true, value: undefined }))).resolves.toMatchObject({
+      ok: false, error: { code: 'EVENT_ROUTE_LOST' },
+    })
+    expect(transport.dispatch).not.toHaveBeenCalled()
   })
 
   it('routes workspace-file scopes and keeps an inbound remote-prefixed id inside its Host namespace', async () => {
@@ -859,6 +862,62 @@ describe('FederatedSessions', () => {
     expect(searched.value).toEqual({ items: [], hasMore: false })
   })
 
+  it('keeps the previous Session snapshot when a filtered Workspace refresh fails', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    workspaceFrame.value.items.push({
+      workspaceId: 'ws-other', path: '/srv/other', title: 'Other', sessionIds: ['s-other'],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+    })
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    let sessions: Array<Record<string, unknown>> = [
+      { sessionId: 's-remote', updatedAt: 200, running: false, blank: false, agentAvailable: true },
+      { sessionId: 's-other', updatedAt: 100, running: false, blank: false, agentAvailable: true },
+    ]
+    vi.mocked(transport.invoke).mockImplementation(async (_deviceId, request) => {
+      if (request.namespace === 'session' && request.method === 'list') return { items: sessions }
+      return {}
+    })
+    const local = vi.fn(async () => ({ items: [] }))
+    const signal = new AbortController().signal
+    const initial = await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal,
+    }, local)
+    expect(initial.value).toEqual({ items: [
+      expect.objectContaining({ sessionId: remoteId('s-remote') }),
+    ] })
+
+    // The Host adds a Session to the unchecked Workspace while the Workspace
+    // baseline refresh fails. The new Session list must not be paired with
+    // the stale membership snapshot.
+    sessions = [
+      ...sessions,
+      { sessionId: 's-new-other', updatedAt: 300, running: false, blank: false, agentAvailable: true },
+    ]
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === 'workspace/follow') throw new Error('Workspace baseline unavailable')
+      if (endpoint === '$events') return streamOf(
+        { type: 'ready', clientId: 'remote-client-stale' },
+        { type: 'waterfall', event: 'approval/request', eventId: 'evt-stale-other', agentId: 's-new-other',
+          request: { sessionId: 's-new-other', toolName: 'bash' } },
+      )
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const listed = await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal,
+    }, local)
+    expect(listed.value).toEqual({ items: [
+      expect.objectContaining({ sessionId: remoteId('s-remote') }),
+    ] })
+
+    const events = await federation.open('$events', { args: {} }, new AbortController().signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    const frames: unknown[] = []
+    for await (const frame of events!) frames.push(frame)
+    expect(frames).toEqual([{ type: 'ready', clientId: 'local-client' }])
+  })
+
   it('rejects a payload that mixes scoped identifiers from two Hosts', async () => {
     const { federation, transport } = setupRemote()
     federation.add('host-c', 'Office PC C')
@@ -1102,6 +1161,44 @@ describe('FederatedSessions', () => {
     }, signal)
   })
 
+  it('fails closed when a remote-scoped $events/result has lost its route', async () => {
+    const { federation, transport } = setupRemote()
+    const signal = new AbortController().signal
+    const stream = await federation.open('$events', { args: {} }, signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    for await (const _frame of stream!) { /* Register the waterfall route. */ }
+    federation.add('host-c', 'Other PC')
+    federation.remove('host-b')
+    const args = {
+      clientId: 'local-client', eventId: remoteId('evt-approval'),
+      outcome: { kind: 'result', value: 'allow' },
+    }
+    const localDispatch = vi.fn(async (): Promise<TypertRpcResult> => ({ ok: true, value: 'local' }))
+    await expect(federation.dispatch('$events/result', { args }, signal, localDispatch)).resolves.toEqual({
+      ok: false,
+      error: {
+        code: 'EVENT_ROUTE_LOST',
+        message: 'The Remote event is no longer connected to a projected Host; reopen Remote sessions and try again.',
+        details: {},
+      },
+    })
+    expect(localDispatch).not.toHaveBeenCalled()
+    expect(transport.dispatch).not.toHaveBeenCalled()
+
+    federation.clear()
+    const localInvoke = vi.fn(async () => ({ called: 'local' }))
+    await expect(federation.invoke({
+      namespace: '$events', method: 'result', signal, args,
+    }, localInvoke)).rejects.toMatchObject({ code: 'EVENT_ROUTE_LOST' })
+    expect(localInvoke).not.toHaveBeenCalled()
+    await expect(federation.invoke({
+      namespace: '$events', method: 'result', signal, args: { ...args, eventId: 'local-evt' },
+    }, localInvoke)).resolves.toEqual({ handled: false })
+    await expect(federation.dispatch('$events/result', {
+      args: { ...args, eventId: 'local-evt' },
+    }, signal, localDispatch)).resolves.toBeUndefined()
+  })
+
   it('fails a merged event stream whose stalled consumer exceeds the queue budget', async () => {
     const { federation, transport } = setupRemote()
     vi.mocked(transport.open).mockImplementation(async (_deviceId, endpoint) => {
@@ -1122,6 +1219,55 @@ describe('FederatedSessions', () => {
     await expect(iterator.next()).resolves.toMatchObject({ done: false })
     await new Promise(resolve => setTimeout(resolve, 20))
     await expect(iterator.next()).rejects.toMatchObject({ code: 'TRANSPORT_CLOSED' })
+  })
+
+  it('fails a merged event stream when pending membership events exceed the replay budget', async () => {
+    const { federation, transport, workspaceFrame } = setupRemote()
+    federation.setWorkspaceSelection('host-b', ['ws-remote'])
+    await federation.invoke({
+      namespace: 'session', method: 'list', args: {}, signal: new AbortController().signal,
+    }, async () => ({ items: [] }))
+    const events = controlledStream()
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    let workspaceOpens = 0
+    let releaseWorkspace!: () => void
+    const workspaceGate = new Promise<void>(resolve => { releaseWorkspace = resolve })
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === '$events') return events.iterable
+      if (endpoint === 'workspace/follow') {
+        workspaceOpens += 1
+        return (async function* () {
+          await workspaceGate
+          yield workspaceFrame
+        })()
+      }
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const controller = new AbortController()
+    controller.signal.addEventListener('abort', () => {
+      void events.iterable[Symbol.asyncIterator]().return?.()
+    }, { once: true })
+    const stream = await federation.open('$events', { args: {} }, controller.signal,
+      async () => streamOf({ type: 'ready', clientId: 'local-client' }))
+    const iterator = stream![Symbol.asyncIterator]()
+    await iterator.next()
+    try {
+      const pending = iterator.next()
+      events.push({ type: 'ready', clientId: 'remote-client-replay' })
+      events.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-replay-0',
+        agentId: 's-unknown', request: { sessionId: 's-unknown', toolName: 'bash' } })
+      await vi.waitFor(() => expect(workspaceOpens).toBe(1))
+      for (let index = 1; index <= 300; index += 1) {
+        events.push({ type: 'waterfall', event: 'approval/request', eventId: `evt-replay-${index}`,
+          agentId: 's-unknown', request: { sessionId: 's-unknown', toolName: 'bash' } })
+      }
+      await expect(pending).rejects.toMatchObject({ code: 'TRANSPORT_CLOSED' })
+    } finally {
+      releaseWorkspace()
+      controller.abort()
+      await iterator.return?.().catch(() => undefined)
+    }
   })
 
   it('leaves Uint8Array binary results untouched instead of enumerating their bytes', async () => {
@@ -1179,6 +1325,33 @@ describe('FederatedSessions', () => {
     expect(interruptedFrames).toEqual([
       { type: 'matches', items: [expect.objectContaining({ sessionId: remoteId('s-remote'), snippet: 'hit' })] },
       { type: 'done', available: true, complete: false, hasMore: false },
+    ])
+  })
+
+  it('marks merged search results incomplete when any source has no search index', async () => {
+    const { federation, transport } = setupRemote()
+    const originalOpen = vi.mocked(transport.open).getMockImplementation()
+    vi.mocked(transport.open).mockImplementation(async (deviceId, endpoint, payload, signal) => {
+      if (endpoint === 'session/searchStream') {
+        return streamOf({ type: 'done', available: false, complete: true, hasMore: false })
+      }
+      if (originalOpen === undefined) throw new Error('Missing original open implementation.')
+      return await originalOpen(deviceId, endpoint, payload, signal)
+    })
+    const signal = new AbortController().signal
+    const search = async (localAvailable: boolean): Promise<unknown[]> => {
+      const stream = await federation.open('session/searchStream',
+        { args: { request: { query: 'hit' } } }, signal,
+        async () => streamOf({ type: 'done', available: localAvailable, complete: true, hasMore: false }))
+      const frames: unknown[] = []
+      for await (const frame of stream!) frames.push(frame)
+      return frames
+    }
+    await expect(search(true)).resolves.toEqual([
+      { type: 'done', available: true, complete: false, hasMore: false },
+    ])
+    await expect(search(false)).resolves.toEqual([
+      { type: 'done', available: false, complete: true, hasMore: false },
     ])
   })
 
@@ -1357,8 +1530,11 @@ describe('FederatedSessions', () => {
       second.push({ type: 'waterfall', event: 'approval/request', eventId: 'evt-b',
         agentId: 's-fresh', request: { sessionId: 's-fresh', toolName: 'bash' } })
       controllerA.abort()
+      await expect(Promise.race([
+        nextA,
+        new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 500)),
+      ])).resolves.toEqual({ done: true, value: undefined })
       releaseWorkspace()
-      await expect(nextA).resolves.toEqual({ done: true, value: undefined })
       await expect(nextB).resolves.toEqual({
         done: false,
         value: expect.objectContaining({ type: 'waterfall', eventId: remoteId('evt-b') }),

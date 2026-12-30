@@ -26,7 +26,7 @@ The sidebar presents connected remote DSH Sessions in a separate **Remote sessio
 
 Hovering a remote Session uses the same dark card as a local Session and shows its remote cwd, source project, Host, relative time and idle/running status. Hover actions expose the native Session context menu (ellipsis), Archive, and Pin/Unpin; right-click opens the same native Session context menu for that remote id.
 
-Remote Sessions that have no Workspace membership are still listed in the remote section, in their own **Ungrouped** group rather than under a project that happens to share their cwd. For the native **Ungrouped** count they are accounted under one hidden remote Workspace; that accounting-only membership is kept separate from the original `sourceSessionIds` used for client-side project grouping.
+Native DSH Remote Sessions that have no Workspace membership are still listed in the remote section, in their own **Ungrouped** group rather than under a project that happens to share their cwd. Sessions from a checked Codex/ACP virtual source are different: a Session missing from that source's membership snapshot is grouped under its checked Workspace by matching cwd, or by an unambiguous folder-name fallback. For the native **Ungrouped** count, ungrouped DSH Sessions are accounted under one hidden remote Workspace; that accounting-only membership is kept separate from the original `sourceSessionIds` used for client-side project grouping.
 
 The Remote picker keeps its original Host and Workspace layout. Checkboxes appear at the start of the original Workspace rows: DSH Workspaces are checked by default, and any can be unchecked to restrict the projection to the selected projects.
 

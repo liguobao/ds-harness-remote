@@ -8,6 +8,7 @@
 | [插件安装](installation.zh.md)（[English](installation.md)） | profile、在线更新、CLI、Linux 服务与卸载 |
 | [TUI 组合包](../packages/tui/README.md) | 终端 profile 的 Remote Host 与账号入口 |
 | [版本兼容](compatibility.zh.md)（[English](compatibility.md)） | 当前基线、旧 Host 边界与平台限制 |
+| [本地会话聚合](session-aggregation.zh.md)（[English](session-aggregation.md)） | `sessionAggregation` 开关、远端工作区勾选与侧栏投影边界 |
 | [最小自部署 Server](../apps/server/README.zh.md) | 单账号 Server 的配置、Docker 和运行方式 |
 | [HarmonyOS 客户端](harmony-client.md) | 原生客户端构建、签名、安全边界与验证 |
 | [iOS 构建与发布](ios-build-and-release.md)（[Xcode Cloud](ios-xcode-cloud.md)） | iOS 原生目录生成、CI 无签名校验与 Xcode Cloud 签名分发 |
