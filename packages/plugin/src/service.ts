@@ -456,6 +456,11 @@ export class HostPluginRuntime {
     for (const toggle of this.hivePeers.keys()) toggle(enabled)
   }
 
+  async configureRelay(input?: unknown): Promise<{ endpoint: string | null }> {
+    if (!this.serverConnection) throw new Error('Host is unavailable')
+    return this.serverConnection.configureRelay(input)
+  }
+
   setTerminalEnabled(enabled: boolean): void {
     this.terminalEnabled = enabled
   }

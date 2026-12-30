@@ -1796,6 +1796,15 @@ Minimum version required to store current data is: ` + bestVersion + `.
     downloadRemoteOriginalFailed: "Could not download the remote original.",
     uploadTooLarge: "The file exceeds the current upload limit of {size}.",
     relayUploadTooLarge: "The file exceeds the current upload limit of {size}. Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.",
+    relayTitle: "Private Relay",
+    relayAutomatic: "Default routing",
+    relayHint: "Use your own Relay when direct connections are unavailable. The key stays on this Host and your node. Enter it again to replace the settings.",
+    relayAddress: "Public IPv4 and port",
+    relaySecret: "Relay key",
+    relaySecretHint: "32\u2013128 letters, digits, _ or -",
+    relayDisable: "Use default routing",
+    relaySaved: "Saved. Applies to new connections.",
+    relayError: "Could not read or save the settings. Check the public IPv4, port and key.",
     serverSavedLive: "Server address saved and applied.",
     saveServerBeforeLogin: "Save the Server address before continuing sign-in or pairing.",
     pairingLoginTab: "DSH Go",
@@ -2316,6 +2325,15 @@ If a code was sent, recover the original submission without changing it.`,
     downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
     uploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002",
     relayUploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002Relay \u548C TURN \u4E0A\u4F20\u65F6\uFF0C\u666E\u901A\u7528\u6237\u6BCF\u4E2A\u6587\u4EF6\u6700\u591A 20 MiB\uFF0C\u652F\u6301\u4F1A\u5458\u989D\u5EA6\u7684\u8FDE\u63A5\u6700\u591A 100 MiB\u3002",
+    relayTitle: "\u81EA\u5EFA Relay",
+    relayAutomatic: "\u9ED8\u8BA4\u7EBF\u8DEF",
+    relayHint: "\u9700\u8981\u4E2D\u7EE7\u65F6\u4F18\u5148\u4F7F\u7528\u81EA\u5DF1\u7684\u8282\u70B9\u3002\u5BC6\u94A5\u4EC5\u4FDD\u5B58\u5728\u672C\u673A\u548C\u8282\u70B9\uFF0C\u4FEE\u6539\u914D\u7F6E\u65F6\u9700\u91CD\u65B0\u8F93\u5165\u3002",
+    relayAddress: "\u516C\u7F51 IPv4 \u548C\u7AEF\u53E3",
+    relaySecret: "Relay \u5BC6\u94A5",
+    relaySecretHint: "32\u2013128 \u4F4D\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\u6216\u77ED\u6A2A\u7EBF",
+    relayDisable: "\u6062\u590D\u9ED8\u8BA4\u7EBF\u8DEF",
+    relaySaved: "\u5DF2\u4FDD\u5B58\uFF0C\u4E0B\u6B21\u8FDE\u63A5\u751F\u6548\u3002",
+    relayError: "\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FDD\u5B58\u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5\u516C\u7F51 IPv4\u3001\u7AEF\u53E3\u548C\u5BC6\u94A5\u3002",
     serverSavedLive: "\u670D\u52A1\u5668\u5730\u5740\u5DF2\u4FDD\u5B58\u5E76\u751F\u6548\u3002",
     saveServerBeforeLogin: "\u8BF7\u5148\u4FDD\u5B58\u670D\u52A1\u5668\u5730\u5740\uFF0C\u518D\u7EE7\u7EED\u767B\u5F55\u6216\u914D\u5BF9\u3002",
     pairingLoginTab: "DSH Go",
@@ -2836,6 +2854,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0438 TURN \u043B\u0438\u043C\u0438\u0442 \u0441\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 20 \u041C\u0438\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0438\u043B\u0438 100 \u041C\u0438\u0411, \u0435\u0441\u043B\u0438 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0438.",
+    relayTitle: "\u0421\u0432\u043E\u0439 Relay",
+    relayAutomatic: "\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
+    relayHint: "\u0415\u0441\u043B\u0438 \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u0440\u0435\u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0442\u043E\u0440, \u043F\u0440\u0435\u0434\u043F\u043E\u0447\u0442\u0435\u043D\u0438\u0435 \u043E\u0442\u0434\u0430\u0451\u0442\u0441\u044F \u0432\u0430\u0448\u0435\u043C\u0443 \u0443\u0437\u043B\u0443. \u041A\u043B\u044E\u0447 \u0445\u0440\u0430\u043D\u0438\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u0438 \u0443\u0437\u043B\u0435. \u041F\u0440\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0438 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u0435\u0433\u043E \u0437\u0430\u043D\u043E\u0432\u043E.",
+    relayAddress: "\u041F\u0443\u0431\u043B\u0438\u0447\u043D\u044B\u0439 IPv4 \u0438 \u043F\u043E\u0440\u0442",
+    relaySecret: "\u041A\u043B\u044E\u0447 Relay",
+    relaySecretHint: "32\u2013128 \u0431\u0443\u043A\u0432, \u0446\u0438\u0444\u0440, _ \u0438\u043B\u0438 -",
+    relayDisable: "\u0412\u0435\u0440\u043D\u0443\u0442\u044C \u043C\u0430\u0440\u0448\u0440\u0443\u0442 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
+    relaySaved: "\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E \u0434\u043B\u044F \u043D\u043E\u0432\u044B\u0445 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0439.",
+    relayError: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0438\u043B\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 IPv4, \u043F\u043E\u0440\u0442 \u0438 \u043A\u043B\u044E\u0447.",
     serverSavedLive: "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D \u0438 \u043F\u0440\u0438\u043C\u0435\u043D\u0451\u043D.",
     saveServerBeforeLogin: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430, \u043F\u0440\u0435\u0436\u0434\u0435 \u0447\u0435\u043C \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0432\u0445\u043E\u0434 \u0438\u043B\u0438 \u0441\u043E\u043F\u0440\u044F\u0436\u0435\u043D\u0438\u0435.",
     pairingLoginTab: "DSH Go",
@@ -3356,6 +3383,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0456 TURN \u043B\u0456\u043C\u0456\u0442 \u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C 20 \u041C\u0456\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0430\u0431\u043E 100 \u041C\u0456\u0411, \u044F\u043A\u0449\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 \u043F\u0435\u0440\u0435\u0434\u043F\u043B\u0430\u0442\u0438.",
+    relayTitle: "\u0412\u043B\u0430\u0441\u043D\u0438\u0439 Relay",
+    relayAutomatic: "\u0422\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442",
+    relayHint: "\u042F\u043A\u0449\u043E \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0440\u0435\u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0442\u043E\u0440, \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443 \u043C\u0430\u0454 \u0432\u0430\u0448 \u0432\u0443\u0437\u043E\u043B. \u041A\u043B\u044E\u0447 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0445\u043E\u0441\u0442\u0456 \u0439 \u0432\u0443\u0437\u043B\u0456. \u0414\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u0432\u0432\u0435\u0434\u0456\u0442\u044C \u0439\u043E\u0433\u043E \u0437\u043D\u043E\u0432\u0443.",
+    relayAddress: "\u041F\u0443\u0431\u043B\u0456\u0447\u043D\u0430 IPv4-\u0430\u0434\u0440\u0435\u0441\u0430 \u0439 \u043F\u043E\u0440\u0442",
+    relaySecret: "\u041A\u043B\u044E\u0447 Relay",
+    relaySecretHint: "32\u2013128 \u043B\u0456\u0442\u0435\u0440, \u0446\u0438\u0444\u0440, _ \u0430\u0431\u043E -",
+    relayDisable: "\u0412\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u0442\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442",
+    relaySaved: "\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0434\u043B\u044F \u043D\u043E\u0432\u0438\u0445 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u044C.",
+    relayError: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 \u0430\u0431\u043E \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 IPv4, \u043F\u043E\u0440\u0442 \u0456 \u043A\u043B\u044E\u0447.",
     serverSavedLive: "\u0410\u0434\u0440\u0435\u0441\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0439 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0430\u043D\u043E.",
     saveServerBeforeLogin: "\u0417\u0431\u0435\u0440\u0435\u0436\u0456\u0442\u044C \u0430\u0434\u0440\u0435\u0441\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430, \u043F\u0435\u0440\u0448 \u043D\u0456\u0436 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0432\u0445\u0456\u0434 \u0430\u0431\u043E \u0441\u043F\u0430\u0440\u044E\u0432\u0430\u043D\u043D\u044F.",
     pairingLoginTab: "DSH Go",
@@ -4675,6 +4711,89 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/settings.ts
   init_page_globals();
 
+  // packages/plugin/src/client/relay-settings.ts
+  init_page_globals();
+  function createRelaySettings(React) {
+    let h = React.createElement;
+    return function({ control, deviceId, disabled, t }) {
+      let [saved, setSaved] = React.useState(null), [address, setAddress] = React.useState(""), [secret, setSecret] = React.useState(""), [busy, setBusy] = React.useState(!0), [result, setResult] = React.useState(void 0), apply = ({ endpoint }) => {
+        setSaved(endpoint), setAddress(endpoint?.replace(/^ws:\/\//, "").replace(/\/ws$/, "") ?? ""), setSecret("");
+      };
+      React.useEffect(() => {
+        let active = !0;
+        return control("settings.relay.get", { deviceId }).then((view) => {
+          active && apply(view);
+        }).catch(() => {
+          active && setResult("relayError");
+        }).finally(() => {
+          active && setBusy(!1);
+        }), () => {
+          active = !1;
+        };
+      }, [deviceId]);
+      async function save(enabled) {
+        if (!(busy || disabled)) {
+          setBusy(!0), setResult(void 0);
+          try {
+            let settings = enabled ? { enabled, endpoint: address.trim(), secret } : { enabled };
+            apply(await control("settings.relay.set", { deviceId, settings })), setResult("relaySaved");
+          } catch {
+            setResult("relayError");
+          } finally {
+            setBusy(!1), setSecret("");
+          }
+        }
+      }
+      return h(
+        "details",
+        { className: "dshRemoteRelay", onToggle: (e) => {
+          e.currentTarget.open || setSecret("");
+        } },
+        h("summary", null, h("strong", null, t("relayTitle")), h("span", null, saved ?? t("relayAutomatic"))),
+        h(
+          "form",
+          { autoComplete: "off", onSubmit: (e) => {
+            e.preventDefault(), save(!0);
+          } },
+          h("p", null, t("relayHint")),
+          h("label", null, t("relayAddress"), h("input", {
+            type: "text",
+            value: address,
+            placeholder: "IPv4:8787",
+            required: !0,
+            maxLength: 128,
+            disabled: busy || disabled,
+            spellCheck: !1,
+            autoCapitalize: "none",
+            onChange: (e) => {
+              setAddress(e.target.value), setResult(void 0);
+            }
+          })),
+          h("label", null, t("relaySecret"), h("input", {
+            type: "password",
+            value: secret,
+            required: !0,
+            autoComplete: "new-password",
+            minLength: 32,
+            maxLength: 128,
+            disabled: busy || disabled,
+            placeholder: t("relaySecretHint"),
+            onChange: (e) => {
+              setSecret(e.target.value), setResult(void 0);
+            }
+          })),
+          h(
+            "div",
+            { className: "dshRemoteRelayActions" },
+            h("button", { type: "submit", disabled: busy || disabled || !address.trim() || !secret }, t("save")),
+            saved && h("button", { type: "button", disabled: busy || disabled, onClick: () => void save(!1) }, t("relayDisable"))
+          ),
+          result && h("p", { role: result === "relayError" ? "alert" : "status" }, t(result))
+        )
+      );
+    };
+  }
+
   // packages/plugin/src/plugin-stream-policy.ts
   init_page_globals();
   var DEFAULT_AGENT_SHARE_ENDPOINT = "dsh-agent-share/sshDevice";
@@ -5737,7 +5856,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     copilot: { name: "Copilot", implementation: "GitHub Copilot CLI (copilot --acp)" }
   }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes"]);
   function createRemotePluginOptions(React, portal) {
-    let HiveRoomList = createHiveRoomList(React), ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal);
+    let HiveRoomList = createHiveRoomList(React), RelaySettings = createRelaySettings(React), ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal);
     function RemotePluginOptions(props) {
       let { t } = props, subscribeStatus = typeof props.statusFeed?.subscribe == "function" ? props.statusFeed.subscribe : () => () => {
       }, getStatusSnapshot = typeof props.statusFeed?.getSnapshot == "function" ? props.statusFeed.getSnapshot : () => {
@@ -6333,7 +6452,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "aria-label": t("taskNotifications"),
           onChange: (event) => void setTaskNotificationAlerts(event.target.checked)
         })
-      ), visibleSwitches = association === void 0 ? [remoteToolsEnabled, taskNotifications] : [hostStatus?.authorized === !0, terminalEnabled, remoteToolsEnabled, taskNotifications], developmentSetting = React.createElement(
+      ), visibleSwitches = association === void 0 ? [remoteToolsEnabled, taskNotifications] : [hostStatus?.authorized === !0, terminalEnabled, remoteToolsEnabled, taskNotifications], relaySetting = hostDeviceId && hostStatus?.configured && React.createElement(RelaySettings, {
+        key: hostDeviceId,
+        deviceId: hostDeviceId,
+        control: props.control,
+        disabled: busy || !writable || serverDirty,
+        t
+      }), developmentSetting = React.createElement(
         "section",
         { className: "dshRemoteDevelopmentSettings" },
         React.createElement(
@@ -7128,6 +7253,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               )
             ),
             startupErrorBanner,
+            relaySetting,
             developmentSetting,
             sidebarEntrySetting,
             hiveSetting,
@@ -7210,6 +7336,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 React.createElement("code", null, hostDeviceId || "\u2014")
               )
             ),
+            relaySetting,
             developmentSetting,
             sidebarEntrySetting,
             hiveSetting,
@@ -8046,7 +8173,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteLoginTabs>button:focus-visible { outline-offset:-2px; }
       .dshRemoteClientLogin { width:100%; display:flex; flex-direction:column; gap:12px; font-size:14px; }
       .dshRemoteClientLogin input::placeholder { color:var(--dsw-alias-label-secondary); opacity:1; }
-      .dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
+      .dshRemoteRelay { border-block-start:1px solid var(--dsw-alias-border-l2); padding-block:10px; }
+      .dshRemoteRelay summary { cursor:pointer; line-height:1.6; overflow-wrap:anywhere; }
+      .dshRemoteRelay summary span { margin-inline-start:10px; font-size:12px; color:var(--dsw-alias-label-secondary); }
+      .dshRemoteRelay form { display:grid; gap:12px; padding-block:10px 4px; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); }
+      .dshRemoteRelay label { display:grid; gap:6px; font-size:13px; min-width:0; }
+      .dshRemoteRelay p,.dshRemoteRelayActions { grid-column:1/-1; }
+      .dshRemoteRelay p { margin:0; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.6; }
+      .dshRemoteRelay p[role=alert] { color:var(--dsw-alias-state-error,#cc4444); }
+      .dshRemoteRelayActions { display:flex; flex-wrap:wrap; gap:8px; }
+      .dshRemoteRelayActions button { padding:6px 12px; background:var(--dsw-alias-bg-layer-3); border-radius:8px; color:inherit; cursor:pointer; }
+      .dshRemoteRelayActions button:disabled { opacity:.5; cursor:default; }
+      .dshRemoteRelay input,.dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
         box-sizing:border-box; min-width:0; width:100%; min-height:40px; padding:0 12px; font:inherit; border-radius:8px;
         border:1px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-3);
       }

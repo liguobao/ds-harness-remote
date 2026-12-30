@@ -1,4 +1,5 @@
-import { relayConfig, reserveRelay } from './independent-relay.js'
+import { HostRelaySettings } from './relay-settings.js'
+import { reserveRelay } from './independent-relay.js'
 import { reconnectDelay } from './reconnect-delay.js'
 import { AgentShareLease } from './agent-share.js'
 import { createHash } from 'node:crypto'
@@ -160,7 +161,7 @@ export class HostServerConnection {
   private failedCredentialRevision: StoredAuthorizationRevision | undefined
   private authRecoveryAttempted = false
   private rtcFactory?: RtcPeerConnectionFactory
-  private readonly personalRelay = relayConfig()
+  readonly relaySettings: HostRelaySettings
   private readonly relayRetryAfter = new Map<string, number>()
   private negotiatedCapabilities: string[] = ['transport.relay']
   private serverWebRtcEnabled = true
@@ -182,7 +183,15 @@ export class HostServerConnection {
     private readonly harnessVersion?: string,
     private readonly onOnline?: () => void,
     private readonly credentialRenewalPollMs: number = CREDENTIAL_RENEWAL_POLL_MS,
-  ) {}
+  ) {
+    this.relaySettings = new HostRelaySettings(identities.directory, config.serverUrl ?? '', identity.deviceId)
+  }
+
+  async configureRelay(input?: unknown): Promise<{ endpoint: string | null }> {
+    const view = await this.relaySettings.settings(input)
+    if (input !== undefined) this.relayRetryAfter.clear()
+    return view
+  }
 
   start(): void {
     if (this.running !== undefined) return
@@ -352,7 +361,7 @@ export class HostServerConnection {
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
-    if (this.personalRelay) offeredCapabilities.push(PRIVATE_RELAY_CAPABILITY)
+    offeredCapabilities.push(PRIVATE_RELAY_CAPABILITY)
     offeredCapabilities.push(AGENT_SHARE_CAPABILITY, AGENT_SHARE_CLOSE_CAPABILITY)
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
     let socket: WebSocketLike
@@ -973,14 +982,17 @@ export class HostServerConnection {
     }
     if (this.socket !== sourceSocket) return
     let personal: Awaited<ReturnType<typeof reserveRelay>>
-    if (payload.privateRelay && this.personalRelay && payload.authorization === 'account'
-      && (payload.privateRelay !== 'wss' || this.personalRelay.endpoint.startsWith('wss://'))
+    if (payload.privateRelay && payload.authorization === 'account'
       && payload.preferredTransports.includes('relay')
       && this.negotiatedCapabilities.includes(PRIVATE_RELAY_CAPABILITY)
       && this.negotiatedCapabilities.includes('transport.relay.attach')
       && (this.relayRetryAfter.get(peer.deviceId) ?? 0) <= Date.now()) {
-      personal = await reserveRelay(this.personalRelay, payload.connectionId, this.identity.deviceId, peer.deviceId)
-        .catch(() => undefined)
+      const relay = await this.relaySettings.current()
+      if (this.stopped || this.socket !== sourceSocket) return
+      if (relay && (payload.privateRelay !== 'wss' || relay.endpoint.startsWith('wss://'))) {
+        personal = await reserveRelay(relay, payload.connectionId, this.identity.deviceId, peer.deviceId)
+          .catch(() => undefined)
+      }
       if (this.stopped || this.socket !== sourceSocket) return
     }
     const noise = new NoiseIkSession({
