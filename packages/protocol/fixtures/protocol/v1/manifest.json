@@ -74,6 +74,10 @@
     {
       "name": "workspace-binary-headers",
       "path": "workspace/binary-headers.json"
+    },
+    {
+      "name": "plugin-access",
+      "path": "negotiation/plugin-access.json"
     }
   ]
 }

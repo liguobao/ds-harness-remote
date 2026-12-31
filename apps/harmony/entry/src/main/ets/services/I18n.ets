@@ -674,6 +674,15 @@ function buildEnglish(): Map<string, string> {
   map.set('展开引用', 'Expand quote');
   map.set('收起引用', 'Collapse quote');
   map.set('移除引用', 'Remove quote');
+  map.set('第三方插件', 'Extensions');
+  map.set('主机插件包名：dsh-grind', 'Host plugin package: dsh-grind');
+  map.set('返回智能体', 'Back to Agents');
+  map.set('Grind 远程桥接已就绪，可通过已认证加密通道访问。', 'Grind remote bridge is ready over the authenticated encrypted channel.');
+  map.set('需在电脑端 DSH Remote 插件设置中开启 Grind 远程授权。', 'Enable Grind remote authorization in DSH Remote settings on your computer.');
+  map.set('Grind 插件已在电脑端停用，请在主机插件管理中启用。', 'Grind plugin is disabled on the Host. Enable it in Host plugin management.');
+  map.set('当前主机插件版本较旧，请升级电脑端 DSH Remote 插件。', 'Host plugin is outdated. Please upgrade DSH Remote on your computer.');
+  map.set('连接主机后可查看 Grind 状态。', 'Connect to the Host to view Grind status.');
+  map.set('当前主机尚未安装 dsh-grind 插件。', 'dsh-grind is not installed on the current Host.');
 
   return map;
 }

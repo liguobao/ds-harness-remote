@@ -51,6 +51,24 @@ describe('PluginControlRuntime settings setup', () => {
     expect(setHiveEnabled.mock.calls).toEqual([[true], [false]])
   })
 
+  it('changes live Grind remote access only after the profile switch has been saved', async () => {
+    const settings = settingsBinding({ terminal: { enabled: false } })
+    const setGrindEnabled = vi.fn()
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(),
+      settings, undefined, { setGrindEnabled } as unknown as HostAuthorizationControl))
+    const set = (grindEnabled: unknown) => handler('settings.development.set', { grindEnabled }, signal())
+    expect(await set('true')).toMatchObject({ ok: false })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await set(true)).toMatchObject({ ok: false })
+    expect(setGrindEnabled).not.toHaveBeenCalled()
+    expect(await set(true)).toMatchObject({ ok: true, value: { config: { grind: { enabled: true } } } })
+    await handler('settings.development.set', { debugLogging: true }, signal())
+    expect(settings.get()).toMatchObject({ grind: { enabled: true }, terminal: { enabled: false } })
+    expect(await set(false)).toMatchObject({ ok: true })
+    expect(settings.get().grind?.enabled).toBe(false)
+    expect(setGrindEnabled.mock.calls).toEqual([[true], [false]])
+  })
+
   it('validates Hive changes on the local control route and rejects stale or disabled selections', async () => {
     const settings = settingsBinding({ hive: { enabled: true } })
     const applyHiveChange = vi.fn(async () => false)

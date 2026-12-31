@@ -1,0 +1,202 @@
+{
+  "name": "plugin-access",
+  "cases": [
+    {
+      "name": "accept-legacy-transport-describe-without-plugin-access",
+      "operation": "parseHarnessTransportDescription",
+      "input": {
+        "capabilities": ["harness.remote.v3", "plugin.route.v1"]
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-transport-describe-with-plugin-access-summary",
+      "operation": "parseHarnessTransportDescription",
+      "input": {
+        "capabilities": ["harness.remote.v3", "plugin.route.v1", "plugin.grind.v1"],
+        "pluginAccess": {
+          "plugins": [
+            {
+              "id": "ds-bot",
+              "installed": true,
+              "enabled": true,
+              "remoteEnabled": true,
+              "status": "ready",
+              "capability": "plugin.route.v1"
+            },
+            {
+              "id": "grind",
+              "installed": true,
+              "enabled": true,
+              "remoteEnabled": false,
+              "status": "host-auth-required",
+              "capability": "plugin.grind.v1"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-plugin-access-disabled-and-not-installed-states",
+      "operation": "parseHarnessTransportDescription",
+      "input": {
+        "capabilities": ["harness.remote.v3"],
+        "pluginAccess": {
+          "plugins": [
+            {
+              "id": "ds-bot",
+              "installed": true,
+              "enabled": false,
+              "remoteEnabled": false,
+              "status": "disabled",
+              "capability": "plugin.route.v1"
+            },
+            {
+              "id": "grind",
+              "installed": false,
+              "enabled": false,
+              "remoteEnabled": false,
+              "status": "not-installed",
+              "capability": "plugin.grind.v1"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "reject-unknown-plugin-access-status",
+      "operation": "parseHarnessTransportDescription",
+      "input": {
+        "capabilities": ["harness.remote.v3"],
+        "pluginAccess": {
+          "plugins": [
+            {
+              "id": "grind",
+              "installed": true,
+              "enabled": true,
+              "remoteEnabled": true,
+              "status": "host-upgrade-required"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "reject-duplicate-plugin-access-ids",
+      "operation": "parseHarnessTransportDescription",
+      "input": {
+        "capabilities": ["harness.remote.v3"],
+        "pluginAccess": {
+          "plugins": [
+            {
+              "id": "grind",
+              "installed": true,
+              "enabled": true,
+              "remoteEnabled": true,
+              "status": "ready"
+            },
+            {
+              "id": "grind",
+              "installed": false,
+              "enabled": false,
+              "remoteEnabled": false,
+              "status": "not-installed"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "reject-extra-fields-in-plugin-access-entry",
+      "operation": "parseHarnessTransportDescription",
+      "input": {
+        "capabilities": ["harness.remote.v3"],
+        "pluginAccess": {
+          "plugins": [
+            {
+              "id": "grind",
+              "installed": true,
+              "enabled": true,
+              "remoteEnabled": true,
+              "status": "ready",
+              "secret": "nope"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "accept-grind-rpc-get-request",
+      "operation": "parseGrindRouteCallParams",
+      "input": {
+        "method": "GET",
+        "path": "/diagnostic-tutor/study/topics",
+        "query": {
+          "limit": "20"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-grind-rpc-post-request",
+      "operation": "parseGrindRouteCallParams",
+      "input": {
+        "method": "POST",
+        "path": "/diagnostic-tutor/course/start",
+        "body": {
+          "topicId": "t-1"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "reject-grind-rpc-get-with-body",
+      "operation": "parseGrindRouteCallParams",
+      "input": {
+        "method": "GET",
+        "path": "/diagnostic-tutor/study/topics",
+        "body": {
+          "extra": true
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "reject-grind-rpc-extra-envelope-key",
+      "operation": "parseGrindRouteCallParams",
+      "input": {
+        "method": "POST",
+        "path": "/diagnostic-tutor/course/start",
+        "request": {
+          "path": "/diagnostic-tutor/obsidian/export"
+        }
+      },
+      "expect": {
+        "accepted": false
+      }
+    }
+  ]
+}
