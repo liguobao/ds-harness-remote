@@ -21,7 +21,7 @@ import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceType
 import { ConnectionController } from './connection-controller.js'
 import { BOT_ENDPOINT } from './plugin-http-policy.js'
 import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
-import type { ResolvedConfig } from './config.js'
+import { clampStartupConnectDelayMs, type ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import {
   harnessSessionGeneration,
@@ -123,6 +123,7 @@ export class HostPluginRuntime {
   private serverConnection?: HostServerConnection
   private harnessVersion?: string
   private pairing?: HostPairing
+  private startFlight?: Promise<void>
   private closed = false
   private readonly detachedApprovalBudget = new DetachedApprovalBudget()
   private readonly turnDiffGitHost: WorkspaceGitHost
@@ -515,7 +516,18 @@ export class HostPluginRuntime {
     return loopback
   }
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('remote runtime is closed'))
+    if (this.startFlight !== undefined) return this.startFlight
+    const flight = this.startInternal().catch(error => {
+      if (this.startFlight === flight) this.startFlight = undefined
+      throw error
+    })
+    this.startFlight = flight
+    return flight
+  }
+
+  private async startInternal(): Promise<void> {
     if (this.closed) throw new Error('remote runtime is closed')
     this.identity = await this.identities.loadOrCreate(this.config.deviceName)
     if (this.closed) return
@@ -536,10 +548,10 @@ export class HostPluginRuntime {
       this.initializePairing()
       this.serverConnection = this.createServerConnection(this.identity)
       if (this.config.hostControl?.enabled !== false) {
-        this.serverConnection.start()
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() })
       } else if (this.serverApi.pairingHostOnly()) {
         this.logger.info('pairing host-only policy overrides disabled hostControl; starting server control connection')
-        this.serverConnection.start()
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() })
       } else {
         this.logger.info('host control disabled; skipping server control connection')
       }
@@ -850,8 +862,7 @@ export class HostPluginRuntime {
     }
     this.pairing?.close()
     this.turnDiff.close()
-    await this.attention.close()
-    await this.serverConnection?.stop()
+    await Promise.all([this.attention.close(), this.serverConnection?.stop()])
     this.compactionOperations.closeAll()
     await this.connections.close()
     await this.sessionListCache?.close()
@@ -889,6 +900,11 @@ export class HostPluginRuntime {
       acp: this.acp.status(),
       acpDiagnostics: this.acp.diagnostics(),
     }
+  }
+
+  private startupConnectDelayMs(): number {
+    if (this.serverApi?.currentAuthorization() === undefined) return 0
+    return clampStartupConnectDelayMs(this.config.startupConnectDelayMs)
   }
 
   private createServerConnection(identity: HostIdentity): HostServerConnection {
