@@ -12,24 +12,27 @@ public final class GrindSpeechModule: Module {
       self.speech.open { [weak self] id, event in
         self?.sendEvent("grindSpeech", ["id": id, "event": event])
       }
-    }.runOnQueue(.main)
+    }.runOnQueue(GrindSpeech.queue)
     AsyncFunction("speak") { (id: String, text: String, name: String, rate: Double) in
       self.speech.speak(id, text, name, rate)
-    }.runOnQueue(.main)
+    }.runOnQueue(GrindSpeech.queue)
     AsyncFunction("prepare") { (id: String, lines: [String]) in
       self.speech.prepare(id, lines)
-    }.runOnQueue(.main)
-    AsyncFunction("stop") { self.speech.stop() }.runOnQueue(.main)
-    AsyncFunction("close") { self.speech.close() }.runOnQueue(.main)
+    }.runOnQueue(GrindSpeech.queue)
+    AsyncFunction("stop") { self.speech.stop() }.runOnQueue(GrindSpeech.queue)
+    AsyncFunction("close") { self.speech.close() }.runOnQueue(GrindSpeech.queue)
     OnAppContextDestroys {
-      DispatchQueue.main.async { self.speech.close() }
+      GrindSpeech.queue.async { self.speech.close() }
     }
   }
 }
 
-// All state belongs to the main queue. The lesson clock promotes a clip to
-// current, never the synthesizer. A cancelled clip cannot advance a new lesson.
+// Synthesis callbacks and player commands share one serial queue, independent
+// of WebView rendering. Only the lesson clock can promote a prepared clip.
 final class GrindSpeech {
+  static let queue = DispatchQueue(label: "GrindSpeech", qos: .userInitiated)
+  private static let preRoll: TimeInterval = 0.7
+
   private final class Clip {
     let text: String
     var buffers: [AVAudioPCMBuffer] = []
@@ -51,6 +54,7 @@ final class GrindSpeech {
   private var id = ""
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
+  private var releaseAudio: DispatchWorkItem?
   private var previousCategory: AVAudioSession.Category?
 
   // Ambient audio is muted by the iPhone silent switch. Only take ownership
@@ -66,8 +70,19 @@ final class GrindSpeech {
     try engine.start()
   }
 
-  private func stopAudio() {
+  // Interrupt the node immediately, but avoid tearing down and rebuilding
+  // the audio graph for every tap in a burst of lesson navigation.
+  private func stopPlayback() {
     player.stop()
+    releaseAudio?.cancel()
+    let release = DispatchWorkItem { [weak self] in self?.stopAudio() }
+    releaseAudio = release
+    Self.queue.asyncAfter(deadline: .now() + 1, execute: release)
+  }
+
+  private func stopAudio() {
+    releaseAudio?.cancel()
+    releaseAudio = nil
     engine.stop()
     guard let previousCategory else { return }
     self.previousCategory = nil
@@ -108,6 +123,7 @@ final class GrindSpeech {
 
   func close() {
     stop()
+    stopAudio()
     voices.removeAll()
     notify = nil
   }
@@ -116,10 +132,10 @@ final class GrindSpeech {
     current = nil
     upcoming.removeAll()
     rendering = nil
+    stopPlayback()
     synthesizer?.stopSpeaking(at: .immediate)
     synthesizer = nil
     voice = nil
-    stopAudio()
   }
 
   func speak(_ id: String, _ text: String, _ name: String, _ speed: Double) {
@@ -130,20 +146,24 @@ final class GrindSpeech {
     }
     let nextRate = min(AVSpeechUtteranceMaximumSpeechRate,
       AVSpeechUtteranceDefaultSpeechRate * Float(min(3, max(0.5, speed))))
-    if current != nil || voice != selected || rate != nextRate || upcoming.first?.text != text {
-      stop()
-    }
+    let prepared = current == nil && voice == selected && rate == nextRate && upcoming.first?.text == text
+    if !prepared { stop() }
     voice = selected
     rate = nextRate
     self.id = id
-    let clip = upcoming.isEmpty ? Clip(text) : upcoming.removeFirst()
+    let clip = prepared ? upcoming.removeFirst() : Clip(text)
     current = clip
-    for buffer in clip.buffers {
-      guard current === clip else { return }
-      play(buffer, clip)
+    if prepared {
+      flush(clip)
+      renderNext()
+    } else {
+      // Coalesce rapid skips before starting a new synthesizer. prepare()
+      // can still populate the lookahead during this short interval.
+      Self.queue.asyncAfter(deadline: .now() + 0.08) { [weak self, weak clip] in
+        guard let self, let clip, self.current === clip else { return }
+        self.renderNext()
+      }
     }
-    clip.buffers.removeAll()
-    renderNext()
   }
 
   func prepare(_ id: String, _ lines: [String]) {
@@ -153,7 +173,7 @@ final class GrindSpeech {
       guard !text.isEmpty, text.utf16.count <= 1000 else { return nil }
       return index < previous.count && previous[index].text == text ? previous[index] : Clip(text)
     }
-    renderNext()
+    if current?.finished == true { renderNext() }
   }
 
   private func renderNext() {
@@ -166,19 +186,23 @@ final class GrindSpeech {
     utterance.voice = voice
     utterance.rate = rate
     synth.write(utterance) { [weak self, weak clip] audio in
-      DispatchQueue.main.async {
+      GrindSpeech.queue.async {
         guard let self, let clip, self.rendering === clip else { return }
         guard let buffer = audio as? AVAudioPCMBuffer, buffer.frameLength > 1 else {
           self.rendering = nil
           clip.finished = true
           if clip.frames == 0 { self.fail(clip) }
-          else { self.finishIfPlayed(clip) }
+          else if self.current === clip {
+            self.flush(clip)
+            self.finishIfPlayed(clip)
+          }
           self.renderNext()
           return
         }
         clip.frames += Int(buffer.frameLength)
         if self.current === clip {
-          self.play(buffer, clip)
+          clip.buffers.append(buffer)
+          self.flush(clip)
         } else if self.upcoming.contains(where: { $0 === clip }) {
           // Bound speculative audio in memory. Never stage speech on disk.
           if Double(clip.frames) > 90 * buffer.format.sampleRate { self.fail(clip) }
@@ -188,20 +212,37 @@ final class GrindSpeech {
     }
   }
 
-  private func play(_ buffer: AVAudioPCMBuffer, _ clip: Clip) {
+  // Some voices deliver only a few milliseconds in the first callback.
+  // Queue the entire pre-roll before starting, including on a partial cache hit.
+  private func flush(_ clip: Clip) {
+    guard current === clip, let first = clip.buffers.first else { return }
+    let format = first.format
+    guard clip.started || clip.finished || Double(clip.frames) >= Self.preRoll * format.sampleRate else { return }
+    releaseAudio?.cancel()
+    releaseAudio = nil
+    if engine.isRunning && player.outputFormat(forBus: 0) != format {
+      if clip.started { fail(clip); return }
+      stopAudio()
+    }
     if !engine.isRunning {
-      engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
+      guard !clip.started else { fail(clip); return }
+      engine.connect(player, to: engine.mainMixerNode, format: format)
       do { try startAudio() } catch { fail(clip); return }
     }
-    clip.scheduled += 1
-    player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self, weak clip] _ in
-      DispatchQueue.main.async {
-        guard let self, let clip, self.current === clip else { return }
-        clip.scheduled -= 1
-        self.finishIfPlayed(clip)
+    for buffer in clip.buffers {
+      guard buffer.format == format else { fail(clip); return }
+      clip.scheduled += 1
+      player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self, weak clip] _ in
+        GrindSpeech.queue.async {
+          guard let self, let clip, self.current === clip else { return }
+          clip.scheduled -= 1
+          self.finishIfPlayed(clip)
+        }
       }
     }
+    clip.buffers.removeAll(keepingCapacity: true)
     if !clip.started {
+      guard engine.isRunning else { fail(clip); return }
       clip.started = true
       player.play()
       notify?(id, "start")
@@ -211,7 +252,7 @@ final class GrindSpeech {
   private func finishIfPlayed(_ clip: Clip) {
     guard current === clip, clip.finished, clip.scheduled == 0 else { return }
     current = nil
-    if upcoming.isEmpty { stopAudio() }
+    stopPlayback()
     notify?(id, "end")
   }
 
