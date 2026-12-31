@@ -404,7 +404,7 @@ export function createTranscriptDeriver(options: TranscriptDerivationOptions) {
     }
 
     const running = session?.running === true
-    if (snap.hasSubmittedWhileIdle && running !== prevRunning) return undefined
+    if (snap.hasSubmittedWhileIdle && (!running || running !== prevRunning)) return undefined
 
     const codexParent = backend === 'codex' ? session : undefined
     const parentKey = codexParentScopeKey(codexParent)

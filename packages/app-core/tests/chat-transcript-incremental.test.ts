@@ -775,11 +775,68 @@ describe('incremental transcript derivation equivalence (#1194)', () => {
           )
           const idleSession = { ...session, running: false }
           const next = withQueued.slice()
+          const afterIdle = deriver({ session: idleSession, sessions: [idleSession], messages: next })
           assertEquivalent(
-            deriver({ session: idleSession, sessions: [idleSession], messages: next }),
+            afterIdle,
             ref({ session: idleSession, sessions: [idleSession], messages: next }),
             'idle-queued-after-idle',
           )
+          expect(afterIdle.queueItems).toEqual([])
+
+          // Staying idle (`running: false`) while appending a tail reply must
+          // still honor prefix `submittedWhileIdle` IDs and keep `queueItems` empty.
+          const withTailReply: ChatItem[] = [
+            ...next,
+            {
+              kind: 'message',
+              id: 'tail-reply-while-idle',
+              sessionId: session.sessionId,
+              role: 'assistant',
+              text: 'Late tail reply while idle',
+              turn: 'turn-idle-tail',
+              createdAt: 1_700_000_600_000,
+            },
+          ]
+          const afterTailReply = deriver({ session: idleSession, sessions: [idleSession], messages: withTailReply })
+          assertEquivalent(
+            afterTailReply,
+            ref({ session: idleSession, sessions: [idleSession], messages: withTailReply }),
+            'idle-queued-tail-update-while-still-idle',
+          )
+          expect(afterTailReply.queueItems).toEqual([])
+
+          // Staying idle with an `inbox` projection update must also filter out
+          // prefix `submittedWhileIdle` rpcIds while keeping other queued entries.
+          const idleWithInbox: RemoteSession = {
+            ...idleSession,
+            projections: {
+              values: {
+                inbox: {
+                  'next-turn': [
+                    {
+                      id: 'q-idle-1',
+                      source: { kind: 'user', rpcId: 'rpc-idle-1' },
+                      content: [{ type: 'text', text: 'Queued while idle' }],
+                    },
+                    {
+                      id: 'q-other-1',
+                      source: { kind: 'user', rpcId: 'rpc-other-1' },
+                      content: [{ type: 'text', text: 'Still queued' }],
+                    },
+                  ],
+                },
+              },
+            },
+          }
+          const afterInboxUpdate = deriver({ session: idleWithInbox, sessions: [idleWithInbox], messages: withTailReply })
+          assertEquivalent(
+            afterInboxUpdate,
+            ref({ session: idleWithInbox, sessions: [idleWithInbox], messages: withTailReply }),
+            'idle-queued-inbox-update-while-still-idle',
+          )
+          expect(afterInboxUpdate.queueItems).toEqual([
+            { id: 'q-other-1', rpcId: 'rpc-other-1', preview: 'Still queued' },
+          ])
         },
       },
     ])
