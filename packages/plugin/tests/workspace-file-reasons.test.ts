@@ -342,7 +342,7 @@ describe('workspace file denial reasons', () => {
       await writeFile(tmpFile, 'note')
     }
 
-    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '1.0.0']
+    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.1-alpha.1', '1.0.0']
     for (const version of versions) {
       const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => ({ ok: true, value: { entries: [] } }))
       const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
@@ -390,7 +390,7 @@ describe('workspace file denial reasons', () => {
 
           const expected = (path: string) => ({ args: {
             workspaceFileScopeId: 's1',
-            ...(version === '0.4.0-alpha.2' || version === '0.4.0-rc.1' || version === '1.0.0' ? { location: { path: join(root, path) } } : { path }),
+            ...(version === '0.4.0-alpha.2' || version === '0.4.0-rc.1' || version === '0.4.1-alpha.1' || version === '1.0.0' ? { location: { path: join(root, path) } } : { path }),
           } })
           await invoke(endpoint, { workspaceFileScopeId: 's1', path: '.' })
           expect(native).toHaveBeenLastCalledWith(endpoint, expected('.'), expect.any(AbortSignal))
