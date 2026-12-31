@@ -67,6 +67,8 @@ export class AndroidRemoteRuntime {
   supportsPushWake(): boolean { return this.connected && this.client.supportsPushWake?.() === true }
   hasAttentionInbox(): boolean { return this.connected && this.client.hasAttentionInbox?.() === true }
   getAttentionClient() { return this.connected ? this.client.getAttentionClient?.() : undefined }
+  hasUsageQuota(): boolean { return this.connected && this.client.hasUsageQuota?.() === true }
+  getUsageQuotaClient() { return this.connected ? this.client.getUsageQuotaClient?.() : undefined }
 
   /** A file upload must not continue against a replacement Host/carrier. */
   createRpcCaller() {

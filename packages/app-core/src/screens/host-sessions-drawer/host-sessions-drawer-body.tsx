@@ -1,3 +1,4 @@
+import { GrindScreen } from '../grind-screen'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
 import { triggerLightHaptic } from '../../ui/haptics'
@@ -65,6 +66,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onHandoffSession,
   onOpenAutomationTasks,
   onOpenPlugins,
+  onOpenUsageQuota,
   onOpenHostSwitcher,
   onOpenAttentionInbox,
   onOpenSettings,
@@ -555,6 +557,12 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     </>
   )
 
+  const openUsageQuotaFromDrawer = useCallback(() => {
+    if (onOpenUsageQuota === undefined) return
+    if (!inline) closeDrawer()
+    onOpenUsageQuota()
+  }, [inline, closeDrawer, onOpenUsageQuota])
+
   const listHeaderComponent = useMemo(
     () =>
       store.hostFavorites.length > 0 ? (
@@ -758,10 +766,29 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     ),
   )
 
+  const [grind, setGrind] = useState<{ host?: string; workspaceId: string }>()
+  const harness = store.workspaces.filter(w => (w.backend ?? 'harness') === 'harness')
+  const workspace = harness.find(w => store.selected && w.sessionIds.includes(store.selected.sessionId)) ?? harness[0]
+  useEffect(() => {
+    if (!store.connected || grind?.host !== store.deviceId) setGrind(undefined)
+  }, [store.connected, store.deviceId, grind])
   return (
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
+        {grind && store.connected && grind.host === store.deviceId &&
+          <GrindScreen workspaceId={grind.workspaceId} onClose={() => setGrind(undefined)} onChat={session => {
+            const current = useAppStore.getState()
+            if (current.selectedDevice?.deviceId !== grind.host || current.archivedSessionIds.includes(session.sessionId)) {
+              Alert.alert(strings.errors.SESSION_NOT_FOUND)
+              return
+            }
+            setGrind(undefined)
+            activateAgentMode()
+            handleRowPress(session, false)
+          }} />}
         <DrawerBrandHeader
+          onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
+          onOpenUsageQuota={onOpenUsageQuota ? openUsageQuotaFromDrawer : undefined}
           inline={inline}
           drawerMode={drawerMode}
           membershipLinkHidden={store.membershipLinkHidden}

@@ -962,12 +962,22 @@ Host 通过 `harness.transport.describe` 声明可选能力 `plugin.stream.v1`�
 
 `plugin.route.call`（capability `plugin.route.v1`）把 Host 本机其他 DSH 插件的 HTTP 路由
 通过认证业务通道转发给远程 Client。Host 与 Client
-除下述 `plugin.http` 按包授权调用外，控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
+除下述 `plugin.http` 按包授权调用和独立的 `grind` 操作外，控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
 Harness RPC 路径、路径规范化变体及 query 均以 `INVALID_MESSAGE` 拒绝，不进入本机
 Connection handler。不得通过该入口绕过 Harness Remote allowlist、Remote 设置限制或
 终端归属与输入权校验。`api/bot` 的 `body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
 对象或 `null`（数组与原始值拒绝）；额外顶层字段拒绝。Host 在进入任何本机 carrier 前
 按 `endpoint` 执行编译期固定操作白名单，新增上游操作默认拒绝。
+
+移动端学习面板使用 `{ route: "grind", body: { method, operation, query?, payload? } }`。
+GET 只带结构化 query，POST 只带 JSON 对象 payload。操作及字段白名单见
+[`grindRequestSchema`](../packages/protocol/src/grind.ts)。Host 只在当前已认证且未断开的 owner Peer 上调用
+由 Loader 确认属于已启用 `dsh-grind` 的原始内存处理函数。Remote 必须在 Grind 注册路由前加载，
+未观察到注册、处理函数被替换或身份缺失均拒绝。没有 URL 转发、网页授权、网络回退或写操作重试。
+客户端随应用打包 Grind 原版面板，关闭或切换 Host 时销毁。允许选择 Host 已配置的模型、移入回收站和恢复课程、导入导出课程 JSON。永久删除、插件管理、密钥设置和按 Host 文件路径导入均不开放。
+开课材料只接受聊天文本或 Grind 资料 ID，拒绝桌面端文件来源。课程导入只接受课程 JSON，内部课节与资料内容由 Grind 继续校验。
+语音只返回 Host 已配置音色的标识和名称及可用状态，合成仅允许文本、音色、语言和优先级。禁止传入服务地址、密钥或安装命令。课堂和笔记 HTML 只交给原生保存对话框，不在 WebView 执行。音频和导出仍受单条加密消息上限约束。
+手机选择的资料经 `book/chunk` 顺序传输，单片 768 KiB（末片可短），单份上限 32 MiB。每个连接仅暂存一份，断开立即清理，空闲 60 秒清理。分片不能跨插件注册拼接，文件名拒绝路径分隔符、控制字符和单独的 `.`、`..`。只在收齐后向已验证的 Grind 处理函数提交一次 `book/add` 或 `book/photos`，不接受客户端直接调用二者。
 
 `plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
 Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。
@@ -2729,3 +2739,14 @@ A Host that exposes read-only Git change inspection advertises `workspace.git.re
 - **`workspace.git.diff`**: `{ sessionId, path?, scope?: 'all' | 'staged' | 'unstaged', contextLines?: 0..20, turnId?: string }` (default `scope: 'all'`, `contextLines: 3`). Validates `path` lexically (POSIX relative path without `..`, drive/ADS colons, backslashes, control chars, or leading `-`) and physically (non-symlink ancestor chain and non-symlink target inside the canonical root). Untracked non-ignored regular files are bounded-read directly without following symlinks and returned as standard Unified Diff text (or `isBinary: true`); ignored files return an empty diff. Responses are capped at 256 KiB (`WORKSPACE_GIT_MAX_DIFF_BYTES`) and 2,500 lines (`WORKSPACE_GIT_MAX_DIFF_LINES`) with `truncated: true` and `truncatedReason: 'max-bytes' | 'max-lines'`. When `turnId` is provided, computes the bounded unified diff for that turn without mutating `.git` or writing workspace temporary files.
 - **`workspace.git.turns`** (`workspace.git.turn.v1`): `{ sessionId }`. Returns `{ isGitRepo, branch?, headShortSha?, turns }` listing Host-captured per-turn change summaries (`turnId`, optional `nativeTurnId`, `turnIndex`, `startedAt`, `endedAt`, `outcome`, `files`, `totalFiles`, `truncated`, `totalAdditions`, `totalDeletions`), capped at 32 turns (`WORKSPACE_GIT_MAX_TURNS`).
 - **Execution & error boundaries**: Per-connection concurrency is bounded to 4 (`RATE_LIMITED`, `retryable: true`). Each RPC invocation shares a single 10 s call-level deadline (`RPC_TIMEOUT`, `retryable: true`) and active child processes are killed on peer disconnect (`WORKSPACE_GIT_CLOSED`). Errors use stable sanitized codes (`WORKSPACE_UNAVAILABLE`, `WORKSPACE_PATH_DENIED`, `WORKSPACE_GIT_UNAVAILABLE`, `WORKSPACE_GIT_UNSAFE_REPO`, `WORKSPACE_GIT_FAILED`, `WORKSPACE_GIT_CLOSED`, `RPC_TIMEOUT`, `RATE_LIMITED`) and never echo host paths or raw Git stderr.
+
+### Read-only usage & quota overview (`usage.quota.v1`)
+
+A Host that reports aggregated subscription quota windows and official account balances advertises `usage.quota.v1` in `harness.transport.describe`. The single read-only RPC runs strictly over the authenticated Noise channel; credentials, API keys, OAuth tokens, account emails, and account IDs never leave the Host.
+
+- **`usage.quota.read`**: Params `{ forceRefresh?: boolean, sources?: string[] }` (strict schema; `sources` optional filter of 1..16 source IDs). Returns `{ fetchedAt, sources }` (`UsageQuotaSnapshot`, capped at 16 sources, 8 windows per source, 8 balance wallets per source).
+- **Source contract (`UsageQuotaSource`)**: Each entry carries `{ id, provider: 'codex' | 'claude' | 'deepseek' | 'custom', backend?, kind: 'subscription' | 'balance', name, planLabel?, status: 'ready' | 'unconfigured' | 'auth_error' | 'rate_limited' | 'unavailable' | 'unsupported', windows?, credits?, balances?, fetchedAt?, stale? }`.
+  - **Codex (`codex`)**: Reads official rate limits via the local Codex App Server `account/rateLimits/read` RPC (`primary` / `secondary` windows with `usedPercent`, `windowMinutes`, `resetsAt` in Unix ms, `planLabel`, and optional `credits`). Never reads `~/.codex` private storage directly.
+  - **Claude (`claude`)**: When the Claude ACP backend is enabled, queries the local Claude CLI control interface (`get_usage`) for `five_hour`, `seven_day`, and scoped model windows without reading OS keychain or raw credential files directly.
+  - **DeepSeek (`deepseek`)**: Reads official platform recharge and bonus wallets via the local Harness `account/getBalance` Typert endpoint (`deepseekAccount`), merging wallets by currency (`CNY` / `USD`, preserving both `toppedUpBalance` and `grantedBalance` even when recharge is empty).
+- **Caching, cooldown & degradation**: Host maintains an in-memory per-source cache (60 s TTL), deduplicates concurrent in-flight reads, enforces a 15 s cooldown on `forceRefresh`, and never caches failed reads. When a refresh fails after an earlier successful read, Host may return the last good snapshot with `stale: true` rather than zeroing balances or quotas. Older Hosts without `usage.quota.v1` remain fully compatible and Clients degrade silently.

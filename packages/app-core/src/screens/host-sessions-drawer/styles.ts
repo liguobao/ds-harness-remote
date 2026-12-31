@@ -58,6 +58,9 @@ export const createStyles = (colors: ThemeColors) =>
       paddingTop: spacing.md,
       paddingBottom: spacing.sm,
     },
+    botHeader: { paddingLeft: spacing.md },
+    botTitle: { flexGrow: 1, flexShrink: 1, textAlign: 'center' },
+    botHeaderAction: { width: 40 },
     brandActions: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 },
     brandTitleSlot: {
       flex: 1,

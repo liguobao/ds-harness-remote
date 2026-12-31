@@ -1,9 +1,12 @@
 import { Check, ChevronLeft, ChevronRight, Folder, GitCompareArrows, Pencil, Plus, Terminal, Trash2, X, Zap } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { findQuotaSourceForBackend, summarizeSubscriptionSource } from '@ds-harness-remote/client-core'
 import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings as zhCN } from '../../locales/i18n'
 import type { CustomPrompt, QuickPromptActionMode } from '../../services/storage'
+import { useAppStore } from '../../state/store'
+import { useUsageQuotaStore } from '../../state/usage-quota-store'
 import type {
   AgentPresetOption,
   ModelCatalogModel,
@@ -14,6 +17,8 @@ import { UndoRow } from '../../ui/undo-row'
 import { Button, IconButton } from '../../ui/components'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
+import { formatCurrencyBalance, isLowBalanceWallet } from '../usage-quota/format'
+import { QuotaProgressBar } from '../usage-quota/quota-tube'
 import { usePickerListMaxHeight } from './modal'
 import { SheetModal } from '../../ui/sheet'
 import type { SessionToolsMode } from '../session-tools-panel'
@@ -364,11 +369,23 @@ export function ModelPicker({ visible, models, onClose, onPick }: {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const listMaxHeight = usePickerListMaxHeight()
+  const quotaSnapshot = useUsageQuotaStore(state => state.snapshot)
+  const activeBackend = useAppStore(state => state.selectedSession?.backend ?? 'harness')
   const [effortView, setEffortView] = useState(false)
   useEffect(() => {
     if (!visible) setEffortView(false)
   }, [visible])
   if (models === undefined) return null
+  const quotaSource = findQuotaSourceForBackend(quotaSnapshot, activeBackend)
+  const subscriptionSource = quotaSource?.kind === 'subscription' && quotaSource.status === 'ready'
+    ? quotaSource
+    : undefined
+  const balanceWallet = activeBackend === 'harness'
+    && quotaSource?.kind === 'balance'
+    && quotaSource.status === 'ready'
+    ? quotaSource.balances?.[0]
+    : undefined
+  const balanceLow = balanceWallet !== undefined && isLowBalanceWallet(balanceWallet)
   const currentGroup = models.groups.find(group => group.id === models.current.provider)
   const currentModel = currentGroup?.models.find(model => model.id === models.current.model)
   const efforts = currentModel?.reasoning?.efforts ?? []
@@ -396,11 +413,24 @@ export function ModelPicker({ visible, models, onClose, onPick }: {
         >
           {!effortView ? (
             <>
-              {models.groups.map(group => (
+              {models.groups.map(group => {
+                const showGroupBalance = balanceWallet !== undefined
+                  && (group.id.toLowerCase().includes('deepseek') || group.name.toLowerCase().includes('deepseek'))
+                return (
                 <View key={group.id} style={styles.modelGroupBlock}>
-                  <Text style={styles.modelGroupTitle}>{group.name}</Text>
+                  <View style={styles.modelGroupHeader}>
+                    <Text style={styles.modelGroupTitle}>{group.name}</Text>
+                    {showGroupBalance && (
+                      <Text style={[styles.modelBalanceTag, balanceLow && { color: colors.warning }]}>
+                        {formatCurrencyBalance(balanceWallet.currency, balanceWallet.totalBalance)}
+                      </Text>
+                    )}
+                  </View>
                   {group.models.map(model => {
                     const current = models.current.provider === group.id && models.current.model === model.id
+                    const modelQuota = subscriptionSource !== undefined
+                      ? summarizeSubscriptionSource(subscriptionSource, model.id)
+                      : undefined
                     return (
                       <Pressable
                         key={model.id}
@@ -415,12 +445,31 @@ export function ModelPicker({ visible, models, onClose, onPick }: {
                         <View style={styles.modelOptionCopy}>
                           <Text style={styles.modelOptionName} numberOfLines={1}>{model.name}</Text>
                         </View>
+                        {modelQuota !== undefined && (
+                          <View style={styles.modelQuotaBadge}>
+                            <QuotaProgressBar
+                              size="mini"
+                              remainingPercent={modelQuota.remainingPercent}
+                              level={modelQuota.level}
+                            />
+                            <Text
+                              style={[
+                                styles.modelQuotaText,
+                                modelQuota.level === 'crit' && { color: colors.danger },
+                                modelQuota.level === 'warn' && { color: colors.warning },
+                              ]}
+                            >
+                              {`${Math.round(modelQuota.remainingPercent)}%`}
+                            </Text>
+                          </View>
+                        )}
                         {current && <Check size={16} color={colors.primary} />}
                       </Pressable>
                     )
                   })}
                 </View>
-              ))}
+                )
+              })}
               {models.failures.length > 0 && (
                 <Text style={styles.modelFailures}>{models.failures.map(failure => failure.message).join('; ')}</Text>
               )}

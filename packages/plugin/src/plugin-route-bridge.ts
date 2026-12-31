@@ -1,4 +1,4 @@
-import { pluginHttpCallSchema, type PluginHttpCall, MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES } from '@ds-harness-remote/protocol'
+import { grindRequestSchema, pluginHttpCallSchema, type PluginHttpCall, MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES } from '@ds-harness-remote/protocol'
 import type { PluginRouteCallParams, PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { SafeLogger } from './logging.js'
@@ -254,13 +254,26 @@ export class PluginRouteBridge {
         throw new RpcError(signal.aborted ? 'TIMEOUT' : 'INTERNAL_ERROR', 'Plugin HTTP request failed.')
       }
     }
-    let params: Exclude<PluginRouteCallParams, PluginHttpCall>
+    if (isPlainRecord(input) && input.route === 'grind') {
+      const parsed = z.object({ route: z.literal('grind'), body: grindRequestSchema }).strict().safeParse(input)
+      if (!parsed.success || serializedBytes(input) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError('INVALID_MESSAGE', 'Invalid Grind request.')
+      const signal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS)
+      try {
+        const result = await this.dispatch('grind', parsed.data.body, signal)
+        if (serializedBytes(result) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError('RESPONSE_TOO_LARGE', 'Grind response too large.')
+        return result
+      } catch (error) {
+        if (error instanceof RpcError) throw error
+        throw new RpcError(signal.aborted ? 'TIMEOUT' : 'INTERNAL_ERROR', 'Grind request failed.')
+      }
+    }
+    let params: Exclude<PluginRouteCallParams, PluginHttpCall | { route: 'grind' }>
     try {
       params = (typeof input === 'object' && input !== null && 'route' in input
         ? input.route === 'api/session/uploadFileBinary' ? imageUploadCallSchema.parse(input)
           : input.route === 'plugin/git-worktree/worktree' ? worktreeCallSchema.parse(input)
             : callSchema.parse(input)
-        : callSchema.parse(input)) as Exclude<PluginRouteCallParams, PluginHttpCall>
+        : callSchema.parse(input)) as Exclude<PluginRouteCallParams, PluginHttpCall | { route: 'grind' }>
     } catch (error) {
       if (error instanceof z.ZodError) {
         throw new RpcError('INVALID_MESSAGE', 'The plugin route call is invalid for the remote channel.')

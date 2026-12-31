@@ -60,7 +60,7 @@ const mocks = vi.hoisted(() => {
   }
 
   const storage = Object.fromEntries([
-    'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
+    'loadTrustedHosts', 'loadCodexPermissionPresetHostIds', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity',
     'saveLanguagePreference', 'saveCompactHistory', 'saveThemePreference', 'saveHighContrast', 'saveChatAppearance', 'loadChatAppearance',
     'loadHighContrast',
@@ -163,6 +163,8 @@ vi.mock('react-native', () => {
     useWindowDimensions: () => ({ width: 390, height: 844 }),
   }
 })
+
+vi.mock('react-native-webview', () => ({ default: 'WebView' }))
 
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 34, left: 0 }),
@@ -605,9 +607,11 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         name: 'clears HOST_OFFLINE error when selectedDevice returns online',
         run: async () => {
           mocks.storage.loadTrustedHosts!.mockResolvedValue([])
+          mocks.storage.loadCodexPermissionPresetHostIds!.mockResolvedValue([])
           mocks.authenticate.mockResolvedValue({ api: {} })
           mocks.reconcile.mockResolvedValue({
             devices: [{ deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: 'k', membershipId: 'm', online: true, trusted: true }],
+            memberDeviceIds: ['host-1'],
             missingTrustedDeviceIds: [],
           })
           const store = makeStore({
@@ -623,9 +627,11 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         name: 'clears DEVICE_OFFLINE error when selectedDevice returns online',
         run: async () => {
           mocks.storage.loadTrustedHosts!.mockResolvedValue([])
+          mocks.storage.loadCodexPermissionPresetHostIds!.mockResolvedValue([])
           mocks.authenticate.mockResolvedValue({ api: {} })
           mocks.reconcile.mockResolvedValue({
             devices: [{ deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: 'k', membershipId: 'm', online: true, trusted: true }],
+            memberDeviceIds: ['host-1'],
             missingTrustedDeviceIds: [],
           })
           const store = makeStore({
@@ -641,9 +647,11 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         name: 'keeps HOST_OFFLINE error while selectedDevice remains offline',
         run: async () => {
           mocks.storage.loadTrustedHosts!.mockResolvedValue([])
+          mocks.storage.loadCodexPermissionPresetHostIds!.mockResolvedValue([])
           mocks.authenticate.mockResolvedValue({ api: {} })
           mocks.reconcile.mockResolvedValue({
             devices: [{ deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: 'k', membershipId: 'm', online: false, trusted: true }],
+            memberDeviceIds: ['host-1'],
             missingTrustedDeviceIds: [],
           })
           const store = makeStore({
@@ -659,9 +667,11 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         name: 'preserves unrelated non-connection errors even when selectedDevice comes online',
         run: async () => {
           mocks.storage.loadTrustedHosts!.mockResolvedValue([])
+          mocks.storage.loadCodexPermissionPresetHostIds!.mockResolvedValue([])
           mocks.authenticate.mockResolvedValue({ api: {} })
           mocks.reconcile.mockResolvedValue({
             devices: [{ deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: 'k', membershipId: 'm', online: true, trusted: true }],
+            memberDeviceIds: ['host-1'],
             missingTrustedDeviceIds: [],
           })
           const store = makeStore({
