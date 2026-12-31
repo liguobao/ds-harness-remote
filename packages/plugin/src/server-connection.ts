@@ -153,6 +153,7 @@ export class HostServerConnection {
   private lastActiveAt?: number
   private reconnectRequested = false
   private resumeQueued = false
+  private awaitingStartupDelay = false
   private awaitingCredentialRenewal = false
   private failedCredentialRevision: StoredAuthorizationRevision | undefined
   private authRecoveryAttempted = false
@@ -179,10 +180,13 @@ export class HostServerConnection {
     private readonly credentialRenewalPollMs: number = CREDENTIAL_RENEWAL_POLL_MS,
   ) {}
 
-  start(): void {
+  start(options?: { delayMs?: number }): void {
     if (this.running !== undefined) return
     this.stopped = false
-    this.running = this.run().finally(() => { this.running = undefined })
+    const delayMs = options?.delayMs !== undefined && Number.isFinite(options.delayMs)
+      ? Math.max(0, Math.floor(options.delayMs))
+      : 0
+    this.running = this.run(delayMs).finally(() => { this.running = undefined })
   }
 
   resume(): void {
@@ -190,6 +194,10 @@ export class HostServerConnection {
     this.stopped = false
     if (this.running === undefined) {
       this.start()
+      return
+    }
+    if (this.awaitingStartupDelay) {
+      this.retryWake?.()
       return
     }
     this.retryWake?.()
@@ -254,6 +262,10 @@ export class HostServerConnection {
       this.start()
       return
     }
+    if (this.awaitingStartupDelay) {
+      this.retryWake?.()
+      return
+    }
     this.reconnectRequested = true
     this.retryWake?.()
     if (this.forceCloseSocket) this.forceCloseSocket(4000, 'manual reconnect')
@@ -265,8 +277,13 @@ export class HostServerConnection {
     })
   }
 
-  private async run(): Promise<void> {
+  private async run(initialDelayMs = 0): Promise<void> {
     this.authRecoveryAttempted = false
+    if (initialDelayMs > 0) {
+      await this.waitForStartupDelay(initialDelayMs)
+      if (this.stopped) return
+      this.reconnectRequested = false
+    }
     let retryAfterDisconnect = false
     while (!this.stopped) {
       try {
@@ -2042,6 +2059,28 @@ export class HostServerConnection {
     } finally {
       this.awaitingCredentialRenewal = false
     }
+  }
+
+  private waitForStartupDelay(delayMs: number): Promise<void> {
+    this.awaitingStartupDelay = true
+    this.logger.debug('server control startup connect delayed', { delayMs })
+    return new Promise(resolve => {
+      let settled = false
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        this.awaitingStartupDelay = false
+        if (this.retryWake === wake) this.retryWake = undefined
+        resolve()
+      }
+      const timer = setTimeout(finish, delayMs)
+      timer.unref?.()
+      const wake = (): void => {
+        clearTimeout(timer)
+        finish()
+      }
+      this.retryWake = wake
+    })
   }
 
   private waitBeforeRetry(): Promise<void> {

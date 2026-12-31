@@ -91,6 +91,176 @@ describe('HostPluginRuntime multi-Client routing', () => {
     } finally { start.mockRestore() }
   })
 
+  it('delays cold-start connection for authorized Hosts, skips delay on reconnectHost, cancels on close, deduplicates start, and avoids network calls when unauthorized', async () => {
+    await runScenarios([
+      {
+        name: 'authorized Host delays initial connect, ignores duplicate start, and reconnectHost skips delay',
+        run: async () => {
+          const directory = await mkdtemp(join(tmpdir(), 'dsh-host-delay-auth-'))
+          const store = new IdentityStore({ directory, role: 'host' })
+          const host = await store.loadOrCreate('Host')
+          await new ServerCredentialStore(directory).save({
+            serverUrl: 'https://server.example',
+            deviceId: host.deviceId,
+            authorizationMethod: 'account',
+            account: 'owner@example.com',
+            accessToken: 'host-access-token',
+            refreshToken: 'host-refresh-token',
+            accessTokenExpiresAt: Date.now() + 600_000,
+            refreshTokenExpiresAt: Date.now() + 86_400_000,
+          })
+          const startSpy = vi.spyOn(HostServerConnection.prototype, 'start')
+          const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'not found', retryable: false } }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' },
+          }))
+          vi.stubGlobal('fetch', fetcher)
+          const runtime = new HostPluginRuntime(
+            { ...config(), serverUrl: 'https://server.example', startupConnectDelayMs: 60_000 },
+            store,
+            logger(),
+          )
+          try {
+            await Promise.all([runtime.start(), runtime.start()])
+            await runtime.start()
+            expect(startSpy).toHaveBeenCalledTimes(1)
+            expect(startSpy).toHaveBeenCalledWith({ delayMs: 60_000 })
+            expect(fetcher).not.toHaveBeenCalled()
+            expect(runtime.hostStatus()).toMatchObject({ authorized: true, online: false, reconnecting: true })
+
+            runtime.reconnectHost()
+            await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+          } finally {
+            await runtime.close()
+            startSpy.mockRestore()
+            vi.unstubAllGlobals()
+            await rm(directory, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'closing an authorized Host during startup delay prevents any late network call',
+        run: async () => {
+          const directory = await mkdtemp(join(tmpdir(), 'dsh-host-delay-close-'))
+          const store = new IdentityStore({ directory, role: 'host' })
+          const host = await store.loadOrCreate('Host')
+          await new ServerCredentialStore(directory).save({
+            serverUrl: 'https://server.example',
+            deviceId: host.deviceId,
+            authorizationMethod: 'account',
+            account: 'owner@example.com',
+            accessToken: 'host-access-token',
+            refreshToken: 'host-refresh-token',
+            accessTokenExpiresAt: Date.now() + 600_000,
+            refreshTokenExpiresAt: Date.now() + 86_400_000,
+          })
+          const fetcher = vi.fn(async () => new Response('{}', { status: 404 }))
+          vi.stubGlobal('fetch', fetcher)
+          const runtime = new HostPluginRuntime(
+            { ...config(), serverUrl: 'https://server.example', startupConnectDelayMs: 80 },
+            store,
+            logger(),
+          )
+          try {
+            await runtime.start()
+            expect(fetcher).not.toHaveBeenCalled()
+            await runtime.close()
+            await new Promise(resolve => setTimeout(resolve, 140))
+            expect(fetcher).not.toHaveBeenCalled()
+          } finally {
+            await runtime.close()
+            vi.unstubAllGlobals()
+            await rm(directory, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'unattended authorized Host automatically connects once startupConnectDelayMs elapses',
+        run: async () => {
+          const directory = await mkdtemp(join(tmpdir(), 'dsh-host-delay-unattended-'))
+          const store = new IdentityStore({ directory, role: 'host' })
+          const host = await store.loadOrCreate('Host')
+          await new ServerCredentialStore(directory).save({
+            serverUrl: 'https://server.example',
+            deviceId: host.deviceId,
+            authorizationMethod: 'account',
+            account: 'owner@example.com',
+            accessToken: 'host-access-token-value',
+            refreshToken: 'host-refresh-token-value',
+            accessTokenExpiresAt: Date.now() + 600_000,
+            refreshTokenExpiresAt: Date.now() + 86_400_000,
+          })
+          const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'not found', retryable: false } }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' },
+          }))
+          vi.stubGlobal('fetch', fetcher)
+          const runtime = new HostPluginRuntime(
+            { ...config(), serverUrl: 'https://server.example', startupConnectDelayMs: 60 },
+            store,
+            logger(),
+          )
+          try {
+            await runtime.start()
+            expect(fetcher).not.toHaveBeenCalled()
+            await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1), { timeout: 1_000 })
+          } finally {
+            await runtime.close()
+            vi.unstubAllGlobals()
+            await rm(directory, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'unauthorized Host does not delay or issue invalid network requests on startup',
+        run: async () => {
+          for (const expired of [false, true]) {
+            const directory = await mkdtemp(join(tmpdir(), 'dsh-host-delay-unauth-'))
+            const store = new IdentityStore({ directory, role: 'host' })
+            const host = await store.loadOrCreate('Host')
+            if (expired) {
+              await new ServerCredentialStore(directory).save({
+                serverUrl: 'https://server.example',
+                deviceId: host.deviceId,
+                authorizationMethod: 'account',
+                account: 'expired@example.com',
+                accessToken: 'expired-access-token-value',
+                refreshToken: 'expired-refresh-token-value',
+                accessTokenExpiresAt: 1,
+                refreshTokenExpiresAt: 1,
+              })
+            }
+            const startSpy = vi.spyOn(HostServerConnection.prototype, 'start')
+            const fetcher = vi.fn(async () => new Response('{}', { status: 500 }))
+            vi.stubGlobal('fetch', fetcher)
+            const runtime = new HostPluginRuntime(
+              { ...config(), serverUrl: 'https://server.example', startupConnectDelayMs: 60_000 },
+              store,
+              logger(),
+            )
+            try {
+              await runtime.start()
+              expect(startSpy).toHaveBeenCalledWith({ delayMs: 0 })
+              await vi.waitFor(() => expect(runtime.hostStatus()).toMatchObject({
+                authorized: false,
+                online: false,
+                reconnecting: false,
+                accountRequired: true,
+                error: 'ACCOUNT_AUTH_REQUIRED',
+              }))
+              expect(fetcher).not.toHaveBeenCalled()
+            } finally {
+              await runtime.close()
+              startSpy.mockRestore()
+              vi.unstubAllGlobals()
+              await rm(directory, { recursive: true, force: true })
+            }
+          }
+        },
+      },
+    ])
+  })
+
   it('advertises CodeX readiness over the authenticated channel', async () => {
     const rows = [
       'ready',

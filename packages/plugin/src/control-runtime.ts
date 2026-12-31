@@ -1510,6 +1510,7 @@ function editableConfig(config: ResolvedConfig): Config {
     loopback: config.loopback,
     forceRelay: config.forceRelay,
     detachedApprovalGraceSec: config.detachedApprovalGraceSec,
+    ...(config.startupConnectDelayMs === undefined ? {} : { startupConnectDelayMs: config.startupConnectDelayMs }),
     logLevel: config.logLevel,
     reconnect: config.reconnect.enabled
       ? {
