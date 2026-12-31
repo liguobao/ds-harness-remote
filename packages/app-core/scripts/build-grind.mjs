@@ -39,7 +39,18 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 @supports (-webkit-touch-callout:none){input,textarea,select{font-size:16px!important}}
 /* Touch WebViews draw a rectangular tap flash and may retain desktop :hover after release. */
 @media (hover:none), (pointer:coarse) {
-  .dt2-wb-dock button,button.dt2-choice{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  /* The isolated document includes dialogs mounted outside #root. Leave canvas gestures alone. */
+  :where(button,a[href],summary,label,select,input,[role=button],[role=radio],[role=tab],[role=menuitem],[role=option]){
+    -webkit-tap-highlight-color:transparent}
+  :where(button,a[href],summary){touch-action:manipulation}
+  :where(button,a[href],summary,[role=button],[role=radio],[role=tab],[role=menuitem],[role=option]):active:not(
+    :disabled,[aria-disabled=true],.dt2-choice,.dt2-btn-accent,.dt2-wb-round,.dt2-seg-item,:has(button:active)){opacity:.72}
+  .dt2-seg .dt2-seg-item:active:not(:disabled,[aria-disabled=true],:has(input:disabled)){background:var(--dt2-tint-2)}
+  .dt2-btn.dt2-btn-quiet:hover:not(:active,:disabled,[aria-pressed=true],[aria-expanded=true],[data-hint]){
+    background:transparent;color:var(--dt2-muted)}
+  .dt2-btn.dt2-btn-accent:hover:not(:active,:disabled){background:var(--dt2-fill)}
+  .dt2-btn.dt2-btn-quiet:active:enabled{background:var(--dt2-press)}
+  .dt2-btn.dt2-btn-accent:active:enabled{background:var(--dt2-fill-hover)}
   button.dt2-choice:enabled:active:not([aria-pressed=true]){
     background:var(--dt2-tint-2);box-shadow:inset 0 0 0 1px var(--dt2-accent);transform:none;transition-duration:60ms}
   button.dt2-choice:enabled:active:not([aria-pressed=true]) .dt2-choice-key{
@@ -56,6 +67,9 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
     color:var(--dt2-accent-ink);background:var(--dt2-tint-2);transform:scale(.94)}
 }
 @media(max-width:600px){
+  .dt2-seg > .dt2-seg-item,.dt2-quiz-steps > button.dt2-btn,button.dt2-sel-opt,.dt2-sel > button.dt2-sel-btn,
+  .dt2-sel[data-compact] > button.dt2-sel-btn,
+  .dt2-about-open > button.dt2-btn,.dt2-bar-right > button.dt2-btn{min-height:38px}
   .dt2-bar-right{gap:2px!important}
   .dt2-bar-right button{padding-inline:6px!important}
   .dt2-about-open{margin-bottom:4px!important;justify-content:flex-start!important;gap:2px!important}
@@ -87,7 +101,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
   .dt2-wb-bar .dt2-wb-main > .dt2-btn-lg:only-child{width:100%;box-shadow:none;border-radius:12px}
   .dt2-wb-dock .dt2-wb-tune{position:static}
   .dt2-wb-dock .dt2-wb-tune .dt2-wb-pop{right:0;bottom:62px;width:100%;max-width:none;max-height:calc(100dvh - 150px)}
-  .dt2-wb-pop :is(.dt2-seg-item,.dt2-wb-voice > .dt2-btn,.dt2-wb-rates > .dt2-btn){min-height:38px}
+  .dt2-wb-pop :is(.dt2-wb-voice > .dt2-btn,.dt2-wb-rates > .dt2-btn){min-height:38px}
   .dt2-wb-pop .dt2-wb-voice > .dt2-btn-icon{width:38px;padding:0}
   .dt2-wb-pop .dt2-wb-rates{gap:0;padding:3px;border-radius:12px;background:var(--dt2-hover)}
   .dt2-wb-pop .dt2-wb-rates > .dt2-btn[aria-pressed=true]{border-radius:9px;background:var(--dt2-raised);color:var(--dt2-text);
