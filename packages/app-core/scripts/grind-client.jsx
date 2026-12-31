@@ -157,6 +157,16 @@ const mobileJsx = {
   },
   jsxs(type, props, key) {
     if (type === 'header' && props.className === 'dt2-bar') return jsx.jsx(MobileBar, props, key)
+    if (type === 'div' && props.className === 'dt2-wb-tune') {
+      // React bubbles portaled options through their owning panel, but Grind's
+      // document pointerdown listener treats them as outside clicks in the DOM.
+      return jsx.jsxs(type, { ...props, onPointerDown(event) {
+        props.onPointerDown?.(event)
+        if (!event.currentTarget.contains(event.target) && event.target.closest?.('.dt2-sel-pop')) {
+          event.stopPropagation()
+        }
+      } }, key)
+    }
     return type === 'label' && props.className === 'dt2-wb-effort'
       ? jsx.jsx(MobileEffort, props, key) : jsx.jsxs(type, props, key)
   },
