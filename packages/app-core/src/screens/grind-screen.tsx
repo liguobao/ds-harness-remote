@@ -158,7 +158,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
             setFailed(false)
           }} /> : <WebView key={attempt} ref={web} source={source} injectedJavaScript={Platform.OS === 'ios' ? undefined : start}
             automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
-            dataDetectorTypes="none" allowsLinkPreview={false}
+            {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const, allowsLinkPreview: false } : {})}
             containerStyle={page !== 'class' ? { display: 'none' } : undefined}
             allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
             originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
