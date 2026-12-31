@@ -156,6 +156,7 @@ export class HostServerConnection {
   private lastActiveAt?: number
   private reconnectRequested = false
   private resumeQueued = false
+  private awaitingStartupDelay = false
   private awaitingCredentialRenewal = false
   private failedCredentialRevision: StoredAuthorizationRevision | undefined
   private authRecoveryAttempted = false
@@ -182,10 +183,13 @@ export class HostServerConnection {
     private readonly credentialRenewalPollMs: number = CREDENTIAL_RENEWAL_POLL_MS,
   ) {}
 
-  start(): void {
+  start(options?: { delayMs?: number }): void {
     if (this.running !== undefined) return
     this.stopped = false
-    this.running = this.run().finally(() => { this.running = undefined })
+    const delayMs = options?.delayMs !== undefined && Number.isFinite(options.delayMs)
+      ? Math.max(0, Math.floor(options.delayMs))
+      : 0
+    this.running = this.run(delayMs).finally(() => { this.running = undefined })
   }
 
   resume(): void {
@@ -193,6 +197,10 @@ export class HostServerConnection {
     this.stopped = false
     if (this.running === undefined) {
       this.start()
+      return
+    }
+    if (this.awaitingStartupDelay) {
+      this.retryWake?.()
       return
     }
     this.retryWake?.()
@@ -257,6 +265,10 @@ export class HostServerConnection {
       this.start()
       return
     }
+    if (this.awaitingStartupDelay) {
+      this.retryWake?.()
+      return
+    }
     this.reconnectRequested = true
     this.retryWake?.()
     if (this.forceCloseSocket) this.forceCloseSocket(4000, 'manual reconnect')
@@ -268,8 +280,13 @@ export class HostServerConnection {
     })
   }
 
-  private async run(): Promise<void> {
+  private async run(initialDelayMs = 0): Promise<void> {
     this.authRecoveryAttempted = false
+    if (initialDelayMs > 0) {
+      await this.waitForStartupDelay(initialDelayMs)
+      if (this.stopped) return
+      this.reconnectRequested = false
+    }
     let retryAfterDisconnect = false
     while (!this.stopped) {
       try {
@@ -1819,13 +1836,13 @@ export class HostServerConnection {
           void this.handleDataSocketFrame(tunnel, socket, frame.type, frame.payload).catch(error => {
             finish(asError(error))
             if (tunnel.dataSocket === socket && tunnel.transport === 'relay') {
-              void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+              void this.dropRelayDataTunnel(tunnel, 'relay_frame_handler_failed')
             }
           })
         } catch (error) {
           finish(asError(error))
           if (tunnel.dataSocket === socket && tunnel.transport === 'relay') {
-            void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+            void this.dropRelayDataTunnel(tunnel, 'relay_invalid_frame')
           }
         }
       }
@@ -1833,10 +1850,10 @@ export class HostServerConnection {
         if (tunnel.dataSocket !== socket) return
         finish(new Error('Relay data socket failed'))
       }
-      socket.onclose = () => {
+      socket.onclose = event => {
         if (tunnel.dataSocket !== socket) return
         if (!tunnel.dataReady) finish(new Error('Relay data socket closed before attach'))
-        else if (tunnel.transport === 'relay') void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+        else if (tunnel.transport === 'relay') void this.dropRelayDataTunnel(tunnel, 'relay_socket_closed', event)
         else this.retireDataSocket(tunnel, socket)
       }
     })
@@ -1852,7 +1869,7 @@ export class HostServerConnection {
   ): Promise<void> {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.dataSocket !== socket) return
     if (type === 'relay.detach') {
-      if (tunnel.transport === 'relay') await this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+      if (tunnel.transport === 'relay') await this.dropRelayDataTunnel(tunnel, 'relay_detached')
       else this.retireDataSocket(tunnel, socket)
       return
     }
@@ -1864,6 +1881,23 @@ export class HostServerConnection {
     }
     if (type !== 'relay') throw new ControlConnectionError('INVALID_MESSAGE', `Unexpected Relay data frame: ${type}`)
     await this.handleRelay(requireRelay(payload))
+  }
+
+  private dropRelayDataTunnel(
+    tunnel: PendingTunnel,
+    reasonCode: 'relay_socket_closed' | 'relay_detached' | 'relay_invalid_frame' | 'relay_frame_handler_failed',
+    event?: { code: number; reason: string },
+  ): Promise<void> {
+    // Wire close reasons, frame types and frame payloads may contain secrets.
+    // Log only known categories and a bounded numeric WebSocket close code.
+    const code = event === undefined ? undefined : safeCloseCode(event.code)
+    this.logger.warn('relay data connection failed; disconnecting peer', {
+      connectionId: shortId(tunnel.connectionId),
+      transport: 'relay',
+      reasonCode,
+      ...(code === undefined ? {} : { closeCode: code, reason: classifyControlCloseReason(code, event?.reason) }),
+    })
+    return this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
   }
 
   private sendControl(type: Parameters<typeof createControlFrame>[0], payload: unknown): void {
@@ -2045,6 +2079,31 @@ export class HostServerConnection {
       })
     } finally {
       this.awaitingCredentialRenewal = false
+    }
+  }
+
+  private async waitForStartupDelay(delayMs: number): Promise<void> {
+    this.awaitingStartupDelay = true
+    this.logger.debug('server control startup connect delayed', { delayMs })
+    try {
+      await new Promise<void>(resolve => {
+        let settled = false
+        const finish = (): void => {
+          if (settled) return
+          settled = true
+          if (this.retryWake === wake) this.retryWake = undefined
+          resolve()
+        }
+        const timer = setTimeout(finish, delayMs)
+        timer.unref?.()
+        const wake = (): void => {
+          clearTimeout(timer)
+          finish()
+        }
+        this.retryWake = wake
+      })
+    } finally {
+      this.awaitingStartupDelay = false
     }
   }
 

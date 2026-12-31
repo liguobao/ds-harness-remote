@@ -9,10 +9,17 @@ import { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, normalizeRemoteRpcAllowlist, store
 export const DEFAULT_REMOTE_SERVER_URL = 'https://dsh.r2049.cn'
 export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
 export const MAX_DETACHED_APPROVAL_GRACE_SEC = 600
+export const DEFAULT_STARTUP_CONNECT_DELAY_MS = 3_000
+export const MAX_STARTUP_CONNECT_DELAY_MS = 60_000
 
 export function clampDetachedApprovalGraceSec(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return DEFAULT_DETACHED_APPROVAL_GRACE_SEC
   return Math.min(MAX_DETACHED_APPROVAL_GRACE_SEC, Math.max(0, Math.floor(value)))
+}
+
+export function clampStartupConnectDelayMs(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_STARTUP_CONNECT_DELAY_MS
+  return Math.min(MAX_STARTUP_CONNECT_DELAY_MS, Math.max(0, Math.floor(value)))
 }
 
 export interface Config {
@@ -45,6 +52,13 @@ export interface Config {
    * before automatically declining them. 0 disables detached approval hold; clamped to 0..600.
    */
   detachedApprovalGraceSec?: number
+  /**
+   * Milliseconds to delay the initial Host Server control connection on cold
+   * startup so activation does not contend with the desktop boot window.
+   * Manual reconnect and interactive authorization cancel the delay immediately.
+   * 0 disables startup delay; clamped to 0..60_000.
+   */
+  startupConnectDelayMs?: number
   /**
    * When a known peer device presents a NEW identity key after re-authorizing with the
    * same account membership (e.g. the peer reinstalled the Harness), rotate the pinned
@@ -115,6 +129,7 @@ export interface ResolvedConfig {
   deviceName: string
   forceRelay: boolean
   detachedApprovalGraceSec?: number
+  startupConnectDelayMs?: number
   rotatePinnedPeerKey: boolean
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   reconnect: {
@@ -173,6 +188,7 @@ export const entryConfigSchema: s<Config> = s.object({
   loopback: s.object({ ports: s.array(s.number()) }),
   forceRelay: s.boolean(),
   detachedApprovalGraceSec: s.number(),
+  startupConnectDelayMs: s.number(),
   rotatePinnedPeerKey: s.boolean(),
   logLevel: s.union(['debug', 'info', 'warn', 'error'] as const),
   reconnect: s.union([
@@ -241,6 +257,7 @@ const configSchema = z.object({
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: z.boolean().optional(),
   detachedApprovalGraceSec: z.number().finite().optional(),
+  startupConnectDelayMs: z.number().finite().optional(),
   rotatePinnedPeerKey: z.boolean().optional(),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']).optional(),
   reconnect: reconnectSchema.optional(),
@@ -305,6 +322,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
+    startupConnectDelayMs: clampStartupConnectDelayMs(parsed.startupConnectDelayMs),
     rotatePinnedPeerKey: parsed.rotatePinnedPeerKey ?? false,
     logLevel: parsed.logLevel ?? 'info',
     reconnect: {

@@ -1,13 +1,12 @@
 # iOS Xcode Cloud 配置
 
-iOS 的分工：**GitHub Actions 只验证编译（无签名、零凭据），Xcode Cloud 负责签名、
-归档和 TestFlight 分发**。
+iOS 的分工：**GitHub Actions 只跑 TypeScript/lint/契约静态检查（不启动 macOS runner 或原生编译），Xcode Cloud 负责签名、归档和 TestFlight 分发**。
 
-| | GitHub Actions（`ci.yml` → `ios-build`） | Xcode Cloud |
+| | GitHub Actions（`ci.yml` → `quality`） | Xcode Cloud |
 | --- | --- | --- |
-| 职责 | 证明代码能编译 | 签名 + 归档 + TestFlight 分发 |
-| 触发 | push / PR（路径过滤） | 分支 / tag / PR，在 App Store Connect 里配 |
-| 签名 | 关闭（`CODE_SIGNING_ALLOWED=NO`） | Apple 侧管理，仓库零凭据 |
+| 职责 | 类型检查、lint 与仓库契约检查 | 签名 + 归档 + TestFlight 分发 |
+| 触发 | push / PR（忽略纯文档） | tag（`v*`），在 App Store Connect 里配 |
+| 签名 | 无原生构建 | Apple 侧管理，仓库零凭据 |
 | 前提 | 无 | 已提交的原生工程（本方案） |
 
 Xcode Cloud 只执行 **workspace 旁边** 的 `ci_scripts/ci_post_clone.sh`（放仓库根
@@ -27,7 +26,7 @@ team id 随 pbxproj 提交不是机密泄露：它出现在每一个已上架二
 
 ## 触发模型：日常推送不进 Xcode Cloud，只有 `v*` tag 进
 
-- **日常推送 / PR** → GitHub Actions `ci.yml` 的无签名编译验证（见
+- **日常推送 / PR** → GitHub Actions `ci.yml` 仅跑静态检查，不再运行 iOS 原生编译（见
   [ios-build-and-release.md](ios-build-and-release.md)）。Xcode Cloud 的 workflow
   起始条件**不配分支**，日常推送不会消耗 Xcode Cloud 时长。
 - **`v*` tag** → Xcode Cloud 的唯一触发条件：起始条件选 **Tag**（模式 `v*`）。
@@ -67,8 +66,8 @@ team id 随 pbxproj 提交不是机密泄露：它出现在每一个已上架二
 - 发版 bump 版本 → 五处联动（app.json 两处、package.json、app-core、pbxproj
   两个配置块），Xcode Cloud 会自动递增 TestFlight build number，`buildNumber`
   只需是下限。
-- 曾存在的 Actions 签名上传链路（`ios-release.yml`）已移除：Xcode Cloud 是唯一
-  分发通道，日常推送只需 `ci.yml` 的无签名编译验证通过。仓库里的
+- 曾存在的 Actions 签名上传链路（`ios-release.yml`）及无签名 `ios-build` 任务均已移除：Xcode Cloud 是唯一
+  分发通道，原生编译改动在本地 macOS/Xcode 验证。仓库里的
   `APP_STORE_CONNECT_*` secrets 与 `IOS_TEAM_ID` variable 当前无任何 workflow
   读取，保留无害；将来若恢复 Actions 签名路径可直接复用。
 

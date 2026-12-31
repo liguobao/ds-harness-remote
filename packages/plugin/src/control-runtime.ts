@@ -412,6 +412,12 @@ export class PluginControlRuntime {
       }
       if (endpoint === 'plugin.update') return ok(await this.updatePlugin(payload))
       if (endpoint === 'status') {
+        // Route decisions need current authority, without network diagnostics or settings.
+        if (isRecord(payload) && payload.view === 'plugin-route') {
+          if (this.startupFailure !== undefined || this.client === undefined) return ok({ mode: 'local' })
+          const { mode, connected, connectedTargetDeviceId, backend, remoteFeatures } = this.client.status()
+          return ok({ mode, connected, connectedTargetDeviceId, backend, remoteFeatures })
+        }
         if (this.startupFailure !== undefined) {
           const startupError = safeStartupError(this.startupFailure)
           const failureStatus: Record<string, unknown> = {
@@ -1463,6 +1469,7 @@ export class PluginControlRuntime {
     if (outcome.status === 'rejected') {
       throw new ClientModeError('INVALID_MESSAGE', 'That version is not the published update.')
     }
+    if (outcome.status === 'submitted') return { status: 'failed', message: 'update-already-submitted' }
     if (outcome.status === 'failed') return { status: 'failed', message: outcome.message }
     return { status: outcome.status }
   }
@@ -1553,6 +1560,7 @@ function editableConfig(config: ResolvedConfig): Config {
     loopback: config.loopback,
     forceRelay: config.forceRelay,
     detachedApprovalGraceSec: config.detachedApprovalGraceSec,
+    ...(config.startupConnectDelayMs === undefined ? {} : { startupConnectDelayMs: config.startupConnectDelayMs }),
     logLevel: config.logLevel,
     reconnect: config.reconnect.enabled
       ? {

@@ -26,6 +26,7 @@ describe('Cordis plugin lifecycle', () => {
     let handler!: ControlRouteHandler
     let config: Config = {
       ...disabledAgentDomains, serverUrl: 'https://idle.example.com', hostControl: { enabled: false },
+      loopback: { ports: [3000] },
     }
     const schedule = vi.fn(async () => ({ items: [], shown: 0, total: 0, limit: 1, offset: 0 }))
     let live: unknown[] = []

@@ -15,6 +15,7 @@ export const REMOTE_PLUGIN_PACKAGE = 'ds-harness-remote'
  */
 export type PluginSelfUpdateResult =
   | { status: 'rejected' }
+  | { status: 'submitted' }
   | { status: 'manual' }
   | { status: 'started' }
   | { status: 'failed'; message: string }
@@ -47,7 +48,7 @@ export class LocalPluginUpgrade {
   private decidedVersion: string | undefined
   private ready = false
   private probeFlight: Promise<void> | undefined
-  private startFlight: Promise<PluginSelfUpdateResult> | undefined
+  private startFlight: { guarded: boolean; version: string; task: Promise<PluginSelfUpdateResult> } | undefined
 
   constructor(
     private readonly checker: UpdateChecker,
@@ -60,7 +61,7 @@ export class LocalPluginUpgrade {
   snapshot(): PluginUpdateSnapshot | undefined {
     const base = this.checker.snapshot()
     if (base === undefined) return undefined
-    if (compareVersions(base.currentVersion, base.latestVersion) < 0) {
+    if (!this.submitted && compareVersions(base.currentVersion, base.latestVersion) < 0) {
       if (this.decidedVersion !== base.latestVersion) this.probe(base.latestVersion)
       if (this.ready && this.decidedVersion === base.latestVersion) return { ...base, upgrade: 'ready' }
     }
@@ -81,18 +82,34 @@ export class LocalPluginUpgrade {
   start(version: string, guard?: IdleUpgradeGuard): Promise<PluginSelfUpdateResult> {
     const refused = this.refusal(version)
     if (refused !== undefined) return Promise.resolve(refused)
-    this.startFlight ??= this.execute(version, guard).finally(() => { this.startFlight = undefined })
-    return this.startFlight
+    if (this.startFlight !== undefined) {
+      const current = this.startFlight
+      if (guard !== undefined || (!current.guarded && current.version === version)) return current.task
+      // A manual request enters through control-runtime (activeControls > 0),
+      // which makes an in-flight guarded check fail its idle barrier. Wait for
+      // that flight to settle, then re-evaluate instead of returning its refusal.
+      return current.task.then(result => {
+        if (result.status === 'rejected' || (current.version !== version && result.status !== 'started')) {
+          return this.start(version)
+        }
+        return result
+      })
+    }
+    const task = this.execute(version, guard).finally(() => {
+      if (this.startFlight?.task === task) this.startFlight = undefined
+    })
+    this.startFlight = { guarded: guard !== undefined, version, task }
+    return task
   }
 
   private refusal(version: string): PluginSelfUpdateResult | undefined {
     const current = this.checker.snapshot()
     if (
-      this.submitted
-      || current === undefined
+      current === undefined
       || version !== current.latestVersion
       || compareVersions(current.currentVersion, version) >= 0
     ) return { status: 'rejected' }
+    if (this.submitted) return { status: 'submitted' }
     return undefined
   }
 
@@ -140,24 +157,32 @@ export class LocalPluginUpgrade {
     }
     if (!updatable) return { status: 'manual' }
 
+    let replaced = false
     const requestId = this.requestId()
     let dispose = (): void => {}
     const started = new Promise<PluginSelfUpdateResult>(resolve => {
       dispose = this.subscribe(event => {
         if (event.requestId !== requestId) return
-        if (event.step === 'removing' || event.step === 'installing') resolve({ status: 'started' })
+        if (event.step === 'removing' || event.step === 'installing') {
+          replaced = true
+          resolve({ status: 'started' })
+        }
       })
     })
     try {
       if (guard && await guard.scheduleEmpty() !== true) return { status: 'rejected' }
-      if (this.refusal(version) || (guard && guard.inactive() !== true)) return { status: 'rejected' }
+      const refused = this.refusal(version)
+      if (refused !== undefined) return refused
+      if (guard && guard.inactive() !== true) return { status: 'rejected' }
       // A lost response or an early progress event must never cause a second dispatch.
       this.submitted = true
       const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version, { requestId })
         .then(result => {
-          if (isRecord(result) && result.step === 'check' && isRecord(result.result)
-            && result.result.application === 'failed') this.submitted = false
-          return classifyUpdateResult(result)
+          const outcome = classifyUpdateResult(result)
+          if (outcome.status === 'failed' && !replaced && isDefinitiveFailure(result)) {
+            this.submitted = false
+          }
+          return outcome
         })
         .catch(() => ({ status: 'failed', message: 'update-failed' }) satisfies PluginSelfUpdateResult)
       return await Promise.race([started, settled])
@@ -174,6 +199,10 @@ export function bundleUpdatable(listed: unknown, packageName: string): boolean {
     // RC.3 names the update source. Never send a registry version to a Git install;
     // consult the legacy boolean only when the new field is absent.
     && (row.update === 'registry' || (row.update === undefined && row.updatable === true)))
+}
+
+function isDefinitiveFailure(result: unknown): boolean {
+  return isRecord(result) && isRecord(result.result) && result.result.application === 'failed'
 }
 
 function classifyUpdateResult(result: unknown): PluginSelfUpdateResult {

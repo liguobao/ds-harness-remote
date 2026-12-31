@@ -40,6 +40,14 @@ Desktop 选择、拖拽或通过 `@绝对路径` 引用本机普通文件时，R
 Cursor adapter 默认**关闭**。开启前请在 Host 本机完成 `agent login`，或配置
 `CURSOR_API_KEY`。也可在 Desktop 插件设置中切换开关（立即生效）。
 
+工作区合并 ACP 会话目录与 Cursor 桌面端 `User/workspaceStorage` 中的本地目录元数据，
+因此仅在编辑器打开过、尚无 CLI 会话的目录也可发现。多根工作区支持标准 JSON
+`.code-workspace` 的本地 `folders`（含相对路径）；带注释的配置不会被自动发现，
+需用 Remote 目录选择器逐个添加 `folders` 引用的目录，或先改成标准 JSON。
+发现结果仍需通过 Host 的现有目录与工作区权限检查，已移除目录不会重新出现；
+远程 URI、失效目录与符号链接元数据不会导入。桌面端私有聊天数据库不读取，
+已有会话与历史仍由 `agent acp` 提供。认证失败或会话目录读取失败会显式报错，不再显示为空工作区。
+
 ```yaml
 ds-harness-remote:
   cursor:

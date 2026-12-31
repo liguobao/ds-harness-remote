@@ -169,3 +169,93 @@ it('requires positive idle evidence and revalidates authorization after listBund
   expect(updateBundle).toHaveBeenCalledTimes(1)
   expect(updateBundle).toHaveBeenCalledWith('ds-harness-remote', LATEST, expect.anything())
 })
+
+it('runs a manual upgrade instead of swallowing it when a guarded idle flight is refused', async () => {
+  let idleActive = true
+  let releaseListBundles!: () => void
+  const firstList = new Promise<unknown>(resolve => {
+    releaseListBundles = () => resolve([{ name: 'ds-harness-remote', update: 'registry' }])
+  })
+  const listBundles = vi.fn()
+    .mockReturnValueOnce(firstList)
+    .mockResolvedValue([{ name: 'ds-harness-remote', update: 'registry' }])
+  const updateBundle = vi.fn(async () => ({ result: { application: 'applied' } }))
+  const upgrade = new LocalPluginUpgrade(checker(), () => ({ listBundles, updateBundle }), () => () => undefined)
+  const idleTask = upgrade.whenIdle(LATEST, {
+    inactive: () => idleActive,
+    scheduleEmpty: async () => true,
+  })
+  // Wait until the guarded flight is actually inside listBundles().
+  await vi.waitFor(() => expect(listBundles).toHaveBeenCalledTimes(1))
+  // Mirror PluginControlRuntime incrementing activeControls when the user clicks upgrade.
+  idleActive = false
+  const manualTask = upgrade.start(LATEST)
+  releaseListBundles()
+  await idleTask
+  await expect(manualTask).resolves.toEqual({ status: 'started' })
+  expect(listBundles).toHaveBeenCalledTimes(2)
+  expect(updateBundle).toHaveBeenCalledTimes(1)
+  expect(updateBundle).toHaveBeenCalledWith('ds-harness-remote', LATEST, { requestId: expect.any(String) })
+})
+
+it('clears submitted only on definitive failures without replacement progress and hides ready when latched', async () => {
+  for (const failure of [
+    { result: { application: 'failed', error: { code: 'install-failed' } } },
+    { step: 'install', result: { application: 'failed', error: { code: 'install-failed' } } },
+    { step: 'check', result: { application: 'failed', error: { code: 'incompatible-version' } } },
+  ]) {
+    const updateBundle = vi.fn()
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce({ result: { application: 'applied' } })
+    const upgrade = new LocalPluginUpgrade(checker(), () => ({
+      listBundles: async () => [{ name: 'ds-harness-remote', update: 'registry' }],
+      updateBundle,
+    }), () => () => undefined)
+    upgrade.snapshot()
+    await vi.waitFor(() => expect(upgrade.snapshot()?.upgrade).toBe('ready'))
+    expect(await upgrade.start(LATEST)).toEqual({
+      status: 'failed',
+      message: failure.result.error.code,
+    })
+    expect(upgrade.snapshot()?.upgrade).toBe('ready')
+    expect(await upgrade.start(LATEST)).toEqual({ status: 'started' })
+    expect(upgrade.snapshot()?.upgrade).toBeUndefined()
+    expect(await upgrade.start(LATEST)).toEqual({ status: 'submitted' })
+    expect(updateBundle).toHaveBeenCalledTimes(2)
+  }
+
+  // Malformed response leaves submission state unknown and latched.
+  const malformedUpdate = vi.fn(async () => ({}))
+  const malformedUpgrade = new LocalPluginUpgrade(checker(), () => ({
+    listBundles: async () => [{ name: 'ds-harness-remote', update: 'registry' }],
+    updateBundle: malformedUpdate,
+  }), () => () => undefined)
+  malformedUpgrade.snapshot()
+  await vi.waitFor(() => expect(malformedUpgrade.snapshot()?.upgrade).toBe('ready'))
+  expect(await malformedUpgrade.start(LATEST)).toEqual({ status: 'failed', message: 'update-failed' })
+  expect(malformedUpgrade.snapshot()?.upgrade).toBeUndefined()
+  expect(await malformedUpgrade.start(LATEST)).toEqual({ status: 'submitted' })
+  expect(malformedUpdate).toHaveBeenCalledTimes(1)
+
+  // A failure arriving after a removing/installing event must remain latched.
+  const listeners: Array<(event: { requestId?: unknown; step?: unknown }) => void> = []
+  let settleUpdate!: (value: unknown) => void
+  const lateUpdate = vi.fn((_name: string, _version: string, options: { requestId: string }) => {
+    for (const listener of listeners) listener({ requestId: options.requestId, step: 'removing' })
+    return new Promise(resolve => { settleUpdate = resolve })
+  })
+  const lateUpgrade = new LocalPluginUpgrade(checker(), () => ({
+    listBundles: async () => [{ name: 'ds-harness-remote', update: 'registry' }],
+    updateBundle: lateUpdate,
+  }), listener => {
+    listeners.push(listener)
+    return () => { listeners.splice(listeners.indexOf(listener), 1) }
+  })
+  await expect(lateUpgrade.start(LATEST)).resolves.toEqual({ status: 'started' })
+  settleUpdate({ result: { application: 'failed', error: { code: 'late-fail' } } })
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(lateUpgrade.snapshot()?.upgrade).toBeUndefined()
+  expect(await lateUpgrade.start(LATEST)).toEqual({ status: 'submitted' })
+  expect(lateUpdate).toHaveBeenCalledTimes(1)
+})

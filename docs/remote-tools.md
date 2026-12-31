@@ -14,6 +14,8 @@ The tools are bounded by the same account, device trust, workspace authority, pe
 
 Codex 工作区也会出现在发现结果中。请从 Remote 侧栏打开这些工作区；Agent 会话工具当前支持 Harness 与 ACP。
 
+`remote_send_message` 的可选参数 `mode` 默认为 `queue`（排队）。当用户明确要求纠正正在执行的 Harness 任务时，可传入 `mode: "steer"`，让会话在当前回合的下一步收到消息，无需中断当前回合。ACP 仅允许向空闲会话发送消息，传入 `steer` 会返回 `ACP_STEER_UNSUPPORTED`。
+
 ### ACP 会话
 
 在调用端和目标 Host 更新插件后，先通过 `remote_list_workspaces` 选取 ACP 工作区，再把返回的 `hostId`（来自响应顶层）、`backend`、`workspaceId` 交给 `remote_create_session` 或 `remote_list_sessions`。用返回的 `sessionId` 调用 `remote_send_message` 发起文字任务。`remote_wait_sessions` 可以同时观察 Harness 和 ACP 会话，看到 `needs_user_input` 时在原生客户端处理审批。后台临时连接关闭后，待审批请求按 Host 配置的断线保留时间处理。通过 `remote_read_session` 分页读取历史，或通过 `remote_interrupt_session` 请求中断。发送回执为 `accepted` 表示 Host 已接收，执行结果以会话历史为准。

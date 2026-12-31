@@ -23,7 +23,7 @@ describe('HarnessRemoteBridge', () => {
     const call = { endpoint: 'session/search', payload: { args: { request } } }
     const items = [{ sessionId: 'a', snippet: 'one' }, { sessionId: 'b', snippet: 'two' }]
     const result = { ok: true as const, value: { items, hasMore: true } }
-    await runScenarios(['0.3.0-rc.5', '0.4.0-alpha.1', 'dsh-v0.4.0-alpha.2', 'dsh-v0.4.0-rc.1', '0.4.0'].map(version => ({
+    await runScenarios(['0.3.0-rc.5', '0.4.0-alpha.1', 'dsh-v0.4.0-alpha.2', 'dsh-v0.4.0-rc.1', '0.4.0', 'dsh-v0.4.1-alpha.1'].map(version => ({
       name: version,
       run: async () => {
         const dispatch = vi.fn(async () => result)

@@ -88,7 +88,7 @@ function toolSeq(tool: ToolActivity): number {
   return tool.nativeRevisionSeq ?? tool.nativeSeq ?? tool.nativeOrderSeq ?? tool.createdAt ?? 0
 }
 
-function isUiTool(item: ChatItem, sessionId: string): item is ToolActivity {
+export function isUiTool(item: ChatItem, sessionId: string): item is ToolActivity {
   return item.kind === 'tool'
     && item.sessionId === sessionId
     && item.state === 'finished'

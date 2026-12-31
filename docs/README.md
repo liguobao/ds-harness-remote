@@ -10,7 +10,7 @@
 | [版本兼容](compatibility.zh.md)（[English](compatibility.md)） | 当前基线、旧 Host 边界与平台限制 |
 | [最小自部署 Server](../apps/server/README.zh.md) | 单账号 Server 的配置、Docker 和运行方式 |
 | [HarmonyOS 客户端](harmony-client.md) | 原生客户端构建、签名、安全边界与验证 |
-| [iOS 构建与发布](ios-build-and-release.md)（[Xcode Cloud](ios-xcode-cloud.md)） | iOS 原生目录生成、CI 无签名校验与 Xcode Cloud 签名分发 |
+| [iOS 构建与发布](ios-build-and-release.md)（[Xcode Cloud](ios-xcode-cloud.md)） | iOS 原生目录生成、本地校验与 Xcode Cloud 签名分发 |
 | [Remote Tools](remote-tools.md) | 本地 Harness 会话的远程工具注入开关 |
 | [模型共享](model-sharing.md) | 跨设备借出与借用模型的配置和安全边界 |
 | [隐私政策](PRIVACY.md) | Browser Launcher 的数据处理范围 |
