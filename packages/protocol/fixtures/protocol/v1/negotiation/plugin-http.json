@@ -2,6 +2,54 @@
   "name": "plugin-http",
   "cases": [
     {
+      "name": "grind-audio",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "grind",
+          "body": { "method": "POST", "operation": "voice/speak", "payload": { "voice": "deepseek:tide", "text": "sample" } }
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-model",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "grind",
+          "body": { "method": "POST", "operation": "study/model", "payload": { "own": null } }
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-restore",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "grind",
+          "body": { "method": "POST", "operation": "study/restore", "payload": { "sessionId": "s" } }
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-chunk",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "grind",
+          "body": { "method": "POST", "operation": "book/chunk", "payload": { "id": "0123456789abcdef0123456789abcdef", "name": "notes.txt", "size": 3, "offset": 0, "data": "YWJj" } }
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
       "name": "grind-topics",
       "operation": "parseRpcRequestPayload",
       "input": {

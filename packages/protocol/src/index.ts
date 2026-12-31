@@ -906,7 +906,7 @@ export const pluginHttpCallSchema = z.object({
 export type PluginHttpCall = z.infer<typeof pluginHttpCallSchema>
 
 /** Local plugin web route call tunneled inside the authenticated business channel. */
-export { grindRequestSchema, type GrindRequest } from './grind.js'
+export { GRIND_UPLOAD_LIMIT, grindRequestSchema, type GrindRequest } from './grind.js'
 export type PluginRouteCallParams =
   | { route: 'grind'; body: import('./grind.js').GrindRequest }
   | PluginHttpCall

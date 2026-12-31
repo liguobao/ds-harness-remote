@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text, View } from 'react-native'
+import { Alert, DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text, View } from 'react-native'
 import WebView from 'react-native-webview'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ExternalLink, FileText, Info, UserRound } from 'lucide-react-native'
 import { grindRequestSchema, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { grindHtml, grindInfo, grindNotices } from '../generated/grind-html'
 import { getActiveLanguage, strings } from '../locales/i18n'
-import { getConnectionGeneration, requireConnectionRpc } from '../state/store'
+import { getConnectionGeneration, requireConnectionRpc, requireProxy } from '../state/store'
+import type { RemoteSession } from '../types'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
+import { saveBotDownloadedFile } from '../services/bot-media'
 import { openSettingsUrl } from '../services/membership'
 import { GrindIcon } from '../ui/grind-icon'
 import { SETTINGS_DETAIL_MAX_WIDTH } from '../ui/responsive'
@@ -17,7 +19,11 @@ import { useTheme } from '../ui/theme-context'
 const speech = Platform.OS === 'android' ? NativeModules.GrindSpeech : undefined
 const source = { html: grindHtml }
 
-export function GrindScreen({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
+export function GrindScreen({ workspaceId, onClose, onChat }: {
+  workspaceId: string
+  onClose: () => void
+  onChat: (session: RemoteSession) => void
+}) {
   const { colors } = useTheme()
   const web = useRef<WebView>(null)
   const [page, setPage] = useState<'class' | 'about' | 'licenses'>('class')
@@ -45,6 +51,24 @@ export function GrindScreen({ workspaceId, onClose }: { workspaceId: string; onC
     if (data.length > MAX_SECURE_MESSAGE_BYTES || controller.signal.aborted || generation !== getConnectionGeneration()) return
     let message
     try { message = JSON.parse(data) } catch { return }
+    if (typeof message?.chat === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(message.chat)) {
+      const id: string = message.chat
+      try {
+        // Grind owns side conversations that are deliberately absent from the workspace tree.
+        const result = await rpc('plugin.route.call', {
+          route: 'grind', body: { method: 'GET', operation: 'study/topic', query: { sessionId: id } },
+        }, controller.signal) as { status: number; json?: { topic?: { sessionId?: string; deletedAt?: string } } }
+        if (controller.signal.aborted || generation !== getConnectionGeneration()) return
+        const topic = result.json?.topic
+        if (result.status !== 200 || !topic || topic.sessionId !== id || topic.deletedAt !== undefined) throw new Error()
+        const session = (await requireProxy().sessionList()).find(item => item.sessionId === id)
+        if (!session) throw new Error()
+        if (!controller.signal.aborted && generation === getConnectionGeneration()) onChat(session)
+      } catch {
+        if (!controller.signal.aborted && generation === getConnectionGeneration()) Alert.alert(strings.errors.SESSION_NOT_FOUND)
+      }
+      return
+    }
     if (message?.failed === true) { controller.abort(); setFailed(true); return }
     if (speech && message?.speech === 'stop') { speech.stop(); return }
     if (speech && message?.speech === 'speak') {
@@ -66,6 +90,17 @@ export function GrindScreen({ workspaceId, onClose }: { workspaceId: string; onC
         const reply = await rpc('plugin.route.call', { route: 'grind', body }, controller.signal) as { status: number; json: unknown }
         status = reply.status
         json = reply.json
+        if (['course/share', 'share/lesson', 'share/notes'].includes(body.operation) && status === 200 && !controller.signal.aborted && generation === getConnectionGeneration()) {
+          const course = body.operation === 'course/share'
+          const { file, html } = json as { file?: { topic?: unknown }; html?: unknown }
+          const content = course ? JSON.stringify(file) : html
+          if (typeof content !== 'string' || (course && typeof file?.topic !== 'string')) throw new Error('Invalid Grind export')
+          const bytes = new TextEncoder().encode(content)
+          const name = course ? String(file?.topic).slice(0, 64) + ' (DSH Grind).json' : 'DSH Grind ' + body.operation.slice(6) + '.html'
+          const saved = await saveBotDownloadedFile({ name, mime: course ? 'application/json' : 'text/html', bytes, size: bytes.length })
+          if (!course) json = { ok: saved }
+          if (!saved) { status = 409; json = { ok: false } }
+        }
       } catch {
         status = 503
       }

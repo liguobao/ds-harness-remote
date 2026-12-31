@@ -14,7 +14,7 @@ import {
   type EntryConfig,
   type ResolvedConfig,
 } from './config.js'
-import { dispatchGrind, observeWebRoutes } from './plugin-http.js'
+import { createGrindDispatcher, observeWebRoutes } from './plugin-http.js'
 import { RemoteRpcCatalog } from './remote-rpc-plugins.js'
 import { storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from './control-runtime.js'
@@ -505,7 +505,7 @@ async function activate(
           () => ctx.get('connection') as PluginRouteConnectionLike | undefined,
           () => (ctx.get('webServer') as DshWebServerPortLike | undefined)?.port,
           peer,
-          (body, signal) => dispatchGrind(ctx, peer, body, signal),
+          createGrindDispatcher(ctx, peer),
         ),
         schedule,
         () => ({

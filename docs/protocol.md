@@ -974,7 +974,9 @@ GET 只带结构化 query，POST 只带 JSON 对象 payload。操作及字段白
 [`grindRequestSchema`](../packages/protocol/src/grind.ts)。Host 只在当前已认证 Peer 上调用
 由 Loader 确认属于已启用 `dsh-grind` 的原始内存处理函数。Remote 必须在 Grind 注册路由前加载，
 未观察到注册、处理函数被替换或身份缺失均拒绝。没有 URL 转发、网页授权、网络回退或写操作重试。
-客户端随应用打包 Grind 原版面板，关闭或切换 Host 时销毁。文件导入、插件管理、密钥设置和删除不开放。
+客户端随应用打包 Grind 原版面板，关闭或切换 Host 时销毁。允许选择 Host 已配置的模型、移入回收站和恢复课程、导入导出课程 JSON。永久删除、插件管理、密钥设置和按 Host 文件路径导入均不开放。
+语音只返回 Host 已配置音色的标识和名称及可用状态，合成仅允许文本、音色、语言和优先级。禁止传入服务地址、密钥或安装命令。课堂和笔记 HTML 只交给原生保存对话框，不在 WebView 执行。音频和导出仍受单条加密消息上限约束。
+手机选择的资料经 `book/chunk` 顺序传输，单片 768 KiB（末片可短），单份上限 32 MiB。每个连接仅暂存一份，空闲 60 秒清理。只在收齐后向已验证的 Grind 处理函数提交一次 `book/add` 或 `book/photos`，不接受客户端直接调用二者。
 
 `plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
 Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。

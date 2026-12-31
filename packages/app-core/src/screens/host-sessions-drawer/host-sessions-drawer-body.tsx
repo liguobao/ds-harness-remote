@@ -769,7 +769,16 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
         {grind && store.connected && grind.host === store.deviceId &&
-          <GrindScreen workspaceId={grind.workspaceId} onClose={() => setGrind(undefined)} />}
+          <GrindScreen workspaceId={grind.workspaceId} onClose={() => setGrind(undefined)} onChat={session => {
+            const current = useAppStore.getState()
+            if (current.selectedDevice?.deviceId !== grind.host || current.archivedSessionIds.includes(session.sessionId)) {
+              Alert.alert(strings.errors.SESSION_NOT_FOUND)
+              return
+            }
+            setGrind(undefined)
+            activateAgentMode()
+            handleRowPress(session, false)
+          }} />}
         <DrawerBrandHeader
           onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
           inline={inline}

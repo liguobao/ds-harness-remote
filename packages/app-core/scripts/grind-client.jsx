@@ -13,20 +13,70 @@ window.fetch = async (path, init = {}) => {
   if (typeof path !== 'string' || !path.startsWith('/diagnostic-tutor/')) throw Error('Unsupported request')
   const [operation, search] = path.slice('/diagnostic-tutor/'.length).split('?')
   const method = init.method ?? 'GET'
+  if (method === 'POST' && init.body instanceof Blob && (operation === 'book/add' || operation === 'book/photos')) {
+    return upload(operation, search, init.body, init.signal)
+  }
   const body = method === 'GET' ? { method, operation, query: Object.fromEntries(new URLSearchParams(search)) }
     : { method, operation, payload: JSON.parse(init.body) }
+  const exporting = ['course/share', 'share/lesson', 'share/notes'].includes(operation)
+  const reply = await call(body, exporting ? undefined : init.signal)
+  if (reply.ok && operation === 'voice/speak') {
+    const { audio, mime } = await reply.json()
+    return new Response(Uint8Array.from(atob(audio), char => char.charCodeAt(0)), { headers: { 'content-type': mime } })
+  }
+  if (reply.ok && operation === 'voice/state') {
+    const state = await reply.json()
+    // Desktop management tabs are hidden. Their mounted components still expect these fields.
+    if (state.gptsovits) Object.assign(state.gptsovits, { installDir: '', defaultInstallDir: '', status: { phase: 'uninstalled', logs: [] } })
+    return new Response(JSON.stringify(state))
+  }
+  return reply
+}
+
+function call(body, signal) {
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
   const id = ++sequence
   return new Promise((resolve, reject) => {
     const finish = () => {
       pending.delete(id)
-      init.signal?.removeEventListener('abort', abort)
+      signal?.removeEventListener('abort', abort)
     }
     const abort = () => { finish(); reject(new DOMException('Cancelled', 'AbortError')) }
-    if (init.signal?.aborted) return abort()
-    init.signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) return abort()
+    signal?.addEventListener('abort', abort, { once: true })
     pending.set(id, response => { finish(); resolve(response) })
     send({ id, body })
   })
+}
+
+// The native picker saves the validated course response before resolving the RPC.
+// Suppress the desktop client's second download of the same file.
+const anchorClick = HTMLAnchorElement.prototype.click
+HTMLAnchorElement.prototype.click = function () {
+  if (this.href.startsWith('blob:') && /\.(json|html)$/i.test(this.download)) return
+  return anchorClick.call(this)
+}
+
+async function upload(operation, search, blob, signal) {
+  const params = new URLSearchParams(search)
+  const name = params.get('name')
+  const sizes = operation === 'book/photos' ? params.get('sizes').split(',').map(Number) : undefined
+  const size = blob.size
+  if (!size || size > 32 * 1024 * 1024) return new Response(JSON.stringify({ ok: false, error: { code: 'too-big' } }), { status: 422 })
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+  const step = 768 * 1024
+  for (let offset = 0; offset < size; offset += step) {
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onerror = () => reject(reader.error)
+      reader.onload = () => resolve(reader.result.split(',')[1])
+      reader.readAsDataURL(blob.slice(offset, offset + step))
+    })
+    const reply = await call({ method: 'POST', operation: 'book/chunk', payload: { id, name, size, sizes, offset, data } }, signal)
+    if (!reply.ok || offset + step >= size) return reply
+    if (!(await reply.json()).pending) throw Error('Unexpected upload response')
+  }
 }
 
 // Provide the Cordis panel slots used by the published Grind client. The
@@ -37,6 +87,15 @@ window.__ModuleLoader__ = { load({ factory }) {
     const panels = new Map()
     const noop = () => {}
     let sessionId
+    // A compact screen uses Remote's native Harness conversation for the current lesson.
+    document.addEventListener('click', event => {
+      const button = event.target.closest?.('[data-dt2-action="show-chat"],[data-dt2-action="toggle-chat"]')
+      if (!button) return
+      event.preventDefault()
+      event.stopPropagation()
+      const current = button.closest('[data-dt2-session]')?.dataset.dt2Session
+      if (event.isTrusted && current && current === sessionId) send({ chat: current })
+    }, true)
     const sessions = {
       retain(id) { sessionId = id; return { sessionId, binding: id, release: noop } },
       binding: id => id,
