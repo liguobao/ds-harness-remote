@@ -1,5 +1,4 @@
 import { PluginSettingsForm } from './PluginSettings';
-import { classifyAdaptedPluginRole, isRemoteAdaptedPluginPackage } from './PluginCatalog';
 import { asArray, asRecord, jsonStr } from '../protocol/Types';
 
 export class HostPluginRow {
@@ -17,7 +16,6 @@ export class HostPluginBundle {
   description: string = '';
   version: string = '';
   category: string = '';
-  role: string = '';
   enabled: boolean = false;
   available: boolean = false;
   writable: boolean = false;
@@ -55,8 +53,7 @@ export function readPluginInventory(bundlesValue: Object, pluginsValue: Object,
     }
     const bundle = new HostPluginBundle();
     bundle.name = name;
-    bundle.role = classifyAdaptedPluginRole(name);
-    bundle.category = isRemoteAdaptedPluginPackage(name) ? 'remote'
+    bundle.category = name === 'ds-bot' || name === 'deepseek-harness-intelligent-ui' ? 'remote'
       : record['optional'] === true ? 'experimental' : availability === 'profile' ? 'installed' : '';
     if (bundle.category.length === 0) {
       continue;

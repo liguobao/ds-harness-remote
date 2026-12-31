@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { AppRoute } from '../lib/navigation'
-import { hostModeForPlugin, type WorkspacePluginId } from '../plugins/types'
 import { AboutScreen } from '../screens/about-screen'
 import { ChatAppearanceScreen } from '../screens/chat-appearance-screen'
 import { ChatScreen } from '../screens/chat-screen'
@@ -29,7 +28,7 @@ export interface RenderRouteScreenParams {
   serverEditorOpen: boolean
   setServerEditorOpen: (open: boolean) => void
   autoConnectHost: boolean
-  activePluginId?: WorkspacePluginId
+  botMode: boolean
   hostScope: string
   selectedDevice?: RemoteDevice
   suppressAutoSelect: boolean
@@ -52,7 +51,7 @@ export function renderRouteScreen({
   serverEditorOpen,
   setServerEditorOpen,
   autoConnectHost,
-  activePluginId,
+  botMode,
   hostScope,
   selectedDevice,
   suppressAutoSelect,
@@ -133,18 +132,16 @@ export function renderRouteScreen({
         <ChatScreen
           active={active}
           suppressAutoSelect={suppressAutoSelect}
-          activePluginId={activePluginId}
+          botMode={botMode}
           externalOpenRevision={entry.externalOpenRevision}
           inboundSharePickRevision={deepLinks.inboundSharePickRevision}
           inboundSharePickPhase={deepLinks.inboundSharePickPhase}
-          pluginItemId={entry.pluginItemId ?? entry.botConversationId}
-          onActivePluginChange={next => {
-            saveHostMode(hostScope, hostModeForPlugin(next))
-            nav.updateChatPluginSelection(undefined, next)
+          botConversationId={entry.botConversationId}
+          onBotModeChange={next => {
+            saveHostMode(hostScope, next ? 'bot' : 'agent')
+            nav.updateChatBotConversation(undefined)
           }}
-          onSelectPluginItem={(itemId, pluginId) => {
-            nav.updateChatPluginSelection(itemId, pluginId ?? activePluginId)
-          }}
+          onSelectBot={botConversationId => nav.updateChatBotConversation(botConversationId)}
           onBack={nav.pop}
           onOpenHostSwitcher={() => setHostSwitcherOpen(true)}
           onOpenAttentionInbox={() => setAttentionInboxOpen(true)}

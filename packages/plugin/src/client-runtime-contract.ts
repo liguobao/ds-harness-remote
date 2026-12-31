@@ -171,7 +171,6 @@ export interface HostAuthorizationControl {
   ackLocalAttentionUnread?(itemIds: readonly string[]): { ok: true }
   setAgentBackends?(config: ResolvedConfig): Promise<void>
   setHiveEnabled?(enabled: boolean): void
-  setGrindEnabled?(enabled: boolean): void
   listHiveRooms?(): import('./hive/settings.js').HiveRoomView[]
   applyHiveChange?(target: import('./hive/settings.js').HiveChange): Promise<boolean>
   setTerminalEnabled?(enabled: boolean): void

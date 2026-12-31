@@ -186,7 +186,6 @@ vi.mock('lucide-react-native', () => ({
   Monitor: 'Monitor',
   MoreVertical: 'MoreVertical',
   Plus: 'Plus',
-  Puzzle: 'Puzzle',
   RefreshCw: 'RefreshCw',
   Search: 'Search',
   Server: 'Server',
@@ -319,7 +318,6 @@ vi.mock('../src/services/browse-memory', () => ({
   hostListScope: () => 'host-scope-1',
   isHostHidden: () => false,
   saveHostMode: vi.fn(),
-  getCachedPluginAccess: () => undefined,
   clearBrowseMemory: vi.fn(async () => undefined),
   pruneHiddenOfflineHosts: vi.fn(),
   useBrowseMemory: Object.assign(
@@ -327,10 +325,9 @@ vi.mock('../src/services/browse-memory', () => ({
       hiddenHosts: {},
       handoffOrigins: {},
       hostModes: {},
-      pluginAccessSnapshots: {},
     }),
     {
-      getState: () => ({ hiddenHosts: {}, handoffOrigins: {}, hostModes: {}, pluginAccessSnapshots: {} }),
+      getState: () => ({ hiddenHosts: {}, handoffOrigins: {}, hostModes: {} }),
       subscribe: () => () => undefined,
     },
   ),
@@ -381,13 +378,6 @@ vi.mock('../src/screens/workspace-modals', () => ({
 }))
 vi.mock('../src/screens/chat/handoff-badge', () => ({
   HandoffOriginBadge: 'HandoffOriginBadge',
-}))
-vi.mock('../src/plugins/registry', () => ({
-  getWorkspacePlugin: () => undefined,
-  getAggregatedPendingCount: () => 0,
-}))
-vi.mock('../src/plugins/extensions-launcher-sheet', () => ({
-  ExtensionsLauncherSheet: 'ExtensionsLauncherSheet',
 }))
 
 import { Button, ErrorBanner } from '../src/ui/components'

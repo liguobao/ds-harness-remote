@@ -1,5 +1,4 @@
 import type { AttentionMode } from '@ds-harness-remote/protocol'
-import type { WorkspacePluginId } from '../plugins/types'
 import type { DsBotSettingsGroup, DsBotSettingsTab } from '../screens/bot/ds-bot-settings-screen'
 
 export type SettingsPageId =
@@ -7,7 +6,6 @@ export type SettingsPageId =
   | 'account'
   | 'connection'
   | 'network-details'
-  | 'extensions'
   | 'bots'
   | 'appearance'
   | 'chat'
@@ -30,7 +28,6 @@ export type SettingsPageId =
 export type SettingsSectionId =
   | 'account'
   | 'connection'
-  | 'extensions'
   | 'bots'
   | 'appearance'
   | 'picker:language'
@@ -50,8 +47,6 @@ export function sectionForSettingsPage(page?: SettingsPageId): SettingsSectionId
     case 'diagnostics':
     case 'picker:transport':
       return 'connection'
-    case 'extensions':
-      return 'extensions'
     case 'bots':
       return 'bots'
     case 'appearance':
@@ -109,14 +104,7 @@ export type AppRoute =
       attentionToken?: string
       openAttentionInbox?: boolean
     }
-  | {
-      name: 'chat'
-      activePluginId?: WorkspacePluginId
-      pluginItemId?: string
-      /** @deprecated Prefer `pluginItemId` with `activePluginId: 'ds-bot'`. */
-      botConversationId?: string
-      externalOpenRevision?: number
-    }
+  | { name: 'chat'; botConversationId?: string; externalOpenRevision?: number }
   | { name: 'settings'; page?: SettingsPageId; botGroup?: DsBotSettingsGroup; botTab?: DsBotSettingsTab }
   | { name: 'appearance' }
   | { name: 'diagnostics' }
@@ -222,15 +210,13 @@ export function shouldHideSplashScreen(params: {
  * the live catalog arrives and blocks live history loading.
  */
 export function shouldSuppressAutoSessionSelect(params: {
-  activePluginId?: WorkspacePluginId
-  /** @deprecated Prefer `activePluginId`. */
-  botMode?: boolean
+  botMode: boolean
   routeName: AppRoute['name']
   connectionPhase: ConnectionPhaseLike
   resolvingKnownSession: boolean
   inboundSharePickSession?: boolean
 }): boolean {
-  if (params.activePluginId !== undefined || params.botMode) return true
+  if (params.botMode) return true
   if (params.resolvingKnownSession) return true
   if (params.inboundSharePickSession) return true
   if (params.routeName === 'connecting') return true

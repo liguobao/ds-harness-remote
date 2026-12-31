@@ -5,7 +5,6 @@ import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSetting
 import { BotCatalog, BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
 import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
-import { HarmonyPluginReadiness, resolveHarmonyPluginReadiness } from '../net/PluginCatalog';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -2270,17 +2269,6 @@ export class AppRuntime {
       throw new Error('BOT_DISCONNECTED');
     }
     return value;
-  }
-
-  getPluginReadiness(pluginId: string): HarmonyPluginReadiness {
-    const connected: boolean = this.core !== undefined && this.phase === PHASE_CHAT && !this.reconnecting;
-    const pluginRouteSupported: boolean = this.hostFeatures?.capabilities.includes('plugin.route.v1') === true;
-    return resolveHarmonyPluginReadiness(pluginId, connected, this.hostFeatures?.pluginAccess, pluginRouteSupported);
-  }
-
-  hasGrindPlugin(): boolean {
-    return this.getPluginReadiness('grind') === 'ready'
-      && this.hostFeatures?.capabilities.includes('plugin.grind.v1') === true;
   }
 
   async loadBotCatalog(): Promise<BotCatalog> {

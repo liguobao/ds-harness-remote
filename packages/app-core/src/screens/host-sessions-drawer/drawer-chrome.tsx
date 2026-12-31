@@ -2,7 +2,6 @@ import type { RefObject } from 'react'
 import { Animated, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import { useInputFocus } from '../../ui/themed-text-input'
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronsUpDown,
   FolderPlus,
@@ -10,7 +9,6 @@ import {
   LayoutGrid,
   Monitor,
   MoreVertical,
-  Puzzle,
   Search,
   Server,
   Settings,
@@ -20,9 +18,8 @@ import {
 import type { AgentBackend } from '../../types'
 import { strings } from '../../locales/i18n'
 import { harnessDisplayName } from '../../lib/handoff-preview'
-import { getWorkspacePlugin } from '../../plugins/registry'
-import type { DrawerMode } from '../../plugins/types'
 import { IconButton } from '../../ui/components'
+import { ModeSwitchButton } from '../../ui/mode-switch-button'
 import type { ThemeColors } from '../../ui/theme-context'
 import { AttentionInboxPill } from '../attention-inbox-sheet'
 import { openMembershipPlan } from '../setup-screens'
@@ -30,40 +27,30 @@ import type { DrawerStyles } from './types'
 
 export interface DrawerBrandHeaderProps {
   inline: boolean
-  drawerMode: DrawerMode
-  pendingPluginCount: number
+  drawerMode: 'agent' | 'bot'
   membershipLinkHidden: boolean
   hasSettings: boolean
   colors: ThemeColors
   styles: DrawerStyles
   onLayoutHeight: (height: number) => void
   onDismissMembership: () => void
-  onBackToAgent: () => void
-  onOpenExtensions: () => void
+  onSwitchMode: (nextMode: 'agent' | 'bot') => void
   onOpenAppMenu: () => void
 }
 
 export function DrawerBrandHeader({
   inline,
   drawerMode,
-  pendingPluginCount,
   membershipLinkHidden,
   hasSettings,
   colors,
   styles,
   onLayoutHeight,
   onDismissMembership,
-  onBackToAgent,
-  onOpenExtensions,
+  onSwitchMode,
   onOpenAppMenu,
 }: DrawerBrandHeaderProps) {
   const brandName = inline ? 'DSH Remote' : 'DS Harness Remote'
-  const inPluginMode = drawerMode !== 'agent'
-  const pluginTitle = inPluginMode ? getWorkspacePlugin(drawerMode).title : undefined
-  const extensionsLabel = pendingPluginCount > 0
-    ? strings.extensions.openLauncherWithPending(pendingPluginCount)
-    : strings.extensions.openLauncher
-
   return (
     <View
       style={styles.brandHeader}
@@ -73,65 +60,37 @@ export function DrawerBrandHeader({
       }}
     >
       <View style={styles.brandTitleSlot}>
-        {inPluginMode ? (
-          <>
-            <IconButton
-              dense
-              round
-              label={strings.extensions.backToAgent}
-              icon={ArrowLeft}
-              onPress={() => { Keyboard.dismiss(); onBackToAgent() }}
-            />
-            <Text style={styles.brandTitle} numberOfLines={1}>
-              {pluginTitle}
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>
-              {brandName}
-            </Text>
-            {!membershipLinkHidden && (
-              <View style={styles.membershipChip}>
-                <Pressable
-                  accessibilityRole="link"
-                  hitSlop={{ top: 4, bottom: 8, left: 6 }}
-                  onPress={() => void openMembershipPlan()}
-                  style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}
-                >
-                  <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.settings.membership.hideLink}
-                  hitSlop={{ top: 4, bottom: 8, right: 6 }}
-                  onPress={onDismissMembership}
-                  style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}
-                >
-                  <X size={11} color={colors.muted} strokeWidth={2} />
-                </Pressable>
-              </View>
-            )}
-          </>
+        <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>
+          {drawerMode === 'bot' ? 'DS Bot' : brandName}
+        </Text>
+        {!membershipLinkHidden && (
+          <View style={styles.membershipChip}>
+            <Pressable
+              accessibilityRole="link"
+              hitSlop={{ top: 4, bottom: 8, left: 6 }}
+              onPress={() => void openMembershipPlan()}
+              style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}
+            >
+              <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={strings.settings.membership.hideLink}
+              hitSlop={{ top: 4, bottom: 8, right: 6 }}
+              onPress={onDismissMembership}
+              style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}
+            >
+              <X size={11} color={colors.muted} strokeWidth={2} />
+            </Pressable>
+          </View>
         )}
       </View>
       <View style={styles.brandActions}>
-        <View style={styles.extensionsTriggerWrap}>
-          <IconButton
-            dense
-            round
-            label={extensionsLabel}
-            icon={Puzzle}
-            onPress={() => { Keyboard.dismiss(); onOpenExtensions() }}
-          />
-          {pendingPluginCount > 0 && (
-            <View pointerEvents="none" style={styles.extensionsBadge}>
-              <Text style={styles.extensionsBadgeText}>
-                {pendingPluginCount > 99 ? '99+' : String(pendingPluginCount)}
-              </Text>
-            </View>
-          )}
-        </View>
+        <ModeSwitchButton
+          round
+          target={drawerMode === 'bot' ? 'agent' : 'bot'}
+          onPress={() => { Keyboard.dismiss(); onSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot') }}
+        />
         {!inline && hasSettings && (
           <IconButton
             dense

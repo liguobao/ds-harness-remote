@@ -17,7 +17,7 @@ import { WorkspaceUploadBudget } from './workspace-upload-budget.js'
 import { resolveSessionWorkspaceRoot, workspaceUploadRootResolver } from './workspace-upload-authority.js'
 import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
-import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemotePluginAccessSummary, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
+import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { ConnectionController } from './connection-controller.js'
 import { BOT_ENDPOINT } from './plugin-http-policy.js'
 import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
@@ -51,7 +51,6 @@ import { HostSessionListCache, readArchivedSessionIdsSafe, type ReadArchivedSess
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
 import { PluginRouteBridge } from './plugin-route-bridge.js'
-import type { GrindRouteBridge } from './grind-route-bridge.js'
 import { guardWorktreeRoute } from './worktree-route-guard.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
@@ -118,7 +117,6 @@ export class HostPluginRuntime {
   private readonly codexSubmissions = new CodexSubmissions()
   private readonly hivePeers = new Map<(enabled: boolean) => void, () => HiveHost | undefined>()
   private terminalEnabled: boolean
-  private grindEnabled: boolean
   private loopbackPorts: readonly number[]
   private remoteRpcAllowlist: RemoteRpcPolicy
   private readonly webServicePolicies = new Map<number, AbortController>()
@@ -173,11 +171,8 @@ export class HostPluginRuntime {
     readArchivedSessionIds?: ReadArchivedSessionIds,
     remoteSettingsEntryId?: string,
     private readonly rpcCatalog?: RemoteRpcCatalog,
-    private readonly grindBridgeFactory?: (isGrindEnabled: () => boolean, owner?: string) => GrindRouteBridge | undefined,
-    private readonly pluginAccessProvider?: (isGrindEnabled: () => boolean) => Promise<RemotePluginAccessSummary | undefined> | RemotePluginAccessSummary | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
-    this.grindEnabled = config.grind?.enabled === true
     this.loopbackPorts = [...config.loopback.ports]
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled, config.agentShareEnabled)
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
@@ -439,10 +434,6 @@ export class HostPluginRuntime {
         catalog && this.identity ? new PluginStreamPeer(catalog, () => this.remoteRpcAllowlist,
           this.identity.deviceId, context.peerDeviceId, frame => send(createEvent('plugin.stream.frame', frame)),
           () => !!context.peerIdentityKey && this.identities.isTrusted(context.peerDeviceId, context.peerIdentityKey)) : undefined,
-        this.grindBridgeFactory?.(() => this.grindEnabled, context.connectionId),
-        this.pluginAccessProvider === undefined
-          ? undefined
-          : () => this.pluginAccessProvider!(() => this.grindEnabled),
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -468,11 +459,6 @@ export class HostPluginRuntime {
   setHiveEnabled(enabled: boolean): void {
     this.config.hive = { enabled }
     for (const toggle of this.hivePeers.keys()) toggle(enabled)
-  }
-
-  setGrindEnabled(enabled: boolean): void {
-    this.grindEnabled = enabled
-    this.config.grind = { enabled }
   }
 
   setTerminalEnabled(enabled: boolean): void {

@@ -338,8 +338,7 @@ export function startBrowseTracking(): () => void {
     }
 
     const latestAttention = useAttentionStore.getState()
-    const rawHostMode = memory.hostModes?.[scope] as unknown
-    const activeMode = rawHostMode === 'plugin:ds-bot' || rawHostMode === 'bot' ? 'bot' : 'agent'
+    const activeMode = memory.hostModes?.[scope] === 'bot' ? 'bot' : 'agent'
     const activeSessionId = activeMode === 'bot'
       ? useBotTeamStore.getState().session?.sessionId ?? selected?.sessionId
       : selected?.sessionId

@@ -14,7 +14,6 @@ import {
   MoreVertical,
   Pencil,
   Plus,
-  Settings,
   Square,
   Trash2,
   Users,
@@ -72,7 +71,6 @@ export function BotModeScreen({
   onOpenDrawer,
   onDeviceInfo,
   onMore,
-  onOpenSettings,
   splitView = false,
   drawerOpen = false,
   screenActive = true,
@@ -84,7 +82,6 @@ export function BotModeScreen({
   onOpenDrawer?: () => void
   onDeviceInfo: () => void
   onMore: () => void
-  onOpenSettings?: () => void
   splitView?: boolean
   drawerOpen?: boolean
   screenActive?: boolean
@@ -336,14 +333,6 @@ export function BotModeScreen({
         if (id) void copyText(id)
       },
     })
-    if (onOpenSettings !== undefined) {
-      headerMoreActions.push({
-        key: 'ds-bot-settings',
-        icon: Settings,
-        label: s.bots.dsBotSettings,
-        onPress: onOpenSettings,
-      })
-    }
     if ((bot && canDeleteBot(state, bot)) || room) {
       headerMoreActions.push({
         key: 'delete',
