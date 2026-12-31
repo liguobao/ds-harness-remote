@@ -21,8 +21,8 @@ const client = (await read('lib/client.js'))
   .replaceAll('On this computer (free)', 'On this device (free)')
   .replaceAll('资料只存在这台电脑上。', '资料会传到已连接的电脑上。')
   .replaceAll('Your files stay on this computer.', 'Files are sent to the connected computer.')
-  .replaceAll('拍的照片，文件夹也行，可以直接拖进来', '照片，单份最多 32 MiB')
-  .replaceAll('photos or a whole folder. You can also drop them here', 'photos. Up to 32 MiB per upload')
+  .replaceAll('拍的照片，文件夹也行，可以直接拖进来', '照片\\n单份最多 32\u00a0MiB')
+  .replaceAll('photos or a whole folder. You can also drop them here', 'photos.\\nUp to 32\u00a0MiB per upload')
 // Bridge the packaged system voice to Grind's existing Voice.prepare lookahead.
 // Limit the patch to the unique system-voice factory and fail visibly on upstream drift.
 const voiceFactory = 'return{silent:!1,speak('
@@ -73,6 +73,11 @@ header[data-native-bar] .dt2-give > .dt2-menu{position:fixed;right:14px;top:6px;
   .dt2-wb-dock .dt2-wb-bar .dt2-btn-quiet:active:not(:disabled){
     color:var(--dt2-accent-ink);background:var(--dt2-tint-2);transform:scale(.94)}
 }
+.dt2-home-credit,.dt2-about .dt2-about-credit{text-wrap:balance;line-height:1.7}
+.dt2-credit-line{display:block}
+.dt2-credit-line > span{display:inline-block;white-space:nowrap}
+@media(min-width:360px){.dt2-credit-line > span::before{content:"· "}}
+.dt2-papers-put > small{white-space:pre-line;text-wrap:balance}
 @media(max-width:600px){
   /* Keep short labels together. Wider tables scroll inside their figure, never the board. */
   .dt2-slip:has(> table){padding-inline:12px;min-width:0;overflow-x:auto}

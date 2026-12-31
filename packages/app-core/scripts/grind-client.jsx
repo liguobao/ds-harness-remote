@@ -144,6 +144,15 @@ function MobileBar(props) {
 const mobileJsx = {
   ...jsx,
   jsx(type, props, key) {
+    if (type === 'p' && ['dt2-home-credit', 'dt2-about-credit'].includes(props.className) && typeof props.children === 'string') {
+      const parts = props.children.split(' · ')
+      if (parts.length === 4) {
+        return <p {...props} key={key}>
+          <span className="dt2-credit-line">{parts[0]} · {parts[1]}</span>
+          <span className="dt2-credit-line">{parts[2]} <span>{parts[3]}</span></span>
+        </p>
+      }
+    }
     return jsx.jsx(type === 'header' && props.className === 'dt2-bar' ? MobileBar : type, props, key)
   },
   jsxs(type, props, key) {
