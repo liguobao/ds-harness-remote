@@ -1026,7 +1026,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         onArchiveSession={store.archiveSession}
         onUnarchiveSession={store.unarchiveSession}
         onOpenPlugins={onOpenPlugins}
-        onOpenUsageQuota={onOpenUsageQuota}
         onOpenAutomationTasks={onOpenAutomationTasks}
         onOpenSettings={onOpenSettings}
         onOpenAbout={onOpenAbout}
