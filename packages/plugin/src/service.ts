@@ -21,7 +21,7 @@ import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceType
 import { ConnectionController } from './connection-controller.js'
 import { BOT_ENDPOINT } from './plugin-http-policy.js'
 import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
-import type { ResolvedConfig } from './config.js'
+import { clampStartupConnectDelayMs, type ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import {
   harnessSessionGeneration,
@@ -67,6 +67,7 @@ import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 import { HiveHost } from './hive/host.js'
+import { CodexSubmissions } from './hive/codex-submissions.js'
 import type { HiveChange } from './hive/settings.js'
 
 export interface HostConnectedClient {
@@ -113,6 +114,7 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
+  private readonly codexSubmissions = new CodexSubmissions()
   private readonly hivePeers = new Map<(enabled: boolean) => void, () => HiveHost | undefined>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
@@ -123,6 +125,7 @@ export class HostPluginRuntime {
   private serverConnection?: HostServerConnection
   private harnessVersion?: string
   private pairing?: HostPairing
+  private startFlight?: Promise<void>
   private closed = false
   private readonly detachedApprovalBudget = new DetachedApprovalBudget()
   private readonly turnDiffGitHost: WorkspaceGitHost
@@ -342,7 +345,7 @@ export class HostPluginRuntime {
         const toggle = (enabled: boolean) => {
           if (enabled === Boolean(hive)) return
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId)) : undefined
+            () => this.codex.hiveWorkspaceRoots(context.connectionId), this.codexSubmissions, context.peerDeviceId) : undefined
           harnessRemote.setHive(hive)
         }
         this.hivePeers.set(toggle, () => hive)
@@ -460,8 +463,11 @@ export class HostPluginRuntime {
     this.terminalEnabled = enabled
   }
 
-  pluginHttpOwner(endpoint: string): string | undefined {
-    return this.rpcCatalog?.http(endpoint).get(endpoint)
+  pluginHttpOwner(endpoint: string): string | { kind: 'builtin' } | undefined {
+    const resolved = this.rpcCatalog?.resolveHttp(endpoint)
+    if (!resolved || resolved.kind === 'none') return undefined
+    if (resolved.kind === 'builtin') return { kind: 'builtin' }
+    return resolved.kind === 'forwardable' ? resolved.packageName : ''
   }
 
   remoteRpcPlugins(): RemoteRpcPlugin[] {
@@ -512,7 +518,18 @@ export class HostPluginRuntime {
     return loopback
   }
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('remote runtime is closed'))
+    if (this.startFlight !== undefined) return this.startFlight
+    const flight = this.startInternal().catch(error => {
+      if (this.startFlight === flight) this.startFlight = undefined
+      throw error
+    })
+    this.startFlight = flight
+    return flight
+  }
+
+  private async startInternal(): Promise<void> {
     if (this.closed) throw new Error('remote runtime is closed')
     this.identity = await this.identities.loadOrCreate(this.config.deviceName)
     if (this.closed) return
@@ -533,10 +550,10 @@ export class HostPluginRuntime {
       this.initializePairing()
       this.serverConnection = this.createServerConnection(this.identity)
       if (this.config.hostControl?.enabled !== false) {
-        this.serverConnection.start()
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() })
       } else if (this.serverApi.pairingHostOnly()) {
         this.logger.info('pairing host-only policy overrides disabled hostControl; starting server control connection')
-        this.serverConnection.start()
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() })
       } else {
         this.logger.info('host control disabled; skipping server control connection')
       }
@@ -847,8 +864,7 @@ export class HostPluginRuntime {
     }
     this.pairing?.close()
     this.turnDiff.close()
-    await this.attention.close()
-    await this.serverConnection?.stop()
+    await Promise.all([this.attention.close(), this.serverConnection?.stop()])
     this.compactionOperations.closeAll()
     await this.connections.close()
     await this.sessionListCache?.close()
@@ -886,6 +902,11 @@ export class HostPluginRuntime {
       acp: this.acp.status(),
       acpDiagnostics: this.acp.diagnostics(),
     }
+  }
+
+  private startupConnectDelayMs(): number {
+    if (this.serverApi?.currentAuthorization() === undefined) return 0
+    return clampStartupConnectDelayMs(this.config.startupConnectDelayMs)
   }
 
   private createServerConnection(identity: HostIdentity): HostServerConnection {

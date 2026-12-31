@@ -1,3 +1,4 @@
+import { textReplyOptions } from './chat/text-reply-options'
 import { useAttentionStore } from '../state/attention-store'
 import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
@@ -128,6 +129,7 @@ import {
   ApprovalCard,
   ChatImages,
   ChatItemView,
+  QuestionForm,
   ChatProcessGroup,
   isActiveChatItem,
   MarkdownChunkRow,
@@ -1448,6 +1450,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return { transcript, approval, approvalCount: messages.length - transcript.length }
   }, [messages, session?.sessionId])
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
+  const [dismissedQuestion, setDismissedQuestion] = useState<string>()
+  const replyQuestion = useMemo(
+    () => acpReadOnly ? undefined : textReplyOptions(messages),
+    [messages, acpReadOnly],
+  )
+  const replyKey = replyQuestion && JSON.stringify([memoryKey, replyQuestion])
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
@@ -2110,11 +2118,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     )
   }
 
-  const submit = async () => {
+  const submit = async (answer?: string) => {
     if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
     // typed right before the tap, silently dropping the tail of the message.
-    const submittedDraft = draftRef.current
+    if (answer !== undefined && (draftRef.current.length > 0 || hasComposerContent)) return
+    const submittedDraft = answer ?? draftRef.current
     const rawText = submittedDraft.trim()
     const submittedReferences = stagedReferences
     const refPrefix = submittedReferences.map(item => item.mentionText.trim()).join(' ')
@@ -3014,6 +3023,21 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           )}
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
+          {replyQuestion && replyKey !== dismissedQuestion && !hasComposerContent && draft === '' && !trajectory && (
+            <ScrollView key={replyKey} keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: 0, maxHeight: height * 0.42 }}>
+              <QuestionForm questions={[replyQuestion]} onClose={() => setDismissedQuestion(replyKey)}
+                disabled={!sendReady || !inputEditable}
+                onAnswer={async (selected, custom) => {
+                  const live = useAppStore.getState()
+                  if (live.selectedSession?.sessionId !== session.sessionId) return
+                  const latest = textReplyOptions(live.messages[session.sessionId] ?? [])
+                  if (!latest || JSON.stringify([memoryKey, latest]) !== replyKey) return
+                  const answer = custom[replyQuestion.id]?.trim() || selected[replyQuestion.id]?.[0]
+                  if (answer) await submit(answer)
+                }} />
+            </ScrollView>
+          )}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
               // Remounting on session/expand changes resets the display

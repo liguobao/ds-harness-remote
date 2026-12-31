@@ -5701,6 +5701,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
   // packages/plugin/src/plugin-http-policy.ts
   var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
+  var staticPathPattern = /^\/(?:assets|static|node_modules)\//, staticFilePattern = /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i;
+  function isLocalOnlyBypassPath(path, method = "GET", controlPrefix = "/ds-harness-remote") {
+    return path === controlPrefix || path.startsWith(`${controlPrefix}/`) || path === "/__remote" || path.startsWith("/__remote/") || path === "/connect" ? !0 : method !== "GET" && method !== "HEAD" || path.startsWith("/api/") ? !1 : path === "/" || staticPathPattern.test(path) || staticFilePattern.test(path);
+  }
   function validHttpEndpoint(key) {
     if (key === BOT_ENDPOINT) return !0;
     if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return !1;
@@ -10882,8 +10886,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function isAbortFailure(error, signal) {
     return signal?.aborted === !0 ? !0 : typeof error == "object" && error !== null && error.name === "AbortError";
   }
+  var MAX_KNOWN_ROUTES = 512;
+  function isBuiltInResolution(value) {
+    return isRecord(value) && value.kind === "builtin";
+  }
   function createPluginRouteFetch(original, baseUrl, options = {}) {
-    let routeUrl = new URL("api/bot", baseUrl), root = new URL(".", baseUrl), knownRoutes = /* @__PURE__ */ new Set(), nextRpcId = 0, control = async (method, payload, signal) => {
+    let routeUrl = new URL("api/bot", baseUrl), root = new URL(".", baseUrl), knownRoutes = /* @__PURE__ */ new Set(), knownRoutesSaturated = !1, nextRpcId = 0, control = async (method, payload, signal) => {
       let rpcId = `plugin-route-${++nextRpcId}`, response;
       try {
         response = await original(new URL(`${CONTROL_RPC_PREFIX.slice(1)}/${method}`, baseUrl), {
@@ -10916,17 +10924,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       return envelope.result.value;
     };
     return async (input, init) => {
-      let requestUrl = new URL(input instanceof Request ? input.url : String(input), baseUrl), verb = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), bot = verb === "POST" && requestUrl.href === routeUrl.href, path = "/" + requestUrl.pathname.slice(root.pathname.length), key = `${path.startsWith("/api/") ? "fetch" : "web"} ${verb} ${path}`;
-      if (!bot && (requestUrl.protocol !== root.protocol || requestUrl.host !== root.host || requestUrl.username || requestUrl.password || !requestUrl.pathname.startsWith(root.pathname) || !validHttpEndpoint(key) || /^\/(?:assets|static|node_modules)\//.test(path) || /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i.test(path))) return original(input, init);
-      let lifetime = (init?.signal !== void 0 ? init.signal ?? void 0 : input instanceof Request ? input.signal : void 0) ?? AbortSignal.timeout(45e3);
+      let requestUrl = new URL(input instanceof Request ? input.url : String(input), baseUrl), verb = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), bot = verb === "POST" && requestUrl.href === routeUrl.href;
+      if (!bot && (requestUrl.protocol !== root.protocol || requestUrl.host !== root.host || requestUrl.username || requestUrl.password || !requestUrl.pathname.startsWith(root.pathname)))
+        return original(input, init);
+      let path = "/" + requestUrl.pathname.slice(root.pathname.length);
+      if (!bot && isLocalOnlyBypassPath(path, verb, CONTROL_RPC_PREFIX)) return original(input, init);
+      let key = `${path.startsWith("/api/") ? "fetch" : "web"} ${verb} ${path}`, lifetime = (init?.signal !== void 0 ? init.signal ?? void 0 : input instanceof Request ? input.signal : void 0) ?? AbortSignal.timeout(45e3);
       try {
         if (lifetime.throwIfAborted(), options.isLanWeb && await options.isLanWeb(lifetime)) return original(input, init);
-        let packageName;
+        let packageName, forwardable = !1;
         if (!bot) {
-          if (packageName = await control("plugin.route.resolve", { key }, lifetime), packageName === null)
-            return knownRoutes.has(key) ? new Response(null, { status: 403 }) : original(input, init);
-          if (typeof packageName != "string" || !packageName) return new Response(null, { status: 403 });
-          knownRoutes.add(key);
+          let resolved = await control("plugin.route.resolve", { key }, lifetime);
+          if (isBuiltInResolution(resolved)) return original(input, init);
+          if (resolved === null) {
+            if (!knownRoutes.has(key) && !knownRoutesSaturated) return original(input, init);
+          } else typeof resolved == "string" && (knownRoutes.has(key) || (knownRoutes.size < MAX_KNOWN_ROUTES ? knownRoutes.add(key) : knownRoutesSaturated = !0), resolved.length > 0 && key !== BOT_ENDPOINT && validHttpEndpoint(key) && (packageName = resolved, forwardable = !0));
         }
         let status, probeTimeout = AbortSignal.timeout(1e4), probeSignal = AbortSignal.any([lifetime, probeTimeout]);
         try {
@@ -10945,6 +10957,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (lifetime.throwIfAborted(), !isRecord(status)) throw new PluginRouteFailure("remote-plugin/authority-unavailable", "The Remote plugin route authority is unavailable.");
         if (status.mode === "local") return original(input, init);
         if (status.mode !== "remote") throw new PluginRouteFailure("remote-plugin/authority-unavailable", "The Remote plugin route authority is unavailable.");
+        if (!bot && !forwardable) return new Response(null, { status: 403 });
         if (status.connected !== !0) throw new PluginRouteFailure("remote-plugin/disconnected", "The Remote Host is disconnected. Reconnect to load DS Bot.");
         if (!isRecord(status.remoteFeatures) || status.remoteFeatures.pluginRoute !== !0) throw new PluginRouteFailure("remote-plugin/host-unsupported", "The selected Host does not support plugin route forwarding. Update and reload Remote on the Host, then reconnect.");
         if (status.backend !== void 0 && status.backend !== "harness") throw new PluginRouteFailure("remote-plugin/backend-unsupported", "DS Bot requires the Remote Harness catalog. Select a Harness workspace on this Host.");

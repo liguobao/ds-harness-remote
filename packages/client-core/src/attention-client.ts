@@ -19,6 +19,7 @@ import type { RemoteClientCore } from './index.js'
 import { RemoteGatewayError } from './remote-gateway.js'
 
 const MAX_FOLLOW_HANDSHAKE_BUFFER = 512
+const MAX_FOLLOW_RESYNC_ATTEMPTS = 3
 
 export interface AttentionRpcCallOptions {
   signal?: AbortSignal
@@ -134,6 +135,8 @@ export class RemoteAttentionClient {
 
     let ready = false
     let stopped = false
+    let lastRevision = 0
+    let bufferOverflowed = false
     let stopPromise: Promise<void> | undefined
     const buffered: AttentionFollowEvent[] = []
 
@@ -154,10 +157,17 @@ export class RemoteAttentionClient {
         return
       }
       if (!ready) {
-        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER) buffered.shift()
+        if (bufferOverflowed) return
+        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER) {
+          buffered.length = 0
+          bufferOverflowed = true
+          return
+        }
         buffered.push(parsed.data)
         return
       }
+      if (parsed.data.revision < lastRevision) return
+      if (parsed.data.revision > lastRevision) lastRevision = parsed.data.revision
       emitEvent(parsed.data)
     })
 
@@ -200,21 +210,73 @@ export class RemoteAttentionClient {
       await stop()
       throw new RemoteGatewayError('INVALID_RESPONSE', 'The remote Host returned an invalid attention.follow result.')
     }
-    const initial = parsedInitial.data
+    let initial = parsedInitial.data
+    options?.signal?.addEventListener('abort', onAbort, { once: true })
 
-    while (!stopped && buffered.length > 0) {
-      const batch = buffered.splice(0, buffered.length)
-      for (const event of batch) {
+    let resyncAttempts = 0
+    const resyncSnapshot = async (): Promise<AttentionListResult> => {
+      if (resyncAttempts >= MAX_FOLLOW_RESYNC_ATTEMPTS) {
+        await stop()
+        throw new RemoteGatewayError(
+          'FOLLOW_BUFFER_OVERFLOW',
+          'Attention follow handshake buffer overflowed repeatedly.',
+        )
+      }
+      resyncAttempts += 1
+      buffered.length = 0
+      bufferOverflowed = false
+      let refreshed: AttentionListResult
+      try {
+        refreshed = await this.list(options)
+      } catch (error) {
+        await stop()
+        throw error
+      }
+      if (stopped || options?.signal?.aborted) {
+        await stop()
+        throw createFollowAbortedError(options?.signal?.reason)
+      }
+      return refreshed
+    }
+
+    let emittedAny = false
+    while (!stopped) {
+      if (bufferOverflowed) {
+        while (!stopped && bufferOverflowed) {
+          initial = await resyncSnapshot()
+        }
         if (stopped) break
-        if (event.revision > initial.revision) {
-          emitEvent(event)
+        lastRevision = initial.revision
+        if (emittedAny) {
+          emitEvent({
+            type: 'snapshot',
+            revision: initial.revision,
+            digest: initial.digest,
+            items: initial.items,
+          })
+          if (stopped || bufferOverflowed) continue
+        }
+      } else {
+        lastRevision = initial.revision
+      }
+
+      while (!stopped && !bufferOverflowed && buffered.length > 0) {
+        const batch = buffered.splice(0, buffered.length)
+        for (const event of batch) {
+          if (stopped || bufferOverflowed) break
+          if (event.revision > initial.revision && event.revision >= lastRevision) {
+            lastRevision = event.revision
+            emittedAny = true
+            emitEvent(event)
+          }
         }
       }
+
+      if (!bufferOverflowed) break
     }
 
     if (!stopped) {
       ready = true
-      options?.signal?.addEventListener('abort', onAbort, { once: true })
     }
 
     return { initial, stop }

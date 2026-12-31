@@ -115,3 +115,8 @@ Desktop.ini
 *.pid
 *.pid.lock
 *.seed
+
+# Local downloads and exported logs
+/download-inbox-*.zip
+/dsh-remote-*.apk
+/dsh-remote-log-*.txt

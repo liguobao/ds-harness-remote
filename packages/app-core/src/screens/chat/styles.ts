@@ -781,11 +781,7 @@ export function createStyles(
     runningComposerPrompt: { flex: 1, minHeight: 36, justifyContent: 'center', minWidth: 0, paddingHorizontal: 4 },
     runningComposerText: { ...t.small, color: colors.muted },
     composerActionsOverlay: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: 36,
+      ...StyleSheet.absoluteFill,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -950,24 +946,23 @@ export function createStyles(
     composerInput: {
       ...t.body,
       fontSize: 16,
-      lineHeight: 22,
       color: colors.ink,
       minHeight: 36,
       maxHeight: 136,
-      paddingTop: 7,
-      paddingBottom: 7,
       paddingHorizontal: 0,
       includeFontPadding: false,
       textAlignVertical: 'center',
+      // iOS starts at the top inset. Android centers the native line before
+      // applying the font-specific offset for the inline composer.
+      ...(Platform.OS === 'ios'
+        ? { lineHeight: 22, paddingTop: 5.5, paddingBottom: 8.5 }
+        : { lineHeight: undefined, paddingTop: 0, paddingBottom: 0 }),
     },
     composerInputStacked: {
+      lineHeight: 22,
+      paddingTop: 7,
+      paddingBottom: 7,
       textAlignVertical: 'top',
-    },
-    composerInputEmpty: {
-      height: 36,
-      // Shift the iOS multiline placeholder up 1.5 pt while preserving the total inset.
-      paddingTop: Platform.OS === 'ios' ? 5.5 : 0,
-      paddingBottom: Platform.OS === 'ios' ? 8.5 : 0,
     },
 
     sendButton: {

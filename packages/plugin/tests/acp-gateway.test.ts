@@ -200,6 +200,7 @@ describe('AcpRemoteGateway', () => {
           ...(method === 'session/prompt' ? { prompt: [{ type: 'text', text: 'test' }] } : {}) }
         await expect(gateway.call('other', { method, params })).rejects.toMatchObject({ code: 'ACP_WORKSPACE_UNAVAILABLE' })
       }
+      await expect(tools.run('remote_send_message', { ...send, mode: 'steer' }, signal)).rejects.toThrow('ACP_STEER_UNSUPPORTED')
       const results = await Promise.all([tools.run('remote_send_message', send, signal), tools.run('remote_send_message', send, signal)])
       expect(results[0]).toMatchObject({ status: 'accepted' })
       expect(results[1]).toEqual(results[0])

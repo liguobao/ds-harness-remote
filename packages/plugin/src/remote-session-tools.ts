@@ -49,7 +49,13 @@ export const sessionToolInputs = {
   remote_create_worktree: harnessWorkspace.extend({ operationId, branch: worktreeBranchSchema,
     name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
   remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
-  remote_send_message: session.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
+  remote_send_message: session.extend({
+    operationId,
+    message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0),
+    mode: z.enum(['queue', 'steer']).default('queue'),
+  }).refine(args => args.backend === 'harness' || args.mode !== 'steer', {
+    message: 'ACP_STEER_UNSUPPORTED: Only Harness sessions support steer.', path: ['mode'],
+  }),
   remote_interrupt_session: session.extend({ operationId }),
   remote_wait_sessions: z.object({ targets: z.array(session).min(1).max(8), timeoutMs: z.number().int().min(0).max(60_000).default(30_000) }).strict(),
   remote_get_operation: z.object({ operationId }).strict(),
@@ -363,9 +369,9 @@ export class RemoteSessionTools {
   }
 
   private async mutate(operation: Mutation,
-    args: WorkspaceTarget & { operationId: string; sessionId?: string; message?: string; preset?: string }, signal: AbortSignal): Promise<Receipt> {
+    args: WorkspaceTarget & { operationId: string; sessionId?: string; message?: string; mode?: 'queue' | 'steer'; preset?: string }, signal: AbortSignal): Promise<Receipt> {
     const fingerprint = createHash('sha256').update(JSON.stringify([operation, args.hostId, args.backend,
-      args.workspaceId, args.sessionId ?? null, args.message ?? null, args.preset ?? null])).digest('hex')
+      args.workspaceId, args.sessionId ?? null, args.message ?? null, args.mode ?? null, args.preset ?? null])).digest('hex')
     const old = this.ledger.get(args.operationId)
     if (old) {
       if (old.fingerprint !== fingerprint) fail('OPERATION_ID_CONFLICT')
@@ -469,7 +475,7 @@ export class RemoteSessionTools {
           }
           const endpoint = operation === 'remote_send_message' ? 'session/prompt' : 'session/cancel'
           const request = operation === 'remote_send_message'
-            ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: 'queue', content: [{ type: 'text', text: args.message }] }
+            ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: args.mode, content: [{ type: 'text', text: args.message }] }
             : { sessionId: args.sessionId }
           dispatched = true
           const result = await gateway.dispatch(endpoint, { args: { request } }, active)

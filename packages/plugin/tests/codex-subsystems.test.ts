@@ -884,6 +884,34 @@ describe('CodexHistoryReader', () => {
     expect(thread.turns).toEqual([{ id: 'turn-1', items: [{ id: 'item-1', type: 'agentMessage', text: 'hi' }] }])
   })
 
+  it('stops sibling Go item scans and drains in-flight reads before a format fallback', async () => {
+    const calls: string[] = []
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    const reader = new CodexHistoryReader(
+      async id => ({ thread: { id, cwd: '/repo' }, cwd: '/repo' }),
+      async (method, params) => {
+        const { itemsView, turnId, cursor } = params as Record<string, string>
+        if (method === 'thread/turns/list') {
+          calls.push(itemsView)
+          return { data: itemsView === 'full' ? [{ id: 'a' }, { id: 'b' }] : [] }
+        }
+        calls.push(cursor ?? turnId)
+        if (turnId === 'a') throw new RpcError('METHOD_NOT_FOUND', 'Unsupported')
+        await blocked
+        return { data: [], nextCursor: cursor ? undefined : 'next' }
+      },
+      createLogger(),
+    )
+    const read = reader.readThreadForHistory('peer', 'thread', () => {}, item => item)
+    await new Promise(resolve => setImmediate(resolve))
+    const pending = [...calls]
+    release()
+    await expect(read).resolves.toMatchObject({ turns: [] })
+    expect(pending).toEqual(['full', 'a', 'b'])
+    expect(calls).toEqual(['full', 'a', 'b', 'summary'])
+  })
+
   it('projects unmaterialized threads as empty history on page 0 but propagates timeout/busy read failures', async () => {
     const unmaterializedReader = new CodexHistoryReader(
       async threadId => ({ thread: { id: threadId }, cwd: '/repo' }),
@@ -1008,6 +1036,46 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       assertCurrent,
     }
   }
+
+  it('never assigns a desktop turn to an unsent Go prompt or clears its replacement writer', async () => {
+    await runScenarios(['guard refusal', 'desktop event before delivery', 'replacement writer'].map(name => ({
+      name,
+      run: async () => {
+        const replacement = name === 'replacement writer'
+        const native = name !== 'guard refusal'
+        const { ctx, approvalsAndTurns, assertCurrent, upstreamCalls } = createRpcHarness()
+        const threadId = 'thr-1'
+        const params = { threadId, input: [{ type: 'text', text: 'hello' }] }
+        let ownerDuringWait: ReturnType<typeof approvalsAndTurns.getTurnOwner>
+        ctx.turnDiff = {
+          async onTurnStarting() {
+            await Promise.resolve()
+            if (!native) return
+            // A native event arrives while the Go sender is awaiting its baseline.
+            ctx.threadLifecycle.active(threadId, true)
+            approvalsAndTurns.handleTurnStarted(threadId, 'desktop-turn')
+            ownerDuringWait = approvalsAndTurns.getTurnOwner(threadId)
+            if (replacement) approvalsAndTurns.claimTurn(threadId, 'next', 'turn/interrupt', 'desktop-turn')
+          },
+          onTurnStarted: vi.fn(),
+          onTurnEnded: vi.fn(),
+        }
+        const onTurnDispatch = vi.fn(() => {
+          if (!native) throw new RpcError('CODEX_THREAD_BUSY', 'Go session changed')
+        })
+        await expect(dispatchCodexRpcCall(ctx, 'phone', { method: 'turn/start', params }, assertCurrent,
+          { authorized: false, onTurnDispatch })).rejects.toMatchObject({
+          code: replacement ? 'CODEX_TURN_OWNED' : 'CODEX_THREAD_BUSY',
+        })
+        expect(onTurnDispatch).toHaveBeenCalledTimes(native ? 0 : 1)
+        expect(upstreamCalls).toEqual([])
+        expect(ownerDuringWait).toBeUndefined()
+        expect(approvalsAndTurns.getTurnOwner(threadId)).toEqual(replacement
+          ? { connectionId: 'next', peerDeviceId: 'dev-next', turnId: 'desktop-turn' } : undefined)
+        expect(ctx.threadLifecycle.isActive(threadId)).toBe(native)
+      },
+    })))
+  })
 
   it('defaults only the lineage filter for peer thread lists and keeps projectless chats opt-in', async () => {
     const harness = createRpcHarness()
