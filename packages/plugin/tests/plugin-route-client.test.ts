@@ -468,7 +468,7 @@ describe('browser plugin route failure classification', () => {
               ok: false,
               error: {
                 code: 'remote-plugin/control-timeout',
-                message: 'The local Remote control probe timed out. Reload the Remote plugin.',
+                message: 'The local Remote control probe timed out. Check the Remote connection and try again.',
                 details: { stage: 'status', timeoutMs: 10_000, errorName: 'TimeoutError' },
               },
             })
@@ -489,7 +489,7 @@ describe('browser plugin route failure classification', () => {
             ok: false,
             error: {
               code: 'remote-plugin/control-timeout',
-              message: 'The local Remote control request timed out. Reload the Remote plugin.',
+              message: 'The local Remote control request timed out. Check the Remote connection and try again.',
               details: { stage: 'transport', method: 'status', errorName: 'Error' },
             },
           })
@@ -652,7 +652,10 @@ async function carrier(prefix = '') {
   }
   registerControlRoute({ requestRejection: () => undefined, rpc: { handle: () => { throw new Error('Unexpected fallback') } } },
     async (endpoint, payload) => {
-      if (endpoint === 'status') return { ok: true, value: host.status }
+      if (endpoint === 'status') {
+        expect(payload).toEqual({ view: 'plugin-route' })
+        return { ok: true, value: host.status }
+      }
       expect(endpoint).toBe('plugin.route')
       host.forward(payload)
       if (host.rejectCode !== undefined) return { ok: false, error: { code: 'internal', message: 'private upstream data', details: { remoteCode: host.rejectCode } } }

@@ -133952,6 +133952,11 @@ var PluginControlRuntime = class {
       }
       if (endpoint === "plugin.update") return ok3(await this.updatePlugin(payload));
       if (endpoint === "status") {
+        if (isRecord29(payload) && payload.view === "plugin-route") {
+          if (this.startupFailure !== void 0 || this.client === void 0) return ok3({ mode: "local" });
+          const { mode: mode2, connected, connectedTargetDeviceId, backend, remoteFeatures } = this.client.status();
+          return ok3({ mode: mode2, connected, connectedTargetDeviceId, backend, remoteFeatures });
+        }
         if (this.startupFailure !== void 0) {
           const startupError = safeStartupError(this.startupFailure);
           const failureStatus = {

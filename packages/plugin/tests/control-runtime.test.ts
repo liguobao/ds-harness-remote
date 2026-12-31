@@ -151,6 +151,26 @@ describe('PluginControlRuntime settings setup', () => {
     expect(ackLocalAttentionUnread).toHaveBeenCalledTimes(1)
   })
 
+  it('reads fresh plugin route authority without requesting connection diagnostics', async () => {
+    const settings = settingsBinding({})
+    const remote = {
+      mode: 'remote', connected: true, connectedTargetDeviceId: 'host-a',
+      backend: 'harness', remoteFeatures: { pluginRoute: true },
+    }
+    const status = vi.fn().mockReturnValueOnce({ ...remote, serverUrl: 'private' })
+      .mockReturnValue({ mode: 'remote', connected: false })
+    const handleControl = vi.fn(async () => ({ ok: true, value: { ...remote, network: {} } }))
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()), await temporaryDirectory(), settings,
+      { status, handleControl } as unknown as ClientModeRuntime, undefined,
+    ))
+    const probe = () => handler('status', { view: 'plugin-route' }, signal())
+    expect(await probe()).toEqual({ ok: true, value: remote })
+    expect(await probe()).toMatchObject({ ok: true, value: { mode: 'remote', connected: false } })
+    expect(handleControl).not.toHaveBeenCalled()
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { network: {} } })
+  })
+
   it('forwards remote attention acknowledgements to the connected follow', async () => {
     const settings = settingsBinding({})
     const clientControl = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({
