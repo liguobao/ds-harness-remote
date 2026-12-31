@@ -12,7 +12,9 @@ function plural(n: number, one: string, few: string, many: string): string {
 }
 
 const ukUA = {
-  grindUnavailable: 'Grind недоступний. Увімкніть Grind і сумісний плагін Remote на хості.',
+  grindUnavailable: 'DSH Grind недоступний. Увімкніть DSH Grind і сумісний плагін Remote на хості.',
+  grindDescription: 'Інтерактивний викладач для DeepSeek Harness. Плануйте навчання, ставте запитання під час уроків біля дошки й проходьте тести.',
+  grindLicenses: 'Ліцензії та повідомлення',
   modules: 'Модулі',
   bots: {
     btw: "Побічне питання",

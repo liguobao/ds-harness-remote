@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text } from 'react-native'
+import { DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text, View } from 'react-native'
 import WebView from 'react-native-webview'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { Info } from 'lucide-react-native'
+import { ExternalLink, FileText, Info, UserRound } from 'lucide-react-native'
 import { grindRequestSchema, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
-import { grindHtml, grindNotices } from '../generated/grind-html'
+import { grindHtml, grindInfo, grindNotices } from '../generated/grind-html'
 import { getActiveLanguage, strings } from '../locales/i18n'
 import { getConnectionGeneration, requireConnectionRpc } from '../state/store'
-import { ErrorBanner, IconButton, TopBar } from '../ui/components'
+import { ErrorBanner, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
+import { openSettingsUrl } from '../services/membership'
+import { GrindIcon } from '../ui/grind-icon'
+import { SETTINGS_DETAIL_MAX_WIDTH } from '../ui/responsive'
+import { spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 
 const speech = Platform.OS === 'android' ? NativeModules.GrindSpeech : undefined
@@ -16,7 +20,7 @@ const source = { html: grindHtml }
 export function GrindScreen({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
   const { colors } = useTheme()
   const web = useRef<WebView>(null)
-  const [notices, setNotices] = useState(false)
+  const [page, setPage] = useState<'class' | 'about' | 'licenses'>('class')
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [rpc] = useState(() => requireConnectionRpc())
@@ -74,18 +78,41 @@ export function GrindScreen({ workspaceId, onClose }: { workspaceId: string; onC
     const value = JSON.stringify([id, status, json]).replaceAll('<', '\\u003c')
     web.current?.injectJavaScript(`window.grindReply(...JSON.parse(${JSON.stringify(value)}));true;`)
   }
-  const back = () => notices ? setNotices(false) : onClose()
+  const back = () => {
+    if (page === 'licenses') setPage('about')
+    else if (page === 'about') setPage('class')
+    else onClose()
+  }
   return (
     <Modal visible onRequestClose={back}>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
-        <TopBar title="Grind" onBack={back} action={<IconButton label="Grind · LICENSE" icon={Info} onPress={() => setNotices(true)} />} />
-        {notices && <ScrollView contentContainerStyle={{ padding: 16 }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
-        {failed ? <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
+        <TopBar
+          title={page === 'licenses' ? strings.grindLicenses : page === 'about' ? strings.settings.about : 'DSH Grind'}
+          onBack={back}
+          action={page === 'class' ? <IconButton label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} /> : undefined}
+        />
+        {page === 'about' && (
+          <ScrollView contentContainerStyle={{ padding: spacing.lg, maxWidth: SETTINGS_DETAIL_MAX_WIDTH, width: '100%', alignSelf: 'center' }}>
+            <View style={{ alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl }}>
+              <GrindIcon size={52} color={colors.primary} />
+              <Text style={[type.heading, { color: colors.ink }]}>DSH Grind</Text>
+              <Text style={[type.smallStrong, { color: colors.muted }]}>v{grindInfo.version}</Text>
+            </View>
+            <Text style={[type.body, { color: colors.ink, marginBottom: spacing.xl }]}>{strings.grindDescription}</Text>
+            <GroupCard>
+              <GroupRow first icon={UserRound} label={strings.settings.developer} detail={grindInfo.developer} chevron={false} />
+              <GroupRow icon={ExternalLink} label="GitHub" detail={grindInfo.url} onPress={() => void openSettingsUrl(grindInfo.url)} />
+              <GroupRow icon={FileText} label={strings.grindLicenses} onPress={() => setPage('licenses')} />
+            </GroupCard>
+          </ScrollView>
+        )}
+        {page === 'licenses' && <ScrollView contentContainerStyle={{ padding: spacing.lg }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
+        {failed ? page === 'class' && <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
           last.current = 0
           setAttempt(n => n + 1)
           setFailed(false)
         }} /> : <WebView key={attempt} ref={web} source={source} injectedJavaScript={start}
-          containerStyle={notices ? { display: 'none' } : undefined}
+          containerStyle={page !== 'class' ? { display: 'none' } : undefined}
           allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
           originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
           onOpenWindow={() => {}} incognito domStorageEnabled={false} mixedContentMode="never"

@@ -1,7 +1,9 @@
 import type { Messages } from './types'
 
 const esES = {
-  grindUnavailable: 'No se pudo conectar con Grind. Activa Grind y un complemento Remote compatible en el host.',
+  grindUnavailable: 'No se pudo conectar con DSH Grind. Activa DSH Grind y un complemento Remote compatible en el host.',
+  grindDescription: 'Un tutor interactivo para DeepSeek Harness. Planifica tu aprendizaje, pregunta durante las clases con pizarra y practica con cuestionarios.',
+  grindLicenses: 'Licencias y avisos',
   modules: 'Módulos',
   bots: {
     btw: "Pregunta aparte",

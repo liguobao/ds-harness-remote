@@ -5,6 +5,10 @@ import { dirname, resolve } from 'node:path'
 const require = createRequire(import.meta.url)
 const dir = dirname(require.resolve('dsh-grind/package.json'))
 const read = file => readFile(resolve(dir, file), 'utf8')
+const { version, homepage } = JSON.parse(await read('package.json'))
+const repository = new URL(homepage)
+if (repository.origin !== 'https://github.com') throw new Error('Invalid Grind repository')
+const info = { version, developer: repository.pathname.split('/')[1], url: repository.origin + repository.pathname }
 const { outputFiles } = await build({
   entryPoints: [resolve(import.meta.dirname, 'grind-client.jsx')],
   bundle: true, write: false, minify: true, define: { 'process.env.NODE_ENV': '"production"' },
@@ -31,4 +35,4 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 </script>`
 const out = resolve(import.meta.dirname, '../src/generated')
 await mkdir(out, { recursive: true })
-await writeFile(resolve(out, 'grind-html.ts'), '// Generated from dsh-grind.\nexport const grindHtml = ' + JSON.stringify(html) + '\nexport const grindNotices = ' + JSON.stringify(notices.join('\n')) + '\n')
+await writeFile(resolve(out, 'grind-html.ts'), '// Generated from dsh-grind.\nexport const grindInfo = ' + JSON.stringify(info) + '\nexport const grindHtml = ' + JSON.stringify(html) + '\nexport const grindNotices = ' + JSON.stringify(notices.join('\n')) + '\n')

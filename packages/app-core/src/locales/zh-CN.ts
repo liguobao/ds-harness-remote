@@ -1,5 +1,7 @@
 const zhCN = {
-  grindUnavailable: '无法连接 Grind，请确认主机已启用 Grind 和支持它的 Remote 插件。',
+  grindUnavailable: '无法连接 DSH Grind，请确认主机已启用 DSH Grind 和支持它的 Remote 插件。',
+  grindDescription: '为 DeepSeek Harness 提供互动课堂。和 AI 老师一起规划学习路线，听白板讲解，随时提问，课后做题巩固。',
+  grindLicenses: '许可与声明',
   modules: '功能模块',
   bots: {
     btw: "旁问",

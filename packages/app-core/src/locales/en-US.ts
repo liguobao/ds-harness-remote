@@ -1,7 +1,9 @@
 import type { Messages } from './types'
 
 const enUS = {
-  grindUnavailable: 'Cannot reach Grind. Enable Grind and a compatible Remote plugin on the host.',
+  grindUnavailable: 'Cannot reach DSH Grind. Enable DSH Grind and a compatible Remote plugin on the host.',
+  grindDescription: 'An interactive tutor for DeepSeek Harness. Plan a learning path, ask questions during whiteboard lessons and practice with quizzes.',
+  grindLicenses: 'Licenses and notices',
   modules: 'Modules',
   bots: {
     btw: "Side question",

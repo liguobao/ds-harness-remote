@@ -1,5 +1,7 @@
 const zhTW = {
-  grindUnavailable: '無法連線 Grind，請確認主機已啟用 Grind 和支援它的 Remote 外掛。',
+  grindUnavailable: '無法連線 DSH Grind，請確認主機已啟用 DSH Grind 和支援它的 Remote 外掛。',
+  grindDescription: '為 DeepSeek Harness 提供互動課堂。和 AI 老師一起規劃學習路線，聽白板講解，隨時提問，課後做題複習。',
+  grindLicenses: '授權與聲明',
   modules: '功能模組',
   bots: {
     btw: "旁問",
