@@ -862,8 +862,7 @@ export class HostPluginRuntime {
     }
     this.pairing?.close()
     this.turnDiff.close()
-    await this.attention.close()
-    await this.serverConnection?.stop()
+    await Promise.all([this.attention.close(), this.serverConnection?.stop()])
     this.compactionOperations.closeAll()
     await this.connections.close()
     await this.sessionListCache?.close()

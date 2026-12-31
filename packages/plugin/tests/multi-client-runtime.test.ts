@@ -139,7 +139,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
         },
       },
       {
-        name: 'closing an authorized Host during startup delay prevents any late network call',
+        name: 'closing an authorized Host during startup delay cancels timer even while attention.close() is blocked',
         run: async () => {
           const directory = await mkdtemp(join(tmpdir(), 'dsh-host-delay-close-'))
           const store = new IdentityStore({ directory, role: 'host' })
@@ -157,17 +157,31 @@ describe('HostPluginRuntime multi-Client routing', () => {
           const fetcher = vi.fn(async () => new Response('{}', { status: 404 }))
           vi.stubGlobal('fetch', fetcher)
           const runtime = new HostPluginRuntime(
-            { ...config(), serverUrl: 'https://server.example', startupConnectDelayMs: 80 },
+            { ...config(), serverUrl: 'https://server.example', startupConnectDelayMs: 60 },
             store,
             logger(),
           )
+          let releaseAttentionClose!: () => void
+          const attentionBlocked = new Promise<void>(resolve => { releaseAttentionClose = resolve })
+          const attention = runtime.attentionTracker()
+          const realAttentionClose = attention.close.bind(attention)
+          vi.spyOn(attention, 'close').mockImplementation(async () => {
+            await attentionBlocked
+            await realAttentionClose()
+          })
           try {
             await runtime.start()
             expect(fetcher).not.toHaveBeenCalled()
-            await runtime.close()
+            const closing = runtime.close()
+            // Advance well past startupConnectDelayMs while attention.close() is still pending.
             await new Promise(resolve => setTimeout(resolve, 140))
             expect(fetcher).not.toHaveBeenCalled()
+            releaseAttentionClose()
+            await closing
+            await new Promise(resolve => setTimeout(resolve, 80))
+            expect(fetcher).not.toHaveBeenCalled()
           } finally {
+            releaseAttentionClose()
             await runtime.close()
             vi.unstubAllGlobals()
             await rm(directory, { recursive: true, force: true })

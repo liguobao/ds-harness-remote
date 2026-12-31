@@ -2061,26 +2061,29 @@ export class HostServerConnection {
     }
   }
 
-  private waitForStartupDelay(delayMs: number): Promise<void> {
+  private async waitForStartupDelay(delayMs: number): Promise<void> {
     this.awaitingStartupDelay = true
     this.logger.debug('server control startup connect delayed', { delayMs })
-    return new Promise(resolve => {
-      let settled = false
-      const finish = (): void => {
-        if (settled) return
-        settled = true
-        this.awaitingStartupDelay = false
-        if (this.retryWake === wake) this.retryWake = undefined
-        resolve()
-      }
-      const timer = setTimeout(finish, delayMs)
-      timer.unref?.()
-      const wake = (): void => {
-        clearTimeout(timer)
-        finish()
-      }
-      this.retryWake = wake
-    })
+    try {
+      await new Promise<void>(resolve => {
+        let settled = false
+        const finish = (): void => {
+          if (settled) return
+          settled = true
+          if (this.retryWake === wake) this.retryWake = undefined
+          resolve()
+        }
+        const timer = setTimeout(finish, delayMs)
+        timer.unref?.()
+        const wake = (): void => {
+          clearTimeout(timer)
+          finish()
+        }
+        this.retryWake = wake
+      })
+    } finally {
+      this.awaitingStartupDelay = false
+    }
   }
 
   private waitBeforeRetry(): Promise<void> {

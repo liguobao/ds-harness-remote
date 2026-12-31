@@ -5006,6 +5006,7 @@ describe('HostServerConnection close and failure observability', () => {
         forgetHostGateway: async () => undefined,
         discoverHostGateway,
         authenticate,
+        clearAuthorization: vi.fn(async () => true),
       } as unknown as HostServerApi
       const server = new HostServerConnection(
         { ...config(), reconnect: { ...config().reconnect, enabled: true } },
@@ -5079,22 +5080,33 @@ describe('HostServerConnection close and failure observability', () => {
         },
       },
       {
-        name: 'resume skips startup delay immediately without queuing an extra restart',
+        name: 'consecutive resume calls skip startup delay immediately without queuing an extra restart',
         async run() {
           vi.useFakeTimers()
-          const { server, sockets, createWebSocket } = setup()
+          const { server, sockets, authenticate, createWebSocket } = setup()
           try {
             server.start({ delayMs: 10_000 })
             await vi.advanceTimersByTimeAsync(200)
             expect(createWebSocket).not.toHaveBeenCalled()
 
+            // Two synchronous resume() calls before run() resumes must both
+            // take the startup-delay wake path without arming resumeQueued.
+            server.resume()
             server.resume()
             await vi.advanceTimersByTimeAsync(0)
+            expect(authenticate).toHaveBeenCalledTimes(1)
             expect(createWebSocket).toHaveBeenCalledTimes(1)
             sockets[0]!.open()
             sockets[0]!.receive(createControlFrame('hello.ack', helloAck('resume-session-1')))
             await vi.advanceTimersByTimeAsync(0)
             expect(server.isOnline()).toBe(true)
+
+            // A terminal close must end the loop without a queued extra start.
+            sockets[0]!.close(4004, 'device revoked')
+            await vi.advanceTimersByTimeAsync(15_000)
+            expect(server.lastError()).toBe('DEVICE_REVOKED')
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
           } finally {
             await server.stop()
             vi.useRealTimers()

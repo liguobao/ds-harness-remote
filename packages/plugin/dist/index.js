@@ -138887,26 +138887,29 @@ var HostServerConnection = class {
       this.awaitingCredentialRenewal = false;
     }
   }
-  waitForStartupDelay(delayMs) {
+  async waitForStartupDelay(delayMs) {
     this.awaitingStartupDelay = true;
     this.logger.debug("server control startup connect delayed", { delayMs });
-    return new Promise((resolve13) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        this.awaitingStartupDelay = false;
-        if (this.retryWake === wake) this.retryWake = void 0;
-        resolve13();
-      };
-      const timer2 = setTimeout(finish, delayMs);
-      timer2.unref?.();
-      const wake = () => {
-        clearTimeout(timer2);
-        finish();
-      };
-      this.retryWake = wake;
-    });
+    try {
+      await new Promise((resolve13) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (this.retryWake === wake) this.retryWake = void 0;
+          resolve13();
+        };
+        const timer2 = setTimeout(finish, delayMs);
+        timer2.unref?.();
+        const wake = () => {
+          clearTimeout(timer2);
+          finish();
+        };
+        this.retryWake = wake;
+      });
+    } finally {
+      this.awaitingStartupDelay = false;
+    }
   }
   waitBeforeRetry() {
     const delay2 = reconnectDelay(this.config.reconnect, this.retryAttempt);
@@ -145402,8 +145405,7 @@ var HostPluginRuntime = class {
     }
     this.pairing?.close();
     this.turnDiff.close();
-    await this.attention.close();
-    await this.serverConnection?.stop();
+    await Promise.all([this.attention.close(), this.serverConnection?.stop()]);
     this.compactionOperations.closeAll();
     await this.connections.close();
     await this.sessionListCache?.close();
