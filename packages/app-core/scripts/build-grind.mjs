@@ -22,7 +22,12 @@ const client = (await read('lib/client.js'))
   .replaceAll('Your files stay on this computer.', 'Files are sent to the connected computer.')
   .replaceAll('拍的照片，文件夹也行，可以直接拖进来', '照片，单份最多 32 MiB')
   .replaceAll('photos or a whole folder. You can also drop them here', 'photos. Up to 32 MiB per upload')
-const script = outputFiles[0].text + '\n' + client
+// Bridge the packaged system voice to Grind's existing Voice.prepare lookahead.
+// Limit the patch to the unique system-voice factory and fail visibly on upstream drift.
+const voiceFactory = 'return{silent:!1,speak('
+if (client.split(voiceFactory).length !== 2) throw new Error('Check Grind system voice adapter')
+const adapted = client.replace(voiceFactory, 'return{silent:!1,prepare:lines=>globalThis.speechSynthesis?.grindPrepare?.(lines),speak(')
+const script = outputFiles[0].text + '\n' + adapted
 const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
 <style>html,body,#root{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-serif}*{box-sizing:border-box}
@@ -38,6 +43,22 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
   .dt2-model-open{max-width:44vw!important}
   .dt2-releases{display:none!important}
   .dt2-home-body{padding-top:8px!important}
+  .dt2-wb-dock .dt2-wb-bar{--transport-gap:clamp(6px,calc((100vw - 280px) / 7),18px);
+    --hit:clamp(34px,calc((100vw - 92px - 2 * var(--transport-gap)) / 6),44px);gap:0;margin-top:6px}
+  .dt2-wb-bar :is(.dt2-wb-where,.dt2-wb-side,.dt2-wb-main,.dt2-wb-tune) > button:is([aria-label],.dt2-btn-icon):not(.dt2-btn-lg):not(.dt2-wb-round){
+    min-height:var(--hit);width:var(--hit);padding:0;flex-shrink:0}
+  .dt2-wb-bar :is(.dt2-wb-where,.dt2-wb-side,.dt2-wb-main,.dt2-wb-tune) > button[data-dt2-wb-act]:not(.dt2-btn-lg) > svg{width:23px;height:23px;flex:none}
+  .dt2-wb-bar .dt2-wb-main > .dt2-wb-round{width:50px;height:50px;border-radius:50%;color:white;background:var(--dt2-accent);padding:0}
+  .dt2-wb-dock .dt2-wb-bar .dt2-wb-main > .dt2-wb-round[data-dt2-wb-act] > svg{width:29px;height:29px}
+  .dt2-wb-dock .dt2-wb-bar .dt2-wb-main > .dt2-btn-icon[data-dt2-wb-act] > svg{width:28px;height:28px}
+  .dt2-wb-bar:has(.dt2-wb-round){grid-template-columns:var(--hit) 1fr auto 1fr var(--hit);align-items:center}
+  .dt2-wb-bar:has(.dt2-wb-round) > .dt2-wb-side{display:contents}
+  .dt2-wb-bar:has(.dt2-wb-round) > *,.dt2-wb-bar:has(.dt2-wb-round) > .dt2-wb-side > *{grid-row:1}
+  .dt2-wb-bar:has(.dt2-wb-round) .dt2-wb-where{grid-column:1}
+  .dt2-wb-bar:has(.dt2-wb-round) [data-dt2-wb-act="circle"]{grid-column:2}
+  .dt2-wb-bar:has(.dt2-wb-round) > .dt2-wb-main{grid-column:3;gap:var(--transport-gap)}
+  .dt2-wb-bar:has(.dt2-wb-round) [data-dt2-wb-act="interrupt"]{grid-column:4;justify-self:end}
+  .dt2-wb-bar:has(.dt2-wb-round) .dt2-wb-tune{grid-column:5}
   .dt2-wb-bar:has(.dt2-btn-lg) .dt2-wb-main{grid-column:1/-1;grid-row:1;flex-wrap:wrap}
   .dt2-wb-bar:has(.dt2-btn-lg) .dt2-wb-side{grid-column:-2/-1}
   [data-dt2-book-choice] > :first-child{display:none}

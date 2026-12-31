@@ -71,6 +71,14 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
     }
     if (message?.failed === true) { controller.abort(); setFailed(true); return }
     if (speech && message?.speech === 'stop') { speech.stop(); return }
+    if (speech && message?.speech === 'prepare') {
+      if (typeof message.id === 'string' && /^\d{1,10}$/.test(message.id)
+        && Array.isArray(message.lines) && message.lines.length <= 2
+        && message.lines.every((line: unknown) => typeof line === 'string' && line.length > 0 && line.length <= 4000)) {
+        speech.prepare?.(message.id, message.lines)
+      }
+      return
+    }
     if (speech && message?.speech === 'speak') {
       if (typeof message.id === 'string' && /^\d{1,10}$/.test(message.id) && typeof message.text === 'string'
         && message.text.length <= 4000 && typeof message.name === 'string' && message.name.length <= 256

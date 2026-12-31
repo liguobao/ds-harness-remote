@@ -141,6 +141,9 @@ window.grindVoices = voices => {
       synth.speaking = false
       send({ speech: 'stop' })
     },
+    grindPrepare(lines) {
+      if (current && lines.length) send({ speech: 'prepare', id: String(serial), lines: lines.slice(0, 2) })
+    },
     speak(word) {
       if (!word.volume) { word.onend?.(); return }
       current = word
@@ -153,5 +156,7 @@ window.grindVoices = voices => {
     const word = current
     if (event !== 'start') { current = undefined; synth.speaking = false }
     word['on' + event]?.()
+    // Android reports audio start but not every engine provides word ranges.
+    if (event === 'start') word.onboundary?.({ charIndex: 0 })
   }
 }
