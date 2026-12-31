@@ -83464,7 +83464,7 @@ var REPLAYABLE_WORKSPACE_READS = /* @__PURE__ */ new Set([
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
 var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
-var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "claude", "hermes", "kimi", "copilot"]);
+var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi", "copilot"]);
 var AgentAcpClient = class {
   core;
   capabilities;
@@ -102821,44 +102821,27 @@ function emitPluginDisposed(context, fiber) {
     context.logger.error(error62);
   }
 }
-function defineError(prototype, name2) {
-  const key = Symbol.for(name2);
-  Object.defineProperties(prototype, {
-    name: {
-      value: name2,
-      writable: true,
-      configurable: true
-    },
-    [key]: { value: true }
-  });
-  return (error62) => !!error62?.[key];
-}
-var FiberError = class FiberError2 extends Error {
+var CordisError = class CordisError2 extends Error {
   code;
-  /** Test whether `error` is a `FiberError`, including across separate copies of Cordis. */
-  static is = defineError(this.prototype, "FiberError");
   /**
-  * @param code — the stable error code.
+  * @param code — the stable error code; also the default message.
   * @param message — optional human-readable override.
   */
-  constructor(code, message = FiberError2.messages[code]) {
-    super(message);
+  constructor(code, message) {
+    super(message ?? CordisError2.Code[code]);
     this.code = code;
   }
 };
-(function(FiberError3) {
-  FiberError3.messages = {
-    NOT_LIVE: "fiber is not live",
-    DISPOSED: "fiber has been disposed"
-  };
-})(FiberError || (FiberError = {}));
+(function(CordisError3) {
+  CordisError3.Code = { INACTIVE_EFFECT: "cannot create effect on inactive context" };
+})(CordisError || (CordisError = {}));
 var INACTIVE = "__INACTIVE__";
 var Fiber = class {
   parent;
   inject;
   runtime;
-  /** Unique registry id preserved across restarts and disposal; 0 for the root fiber. */
-  id;
+  /** Unique id within the registry; 0 for the root fiber, `null` once disposed. */
+  uid;
   /** The context this fiber's plugin runs in (extends the parent context). */
   ctx;
   /** Raw plugin input retained for the next activation. */
@@ -102877,7 +102860,6 @@ var Fiber = class {
   _disposables = new DisposableList();
   context;
   _error;
-  _disposed = false;
   _execution;
   _revision = 0;
   _configRevision = 0;
@@ -102886,7 +102868,7 @@ var Fiber = class {
   _store = /* @__PURE__ */ Object.create(null);
   _release;
   /**
-  * Create a fiber. Plugin authors normally obtain fibers from `ctx.use()`
+  * Create a fiber. Plugin authors normally obtain fibers from `ctx.plugin()`
   * rather than constructing them directly.
   *
   * @param parent — the context the plugin was loaded from.
@@ -102904,7 +102886,7 @@ var Fiber = class {
       this._disposables.push(dispose);
     };
     if (runtime) {
-      this.id = parent.registry.counter;
+      this.uid = parent.registry.counter;
       this.ctx = this.context = parent.extend({ fiber: this });
       this._runner = {
         epoch: INACTIVE,
@@ -102921,30 +102903,36 @@ var Fiber = class {
         collect
       };
       this.dispose = parent.fiber.effect(() => {
-        runtime.fibers.add(this);
+        const remove = runtime.fibers.push(this);
         return async () => {
-          this._disposed = true;
+          this.uid = null;
           emitPluginDisposed(this.context, this);
-          runtime.fibers.delete(this);
-          if (!runtime.fibers.size && this.ctx.registry.get(runtime.callback) === runtime) this.ctx.registry.delete(runtime.callback);
+          if (this.ctx.registry.has(runtime.callback)) {
+            remove();
+            if (!runtime.fibers.length) this.ctx.registry.delete(runtime.callback);
+          }
           this._setEpoch(INACTIVE);
+          if (!this.inertia) this._updateState(() => {
+            this.inertia = this._unload();
+            return 5;
+          });
           while (this.inertia) await this.inertia;
           this._updateState(() => {
           });
         };
-      }, "ctx.use()");
+      }, "ctx.plugin()");
       try {
         this.context.emit("internal/plugin", this);
       } catch (error62) {
         Promise.resolve(this.dispose()).catch((reason) => this.ctx.logger.error(reason));
         throw error62;
       }
-      if (!this.isDisposed && parent.fiber.isLive) {
+      if (this.uid !== null && parent.fiber.state !== 5) {
         for (const name2 of Object.keys(this.inject)) this._checkImpl(name2);
         this._refresh();
       }
     } else {
-      this.id = 0;
+      this.uid = 0;
       this.ctx = this.context = parent;
       this.state = 2;
       this.committed = /* @__PURE__ */ Object.create(null);
@@ -102967,45 +102955,25 @@ var Fiber = class {
     } while (fiber !== fiber.parent.fiber);
     return "root";
   }
-  /** Whether this fiber accepts new effects and tasks (LOADING or ACTIVE). */
-  get isLive() {
-    return this.state === 1 || this.state === 2;
-  }
-  /** Whether this fiber provides its services (ACTIVE). */
-  get isReady() {
-    return this.state === 2;
-  }
-  /** Set as soon as permanent disposal starts, even while the fiber is still live. */
-  get isDisposed() {
-    return this._disposed;
-  }
   /**
-  * `null` once permanent disposal starts, otherwise {@link Fiber.id}.
-  * @deprecated Use `id` for identity and `isDisposed` for disposal.
-  */
-  get uid() {
-    return this._disposed ? null : this.id;
-  }
-  /** Throw `FiberError('NOT_LIVE')` if this fiber is not live. */
-  assertLive() {
-    if (!this.isLive) throw new FiberError("NOT_LIVE");
-  }
-  /**
-  * Same as {@link Fiber.assertLive}.
-  * @deprecated Use `assertLive()`.
+  * Throw if the fiber has already been disposed.
+  *
+  * @returns nothing when the fiber is still active.
+  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber's uid has been cleared.
   */
   assertActive() {
-    this.assertLive();
+    if (this.uid !== null) return;
+    throw new CordisError("INACTIVE_EFFECT");
+  }
+  get _isRunning() {
+    return this.uid !== null && (this.state === 1 || this.state === 2);
   }
   /**
-  * Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
-  *
-  * It aborts synchronously when the fiber starts unloading.
-  * Abort listeners must not change the fiber's state.
+  * Abort signal for this fiber, aborted when the fiber starts unloading.
   */
   get signal() {
     const fiber = this.ctx.fiber;
-    if (!fiber.isLive) return AbortSignal.abort();
+    if (!fiber._isRunning) return AbortSignal.abort();
     const execution = fiber._execution ??= { tasks: /* @__PURE__ */ new Set() };
     return (execution.controller ??= new AbortController()).signal;
   }
@@ -103014,11 +102982,11 @@ var Fiber = class {
   *
   * @param callback — the task body, invoked immediately.
   * @returns a promise for the task's result.
-  * @throws {FiberError} `NOT_LIVE` when the fiber is not live.
+  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not running.
   */
   task(callback) {
     const fiber = this.ctx.fiber;
-    fiber.assertLive();
+    if (!fiber._isRunning) throw new CordisError("INACTIVE_EFFECT");
     const execution = fiber._execution ??= { tasks: /* @__PURE__ */ new Set() };
     const promise2 = Promise.resolve(callback()).finally(() => execution.tasks.delete(promise2));
     execution.tasks.add(promise2);
@@ -103060,7 +103028,8 @@ var Fiber = class {
     }, runner.getOuterStack);
   }
   effect(execute, label = "anonymous") {
-    this.assertLive();
+    this.assertActive();
+    if (this.state === 5) throw new CordisError("INACTIVE_EFFECT");
     const disposables = [];
     let disposing = false;
     let disposalTask;
@@ -103178,19 +103147,17 @@ var Fiber = class {
     return [...this._disposables].map((dispose) => dispose[symbols.effect]).filter(Boolean);
   }
   _getState() {
-    if (this.isDisposed) return 4;
+    if (this.uid === null) return 4;
     if (this._error) return 3;
     if (this._runner.epoch !== INACTIVE) return 2;
     return 0;
   }
   _updateState(callback) {
     const oldState = this.state;
-    const wasReady = this.isReady;
     this.state = callback() ?? this._getState();
     if (oldState === this.state) return;
-    if (this.state === 5) this._execution?.controller?.abort();
     this.context.emit("internal/status", this, oldState);
-    if (wasReady === this.isReady) return;
+    if (oldState !== 2 && this.state !== 2) return;
     for (const key of Reflect.ownKeys(this.ctx.reflect.store)) {
       const impl = this.ctx.reflect.store[key];
       if (impl.ctx.fiber !== this) continue;
@@ -103294,6 +103261,7 @@ var Fiber = class {
     if (this._execution) await Promise.resolve();
     const execution = this._execution;
     this._execution = void 0;
+    execution?.controller?.abort();
     while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve14) => this._release = resolve14);
     this._release = void 0;
     if (execution) await Promise.allSettled(execution.tasks);
@@ -103337,11 +103305,11 @@ var Fiber = class {
   * Dispose and immediately reload this plugin with its current config.
   *
   * @returns a promise resolving once the reload settled.
-  * @throws {FiberError} `DISPOSED` when the fiber is already disposed.
+  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is already disposed.
   */
   async restart() {
     const fiber = this.ctx.fiber;
-    if (fiber.isDisposed) throw new FiberError("DISPOSED");
+    fiber.assertActive();
     fiber._revision++;
     fiber._refresh();
     await fiber.await();
@@ -103355,7 +103323,7 @@ var Fiber = class {
   */
   update(config2, noSave = false) {
     const fiber = this.ctx.fiber;
-    if (fiber.isDisposed) throw new FiberError("DISPOSED");
+    fiber.assertActive();
     const loaded = fiber._runner.epoch !== INACTIVE;
     const resolved = loaded ? fiber.resolveConfig(config2) : void 0;
     if (!noSave) fiber.context.emit("internal/commit", fiber, config2);
@@ -103370,7 +103338,7 @@ var Fiber = class {
       return fiber.restart();
     };
     const publish = () => {
-      if (!restarted && !fiber.isDisposed && fiber._configRevision === configRevision && fiber._runner.epoch === epoch && fiber.committed === committed) fiber._effectiveConfig = resolved;
+      if (!restarted && fiber.uid !== null && fiber._configRevision === configRevision && fiber._runner.epoch === epoch && fiber.committed === committed) fiber._effectiveConfig = resolved;
     };
     const result = loaded ? fiber.context.waterfall(fiber, "internal/update", resolved, restart) : restart();
     if (result === void 0) {
@@ -103383,6 +103351,9 @@ var Fiber = class {
     return task;
   }
 };
+function isBailed(value) {
+  return value !== null && value !== false && value !== void 0;
+}
 function aggregate(name2, errors) {
   if (!errors.length) return;
   const label = typeof name2 === "symbol" ? String(name2) : `"${name2}"`;
@@ -103499,28 +103470,28 @@ var EventsService = class {
   * Run listeners in order, awaiting each, until one returns a bail value.
   *
   * @param args — optional `this`, the event name, then listener arguments.
-  * @returns the first bail value (non-nullish), if any.
+  * @returns the first bail value (see {@link isBailed}), if any.
   */
   async serial(...args) {
     const [thisArg, hooks] = this._resolve("serial", args);
     for (const hook of hooks) {
       if (hook.removed) continue;
       const result = await Reflect.apply(hook.callback, thisArg, args);
-      if (!isNullable(result)) return result;
+      if (isBailed(result)) return result;
     }
   }
   /**
   * Run listeners synchronously until one returns a bail value.
   *
   * @param args — optional `this`, the event name, then listener arguments.
-  * @returns the first bail value (non-nullish), if any.
+  * @returns the first bail value (see {@link isBailed}), if any.
   */
   bail(...args) {
     const [thisArg, hooks] = this._resolve("bail", args);
     for (const hook of hooks) {
       if (hook.removed) continue;
       const result = Reflect.apply(hook.callback, thisArg, args);
-      if (!isNullable(result)) return result;
+      if (isBailed(result)) return result;
     }
   }
   /**
@@ -103579,7 +103550,7 @@ var EventsService = class {
   * Register an event listener owned by the current fiber.
   *
   * The listener is removed automatically when the fiber unloads. Throws
-  * `FiberError('NOT_LIVE')` if the fiber is not live.
+  * `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed.
   *
   * @param name — the event name to listen for.
   * @param listener — called with the dispatch arguments.
@@ -103587,7 +103558,7 @@ var EventsService = class {
   * @returns a disposer removing the listener; `true` if it was still registered.
   */
   on(name2, listener, options = {}) {
-    this.ctx.fiber.assertLive();
+    this.ctx.fiber.assertActive();
     listener = this.ctx.reflect.bind(listener);
     const result = this.bail(this.ctx, "internal/listener", name2, listener, options);
     if (result) return result;
@@ -103740,11 +103711,7 @@ var ReflectService = class {
       "mixin"
     ]);
     this.mixin("fiber", ["runtime", "effect"]);
-    this.mixin("registry", [
-      "inject",
-      "use",
-      "plugin"
-    ]);
+    this.mixin("registry", ["inject", "plugin"]);
     this.mixin("events", [
       "on",
       "once",
@@ -103771,7 +103738,7 @@ var ReflectService = class {
     const key = this.ctx[symbols.isolate][name2];
     const impl = key && this.store[key];
     if (!impl) return;
-    if (strict && !impl.ctx.fiber.isReady) return;
+    if (strict && impl.ctx.fiber.state !== 2) return;
     return impl;
   }
   /**
@@ -103822,7 +103789,7 @@ var ReflectService = class {
       if (this.store[key]) throw new Error(`service "${name2}" has been registered at <${this.store[key].ctx.fiber.name}>`);
       this.store[key] = impl;
       this.ctx.fiber.provisions.add(impl);
-      if (this.ctx.fiber.isReady) this.notify([name2]);
+      if (this.ctx.fiber.state === 2) this.notify([name2]);
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
         this.ctx.isolate(name2, impl.isolate).reflect.notify([name2]);
@@ -104331,7 +104298,7 @@ var RegistryService = class {
       noShadow: true
     });
   }
-  /** Allocate the next fiber id (increments on every read). */
+  /** Allocate the next fiber uid (increments on every read). */
   get counter() {
     return ++this._counter;
   }
@@ -104414,7 +104381,7 @@ var RegistryService = class {
   * @returns the fiber; awaiting it settles once loading finished.
   */
   inject(inject, callback) {
-    return this.use({
+    return this.plugin({
       inject,
       apply: callback,
       name: callback.name
@@ -104425,17 +104392,17 @@ var RegistryService = class {
   *
   * Creates (or reuses) the plugin's runtime record, then starts a new fiber
   * under the current context. Throws if `plugin` is not a supported shape or
-  * if the current fiber is not live.
+  * if the current fiber is already disposed.
   *
   * @param plugin — a function, class, or `{ apply }` object plugin.
   * @param config — the plugin config, validated against its `Config` schema.
   * @param getOuterStack — captures the caller stack for effect diagnostics.
   * @returns the fiber; awaiting it settles once loading finished.
   */
-  use(plugin, config2, getOuterStack = buildOuterStack()) {
+  plugin(plugin, config2, getOuterStack = buildOuterStack()) {
     const callback = this.resolve(plugin);
     if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin);
-    this.ctx.fiber.assertLive();
+    this.ctx.fiber.assertActive();
     let runtime = this._internal.get(callback);
     if (!runtime) {
       let name2 = plugin.name;
@@ -104443,7 +104410,7 @@ var RegistryService = class {
       runtime = {
         name: name2,
         callback,
-        fibers: /* @__PURE__ */ new Set(),
+        fibers: new DisposableList(),
         Config: plugin.Config
       };
       this._internal.set(callback, runtime);
@@ -104454,18 +104421,6 @@ var RegistryService = class {
       return fiber.await().then(onFulfilled, onRejected);
     };
     return wrapped;
-  }
-  /**
-  * Start a plugin in the current context and return its fiber.
-  *
-  * @param plugin — a function, class, or `{ apply }` object plugin.
-  * @param config — the plugin config, validated against its `Config` schema.
-  * @param getOuterStack — captures the caller stack for effect diagnostics.
-  * @returns the fiber; awaiting it settles once loading finished.
-  * @deprecated Use {@linkcode RegistryService.use} instead.
-  */
-  plugin(plugin, config2, getOuterStack = buildOuterStack()) {
-    return this.use(plugin, config2, getOuterStack);
   }
 };
 var Context2 = class Context3 {
@@ -113577,6 +113532,12 @@ var HarnessObserver = class {
   handleHarnessSessionUpsertEmit(raw) {
     if (!isRecord15(raw) || typeof raw.sessionId !== "string" || raw.sessionId.length === 0) return;
     const sessionId = raw.sessionId;
+    if (typeof raw.cwd === "string" && raw.cwd.length > 0) {
+      try {
+        this.host.onHarnessSessionWorkspaceRoot?.(sessionId, raw.cwd);
+      } catch {
+      }
+    }
     const projections = isRecord15(raw.projections) && isRecord15(raw.projections.values) ? raw.projections.values : void 0;
     const metadata = isRecord15(projections?.sessionListMetadata) ? projections.sessionListMetadata : void 0;
     const subagent = isRecord15(projections?.subagent) ? projections.subagent : void 0;
@@ -113746,6 +113707,7 @@ var HostAttentionTracker = class {
       observerBackoffMs,
       logger: options.logger,
       onHarnessSessionCatalogChanged: options.onHarnessSessionCatalogChanged,
+      onHarnessSessionWorkspaceRoot: options.onHarnessSessionWorkspaceRoot,
       getItems: () => this.items,
       updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
       hasTurnStarted: (key) => this.turnStartedAt.has(key),
@@ -114007,6 +113969,10 @@ var HostAttentionTracker = class {
     this.sessionMeta.delete(sessionKey);
     if (backend === "harness") {
       this.harnessObserver.clearHarnessSessionState(sessionId);
+      try {
+        this.options.onHarnessSessionRemoved?.(sessionId);
+      } catch {
+      }
     }
     this.invalidateTokensForSession(backend, sessionId, acpAdapter);
     const matching = [...this.items.values()].filter((item) => item.backend === backend && item.sessionId === sessionId && (acpAdapter === void 0 || item.acpAdapter === acpAdapter));
@@ -140311,6 +140277,8 @@ function readArchivedSessionIdsSafe(reader) {
     return void 0;
   }
 }
+var MAX_KNOWN_WORKSPACE_ROOTS = 8192;
+var MAX_REMOVED_SESSION_EPOCHS = 1024;
 var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
   "permissions",
   "remoteStatusKnown",
@@ -140603,8 +140571,11 @@ var HostSessionListCache = class {
   closed = false;
   epoch = 0;
   minValidEpoch = 0;
+  minValidWorkspaceRootsEpoch = 0;
   cached = /* @__PURE__ */ new Map();
   inFlight = /* @__PURE__ */ new Map();
+  knownWorkspaceRoots = /* @__PURE__ */ new Map();
+  removedSessionEpochs = /* @__PURE__ */ new Map();
   async get(payload, signal, archivedFilter = "all") {
     signal.throwIfAborted();
     if (this.closed) {
@@ -140631,7 +140602,7 @@ var HostSessionListCache = class {
       if (existing !== void 0) {
         this.extendScanTimeout(existing);
         try {
-          const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          const outcome2 = await this.awaitScan(existing, waiter.signal);
           const projected2 = this.projectOutcome(outcome2, archivedFilter);
           return {
             result: projected2.result,
@@ -140663,7 +140634,7 @@ var HostSessionListCache = class {
       const nextExisting = this.inFlight.get(key);
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
-        const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        const outcome2 = await this.awaitScan(nextExisting, waiter.signal);
         const projected2 = this.projectOutcome(outcome2, archivedFilter);
         return {
           result: projected2.result,
@@ -140674,7 +140645,7 @@ var HostSessionListCache = class {
         };
       }
       const scan = this.startScan(key, payload);
-      const outcome = await waitWithSignal(scan.promise, waiter.signal);
+      const outcome = await this.awaitScan(scan, waiter.signal);
       const projected = this.projectOutcome(outcome, archivedFilter);
       return {
         result: projected.result,
@@ -140687,50 +140658,85 @@ var HostSessionListCache = class {
       waiter.dispose();
     }
   }
+  /** Record a Host-authoritative `sessionId -> cwd` mapping observed outside a cached scan. */
+  recordWorkspaceRoot(sessionId, cwd2) {
+    if (this.closed) return;
+    if (typeof sessionId !== "string" || sessionId.length === 0) return;
+    if (typeof cwd2 !== "string" || cwd2.length === 0) return;
+    const recordedEpoch = ++this.epoch;
+    this.setKnownWorkspaceRoot(sessionId, cwd2, recordedEpoch, true);
+  }
+  /** Record Host-authoritative `sessionId -> cwd` mappings from a non-cached `session/list` result. */
+  recordSessionListResult(result) {
+    if (this.closed || !result.ok) return;
+    const roots = buildWorkspaceRoots(extractSessionRows(result));
+    if (roots.size === 0) return;
+    const recordedEpoch = ++this.epoch;
+    for (const [sessionId, cwd2] of roots) {
+      this.setKnownWorkspaceRoot(sessionId, cwd2, recordedEpoch, true);
+    }
+  }
   async resolveWorkspaceRoot(sessionId, signal) {
     signal.throwIfAborted();
-    const cachedRoot = this.readValidCache("_request")?.workspaceRoots.get(sessionId) ?? this.readValidCache("empty")?.workspaceRoots.get(sessionId);
+    const cachedRoot = this.readKnownWorkspaceRoot(sessionId);
     if (cachedRoot !== void 0) {
       return cachedRoot;
     }
     if (this.closed) return void 0;
     const waiter = this.createWaiterBudget(signal);
     try {
-      const existing = this.inFlight.get("_request") ?? this.inFlight.get("empty");
+      const existing = this.inFlight.get("_request") ?? this.inFlight.get("empty") ?? this.findReusableWorkspaceScan();
       if (existing !== void 0) {
         this.extendScanTimeout(existing);
         try {
-          const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          const outcome2 = await this.awaitScan(existing, waiter.signal);
           signal.throwIfAborted();
           if (existing.key === "_request" || outcome2.sanitizedResult.ok === true) {
-            return outcome2.workspaceRoots.get(sessionId);
+            const resolved = this.extractAllowedScanRoot(outcome2, sessionId, existing.epoch);
+            if (resolved !== void 0) return resolved;
+            if (existing.epoch > this.minValidEpoch) {
+              return void 0;
+            }
           }
         } catch (error62) {
-          if (!existing.timedOut || waiter.signal.aborted || this.closed) {
+          if (!existing.timedOut && !existing.controller.signal.aborted || waiter.signal.aborted || this.closed) {
             throw error62;
           }
         }
         if (this.closed) return void 0;
+        const afterExisting = this.readKnownWorkspaceRoot(sessionId);
+        if (afterExisting !== void 0) return afterExisting;
       }
       const nextExisting = this.inFlight.get("_request");
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
-        const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        const outcome2 = await this.awaitScan(nextExisting, waiter.signal);
         signal.throwIfAborted();
-        return outcome2.workspaceRoots.get(sessionId);
+        return this.extractAllowedScanRoot(outcome2, sessionId, nextExisting.epoch);
       }
       const scan = this.startScan("_request", { args: { _request: {} } });
-      const outcome = await waitWithSignal(scan.promise, waiter.signal);
+      const outcome = await this.awaitScan(scan, waiter.signal);
       signal.throwIfAborted();
-      return outcome.workspaceRoots.get(sessionId);
+      return this.extractAllowedScanRoot(outcome, sessionId, scan.epoch);
     } finally {
       waiter.dispose();
     }
   }
-  invalidate() {
+  invalidate(options) {
     this.minValidEpoch = ++this.epoch;
     this.cached.clear();
     this.inFlight.clear();
+    if (options?.clearWorkspaceRoots === true) {
+      this.minValidWorkspaceRootsEpoch = this.epoch;
+      this.knownWorkspaceRoots.clear();
+      this.removedSessionEpochs.clear();
+    } else if (typeof options?.removedSessionId === "string" && options.removedSessionId.length > 0) {
+      this.knownWorkspaceRoots.delete(options.removedSessionId);
+      this.recordRemovedSessionEpoch(options.removedSessionId, this.epoch);
+    }
+    for (const scan of this.activeScans) {
+      this.abortIfOrphanedInvalidated(scan);
+    }
   }
   async close() {
     if (this.closed) return;
@@ -140746,7 +140752,7 @@ var HostSessionListCache = class {
       }
     }
     this.activeScans.clear();
-    this.invalidate();
+    this.invalidate({ clearWorkspaceRoots: true });
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort(closeError);
     }
@@ -140770,6 +140776,87 @@ var HostSessionListCache = class {
     }
     outcome.projections.set(projectionKey, entry2);
     return entry2;
+  }
+  extractAllowedScanRoot(outcome, sessionId, scanEpoch) {
+    const allowed = scanEpoch > this.minValidWorkspaceRootsEpoch && (this.removedSessionEpochs.get(sessionId) ?? 0) < scanEpoch;
+    return (allowed ? outcome.workspaceRoots.get(sessionId) : void 0) ?? this.readKnownWorkspaceRoot(sessionId);
+  }
+  readKnownWorkspaceRoot(sessionId) {
+    const cachedRoot = this.readValidCache("_request")?.workspaceRoots.get(sessionId) ?? this.readValidCache("empty")?.workspaceRoots.get(sessionId);
+    if (cachedRoot !== void 0) return cachedRoot;
+    const known = this.knownWorkspaceRoots.get(sessionId);
+    if (known === void 0) return void 0;
+    this.knownWorkspaceRoots.delete(sessionId);
+    this.knownWorkspaceRoots.set(sessionId, known);
+    return known.cwd;
+  }
+  setKnownWorkspaceRoot(sessionId, cwd2, recordedEpoch, clearRemoval) {
+    if (clearRemoval) this.removedSessionEpochs.delete(sessionId);
+    this.knownWorkspaceRoots.delete(sessionId);
+    this.knownWorkspaceRoots.set(sessionId, { cwd: cwd2, recordedEpoch });
+    while (this.knownWorkspaceRoots.size > MAX_KNOWN_WORKSPACE_ROOTS) {
+      const oldest = this.knownWorkspaceRoots.keys().next().value;
+      if (oldest === void 0) break;
+      this.knownWorkspaceRoots.delete(oldest);
+    }
+  }
+  recordRemovedSessionEpoch(sessionId, epoch) {
+    this.removedSessionEpochs.delete(sessionId);
+    this.removedSessionEpochs.set(sessionId, epoch);
+    while (this.removedSessionEpochs.size > MAX_REMOVED_SESSION_EPOCHS) {
+      const oldest = this.removedSessionEpochs.keys().next().value;
+      if (oldest === void 0) break;
+      this.removedSessionEpochs.delete(oldest);
+    }
+  }
+  reconcileWorkspaceRootsFromScan(workspaceRoots, scanEpoch, isAuthoritativeComplete) {
+    if (this.closed || scanEpoch <= this.minValidWorkspaceRootsEpoch) return;
+    for (const [sessionId, cwd2] of workspaceRoots) {
+      if ((this.removedSessionEpochs.get(sessionId) ?? 0) >= scanEpoch) continue;
+      const existing = this.knownWorkspaceRoots.get(sessionId);
+      if (existing !== void 0 && existing.recordedEpoch > scanEpoch) continue;
+      this.setKnownWorkspaceRoot(sessionId, cwd2, scanEpoch, false);
+    }
+    if (!isAuthoritativeComplete) return;
+    for (const [sessionId, entry2] of [...this.knownWorkspaceRoots.entries()]) {
+      if (entry2.recordedEpoch <= scanEpoch && !workspaceRoots.has(sessionId)) {
+        this.knownWorkspaceRoots.delete(sessionId);
+      }
+    }
+  }
+  findReusableWorkspaceScan() {
+    let best;
+    for (const scan of this.activeScans) {
+      if (scan.timedOut || scan.controller.signal.aborted || scan.epoch <= this.minValidWorkspaceRootsEpoch) {
+        continue;
+      }
+      if (best === void 0) {
+        best = scan;
+        continue;
+      }
+      if (scan.key === "_request" && best.key !== "_request") {
+        best = scan;
+      } else if (scan.key === best.key && scan.epoch > best.epoch) {
+        best = scan;
+      }
+    }
+    return best;
+  }
+  async awaitScan(scan, signal) {
+    scan.waiters += 1;
+    try {
+      return await waitWithSignal(scan.promise, signal);
+    } finally {
+      scan.waiters -= 1;
+      this.abortIfOrphanedInvalidated(scan);
+    }
+  }
+  abortIfOrphanedInvalidated(scan) {
+    if (scan.waiters > 0 || scan.epoch > this.minValidEpoch || scan.controller.signal.aborted) return;
+    if (this.inFlight.get(scan.key) === scan) {
+      this.inFlight.delete(scan.key);
+    }
+    scan.controller.abort(new DOMException("The session list scan was superseded.", "AbortError"));
   }
   readValidCache(key) {
     const entry2 = this.cached.get(key);
@@ -140842,6 +140929,7 @@ var HostSessionListCache = class {
       startedAt: scanStartedAt,
       deadlineAt: scanStartedAt + this.scanTimeoutMs,
       timedOut: false,
+      waiters: 0,
       controller,
       promise: Promise.resolve()
     };
@@ -140861,11 +140949,15 @@ var HostSessionListCache = class {
         scanDurationMs,
         projections: /* @__PURE__ */ new Map()
       };
-      if (!this.closed && rawResult.ok === true && scanEpoch > this.minValidEpoch && this.ttlMs > 0) {
-        this.cached.set(key, {
-          ...outcome,
-          expiresAt: this.now() + this.ttlMs
-        });
+      if (!this.closed && rawResult.ok === true) {
+        const isAuthoritativeComplete = scanEpoch > this.minValidEpoch;
+        this.reconcileWorkspaceRootsFromScan(workspaceRoots, scanEpoch, isAuthoritativeComplete);
+        if (isAuthoritativeComplete && this.ttlMs > 0) {
+          this.cached.set(key, {
+            ...outcome,
+            expiresAt: this.now() + this.ttlMs
+          });
+        }
       }
       return outcome;
     })().finally(() => {
@@ -141444,7 +141536,7 @@ var HarnessRemoteBridge = class {
         }
       }
       if (invalidatesSessionList) {
-        this.sessionListCache?.invalidate();
+        this.sessionListCache?.invalidate(params.endpoint === "workspace/delete" ? { clearWorkspaceRoots: true } : void 0);
         dispatchedInvalidatingCall = true;
       }
       const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? "all" : void 0;
@@ -141499,6 +141591,9 @@ var HarnessRemoteBridge = class {
         params.endpoint === "session/list" ? { archivedSessionIds, archivedFilter: effectiveArchivedFilter } : void 0
       );
       if (params.endpoint === "session/list") {
+        if (sessionListLookup === void 0 && result.ok) {
+          this.sessionListCache?.recordSessionListResult(result);
+        }
         const cache = sessionListLookup?.cache ?? "miss";
         const logFields = {
           durationMs,
@@ -141541,7 +141636,7 @@ var HarnessRemoteBridge = class {
       throw error62;
     } finally {
       if (dispatchedInvalidatingCall) {
-        this.sessionListCache?.invalidate();
+        this.sessionListCache?.invalidate(params.endpoint === "workspace/delete" ? { clearWorkspaceRoots: true } : void 0);
       }
       clearTimeout(timer2);
     }
@@ -141989,7 +142084,16 @@ var HarnessRemoteBridge = class {
           }
           if (eventClientId && this.hive && isRecord32(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
           if (this.sessionListCache !== void 0 && isRecord32(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
-            this.sessionListCache.invalidate();
+            const eventArgs = Array.isArray(value.args) ? value.args : [];
+            if (value.event === "api-session/removed") {
+              const removedSessionId = typeof eventArgs[0] === "string" && eventArgs[0].length > 0 ? eventArgs[0] : void 0;
+              this.sessionListCache.invalidate(removedSessionId === void 0 ? { clearWorkspaceRoots: true } : { removedSessionId });
+            } else {
+              if ((value.event === "api-session/added" || value.event === "api-session/updated") && isRecord32(eventArgs[0])) {
+                this.sessionListCache.recordWorkspaceRoot(eventArgs[0].sessionId, eventArgs[0].cwd);
+              }
+              this.sessionListCache.invalidate();
+            }
           }
           if (this.forwardedEventsObserver !== void 0) {
             try {
@@ -146357,6 +146461,8 @@ var HostPluginRuntime = class {
       localGateway,
       onDigest: (digest) => this.serverConnection?.publishAttentionDigest(digest),
       onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
+      onHarnessSessionWorkspaceRoot: (sessionId, cwd2) => this.sessionListCache?.recordWorkspaceRoot(sessionId, cwd2),
+      onHarnessSessionRemoved: (sessionId) => this.sessionListCache?.invalidate({ removedSessionId: sessionId }),
       logger: logger2,
       turnDiff: this.turnDiff
     });

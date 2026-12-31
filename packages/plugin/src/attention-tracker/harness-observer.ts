@@ -50,6 +50,7 @@ interface HarnessObserverHost {
   observerBackoffMs: readonly number[]
   logger?: SafeLogger
   onHarnessSessionCatalogChanged?: () => void
+  onHarnessSessionWorkspaceRoot?: (sessionId: string, cwd: string) => void
   getItems: () => ReadonlyMap<string, AttentionItem>
   updateRunningItemUpdatedAt: (key: string, updatedAt: number) => void
   hasTurnStarted: (key: string) => boolean
@@ -709,6 +710,13 @@ export class HarnessObserver {
   private handleHarnessSessionUpsertEmit(raw: unknown): void {
     if (!isRecord(raw) || typeof raw.sessionId !== 'string' || raw.sessionId.length === 0) return
     const sessionId = raw.sessionId
+    if (typeof raw.cwd === 'string' && raw.cwd.length > 0) {
+      try {
+        this.host.onHarnessSessionWorkspaceRoot?.(sessionId, raw.cwd)
+      } catch {
+        // Passive workspace-root warming must never disrupt event observation.
+      }
+    }
     const projections = isRecord(raw.projections) && isRecord(raw.projections.values) ? raw.projections.values : undefined
     const metadata = isRecord(projections?.sessionListMetadata) ? projections.sessionListMetadata : undefined
     const subagent = isRecord(projections?.subagent) ? projections.subagent : undefined

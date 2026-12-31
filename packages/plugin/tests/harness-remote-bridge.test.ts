@@ -3550,6 +3550,97 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await cache.close()
     }
   })
+
+  it('rejects outside-root workspaceFiles/read without rescanning session/list after TTL expiry or prompt/status invalidations, and evicts roots on removal/workspace delete (#1287)', async () => {
+    const workspaceDir = await createWorkspaceFixture('dsh-bridge-outside-root-')
+    const outsideFile = join(parse(workspaceDir).root, 'outside-secret.txt')
+    let now = 1_000
+    let listCalls = 0
+    let includeSession = true
+    const eventsStream = createManualStream([{ type: 'ready', clientId: 'c1', host: { home: '/tmp' } }])
+    const dispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'session/list') {
+        listCalls += 1
+        return {
+          ok: true as const,
+          value: {
+            items: includeSession ? [{ sessionId: 's-1287', cwd: workspaceDir, updatedAt: listCalls }] : [],
+          },
+        }
+      }
+      return { ok: true as const, value: { ok: true } }
+    })
+    const open = vi.fn(async (_endpoint: string, _payload: unknown, signal?: AbortSignal) => eventsStream.open(signal))
+    const publish = vi.fn(async () => undefined)
+    const rootGateway = gateway({ dispatch, open })
+    const cache = new HostSessionListCache(rootGateway, { ttlMs: 30_000, now: () => now })
+    const bridge = new HarnessRemoteBridge(
+      rootGateway,
+      publish,
+      undefined,
+      '0.4.0-rc.1',
+      undefined,
+      undefined,
+      (sessionId, signal) => cache.resolveWorkspaceRoot(sessionId, signal),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+    )
+
+    try {
+      // Initial session/list warms the durable workspace root.
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+
+      // Expire the 30s session/list TTL and trigger prompt + $events status invalidations.
+      now += 90_000
+      await bridge.call({ endpoint: 'session/prompt', payload: { args: { sessionId: 's-1287', content: [] } } })
+      await bridge.openStream({ streamId: 'events-1287', endpoint: '$events', payload: { args: {} } })
+      await vi.waitFor(() => expect(eventsStream.isOpened()).toBe(true))
+      const countBeforeStatus = publish.mock.calls.length
+      eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['s-1287', true] })
+      await vi.waitFor(() => expect(publish.mock.calls.length).toBeGreaterThan(countBeforeStatus))
+
+      // outside-root workspaceFiles/read must reject immediately without triggering any session/list scan.
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-1287', path: outsideFile } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+      expect(listCalls).toBe(1)
+
+      // api-session/added warms a brand-new session's workspace root with 0 session/list scans.
+      const countBeforeAdded = publish.mock.calls.length
+      eventsStream.push({ type: 'emit', event: 'api-session/added', args: [{ sessionId: 's-added', cwd: workspaceDir }] })
+      await vi.waitFor(() => expect(publish.mock.calls.length).toBeGreaterThan(countBeforeAdded))
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-added', path: outsideFile } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+      expect(listCalls).toBe(1)
+
+      // api-session/removed evicts the session root so subsequent access re-verifies with Host authority.
+      includeSession = false
+      const countBeforeRemoved = publish.mock.calls.length
+      eventsStream.push({ type: 'emit', event: 'api-session/removed', args: ['s-1287'] })
+      await vi.waitFor(() => expect(publish.mock.calls.length).toBeGreaterThan(countBeforeRemoved))
+      await expect(cache.resolveWorkspaceRoot('s-1287', new AbortController().signal)).resolves.toBeUndefined()
+      expect(listCalls).toBe(2)
+
+      // workspace/delete clears all cached workspace roots.
+      await bridge.call({ endpoint: 'workspace/delete', payload: { args: { request: { workspaceId: 'ws-1' } } } })
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-added', path: outsideFile } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE', details: { reason: 'authority-unavailable' } })
+      expect(listCalls).toBe(3)
+    } finally {
+      eventsStream.end()
+      await bridge.closeAll()
+      await cache.close()
+    }
+  })
 })
 
 describe('HarnessRemoteBridge strict Typert envelope validation', () => {
