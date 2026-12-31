@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { discoverCursorWorkspaces } from '../cursor-workspaces.js'
-import type { AcpAuthDiagnostic, AcpAuthMethod } from '@ds-harness-remote/protocol'
+import type { AcpAuthDiagnostic, AcpAuthMethod, AcpModeOption, AcpSessionModes } from '@ds-harness-remote/protocol'
 import { CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpLike, type CursorAcpInbound, type CursorAcpInboundHandler, type CursorAcpUnavailableHandler } from './cursor-process.js'
 import type { SafeLogger } from '../../logging.js'
 import {
@@ -10,6 +10,77 @@ import {
   ACP_HISTORY_MAX_RAW_UPDATES,
   acpHistoryLimitsForBackend,
 } from '../history-events.js'
+
+interface IsolatedModelOption {
+  modelId: string
+  name: string
+}
+
+interface IsolatedModelsState {
+  currentModelId?: string
+  availableModels?: IsolatedModelOption[]
+}
+
+interface IsolatedModesState {
+  currentModeId?: string
+  availableModes?: AcpModeOption[]
+}
+
+interface IsolatedSessionConfig {
+  models?: IsolatedModelsState
+  modes?: IsolatedModesState
+  sessionModes?: AcpSessionModes
+  sessionModeConfigId?: string
+  configOptions?: unknown
+}
+
+interface RawSelectOption {
+  value: string
+  name: string
+  description?: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isRawSelectOption(item: unknown): item is RawSelectOption {
+  return isRecord(item) && typeof item.value === 'string' && typeof item.name === 'string'
+}
+
+function isModelOption(item: unknown): item is IsolatedModelOption {
+  return isRecord(item) && typeof item.modelId === 'string' && typeof item.name === 'string'
+}
+
+function isModeOption(item: unknown): item is AcpModeOption {
+  return isRecord(item) && typeof item.id === 'string' && typeof item.name === 'string'
+}
+
+function parseModelsState(value: unknown): IsolatedModelsState | undefined {
+  if (!isRecord(value)) return undefined
+  return {
+    ...(typeof value.currentModelId === 'string' ? { currentModelId: value.currentModelId } : {}),
+    ...(Array.isArray(value.availableModels)
+      ? { availableModels: value.availableModels.filter(isModelOption).map(item => ({ modelId: item.modelId, name: item.name })) }
+      : {}),
+  }
+}
+
+function parseModesState(value: unknown): IsolatedModesState | undefined {
+  if (!isRecord(value)) return undefined
+  return {
+    ...(typeof value.currentModeId === 'string' ? { currentModeId: value.currentModeId } : {}),
+    ...(Array.isArray(value.availableModes)
+      ? {
+          availableModes: value.availableModes.filter(isModeOption).map(item => ({
+            id: item.id,
+            name: item.name,
+            ...(typeof item.description === 'string' ? { description: item.description } : {}),
+          })),
+        }
+      : {}),
+  }
+}
 
 /** One process per session: Cursor shares model settings within a process; Pi also needs isolated wrappers. */
 export class IsolatedAcpClient implements CursorAcpLike {
@@ -25,7 +96,7 @@ export class IsolatedAcpClient implements CursorAcpLike {
   private readonly all = new Set<CursorAcpLike>()
   private readonly callbacks = new Map<string, { client: CursorAcpLike; id: string | number }>()
   private nextCallback = 0
-  private readonly configurations = new Map<string, Record<string, any>>()
+  private readonly configurations = new Map<string, IsolatedSessionConfig>()
   private readonly busy = new Set<string>()
   private readonly loading = new Map<string, Promise<unknown>>()
   private readonly historyMetadata = new Map<string, AcpHistoryMetadata>()
@@ -162,7 +233,7 @@ export class IsolatedAcpClient implements CursorAcpLike {
       let boundId = typeof p.sessionId === 'string' ? p.sessionId : undefined
       const queued: CursorAcpInbound[] = []
       let replaying = method === 'session/load'
-      const replayConfiguration: Record<string, any> = {}
+      const replayConfiguration: IsolatedSessionConfig = {}
       const receive = (message: CursorAcpInbound) => {
         // Initial load replays history, not a live turn. Keep only configuration
         // state and reject callbacks before this wrapper has a committed session.
@@ -213,7 +284,7 @@ export class IsolatedAcpClient implements CursorAcpLike {
     if (method === 'dsh/sessionModes' || method === 'session/set_mode') {
       if (this.backend === 'cursor') return client.call(method, params, timeoutMs)
       const config = this.configurations.get(id)
-      const sessionModes = config?.sessionModes as { currentModeId?: string; availableModes?: Array<{ id: string; name: string; description?: string }> } | undefined
+      const sessionModes = config?.sessionModes
       if (method === 'dsh/sessionModes') {
         return sessionModes ?? { availableModes: [] }
       }
@@ -241,8 +312,8 @@ export class IsolatedAcpClient implements CursorAcpLike {
     if (method === 'dsh/sessionModels') return this.models(this.configurations.get(id))
     if (method === 'dsh/selectModel') {
       if (this.busy.has(id)) throw new CursorAcpError('PROMPT_IN_PROGRESS', `Stop the ${this.label} reply before changing its model.`)
-      const config = this.configurations.get(id)!
-      if (!config?.models?.availableModels?.some((item: any) => item.modelId === p.model)) {
+      const config = this.configurations.get(id)
+      if (!config?.models?.availableModels?.some(item => item.modelId === p.model)) {
         throw new CursorAcpError('INVALID_MESSAGE', `The ${this.label} model is not available.`)
       }
       this.busy.add(id)
@@ -253,7 +324,7 @@ export class IsolatedAcpClient implements CursorAcpLike {
           if (this.configurations.get(id)?.models?.currentModelId !== p.model) throw new CursorAcpError('ACP_MODEL_NOT_CONFIRMED', `${this.label} did not confirm the model change.`)
         }
         if (p.reasoningEffort !== undefined) {
-          if (!this.configurations.get(id)?.modes?.availableModes?.some((item: any) => item.id === p.reasoningEffort)) throw new CursorAcpError('INVALID_MESSAGE', 'The selected model does not support this thinking level.')
+          if (!this.configurations.get(id)?.modes?.availableModes?.some(item => item.id === p.reasoningEffort)) throw new CursorAcpError('INVALID_MESSAGE', 'The selected model does not support this thinking level.')
           const thinkingResult = await client.call('session/set_config_option', { sessionId: id, configId: 'thought_level', value: p.reasoningEffort })
           this.updateConfiguration(id, { kind: 'notification', method: 'session/update', params: { update: { sessionUpdate: 'config_option_update', configOptions: (thinkingResult as { configOptions?: unknown }).configOptions } } })
           if (this.configurations.get(id)?.modes?.currentModeId !== p.reasoningEffort) throw new CursorAcpError('ACP_MODEL_NOT_CONFIRMED', `${this.label} did not confirm the thinking change.`)
@@ -268,26 +339,47 @@ export class IsolatedAcpClient implements CursorAcpLike {
     }
     return client.call(method, params, timeoutMs)
   }
-  private sessionConfiguration(id: string, result: unknown, replayConfiguration: Record<string, any>) {
-    const config = { ...(result as Record<string, any>) }
+  private sessionConfiguration(id: string, result: unknown, replayConfiguration: IsolatedSessionConfig): IsolatedSessionConfig {
+    const raw = isRecord(result) ? result : {}
+    const parsedModels = parseModelsState(raw.models)
+    const parsedModes = parseModesState(raw.modes)
+    const parsedSessionModes = parseModesState(raw.sessionModes)
+    const config: IsolatedSessionConfig = {
+      ...(parsedModels ? { models: parsedModels } : {}),
+      ...(parsedModes ? { modes: parsedModes } : {}),
+      ...(parsedSessionModes && Array.isArray(parsedSessionModes.availableModes)
+        ? {
+            sessionModes: {
+              ...(parsedSessionModes.currentModeId !== undefined ? { currentModeId: parsedSessionModes.currentModeId } : {}),
+              availableModes: parsedSessionModes.availableModes,
+            },
+          }
+        : {}),
+      ...(typeof raw.sessionModeConfigId === 'string' ? { sessionModeConfigId: raw.sessionModeConfigId } : {}),
+      ...(raw.configOptions !== undefined ? { configOptions: raw.configOptions } : {}),
+    }
     if (config.modes && Array.isArray(config.modes.availableModes) && !config.sessionModes) {
-      config.sessionModes = { ...config.modes }
+      config.sessionModes = {
+        ...(config.modes.currentModeId !== undefined ? { currentModeId: config.modes.currentModeId } : {}),
+        availableModes: config.modes.availableModes,
+      }
     }
     this.updateConfiguration(id, { kind: 'notification', method: 'session/update', params: {
       update: { sessionUpdate: 'config_option_update', configOptions: config.configOptions },
     } }, config)
-    for (const key of ['models', 'modes', 'sessionModes']) {
-      if (replayConfiguration[key]) config[key] = { ...config[key], ...replayConfiguration[key] }
-    }
+    if (replayConfiguration.models) config.models = { ...config.models, ...replayConfiguration.models }
+    if (replayConfiguration.modes) config.modes = { ...config.modes, ...replayConfiguration.modes }
+    if (replayConfiguration.sessionModes) config.sessionModes = { ...config.sessionModes, ...replayConfiguration.sessionModes }
     if (typeof replayConfiguration.sessionModeConfigId === 'string') {
       config.sessionModeConfigId = replayConfiguration.sessionModeConfigId
     }
     return config
   }
 
-  private updateConfiguration(id: string, message: CursorAcpInbound, initial?: Record<string, any>) {
+  private updateConfiguration(id: string, message: CursorAcpInbound, initial?: IsolatedSessionConfig) {
     if (message.method !== 'session/update') return
-    const update = (message.params as { update?: Record<string, any> }).update
+    const rawUpdate = isRecord(message.params) ? message.params.update : undefined
+    const update = isRecord(rawUpdate) ? rawUpdate : undefined
     const config = initial ?? this.configurations.get(id)
     if (!update || !config) return
     if (update.sessionUpdate === 'current_mode_update' && typeof update.currentModeId === 'string') {
@@ -296,18 +388,20 @@ export class IsolatedAcpClient implements CursorAcpLike {
     }
     if (update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
       for (const option of update.configOptions) {
-        if (option?.type !== 'select' || !Array.isArray(option.options)) continue
-        const options = option.options.flatMap((item: any) => Array.isArray(item?.options) ? item.options : [item])
-          .filter((item: any) => typeof item?.value === 'string' && typeof item?.name === 'string')
-        if (option.id === 'model') config.models = { currentModelId: option.currentValue,
-          availableModels: options.map((item: any) => ({ modelId: item.value, name: item.name })) }
-        if (option.id === 'thought_level') config.modes = { currentModeId: option.currentValue,
-          availableModes: options.map((item: any) => ({ id: item.value, name: item.name })) }
+        if (!isRecord(option) || option.type !== 'select' || !Array.isArray(option.options)) continue
+        const options = option.options
+          .flatMap((item): unknown[] => (isRecord(item) && Array.isArray(item.options) ? item.options : [item]))
+          .filter(isRawSelectOption)
+        const currentValue = typeof option.currentValue === 'string' ? option.currentValue : undefined
+        if (option.id === 'model') config.models = { currentModelId: currentValue,
+          availableModels: options.map(item => ({ modelId: item.value, name: item.name })) }
+        if (option.id === 'thought_level') config.modes = { currentModeId: currentValue,
+          availableModes: options.map(item => ({ id: item.value, name: item.name })) }
         if (option.id === 'mode' || option.category === 'mode') {
-          config.sessionModeConfigId = option.id
+          if (typeof option.id === 'string') config.sessionModeConfigId = option.id
           config.sessionModes = {
-            currentModeId: option.currentValue,
-            availableModes: options.map((item: any) => ({
+            currentModeId: currentValue,
+            availableModes: options.map(item => ({
               id: item.value,
               name: item.name,
               ...(typeof item.description === 'string' ? { description: item.description } : {}),
@@ -317,11 +411,11 @@ export class IsolatedAcpClient implements CursorAcpLike {
       }
     }
   }
-  private models(config?: Record<string, any>) {
+  private models(config?: IsolatedSessionConfig) {
     const modes = config?.modes
     return { current: { provider: 'pi', model: config?.models?.currentModelId ?? '', reasoningEffort: modes?.currentModeId },
-      routable: true, failures: [], groups: [{ id: 'pi', name: `${this.label}`, models: (config?.models?.availableModels ?? []).map((model: any) => ({
-        id: model.modelId, name: model.name, ...(modes?.availableModes?.length ? { reasoning: { efforts: modes.availableModes.map((mode: any) => ({ id: mode.id, name: mode.name })), defaultEffort: modes.currentModeId } } : {}),
+      routable: true, failures: [], groups: [{ id: 'pi', name: `${this.label}`, models: (config?.models?.availableModels ?? []).map(model => ({
+        id: model.modelId, name: model.name, ...(modes?.availableModes?.length ? { reasoning: { efforts: modes.availableModes.map(mode => ({ id: mode.id, name: mode.name })), defaultEffort: modes.currentModeId } } : {}),
       })) }] }
   }
 
@@ -431,7 +525,7 @@ export class IsolatedAcpClient implements CursorAcpLike {
       }
       const reader = client
       const stopReader = currentStop!
-      const replayConfiguration: Record<string, any> = {}
+      const replayConfiguration: IsolatedSessionConfig = {}
       unsubscribe = reader.onInbound(message => {
         if (message.kind === 'request') {
           void reader.respondError(message.id, -32601, 'History reader does not support requests.').catch(() => undefined)

@@ -39,6 +39,35 @@ vi.mock('../src/services/browse-memory', () => ({
 import { pickActiveLiveTask } from '../src/services/browse-tracking'
 import { foregroundService } from '../src/services/foreground-service'
 import { strings } from '../src/locales/i18n'
+import type { ApprovalActivity, QuestionActivity, RemoteSession } from '../src/types'
+
+function makeSession(overrides: Partial<RemoteSession> & Pick<RemoteSession, 'sessionId'>): RemoteSession {
+  return {
+    updatedAt: 100,
+    running: false,
+    blank: false,
+    ...overrides,
+  }
+}
+
+function makeApproval(overrides: Partial<ApprovalActivity> & Pick<ApprovalActivity, 'id' | 'sessionId'>): ApprovalActivity {
+  return {
+    kind: 'approval',
+    createdAt: 1,
+    approvalId: 'approval-1',
+    toolName: 'bash',
+    ...overrides,
+  }
+}
+
+function makeQuestion(overrides: Partial<QuestionActivity> & Pick<QuestionActivity, 'id' | 'sessionId'>): QuestionActivity {
+  return {
+    kind: 'question',
+    createdAt: 1,
+    questions: [{ id: 'q1', question: 'Continue?' }],
+    ...overrides,
+  }
+}
 
 describe('pickActiveLiveTask', () => {
   const baseDevice = { deviceId: 'host-1' }
@@ -47,7 +76,7 @@ describe('pickActiveLiveTask', () => {
     const task = pickActiveLiveTask({
       selectedDevice: undefined,
       connection: { phase: 'connected' },
-      sessions: [{ sessionId: 's1', running: true, updatedAt: 100 }],
+      sessions: [makeSession({ sessionId: 's1', running: true, updatedAt: 100 })],
     })
     expect(task).toBeUndefined()
   })
@@ -56,7 +85,7 @@ describe('pickActiveLiveTask', () => {
     const task = pickActiveLiveTask({
       selectedDevice: baseDevice,
       connection: { phase: 'connecting' },
-      sessions: [{ sessionId: 's1', running: true, updatedAt: 100 }],
+      sessions: [makeSession({ sessionId: 's1', running: true, updatedAt: 100 })],
     })
     expect(task).toBeUndefined()
   })
@@ -65,7 +94,7 @@ describe('pickActiveLiveTask', () => {
     const task = pickActiveLiveTask({
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
-      sessions: [{ sessionId: 's1', running: false, updatedAt: 100 }],
+      sessions: [makeSession({ sessionId: 's1', running: false, updatedAt: 100 })],
     })
     expect(task).toBeUndefined()
   })
@@ -74,7 +103,7 @@ describe('pickActiveLiveTask', () => {
     const task = pickActiveLiveTask({
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
-      sessions: [{ sessionId: 's1', backend: 'hermes', title: '移动端自动化任务功能升级', running: true, updatedAt: 1000 }],
+      sessions: [makeSession({ sessionId: 's1', backend: 'hermes', title: '移动端自动化任务功能升级', running: true, updatedAt: 1000 })],
     })
     expect(task).toBeDefined()
     expect(task?.hostId).toBe('host-1')
@@ -90,9 +119,9 @@ describe('pickActiveLiveTask', () => {
     const task = pickActiveLiveTask({
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
-      sessions: [{ sessionId: 's1', backend: 'claude', title: 'Refactoring', running: false, updatedAt: 2000 }],
+      sessions: [makeSession({ sessionId: 's1', backend: 'claude', title: 'Refactoring', running: false, updatedAt: 2000 })],
       sessionLifecycles: {
-        s1: { running: true },
+        s1: { seq: 1, running: true },
       },
     })
     expect(task).toBeDefined()
@@ -104,9 +133,9 @@ describe('pickActiveLiveTask', () => {
     const task = pickActiveLiveTask({
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
-      sessions: [{ sessionId: 's1', backend: 'codex', title: 'Review PR', running: false, updatedAt: 3000 }],
+      sessions: [makeSession({ sessionId: 's1', backend: 'codex', title: 'Review PR', running: false, updatedAt: 3000 })],
       messages: {
-        s1: [{ id: 'm1', kind: 'approval', outcome: undefined }],
+        s1: [makeApproval({ id: 'm1', sessionId: 's1', outcome: undefined })],
       },
     })
     expect(task).toBeDefined()
@@ -120,11 +149,11 @@ describe('pickActiveLiveTask', () => {
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
       sessions: [
-        { sessionId: 's1', backend: 'hermes', title: 'Running Task', running: true, updatedAt: 5000 },
-        { sessionId: 's2', backend: 'opencode', title: 'Waiting Task', running: false, updatedAt: 4000 },
+        makeSession({ sessionId: 's1', backend: 'hermes', title: 'Running Task', running: true, updatedAt: 5000 }),
+        makeSession({ sessionId: 's2', backend: 'opencode', title: 'Waiting Task', running: false, updatedAt: 4000 }),
       ],
       messages: {
-        s2: [{ id: 'm1', kind: 'question', frameRpcId: 'rpc-1', outcome: undefined, questionState: 'open' }],
+        s2: [makeQuestion({ id: 'm1', sessionId: 's2', frameRpcId: 'rpc-1', outcome: undefined, questionState: 'open' })],
       },
     })
     expect(task).toBeDefined()
@@ -139,8 +168,8 @@ describe('pickActiveLiveTask', () => {
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
       sessions: [
-        { sessionId: 's1', backend: 'hermes', title: 'Task 1', running: true, updatedAt: 6000 },
-        { sessionId: 's2', backend: 'claude', title: 'Task 2', running: true, updatedAt: 5000 },
+        makeSession({ sessionId: 's1', backend: 'hermes', title: 'Task 1', running: true, updatedAt: 6000 }),
+        makeSession({ sessionId: 's2', backend: 'claude', title: 'Task 2', running: true, updatedAt: 5000 }),
       ],
       selectedSession: { sessionId: 's2' },
     })
@@ -156,8 +185,8 @@ describe('pickActiveLiveTask', () => {
       selectedDevice: baseDevice,
       connection: { phase: 'connected' },
       sessions: [
-        { sessionId: 's1', backend: 'hermes', title: 'Task 1', running: true, updatedAt: 5000 },
-        { sessionId: 's2', backend: 'claude', title: 'Task 2', running: true, updatedAt: 7000 },
+        makeSession({ sessionId: 's1', backend: 'hermes', title: 'Task 1', running: true, updatedAt: 5000 }),
+        makeSession({ sessionId: 's2', backend: 'claude', title: 'Task 2', running: true, updatedAt: 7000 }),
       ],
     })
     expect(task).toBeDefined()
