@@ -3283,9 +3283,10 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-remote-root-cache-'))
     try {
       const root = join(directory, 'workspace')
-      const outside = join(directory, 'outside')
-      await Promise.all([mkdir(root, { recursive: true }), mkdir(outside, { recursive: true })])
-      const outsideFile = join(outside, 'secret.txt')
+      await mkdir(root, { recursive: true })
+      // Outside every allowed read root (workspace, OS temp root, home): a
+      // missing file under an allowed root would report not-found instead.
+      const outsideFile = join(parse(homedir()).root, 'dsh-remote-outside-secret.txt')
 
       let listCalls = 0
       const dispatch = vi.fn(async (endpoint: string) => {
