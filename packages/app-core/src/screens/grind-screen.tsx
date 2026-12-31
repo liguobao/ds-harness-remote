@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import WebView from 'react-native-webview'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { ExternalLink, FileText, Info, MessageSquare, Share, UserRound } from 'lucide-react-native'
@@ -30,7 +30,8 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
   const web = useRef<WebView>(null)
   const [page, setPage] = useState<'class' | 'about' | 'licenses'>('class')
   const [navigation, setNavigation] = useState<{ title: string; back: string; share: string; chat: string } | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const failed = phase === 'failed'
   const [attempt, setAttempt] = useState(0)
   const [rpc] = useState(() => requireConnectionRpc())
   const [generation] = useState(getConnectionGeneration)
@@ -53,6 +54,12 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       speech?.close()
     }
   }, [attempt, failed, scope])
+  useEffect(() => {
+    if (phase !== 'loading' || page !== 'class') return
+    // A stalled WebView may never send its first frame or report an error.
+    const timer = setTimeout(() => setPhase('failed'), 15_000)
+    return () => clearTimeout(timer)
+  }, [phase, page])
   const start = useMemo(() => `window.startGrind(${JSON.stringify(workspaceId)},${JSON.stringify(getActiveLanguage())},${JSON.stringify(initialPrefs)});true;`, [workspaceId, initialPrefs])
   const last = useRef(0)
   const receive = async (data: string) => {
@@ -60,6 +67,10 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
     if (data.length > MAX_SECURE_MESSAGE_BYTES || controller.signal.aborted || generation !== getConnectionGeneration()) return
     let message
     try { message = JSON.parse(data) } catch { return }
+    if (message?.ready === true) {
+      setPhase(current => current === 'loading' ? 'ready' : current)
+      return
+    }
     if (message?.preferences !== undefined) {
       saveGrindPreferences(scope, message.preferences)
       return
@@ -88,7 +99,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       }
       return
     }
-    if (message?.failed === true) { controller.abort(); setFailed(true); return }
+    if (message?.failed === true) { controller.abort(); setPhase('failed'); return }
     if (speech && message?.speech === 'stop') { speech.stop(); return }
     if (speech && message?.speech === 'prepare') {
       if (typeof message.id === 'string' && /^\d{1,10}$/.test(message.id)
@@ -133,7 +144,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       }
       if (body.operation === 'study/topics' && status !== 200 && !controller.signal.aborted) {
         controller.abort()
-        setFailed(true)
+        setPhase('failed')
       }
     }
     if (controller.signal.aborted || generation !== getConnectionGeneration()) return
@@ -187,25 +198,32 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
             setNavigation(null)
             last.current = 0
             setAttempt(n => n + 1)
-            setFailed(false)
-          }} /> : initialPrefs !== undefined && <WebView key={attempt} ref={web} source={source}
-            automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
-            {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const, allowsLinkPreview: false } : {})}
-            containerStyle={page !== 'class' ? { display: 'none' } : undefined}
-            allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
-            originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
-            onOpenWindow={() => {}} incognito domStorageEnabled={false} mixedContentMode="never"
-            onLoad={() => {
-              const controller = abort.current
-              web.current?.injectJavaScript(start)
-              void speech?.open().then(voices => {
-                if (!controller.signal.aborted && generation === getConnectionGeneration()) {
-                  web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)});true;`)
-                }
-              }).catch(() => {})
-            }}
-            onMessage={event => void receive(event.nativeEvent.data)} onError={() => setFailed(true)}
-            onRenderProcessGone={() => setFailed(true)} onContentProcessDidTerminate={() => setFailed(true)} />}
+            setPhase('loading')
+          }} /> : <View style={{ flex: 1, display: page === 'class' ? 'flex' : 'none' }}>
+            {initialPrefs !== undefined && <WebView key={attempt} ref={web} source={source}
+              automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
+              {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const, allowsLinkPreview: false } : {})}
+              allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
+              originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
+              onOpenWindow={() => {}} incognito domStorageEnabled={false} mixedContentMode="never"
+              onLoad={() => {
+                const controller = abort.current
+                web.current?.injectJavaScript(start)
+                void speech?.open().then(voices => {
+                  if (!controller.signal.aborted && generation === getConnectionGeneration()) {
+                    web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)});true;`)
+                  }
+                }).catch(() => {})
+              }}
+              onMessage={event => void receive(event.nativeEvent.data)} onError={() => setPhase('failed')}
+              onRenderProcessGone={() => setPhase('failed')} onContentProcessDidTerminate={() => setPhase('failed')} />}
+            {phase === 'loading' && (
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', gap: spacing.sm }]}>
+                <ActivityIndicator color={colors.muted} />
+                <Text accessibilityLiveRegion="polite" style={[type.body, { color: colors.muted }]}>{strings.plugins.loading}</Text>
+              </View>
+            )}
+          </View>}
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>

@@ -232,8 +232,18 @@ window.__ModuleLoader__ = { load({ factory }) {
     const Board = panels.get('dtutor.board')
     const SessionProvider = ({ children }) => children
     const renderSlot = (name, props) => name === 'dtutor.board' ? <Board {...props} sessionId={sessionId} /> : null
+    function Panel() {
+      React.useEffect(() => {
+        // WebView onLoad only covers the HTML shell. Let the mounted panel paint first.
+        let frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => send({ ready: true }))
+        })
+        return () => cancelAnimationFrame(frame)
+      }, [])
+      return <Main SessionProvider={SessionProvider} renderSlot={renderSlot} />
+    }
     createRoot(document.getElementById('root'), { onUncaughtError: () => send({ failed: true }) })
-      .render(<Main SessionProvider={SessionProvider} renderSlot={renderSlot} />)
+      .render(<Panel />)
   }
 } }
 
