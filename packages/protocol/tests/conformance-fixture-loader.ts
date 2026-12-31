@@ -20,6 +20,8 @@ export type FixtureOperation =
   | 'encodeControlFrameWithLimits'
   | 'decodeControlFrameWithLimits'
   | 'decodeRelayDataFrameWithLimits'
+  | 'parseUsageQuotaRequest'
+  | 'parseUsageQuotaSnapshot'
 
 export interface ProtocolFixtureCase {
   name: string
@@ -62,6 +64,8 @@ const operations = new Set<FixtureOperation>([
   'encodeControlFrameWithLimits',
   'decodeControlFrameWithLimits',
   'decodeRelayDataFrameWithLimits',
+  'parseUsageQuotaRequest',
+  'parseUsageQuotaSnapshot',
 ])
 
 export async function loadProtocolFixtures(): Promise<ProtocolFixtureSuite[]> {

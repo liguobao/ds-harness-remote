@@ -69,6 +69,7 @@ export interface HostSessionsDrawerProps {
   onNewSession?: () => Promise<void> | void
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
+  onOpenUsageQuota?: () => void
   onOpenHostSwitcher?: () => void
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
@@ -141,6 +142,7 @@ export interface HostSessionsDrawerBodyProps {
   onSelect: HostSessionsDrawerProps['onSelect']
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
+  onOpenUsageQuota?: () => void
   onOpenHostSwitcher?: () => void
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void

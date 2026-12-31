@@ -28,6 +28,8 @@ import {
   modelShareCloseResponseSchema,
   selectCapabilities,
   selectProtocolVersion,
+  usageQuotaReadParamsSchema,
+  usageQuotaSnapshotSchema,
 } from '../src/index.js'
 import { loadProtocolFixtures, type ProtocolFixtureCase } from './conformance-fixture-loader.js'
 
@@ -121,6 +123,12 @@ function executeFixture(testCase: ProtocolFixtureCase): unknown {
   }
   if (testCase.operation === 'selectCapabilities') {
     return selectCapabilities(stringList(input.offered, 'offered'), stringList(input.supported, 'supported'))
+  }
+  if (testCase.operation === 'parseUsageQuotaRequest') {
+    return usageQuotaReadParamsSchema.parse(testCase.input)
+  }
+  if (testCase.operation === 'parseUsageQuotaSnapshot') {
+    return usageQuotaSnapshotSchema.parse(testCase.input)
   }
   const negotiated = 'negotiated' in input ? stringList(input.negotiated, 'negotiated') : undefined
   return acceptNegotiatedCapabilities(stringList(input.offered, 'offered'), negotiated)

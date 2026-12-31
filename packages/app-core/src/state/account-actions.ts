@@ -67,6 +67,7 @@ import type { AppState, QrLoginStart, QrProviderList, StoreAccess } from './stor
 import { clearDownloads } from '../services/download-cache'
 import { clearBrowseMemory, hostListScope, pruneHiddenOfflineHosts } from '../services/browse-memory'
 import { useAttentionStore } from './attention-store'
+import { useUsageQuotaStore } from './usage-quota-store'
 import { initialData } from './store-state'
 import { AccountEffects } from './account-effects'
 
@@ -220,6 +221,7 @@ export function createAccountActions({ set, get }: StoreAccess, effects = new Ac
     async requireReauth(message) {
       await get().disconnect()
       useAttentionStore.getState().reset()
+      useUsageQuotaStore.getState().reset()
       await serverSession.clearCredentials(clearDeviceCredentials)
       const config = get().config
       const nextConfig = config === undefined
@@ -246,6 +248,7 @@ export function createAccountActions({ set, get }: StoreAccess, effects = new Ac
         if (baseUrl !== get().config?.baseUrl) {
           await get().disconnect()
           useAttentionStore.getState().reset()
+          useUsageQuotaStore.getState().reset()
           await serverSession.clearCredentials(clearDeviceCredentials)
           for (const host of await loadTrustedHosts()) {
             await forgetHost(host.deviceId)
@@ -765,6 +768,7 @@ export function createAccountActions({ set, get }: StoreAccess, effects = new Ac
           if (get().lastConnectedDeviceId === deviceId) set({ lastConnectedDeviceId: undefined })
         }, true)
         await attemptLocal(async () => { useAttentionStore.getState().evictHost(deviceId) })
+        await attemptLocal(async () => { useUsageQuotaStore.getState().evictHost(deviceId) })
         await attemptLocal(() => clearCodexPermissionPresets(deviceId))
         // Local trust/preset storage and shortcut storage are independent:
         // failure of one must not leave the other list looking authorized.
@@ -787,6 +791,7 @@ export function createAccountActions({ set, get }: StoreAccess, effects = new Ac
     async resetLocalData() {
       await get().disconnect()
       useAttentionStore.getState().reset()
+      useUsageQuotaStore.getState().reset()
       await clearDownloads().catch(() => {})
       await clearBrowseMemory()
       await serverSession.clearCredentials(clearLocalData)
@@ -821,6 +826,7 @@ export function createAccountActions({ set, get }: StoreAccess, effects = new Ac
       const { config, identity, languagePreference, themePreference, highContrastPreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, defaultPermissionPreset, compactHistory, hapticsEnabled } = get()
       await get().disconnect()
       useAttentionStore.getState().reset()
+      useUsageQuotaStore.getState().reset()
       await clearDownloads().catch(() => {})
       await clearBrowseMemory()
       if (config !== undefined && identity !== undefined) {

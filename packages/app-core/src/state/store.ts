@@ -83,6 +83,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   hostSessionEvents: false,
   hostWorkspaceGit: false,
   hostWorkspaceGitTurns: false,
+  hostUsageQuota: false,
   acpMessageForkSupported: false,
   codexAvailable: false,
   cursorAvailable: false,

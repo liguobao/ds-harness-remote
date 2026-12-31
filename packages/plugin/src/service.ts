@@ -69,6 +69,7 @@ import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner }
 import { HiveHost } from './hive/host.js'
 import { CodexSubmissions } from './hive/codex-submissions.js'
 import type { HiveChange } from './hive/settings.js'
+import { UsageQuotaHost } from './usage-quota.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -136,6 +137,7 @@ export class HostPluginRuntime {
   private readonly readArchivedSessionIds: ReadArchivedSessionIds
   private readonly codex: CodexRemoteDomain
   private readonly acp: AcpRemoteGateway
+  private readonly usageQuota: UsageQuotaHost
   private acpStartImmediate?: ReturnType<typeof setImmediate>
   private readonly codexWorkspaceState = new CodexWorkspaceState(key => TerminalPolicy.releaseOwner(this.terminalOwners, key))
   /**
@@ -233,6 +235,14 @@ export class HostPluginRuntime {
       this.turnDiff,
       this.probeCache,
     )
+    this.usageQuota = new UsageQuotaHost({
+      isCodexEnabled: () => this.codex.isEnabled(),
+      readCodexRateLimits: () => this.codex.readRateLimits(),
+      isClaudeEnabled: () => this.acp.enabledBackends().includes('claude'),
+      localGateway,
+      harnessVersion: () => this.harnessVersion,
+      logger,
+    })
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
@@ -434,6 +444,7 @@ export class HostPluginRuntime {
         catalog && this.identity ? new PluginStreamPeer(catalog, () => this.remoteRpcAllowlist,
           this.identity.deviceId, context.peerDeviceId, frame => send(createEvent('plugin.stream.frame', frame)),
           () => !!context.peerIdentityKey && this.identities.isTrusted(context.peerDeviceId, context.peerIdentityKey)) : undefined,
+        this.usageQuota,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -508,6 +519,7 @@ export class HostPluginRuntime {
       await Promise.all([this.codex.reconfigure(config.codex), this.acp.reconfigure(config.acp ?? { enabled: false, backends: [] })])
       if (codexChanged) await this.codexWorkspaceState.dispose()
       this.config.codex = config.codex
+      this.usageQuota.invalidate()
     })
     this.backendUpdate = update
     return update
@@ -865,6 +877,7 @@ export class HostPluginRuntime {
       this.acpStartImmediate = undefined
     }
     this.pairing?.close()
+    this.usageQuota.close()
     this.turnDiff.close()
     await Promise.all([this.attention.close(), this.serverConnection?.stop()])
     this.compactionOperations.closeAll()

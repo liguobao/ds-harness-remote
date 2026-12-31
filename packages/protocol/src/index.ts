@@ -73,6 +73,7 @@ import {
 export * from './attention.js'
 import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
 import { MODEL_SHARE_METHODS } from './model-share.js'
+import { USAGE_QUOTA_METHODS } from './usage-quota.js'
 import { z } from 'zod'
 
 export const FAST_LAN_CAPABILITY = 'transport.lan.fast.v1'
@@ -283,6 +284,7 @@ export const rpcMethods = [
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
   ...MODEL_SHARE_METHODS,
+  ...USAGE_QUOTA_METHODS,
   'workspace.upload.lan.open',
   'workspace.upload.open',
   'workspace.upload.chunk',
@@ -1959,6 +1961,7 @@ function cryptoRandomId(): string {
 export * from './dsh-web.js'
 export * from './workspace-git.js'
 export * from './model-share.js'
+export * from './usage-quota.js'
 export * from './base64.js'
 export * from './base64url.js'
 export * from './ice-servers.js'

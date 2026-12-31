@@ -65389,6 +65389,114 @@ var modelShareChunkResponseSchema = external_exports.object({
 }).strict();
 var modelShareCloseResponseSchema = external_exports.object({ closed: external_exports.boolean() }).strict();
 
+// packages/protocol/dist/usage-quota.js
+var USAGE_QUOTA_CAPABILITY = "usage.quota.v1";
+var USAGE_QUOTA_METHODS = ["usage.quota.read"];
+var USAGE_QUOTA_MAX_SOURCES = 16;
+var USAGE_QUOTA_MAX_WINDOWS = 8;
+var USAGE_QUOTA_MAX_BALANCES = 8;
+var USAGE_QUOTA_RESET_WARN_MS = 24 * 60 * 6e4;
+var USAGE_QUOTA_RESET_CRIT_MS = 6 * 60 * 6e4;
+var USAGE_QUOTA_RESET_MIN_WINDOW_MS = 24 * 60 * 6e4;
+var usageQuotaSourceKinds = ["subscription", "balance"];
+var usageQuotaProviders = ["codex", "claude", "deepseek", "custom"];
+var usageQuotaSourceStatuses = [
+  "ready",
+  "unconfigured",
+  "auth_error",
+  "rate_limited",
+  "unavailable",
+  "unsupported"
+];
+var usageQuotaLevels = ["normal", "warn", "crit"];
+var nonNegativeSafeIntSchema2 = external_exports.number().int().min(0).safe();
+var currencyCodeSchema = external_exports.string().regex(/^[A-Z]{3,8}$/);
+var decimalAmountSchema = external_exports.string().min(1).max(32).regex(/^-?\d+(?:\.\d+)?$/);
+var usageQuotaSourceKindSchema = external_exports.enum(usageQuotaSourceKinds);
+var usageQuotaProviderSchema = external_exports.enum(usageQuotaProviders);
+var usageQuotaSourceStatusSchema = external_exports.enum(usageQuotaSourceStatuses);
+var usageQuotaLevelSchema = external_exports.enum(usageQuotaLevels);
+var usageQuotaWindowSchema = external_exports.object({
+  id: external_exports.string().min(1).max(64),
+  label: external_exports.string().min(1).max(64).optional(),
+  modelFamily: external_exports.string().min(1).max(64).optional(),
+  usedPercent: external_exports.number().finite().min(0).max(100),
+  windowMinutes: external_exports.number().int().positive().max(525600).optional(),
+  resetsAt: nonNegativeSafeIntSchema2.nullable().optional(),
+  limitReached: external_exports.boolean().optional()
+}).strict();
+var usageQuotaCreditsSchema = external_exports.object({
+  hasCredits: external_exports.boolean(),
+  unlimited: external_exports.boolean(),
+  balance: decimalAmountSchema.optional(),
+  used: external_exports.number().finite().min(0).optional(),
+  monthlyLimit: external_exports.number().finite().min(0).optional(),
+  currency: currencyCodeSchema.optional()
+}).strict();
+var usageQuotaBalanceWalletSchema = external_exports.object({
+  currency: currencyCodeSchema,
+  totalBalance: decimalAmountSchema,
+  toppedUpBalance: decimalAmountSchema.optional(),
+  grantedBalance: decimalAmountSchema.optional()
+}).strict();
+var usageQuotaSourceSchema = external_exports.object({
+  id: external_exports.string().min(1).max(64),
+  provider: usageQuotaProviderSchema,
+  backend: external_exports.string().min(1).max(32).optional(),
+  kind: usageQuotaSourceKindSchema,
+  name: external_exports.string().min(1).max(64),
+  planLabel: external_exports.string().min(1).max(64).optional(),
+  status: usageQuotaSourceStatusSchema,
+  windows: external_exports.array(usageQuotaWindowSchema).max(USAGE_QUOTA_MAX_WINDOWS).optional(),
+  credits: usageQuotaCreditsSchema.optional(),
+  balances: external_exports.array(usageQuotaBalanceWalletSchema).max(USAGE_QUOTA_MAX_BALANCES).optional(),
+  fetchedAt: nonNegativeSafeIntSchema2.optional(),
+  stale: external_exports.boolean().optional()
+}).strict();
+var usageQuotaReadParamsSchema = external_exports.object({
+  forceRefresh: external_exports.boolean().optional(),
+  sources: external_exports.array(external_exports.string().min(1).max(64)).min(1).max(USAGE_QUOTA_MAX_SOURCES).optional()
+}).strict();
+var usageQuotaSnapshotSchema = external_exports.object({
+  fetchedAt: nonNegativeSafeIntSchema2,
+  sources: external_exports.array(usageQuotaSourceSchema).max(USAGE_QUOTA_MAX_SOURCES)
+}).strict();
+function clampQuotaPercent(value) {
+  if (!Number.isFinite(value))
+    return 0;
+  return Math.min(100, Math.max(0, value));
+}
+function sumDecimalBalances(amounts) {
+  const parsed = [];
+  let maxScale = 0;
+  for (const raw of amounts) {
+    const trimmed = raw.trim();
+    const match = /^(-)?(\d+)(?:\.(\d+))?$/.exec(trimmed);
+    if (!match)
+      continue;
+    const frac2 = match[3] ?? "";
+    if (frac2.length > maxScale)
+      maxScale = frac2.length;
+    parsed.push({ negative: match[1] === "-", whole: match[2], frac: frac2 });
+  }
+  if (parsed.length === 0)
+    return "0.00";
+  const scale = Math.max(2, maxScale);
+  let total = 0n;
+  for (const item of parsed) {
+    const padded = item.whole + item.frac.padEnd(scale, "0");
+    const value = BigInt(padded);
+    total += item.negative ? -value : value;
+  }
+  const negative = total < 0n;
+  const abs = negative ? -total : total;
+  const digits = abs.toString().padStart(scale + 1, "0");
+  const whole = digits.slice(0, digits.length - scale);
+  const frac = digits.slice(digits.length - scale);
+  const trimmedFrac = frac.length > 2 ? frac.replace(/0+$/, "").padEnd(2, "0") : frac;
+  return `${negative ? "-" : ""}${whole}.${trimmedFrac}`;
+}
+
 // packages/protocol/dist/close-semantics.js
 var SERVER_SHUTDOWN_REASON = "server shutdown";
 var SERVER_SHUTDOWN_CLOSE_CODES = [4009, 4001, 1013];
@@ -65897,6 +66005,7 @@ var rpcMethods = [
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
   ...MODEL_SHARE_METHODS,
+  ...USAGE_QUOTA_METHODS,
   "workspace.upload.lan.open",
   "workspace.upload.open",
   "workspace.upload.chunk",
@@ -123223,6 +123332,12 @@ var CodexRemoteDomain = class {
     }
     return this.appServer;
   }
+  isEnabled() {
+    return this.config.enabled;
+  }
+  async readRateLimits() {
+    return this.callUpstream("account/rateLimits/read", {}, 15e3);
+  }
   async callUpstream(method, params, timeoutMs) {
     const appServer = this.requireAppServer();
     try {
@@ -137539,7 +137654,8 @@ function normalizeRpcRouterOptions(first2, ...rest) {
     attention,
     enableLargeSecureMessages,
     modelShare,
-    pluginStream
+    pluginStream,
+    usageQuota
   ] = [first2, ...rest];
   return finalizeOptions({
     maxPending,
@@ -137563,7 +137679,8 @@ function normalizeRpcRouterOptions(first2, ...rest) {
     attention,
     enableLargeSecureMessages,
     modelShare,
-    pluginStream
+    pluginStream,
+    usageQuota
   });
 }
 
@@ -137651,7 +137768,8 @@ function buildFeatureRoutes(deps) {
     ...sessionTransferMethods.map((method) => [
       method,
       (params) => requireFeature(deps.sessionTransfer, "Session transfer is unavailable on this Host.").call(method, params)
-    ])
+    ]),
+    ["usage.quota.read", (params) => requireFeature(deps.usageQuota, "Usage quota overview is unavailable on this Host.").read(params)]
   ];
 }
 
@@ -138038,6 +138156,7 @@ function collectPeerFeatureCapabilities(deps) {
   if (deps.attention !== void 0) extras.push(ATTENTION_INBOX_CAPABILITY);
   if (deps.pluginStream) extras.push("plugin.stream.v1");
   if (deps.modelShare !== void 0) extras.push(MODEL_SHARE_CAPABILITY);
+  if (deps.usageQuota !== void 0) extras.push(USAGE_QUOTA_CAPABILITY);
   return extras;
 }
 function resolveWorkspaceTypes(provider) {
@@ -146883,6 +147002,676 @@ var HiveHost = class {
   }
 };
 
+// packages/plugin/src/usage-quota.ts
+var DEFAULT_CACHE_TTL_MS = 6e4;
+var DEFAULT_FORCE_REFRESH_COOLDOWN_MS = 15e3;
+var CLAUDE_USAGE_TIMEOUT_MS = 15e3;
+var CLAUDE_USAGE_EXIT_GRACE_MS = 3e3;
+var CLAUDE_USAGE_MAX_BUFFER_BYTES = 64 * 1024;
+var CLAUDE_USAGE_REQUEST_ID = "dsh-remote-usage";
+var DEEPSEEK_BALANCE_TIMEOUT_MS = 1e4;
+var CODEX_PLAN_LABELS = {
+  free: "Free",
+  go: "Go",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu"
+};
+var CLAUDE_PLAN_LABELS = {
+  free: "Free",
+  pro: "Pro",
+  max: "Max",
+  max_5x: "Max 5x",
+  max_20x: "Max 20x",
+  team: "Team",
+  enterprise: "Enterprise"
+};
+function isRecord34(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function toFiniteNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+function toEpochMs(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    const ms = value < 1e12 ? Math.floor(value * 1e3) : Math.floor(value);
+    return Number.isSafeInteger(ms) && ms > 0 ? ms : null;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > 0 && Number.isSafeInteger(Math.floor(parsed))) {
+      return Math.floor(parsed);
+    }
+  }
+  return null;
+}
+function toPositiveInt(value) {
+  const num = toFiniteNumber(value);
+  if (num === null) return void 0;
+  const rounded = Math.round(num);
+  return Number.isSafeInteger(rounded) && rounded > 0 && rounded <= 525600 ? rounded : void 0;
+}
+function sanitizeDecimalString(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value.toFixed(2);
+  }
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  return /^-?\d+(?:\.\d+)?$/.test(trimmed) && trimmed.length <= 32 ? trimmed : void 0;
+}
+function sanitizeCurrency(value) {
+  if (typeof value !== "string") return void 0;
+  const upper = value.trim().toUpperCase();
+  return /^[A-Z]{3,8}$/.test(upper) ? upper : void 0;
+}
+function sanitizePlanLabel(raw, knownMap) {
+  if (typeof raw !== "string") return void 0;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("@") || trimmed.length > 48) return void 0;
+  const normalized = trimmed.toLowerCase().replace(/[\s-]+/g, "_");
+  if (Object.prototype.hasOwnProperty.call(knownMap, normalized)) {
+    return knownMap[normalized];
+  }
+  if (/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$/.test(trimmed)) {
+    return trimmed;
+  }
+  return void 0;
+}
+function classifyErrorStatus(error62) {
+  const message = error62 instanceof Error ? error62.message : String(error62 ?? "");
+  const code = isRecord34(error62) && typeof error62.code === "string" ? error62.code : "";
+  const combined = `${code} ${message}`;
+  if (/401|token_expired|token_revoked|token_invalidated|unauthorized|auth_required|auth_invalid/i.test(combined)) {
+    return "auth_error";
+  }
+  if (/429|rate_limit|too_many_requests/i.test(combined)) {
+    return "rate_limited";
+  }
+  if (/gateway\/invocation-unavailable|method_not_found|unsupported/i.test(combined)) {
+    return "unsupported";
+  }
+  return "unavailable";
+}
+function parseCodexWindow(id7, raw, options) {
+  if (!isRecord34(raw)) return null;
+  const used = toFiniteNumber(raw.usedPercent ?? raw.used_percent);
+  if (used === null) return null;
+  const windowMinutes = toPositiveInt(raw.windowMinutes ?? raw.windowDurationMins ?? raw.window_duration_mins) ?? (toFiniteNumber(raw.limit_window_seconds) !== null ? toPositiveInt(Number(raw.limit_window_seconds) / 60) : void 0);
+  const resetsAt = toEpochMs(raw.resetsAt ?? raw.reset_at);
+  return {
+    id: id7,
+    ...options?.label ? { label: options.label } : {},
+    ...options?.modelFamily ? { modelFamily: options.modelFamily } : {},
+    usedPercent: clampQuotaPercent(used),
+    ...windowMinutes !== void 0 ? { windowMinutes } : {},
+    ...resetsAt !== null ? { resetsAt } : {},
+    ...options?.limitReached ? { limitReached: true } : {}
+  };
+}
+function parseCodexCredits(raw) {
+  if (!isRecord34(raw)) return void 0;
+  const balance = sanitizeDecimalString(raw.balance);
+  const unlimited = raw.unlimited === true;
+  const hasCredits = typeof raw.hasCredits === "boolean" ? raw.hasCredits : typeof raw.has_credits === "boolean" ? raw.has_credits : Boolean(balance || unlimited);
+  if (!hasCredits && !unlimited && balance === void 0) return void 0;
+  return {
+    hasCredits,
+    unlimited,
+    ...balance !== void 0 ? { balance } : {},
+    currency: "USD"
+  };
+}
+function parseCodexRateLimitsSource(raw, fetchedAt) {
+  const base = {
+    id: "codex",
+    provider: "codex",
+    backend: "codex",
+    kind: "subscription",
+    name: "Codex"
+  };
+  if (!isRecord34(raw)) {
+    return { ...base, status: "unavailable" };
+  }
+  const snapshot2 = isRecord34(raw.rateLimits) ? raw.rateLimits : raw;
+  const limitReached = typeof snapshot2.rateLimitReachedType === "string" && snapshot2.rateLimitReachedType.length > 0;
+  const windows = [];
+  const primary = parseCodexWindow("primary", snapshot2.primary, { limitReached });
+  if (primary) windows.push(primary);
+  const secondary = parseCodexWindow("secondary", snapshot2.secondary, { limitReached });
+  if (secondary) windows.push(secondary);
+  if (isRecord34(raw.rateLimitsByLimitId)) {
+    const primaryLimitId = typeof snapshot2.limitId === "string" ? snapshot2.limitId : "codex";
+    for (const [limitId, bucket] of Object.entries(raw.rateLimitsByLimitId)) {
+      if (windows.length >= USAGE_QUOTA_MAX_WINDOWS) break;
+      if (limitId === primaryLimitId || !isRecord34(bucket)) continue;
+      const safeLabel = typeof bucket.limitName === "string" && bucket.limitName.trim().length > 0 ? bucket.limitName.trim().slice(0, 64) : limitId.slice(0, 64);
+      const safeId = `bucket_${limitId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 50)}`;
+      const bucketWindow = parseCodexWindow(safeId, bucket.primary ?? bucket.secondary, {
+        label: safeLabel,
+        modelFamily: limitId.toLowerCase().slice(0, 64),
+        limitReached: typeof bucket.rateLimitReachedType === "string" && bucket.rateLimitReachedType.length > 0
+      });
+      if (bucketWindow) windows.push(bucketWindow);
+    }
+  }
+  const credits = parseCodexCredits(snapshot2.credits);
+  const planLabel = sanitizePlanLabel(snapshot2.planType ?? snapshot2.plan_type, CODEX_PLAN_LABELS);
+  if (windows.length === 0 && credits === void 0 && planLabel === void 0) {
+    return { ...base, status: "unconfigured" };
+  }
+  return {
+    ...base,
+    ...planLabel !== void 0 ? { planLabel } : {},
+    status: "ready",
+    ...windows.length > 0 ? { windows } : {},
+    ...credits !== void 0 ? { credits } : {},
+    fetchedAt
+  };
+}
+function parseClaudeWindowEntry(id7, raw, defaults) {
+  if (!isRecord34(raw)) return null;
+  const used = toFiniteNumber(raw.utilization ?? raw.percent);
+  if (used === null) return null;
+  const resetsAt = toEpochMs(raw.resets_at ?? raw.resetsAt);
+  const severity = typeof raw.severity === "string" ? raw.severity.toLowerCase() : "";
+  const limitReached = /exceed|critical|reject|blocked|limit_reached/.test(severity) || used >= 100;
+  return {
+    id: id7,
+    ...defaults.label ? { label: defaults.label } : {},
+    ...defaults.modelFamily ? { modelFamily: defaults.modelFamily } : {},
+    usedPercent: clampQuotaPercent(used),
+    ...defaults.windowMinutes !== void 0 ? { windowMinutes: defaults.windowMinutes } : {},
+    ...resetsAt !== null ? { resetsAt } : {},
+    ...limitReached ? { limitReached: true } : {}
+  };
+}
+function detectClaudeFamily(text) {
+  const lower = text.toLowerCase();
+  for (const family of ["opus", "sonnet", "haiku"]) {
+    if (lower.includes(family)) return family;
+  }
+  return void 0;
+}
+function parseClaudePlanUsageSource(raw, fetchedAt) {
+  const base = {
+    id: "claude",
+    provider: "claude",
+    backend: "claude",
+    kind: "subscription",
+    name: "Claude"
+  };
+  if (raw === null || !isRecord34(raw.rateLimits)) {
+    return { ...base, status: "unconfigured" };
+  }
+  const body = raw.rateLimits;
+  const windows = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  const pushWindow = (win) => {
+    if (!win || seenIds.has(win.id) || windows.length >= USAGE_QUOTA_MAX_WINDOWS) return;
+    seenIds.add(win.id);
+    windows.push(win);
+  };
+  if (Array.isArray(body.limits)) {
+    for (const item of body.limits) {
+      if (!isRecord34(item)) continue;
+      const rawId = typeof item.id === "string" ? item.id.trim() : "";
+      const name2 = typeof item.name === "string" ? item.name.trim() : "";
+      const lower = `${rawId} ${name2}`.toLowerCase();
+      if (lower.includes("five_hour") || lower.includes("5h") || lower.includes("5_hour")) {
+        pushWindow(parseClaudeWindowEntry("five_hour", item, { windowMinutes: 300 }));
+      } else if (lower.includes("seven_day") || lower.includes("7d") || lower.includes("weekly")) {
+        const family = detectClaudeFamily(lower);
+        const id7 = family ? `seven_day_${family}` : "seven_day";
+        const label2 = family ? family[0].toUpperCase() + family.slice(1) : void 0;
+        pushWindow(parseClaudeWindowEntry(id7, item, { windowMinutes: 10080, label: label2, modelFamily: family }));
+      } else if (rawId) {
+        const family = detectClaudeFamily(lower);
+        const safeId = rawId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
+        pushWindow(parseClaudeWindowEntry(safeId, item, {
+          ...name2 ? { label: name2.slice(0, 64) } : {},
+          ...family ? { modelFamily: family } : {}
+        }));
+      }
+    }
+  }
+  pushWindow(parseClaudeWindowEntry("five_hour", body.five_hour, { windowMinutes: 300 }));
+  pushWindow(parseClaudeWindowEntry("seven_day", body.seven_day, { windowMinutes: 10080 }));
+  pushWindow(parseClaudeWindowEntry("seven_day_sonnet", body.seven_day_sonnet, {
+    windowMinutes: 10080,
+    label: "Sonnet",
+    modelFamily: "sonnet"
+  }));
+  pushWindow(parseClaudeWindowEntry("seven_day_opus", body.seven_day_opus, {
+    windowMinutes: 10080,
+    label: "Opus",
+    modelFamily: "opus"
+  }));
+  pushWindow(parseClaudeWindowEntry("seven_day_haiku", body.seven_day_haiku, {
+    windowMinutes: 10080,
+    label: "Haiku",
+    modelFamily: "haiku"
+  }));
+  let credits;
+  if (isRecord34(body.extra_usage) && body.extra_usage.is_enabled === true) {
+    const used = toFiniteNumber(body.extra_usage.used_credits);
+    const monthlyLimit = toFiniteNumber(body.extra_usage.monthly_limit);
+    credits = {
+      hasCredits: true,
+      unlimited: monthlyLimit === null,
+      ...used !== null && used >= 0 ? { used } : {},
+      ...monthlyLimit !== null && monthlyLimit >= 0 ? { monthlyLimit } : {},
+      currency: "USD"
+    };
+  }
+  const planLabel = sanitizePlanLabel(
+    raw.subscriptionType ?? body.subscription_type ?? body.plan_tier,
+    CLAUDE_PLAN_LABELS
+  );
+  if (windows.length === 0 && credits === void 0) {
+    return { ...base, status: "unconfigured" };
+  }
+  return {
+    ...base,
+    ...planLabel !== void 0 ? { planLabel } : {},
+    status: "ready",
+    ...windows.length > 0 ? { windows } : {},
+    ...credits !== void 0 ? { credits } : {},
+    fetchedAt
+  };
+}
+function parseDeepSeekBalanceSource(raw, fetchedAt) {
+  const base = {
+    id: "deepseek",
+    provider: "deepseek",
+    backend: "harness",
+    kind: "balance",
+    name: "DeepSeek"
+  };
+  if (raw === null) {
+    return { ...base, status: "unconfigured" };
+  }
+  if (!isRecord34(raw)) {
+    return { ...base, status: "unavailable" };
+  }
+  if (raw.status === "failed") {
+    return { ...base, status: "unavailable" };
+  }
+  if (raw.status !== "ready") {
+    return { ...base, status: "unavailable" };
+  }
+  const byCurrency = /* @__PURE__ */ new Map();
+  const addWallets = (list2, bucket) => {
+    if (!Array.isArray(list2)) return;
+    for (const item of list2) {
+      if (!isRecord34(item)) continue;
+      const currency = sanitizeCurrency(item.currency);
+      const amount = sanitizeDecimalString(item.balance);
+      if (!currency || amount === void 0) continue;
+      const group = byCurrency.get(currency) ?? { recharge: [], bonus: [] };
+      group[bucket].push(amount);
+      byCurrency.set(currency, group);
+    }
+  };
+  addWallets(raw.value, "recharge");
+  addWallets(raw.bonusWallets, "bonus");
+  const balances = [];
+  for (const [currency, group] of byCurrency) {
+    if (balances.length >= USAGE_QUOTA_MAX_BALANCES) break;
+    const toppedUpBalance = group.recharge.length > 0 ? sumDecimalBalances(group.recharge) : "0.00";
+    const grantedBalance = group.bonus.length > 0 ? sumDecimalBalances(group.bonus) : "0.00";
+    const totalBalance = sumDecimalBalances([...group.recharge, ...group.bonus]);
+    balances.push({
+      currency,
+      totalBalance,
+      toppedUpBalance,
+      grantedBalance
+    });
+  }
+  balances.sort((a, b) => a.currency === "CNY" ? -1 : b.currency === "CNY" ? 1 : a.currency.localeCompare(b.currency));
+  return {
+    ...base,
+    status: "ready",
+    balances,
+    fetchedAt
+  };
+}
+function parseClaudeCliUsageLine(line) {
+  let parsed;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isRecord34(parsed) || parsed.type !== "control_response" || !isRecord34(parsed.response)) {
+    return null;
+  }
+  const response = parsed.response;
+  if (response.request_id !== CLAUDE_USAGE_REQUEST_ID) return null;
+  if (response.subtype !== "success") {
+    const reason = typeof response.error === "string" && response.error.trim().length > 0 ? response.error.trim().slice(0, 120) : "unknown error";
+    return { error: `claude get_usage failed: ${reason}`, usage: null };
+  }
+  const body = isRecord34(response.response) ? response.response : {};
+  if (body.rate_limits_available === false) {
+    return { usage: null };
+  }
+  if (!isRecord34(body.rate_limits)) {
+    return { error: "claude get_usage response has no rate_limits", usage: null };
+  }
+  const subscriptionType = typeof body.subscription_type === "string" && body.subscription_type.trim().length > 0 ? body.subscription_type.trim() : void 0;
+  return {
+    usage: {
+      rateLimits: body.rate_limits,
+      ...subscriptionType !== void 0 ? { subscriptionType } : {}
+    }
+  };
+}
+async function readClaudeCliPlanUsage(binary, signal) {
+  if (signal.aborted) throw new Error("aborted");
+  const args = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--setting-sources",
+    "user"
+  ];
+  const child = await spawnCommandAsync(binary, args, {
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true
+  }, { signal });
+  child.stderr.resume();
+  return await new Promise((resolve14, reject) => {
+    let settled = false;
+    let buffer3 = "";
+    let exitTimer;
+    let forceKillTimer;
+    const clearTimers = () => {
+      clearTimeout(timeoutTimer);
+      clearTimeout(exitTimer);
+      clearTimeout(forceKillTimer);
+    };
+    const terminate = () => {
+      try {
+        child.stdin.end();
+      } catch {
+      }
+      if (!canSignalChild(child)) return;
+      exitTimer = setTimeout(() => {
+        if (!canSignalChild(child)) return;
+        try {
+          child.kill("SIGTERM");
+        } catch {
+        }
+        forceKillTimer = setTimeout(() => {
+          if (!canSignalChild(child)) return;
+          try {
+            child.kill("SIGKILL");
+          } catch {
+          }
+        }, 1e3);
+        forceKillTimer.unref?.();
+      }, CLAUDE_USAGE_EXIT_GRACE_MS);
+      exitTimer.unref?.();
+    };
+    const finish = (error62, value) => {
+      if (settled) return;
+      settled = true;
+      buffer3 = "";
+      clearTimeout(timeoutTimer);
+      signal.removeEventListener("abort", onAbort);
+      terminate();
+      if (error62) reject(error62);
+      else resolve14(value ?? null);
+    };
+    const onAbort = () => finish(new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    const timeoutTimer = setTimeout(() => {
+      finish(new Error("claude get_usage timed out"));
+    }, CLAUDE_USAGE_TIMEOUT_MS);
+    timeoutTimer.unref?.();
+    child.once("error", (error62) => {
+      clearTimers();
+      finish(error62);
+    });
+    child.once("close", (code) => {
+      clearTimers();
+      finish(new Error(`claude cli exited before get_usage response (${code ?? "null"})`));
+    });
+    child.stdin.on("error", () => {
+    });
+    child.stdout.on("data", (chunk2) => {
+      if (settled) return;
+      buffer3 += chunk2.toString("utf8");
+      if (buffer3.length > CLAUDE_USAGE_MAX_BUFFER_BYTES) {
+        finish(new Error("claude get_usage output exceeded limit"));
+        return;
+      }
+      let newlineIndex;
+      while ((newlineIndex = buffer3.indexOf("\n")) >= 0) {
+        const line = buffer3.slice(0, newlineIndex).trim();
+        buffer3 = buffer3.slice(newlineIndex + 1);
+        if (!line) continue;
+        const outcome = parseClaudeCliUsageLine(line);
+        if (!outcome) continue;
+        if (outcome.error) finish(new Error(outcome.error));
+        else finish(null, outcome.usage);
+        return;
+      }
+    });
+    const requestLine = JSON.stringify({
+      type: "control_request",
+      request_id: CLAUDE_USAGE_REQUEST_ID,
+      request: { subtype: "get_usage" }
+    }) + "\n";
+    try {
+      child.stdin.write(requestLine);
+    } catch (error62) {
+      finish(error62 instanceof Error ? error62 : new Error("failed to write claude get_usage request"));
+    }
+  });
+}
+async function defaultReadDeepSeekBalance(localGateway, version3, signal) {
+  const peer = localGateway.createPeer?.() ?? localGateway;
+  const timeout = AbortSignal.timeout(DEEPSEEK_BALANCE_TIMEOUT_MS);
+  const combined = AbortSignal.any([signal, timeout]);
+  try {
+    const result = await peer.dispatch("account/getBalance", {
+      args: {
+        client: {
+          version: version3,
+          locale: Intl.DateTimeFormat().resolvedOptions().locale || "en-US",
+          timezoneOffsetSeconds: -(/* @__PURE__ */ new Date()).getTimezoneOffset() * 60
+        }
+      }
+    }, combined);
+    if (!result.ok) {
+      throw Object.assign(new Error(result.error.message || "account/getBalance failed"), {
+        code: result.error.code
+      });
+    }
+    return result.value;
+  } finally {
+    if (peer !== localGateway) {
+      await peer.dispose?.().catch(() => void 0);
+    }
+  }
+}
+var UsageQuotaHost = class {
+  constructor(options = {}) {
+    this.options = options;
+    this.now = options.now ?? Date.now;
+    this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+    this.forceRefreshCooldownMs = options.forceRefreshCooldownMs ?? DEFAULT_FORCE_REFRESH_COOLDOWN_MS;
+  }
+  cache = /* @__PURE__ */ new Map();
+  inFlight = /* @__PURE__ */ new Map();
+  lifecycle = new AbortController();
+  now;
+  cacheTtlMs;
+  forceRefreshCooldownMs;
+  closed = false;
+  invalidate(sourceId) {
+    if (sourceId !== void 0) {
+      this.cache.delete(sourceId);
+      return;
+    }
+    this.cache.clear();
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.lifecycle.abort();
+    this.inFlight.clear();
+  }
+  async read(rawParams = {}) {
+    const params = usageQuotaReadParamsSchema.parse(rawParams ?? {});
+    const requested = params.sources ? new Set(params.sources) : null;
+    const forceRefresh = params.forceRefresh === true;
+    const targetIds = this.activeSourceIds().filter((id7) => requested === null || requested.has(id7));
+    const sources = await Promise.all(targetIds.map((id7) => this.readSource(id7, forceRefresh)));
+    return usageQuotaSnapshotSchema.parse({
+      fetchedAt: this.now(),
+      sources
+    });
+  }
+  activeSourceIds() {
+    const ids = [];
+    if (this.options.readCodexRateLimits !== void 0 && (this.options.isCodexEnabled?.() ?? true)) {
+      ids.push("codex");
+    }
+    if (this.options.isClaudeEnabled?.() === true) {
+      ids.push("claude");
+    }
+    if (this.options.readDeepSeekBalance !== void 0 || this.options.localGateway?.supportsCarrier === true) {
+      ids.push("deepseek");
+    }
+    return ids;
+  }
+  async readSource(id7, forceRefresh) {
+    const currentNow = this.now();
+    const cached2 = this.cache.get(id7);
+    if (cached2 !== void 0) {
+      const withinTtl = currentNow - cached2.fetchedAt < this.cacheTtlMs;
+      const withinForceCooldown = currentNow - cached2.lastAttemptAt < this.forceRefreshCooldownMs;
+      if (!forceRefresh && withinTtl) {
+        return cached2.source;
+      }
+      if (forceRefresh && withinForceCooldown) {
+        return cached2.source;
+      }
+    }
+    const existing = this.inFlight.get(id7);
+    if (existing !== void 0) {
+      return existing;
+    }
+    const promise2 = this.fetchSource(id7).finally(() => {
+      if (this.inFlight.get(id7) === promise2) {
+        this.inFlight.delete(id7);
+      }
+    });
+    this.inFlight.set(id7, promise2);
+    return promise2;
+  }
+  async fetchSource(id7) {
+    const attemptAt = this.now();
+    const previous = this.cache.get(id7);
+    const fallbackMeta = this.sourceMeta(id7);
+    try {
+      const result = await this.queryUpstream(id7);
+      if (this.closed) {
+        return previous?.lastGood ? { ...previous.lastGood, stale: true } : { ...fallbackMeta, status: "unavailable" };
+      }
+      if (result.status === "ready") {
+        this.cache.set(id7, {
+          source: result,
+          lastGood: result,
+          fetchedAt: this.now(),
+          lastAttemptAt: attemptAt
+        });
+        return result;
+      }
+      if (result.status === "unconfigured" || result.status === "unsupported") {
+        this.cache.set(id7, {
+          source: result,
+          fetchedAt: this.now(),
+          lastAttemptAt: attemptAt
+        });
+        return result;
+      }
+      if (previous?.lastGood !== void 0) {
+        const staleSource = { ...previous.lastGood, stale: true };
+        this.cache.set(id7, {
+          source: staleSource,
+          lastGood: previous.lastGood,
+          fetchedAt: previous.fetchedAt,
+          lastAttemptAt: attemptAt
+        });
+        return staleSource;
+      }
+      return result;
+    } catch (error62) {
+      const status2 = classifyErrorStatus(error62);
+      this.options.logger?.debug("usage quota source read failed", { source: id7, status: status2 });
+      if (previous?.lastGood !== void 0 && status2 !== "unsupported") {
+        const staleSource = { ...previous.lastGood, stale: true };
+        this.cache.set(id7, {
+          source: staleSource,
+          lastGood: previous.lastGood,
+          fetchedAt: previous.fetchedAt,
+          lastAttemptAt: attemptAt
+        });
+        return staleSource;
+      }
+      return { ...fallbackMeta, status: status2 };
+    }
+  }
+  async queryUpstream(id7) {
+    const fetchedAt = this.now();
+    if (id7 === "codex") {
+      const raw = await this.options.readCodexRateLimits?.();
+      return parseCodexRateLimitsSource(raw, fetchedAt);
+    }
+    if (id7 === "claude") {
+      const raw = this.options.readClaudePlanUsage !== void 0 ? await this.options.readClaudePlanUsage(this.lifecycle.signal) : await readClaudeCliPlanUsage(this.options.claudeBinary ?? "claude", this.lifecycle.signal);
+      return parseClaudePlanUsageSource(raw, fetchedAt);
+    }
+    if (id7 === "deepseek") {
+      const raw = this.options.readDeepSeekBalance !== void 0 ? await this.options.readDeepSeekBalance(this.lifecycle.signal) : this.options.localGateway !== void 0 ? await defaultReadDeepSeekBalance(
+        this.options.localGateway,
+        this.options.harnessVersion?.() ?? PLUGIN_VERSION,
+        this.lifecycle.signal
+      ) : null;
+      return parseDeepSeekBalanceSource(raw, fetchedAt);
+    }
+    return { ...this.sourceMeta(id7), status: "unsupported" };
+  }
+  sourceMeta(id7) {
+    if (id7 === "codex") {
+      return { id: "codex", provider: "codex", backend: "codex", kind: "subscription", name: "Codex" };
+    }
+    if (id7 === "claude") {
+      return { id: "claude", provider: "claude", backend: "claude", kind: "subscription", name: "Claude" };
+    }
+    if (id7 === "deepseek") {
+      return { id: "deepseek", provider: "deepseek", backend: "harness", kind: "balance", name: "DeepSeek" };
+    }
+    return { id: id7, provider: "custom", kind: "subscription", name: id7 };
+  }
+};
+
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
@@ -146950,6 +147739,14 @@ var HostPluginRuntime = class {
       this.turnDiff,
       this.probeCache
     );
+    this.usageQuota = new UsageQuotaHost({
+      isCodexEnabled: () => this.codex.isEnabled(),
+      readCodexRateLimits: () => this.codex.readRateLimits(),
+      isClaudeEnabled: () => this.acp.enabledBackends().includes("claude"),
+      localGateway,
+      harnessVersion: () => this.harnessVersion,
+      logger: logger2
+    });
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
       const gateway = this.localGateway?.createPeer?.() ?? this.localGateway;
       if (gateway === void 0) throw new RpcError("HARNESS_UNAVAILABLE", "The Host Harness gateway is unavailable.");
@@ -147160,7 +147957,8 @@ var HostPluginRuntime = class {
           context.peerDeviceId,
           (frame) => send(createEvent("plugin.stream.frame", frame)),
           () => !!context.peerIdentityKey && this.identities.isTrusted(context.peerDeviceId, context.peerIdentityKey)
-        ) : void 0
+        ) : void 0,
+        this.usageQuota
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -147205,6 +148003,7 @@ var HostPluginRuntime = class {
   readArchivedSessionIds;
   codex;
   acp;
+  usageQuota;
   acpStartImmediate;
   codexWorkspaceState = new WorkspaceBridgeState((key) => TerminalPolicy.releaseOwner(this.terminalOwners, key));
   /**
@@ -147275,6 +148074,7 @@ var HostPluginRuntime = class {
       await Promise.all([this.codex.reconfigure(config2.codex), this.acp.reconfigure(config2.acp ?? { enabled: false, backends: [] })]);
       if (codexChanged) await this.codexWorkspaceState.dispose();
       this.config.codex = config2.codex;
+      this.usageQuota.invalidate();
     });
     this.backendUpdate = update;
     return update;
@@ -147597,6 +148397,7 @@ var HostPluginRuntime = class {
       this.acpStartImmediate = void 0;
     }
     this.pairing?.close();
+    this.usageQuota.close();
     this.turnDiff.close();
     await Promise.all([this.attention.close(), this.serverConnection?.stop()]);
     this.compactionOperations.closeAll();
@@ -148338,21 +149139,21 @@ var LocalPluginUpgrade = class {
 };
 function bundleUpdatable(listed, packageName2) {
   if (!Array.isArray(listed)) return false;
-  return listed.some((row) => isRecord34(row) && row.name === packageName2 && (row.update === "registry" || row.update === void 0 && row.updatable === true));
+  return listed.some((row) => isRecord35(row) && row.name === packageName2 && (row.update === "registry" || row.update === void 0 && row.updatable === true));
 }
 function classifyUpdateResult(result) {
-  if (!isRecord34(result) || !isRecord34(result.result)) return { status: "failed", message: "update-failed" };
+  if (!isRecord35(result) || !isRecord35(result.result)) return { status: "failed", message: "update-failed" };
   const application = result.result.application;
   if (application === "applied" || application === "restart-required") return { status: "started" };
   return { status: "failed", message: failureMessage(result.result.error) };
 }
 function failureMessage(error62) {
-  if (!isRecord34(error62)) return "update-failed";
+  if (!isRecord35(error62)) return "update-failed";
   const code = typeof error62.code === "string" && error62.code.length > 0 && error62.code.length <= 80 ? error62.code : "update-failed";
   const diagnostic = typeof error62.diagnostic === "string" ? error62.diagnostic.replace(/\s+/g, " ").trim().slice(0, 180) : "";
   return diagnostic === "" ? code : `${code}: ${diagnostic}`;
 }
-function isRecord34(value) {
+function isRecord35(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -148416,20 +149217,20 @@ function createOwnerPeerFactory(ctx, constructor, connection) {
     return createStandInOwnerPeer(ctx, interactions);
   };
 }
-function isRecord35(value) {
+function isRecord36(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isLiveAbortSignal(value) {
   return typeof value === "object" && value !== null && typeof value.aborted === "boolean" && typeof value.addEventListener === "function" && value.aborted === false;
 }
 function isValidOwnerPeer(candidate, expectedInteractions) {
-  if (!isRecord35(candidate)) return false;
+  if (!isRecord36(candidate)) return false;
   if (!isLiveAbortSignal(candidate.signal)) return false;
-  if (!isRecord35(candidate.principal) || candidate.principal.kind !== "owner") return false;
+  if (!isRecord36(candidate.principal) || candidate.principal.kind !== "owner") return false;
   return candidate.interactions === expectedInteractions;
 }
 function tryDisposePeer(candidate) {
-  if (!isRecord35(candidate) || typeof candidate.dispose !== "function") return;
+  if (!isRecord36(candidate) || typeof candidate.dispose !== "function") return;
   try {
     const result = candidate.dispose.call(candidate);
     if (result !== null && (typeof result === "object" || typeof result === "function") && typeof result.then === "function") {
@@ -148439,7 +149240,7 @@ function tryDisposePeer(candidate) {
   }
 }
 function isDisposedContext(ctx) {
-  if (!isRecord35(ctx) || !isRecord35(ctx.fiber)) return false;
+  if (!isRecord36(ctx) || !isRecord36(ctx.fiber)) return false;
   const fiber = ctx.fiber;
   return fiber.uid === null || fiber.disposed === true || fiber.state === 4 || fiber.state === 5;
 }
@@ -148453,7 +149254,7 @@ function createStandInOwnerPeer(ctx, interactions) {
     }
   };
   let detach;
-  if (isRecord35(ctx) && typeof ctx.effect === "function") {
+  if (isRecord36(ctx) && typeof ctx.effect === "function") {
     try {
       const stop = ctx.effect(
         () => () => {
