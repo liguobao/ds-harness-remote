@@ -472,7 +472,15 @@ async function execHostUploadRunner(
   }
   const constants = env.fs.constants ?? {}
   const readWriteFlags = (constants.O_RDWR ?? 2) | (constants.O_NOFOLLOW ?? 0)
-  let createdTemp: { path: string; dev: number; ino: number } | undefined
+  // Keep the inode allocated between runner calls even if the part is unlinked.
+  const pinPath = (temp: string) => temp + '.pin'
+  const matches = async (path: string, dev: number, ino: number) => {
+    const info = await env.fs.lstat(path).catch(() => undefined)
+    return info?.isFile() === true && info.dev === dev && info.ino === ino
+  }
+  const removeOwned = async (path: string, dev: number, ino: number) => {
+    if (await matches(path, dev, ino)) await env.fs.unlink(path).catch(() => undefined)
+  }
   try {
     if (request.op === 'begin') {
       const root = await env.fs.realpath(request.root)
@@ -484,23 +492,27 @@ async function execHostUploadRunner(
         (constants.O_CREAT ?? 0) | (constants.O_EXCL ?? 0) | readWriteFlags,
         0o600,
       )
-      let tempInfo
       try {
-        tempInfo = await handle.stat()
+        const { dev, ino } = await handle.stat()
+        let pinned = false
+        try {
+          const freeBytes = await freeBytesOf(root)
+          await env.fs.link(temp, pinPath(temp))
+          pinned = true
+          if (!await matches(pinPath(temp), dev, ino) || !await matches(temp, dev, ino)) {
+            throw Object.assign(new Error(), { code: 'UPLOAD_WORKSPACE_CHANGED' })
+          }
+          return {
+            ok: true, op: 'begin', root, temp, freeBytes,
+            dev: directory.dev, ino: directory.ino, tempDev: dev, tempIno: ino,
+          }
+        } catch (error) {
+          await removeOwned(temp, dev, ino)
+          if (pinned) await removeOwned(pinPath(temp), dev, ino)
+          throw error
+        }
       } finally {
         await handle.close().catch(() => undefined)
-      }
-      createdTemp = { path: temp, dev: tempInfo.dev, ino: tempInfo.ino }
-      return {
-        ok: true,
-        op: 'begin',
-        root,
-        temp,
-        dev: directory.dev,
-        ino: directory.ino,
-        tempDev: tempInfo.dev,
-        tempIno: tempInfo.ino,
-        freeBytes: await freeBytesOf(root),
       }
     }
 
@@ -516,6 +528,11 @@ async function execHostUploadRunner(
         isDirectory: directory.isDirectory(),
         freeBytes: await freeBytesOf(root),
       }
+    }
+
+    const pin = pinPath(request.temp)
+    if (!await matches(pin, request.tempDev, request.tempIno)) {
+      return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
     }
 
     if (request.op === 'write') {
@@ -606,12 +623,8 @@ async function execHostUploadRunner(
             } catch { /* The substituted path is left untouched. */ }
             return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
           }
-          try {
-            const cleanupInfo = await env.fs.lstat(request.temp)
-            if (cleanupInfo.isFile() && cleanupInfo.dev === request.tempDev && cleanupInfo.ino === request.tempIno) {
-              await env.fs.unlink(request.temp).catch(() => undefined)
-            }
-          } catch { /* A replaced temp entry is never removed. */ }
+          await removeOwned(request.temp, request.tempDev, request.tempIno)
+          await removeOwned(pin, request.tempDev, request.tempIno)
           return { ok: true, op: 'commit', name, bytes: request.totalBytes }
         }
         return { ok: false, code: 'UPLOAD_NAME_CONFLICT' }
@@ -623,24 +636,15 @@ async function execHostUploadRunner(
     // discard
     try {
       const directory = await env.fs.stat(request.root)
-      const tempInfo = await env.fs.lstat(request.temp)
-      if (directory.isDirectory() && directory.dev === request.rootDev && directory.ino === request.rootIno
-        && tempInfo.isFile() && tempInfo.dev === request.tempDev && tempInfo.ino === request.tempIno) {
-        await env.fs.unlink(request.temp)
+      if (directory.isDirectory() && directory.dev === request.rootDev && directory.ino === request.rootIno) {
+        await removeOwned(request.temp, request.tempDev, request.tempIno)
+        await removeOwned(pin, request.tempDev, request.tempIno)
       }
     } catch {
       // Missing or replaced entries are never followed during cleanup.
     }
     return { ok: true, op: 'discard' }
   } catch (error) {
-    if (createdTemp !== undefined) {
-      try {
-        const current = await env.fs.lstat(createdTemp.path)
-        if (current.isFile() && current.dev === createdTemp.dev && current.ino === createdTemp.ino) {
-          await env.fs.unlink(createdTemp.path)
-        }
-      } catch { /* A replaced temp entry is never removed. */ }
-    }
     return { ok: false, code: codeOf(error) }
   }
 }

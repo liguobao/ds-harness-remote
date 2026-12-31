@@ -655,6 +655,32 @@ describe('exec-host workspace operations', () => {
     }
   })
 
+  it('refuses writes and cleanup when the upload inode pin is replaced', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-pin-'))
+    const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+    const host = new WorkspaceUploadHost(
+      async () => ({ root, hostId: HOST_ID }), 120_000, () => 'LAN', Date.now,
+      new WorkspaceUploadBudget(), () => false, () => undefined, client,
+    )
+    try {
+      const params = { sessionId: 's1', uploadId: randomUUID() }
+      await host.call('workspace.upload.open', { ...params, name: 'x.txt', totalBytes: 1 })
+      const part = join(root, (await readdir(root)).find(name => name.endsWith('.part'))!)
+      const pin = part + '.pin'
+      expect((await lstat(part)).nlink).toBe(2)
+      unlinkSync(pin)
+      await writeFile(pin, 'other')
+      await expect(host.call('workspace.upload.chunk', { ...params, offset: 0, data: 'YQ==' }))
+        .rejects.toMatchObject({ code: 'UPLOAD_WORKSPACE_CHANGED' })
+      await host.closeAll()
+      expect(await readFile(pin, 'utf8')).toBe('other')
+      expect((await lstat(part)).size).toBe(0)
+    } finally {
+      await host.closeAll()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('does not write a chunk into a temp file swapped after lstat', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-exec-upload-swap-'))
     try {
@@ -683,7 +709,7 @@ describe('exec-host workspace operations', () => {
         await host.call('workspace.upload.open', {
           sessionId: 's1', uploadId, name: 'x.txt', totalBytes: 5,
         })
-        const tempName = (await readdir(root)).find(name => name.startsWith('.dsh-upload-'))
+        const tempName = (await readdir(root)).find(name => name.startsWith('.dsh-upload-') && name.endsWith('.part'))
         expect(tempName).toBeDefined()
         tempPath = join(root, tempName!)
         await expect(host.call('workspace.upload.chunk', {
@@ -750,7 +776,7 @@ describe('exec-host workspace operations', () => {
         statfs: async (path: string) => {
           if (!replaced) {
             replaced = true
-            const tempName = readdirSync(root).find(name => name.startsWith('.dsh-upload-'))
+            const tempName = readdirSync(root).find(name => name.startsWith('.dsh-upload-') && name.endsWith('.part'))
             if (tempName !== undefined) {
               const tempPath = join(root, tempName)
               unlinkSync(tempPath)

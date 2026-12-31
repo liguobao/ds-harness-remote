@@ -138091,7 +138091,14 @@ async function execHostUploadRunner(request2, env) {
   };
   const constants10 = env.fs.constants ?? {};
   const readWriteFlags = (constants10.O_RDWR ?? 2) | (constants10.O_NOFOLLOW ?? 0);
-  let createdTemp;
+  const pinPath = (temp) => temp + ".pin";
+  const matches = async (path, dev, ino) => {
+    const info = await env.fs.lstat(path).catch(() => void 0);
+    return info?.isFile() === true && info.dev === dev && info.ino === ino;
+  };
+  const removeOwned = async (path, dev, ino) => {
+    if (await matches(path, dev, ino)) await env.fs.unlink(path).catch(() => void 0);
+  };
   try {
     if (request2.op === "begin") {
       const root2 = await env.fs.realpath(request2.root);
@@ -138103,24 +138110,35 @@ async function execHostUploadRunner(request2, env) {
         (constants10.O_CREAT ?? 0) | (constants10.O_EXCL ?? 0) | readWriteFlags,
         384
       );
-      let tempInfo;
       try {
-        tempInfo = await handle.stat();
+        const { dev, ino } = await handle.stat();
+        let pinned = false;
+        try {
+          const freeBytes = await freeBytesOf(root2);
+          await env.fs.link(temp, pinPath(temp));
+          pinned = true;
+          if (!await matches(pinPath(temp), dev, ino) || !await matches(temp, dev, ino)) {
+            throw Object.assign(new Error(), { code: "UPLOAD_WORKSPACE_CHANGED" });
+          }
+          return {
+            ok: true,
+            op: "begin",
+            root: root2,
+            temp,
+            freeBytes,
+            dev: directory.dev,
+            ino: directory.ino,
+            tempDev: dev,
+            tempIno: ino
+          };
+        } catch (error62) {
+          await removeOwned(temp, dev, ino);
+          if (pinned) await removeOwned(pinPath(temp), dev, ino);
+          throw error62;
+        }
       } finally {
         await handle.close().catch(() => void 0);
       }
-      createdTemp = { path: temp, dev: tempInfo.dev, ino: tempInfo.ino };
-      return {
-        ok: true,
-        op: "begin",
-        root: root2,
-        temp,
-        dev: directory.dev,
-        ino: directory.ino,
-        tempDev: tempInfo.dev,
-        tempIno: tempInfo.ino,
-        freeBytes: await freeBytesOf(root2)
-      };
     }
     if (request2.op === "validate") {
       const root2 = await env.fs.realpath(request2.root);
@@ -138134,6 +138152,10 @@ async function execHostUploadRunner(request2, env) {
         isDirectory: directory.isDirectory(),
         freeBytes: await freeBytesOf(root2)
       };
+    }
+    const pin = pinPath(request2.temp);
+    if (!await matches(pin, request2.tempDev, request2.tempIno)) {
+      return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
     }
     if (request2.op === "write") {
       const root2 = await env.fs.realpath(request2.root);
@@ -138220,13 +138242,8 @@ async function execHostUploadRunner(request2, env) {
             }
             return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
           }
-          try {
-            const cleanupInfo = await env.fs.lstat(request2.temp);
-            if (cleanupInfo.isFile() && cleanupInfo.dev === request2.tempDev && cleanupInfo.ino === request2.tempIno) {
-              await env.fs.unlink(request2.temp).catch(() => void 0);
-            }
-          } catch {
-          }
+          await removeOwned(request2.temp, request2.tempDev, request2.tempIno);
+          await removeOwned(pin, request2.tempDev, request2.tempIno);
           return { ok: true, op: "commit", name: name2, bytes: request2.totalBytes };
         }
         return { ok: false, code: "UPLOAD_NAME_CONFLICT" };
@@ -138236,23 +138253,14 @@ async function execHostUploadRunner(request2, env) {
     }
     try {
       const directory = await env.fs.stat(request2.root);
-      const tempInfo = await env.fs.lstat(request2.temp);
-      if (directory.isDirectory() && directory.dev === request2.rootDev && directory.ino === request2.rootIno && tempInfo.isFile() && tempInfo.dev === request2.tempDev && tempInfo.ino === request2.tempIno) {
-        await env.fs.unlink(request2.temp);
+      if (directory.isDirectory() && directory.dev === request2.rootDev && directory.ino === request2.rootIno) {
+        await removeOwned(request2.temp, request2.tempDev, request2.tempIno);
+        await removeOwned(pin, request2.tempDev, request2.tempIno);
       }
     } catch {
     }
     return { ok: true, op: "discard" };
   } catch (error62) {
-    if (createdTemp !== void 0) {
-      try {
-        const current = await env.fs.lstat(createdTemp.path);
-        if (current.isFile() && current.dev === createdTemp.dev && current.ino === createdTemp.ino) {
-          await env.fs.unlink(createdTemp.path);
-        }
-      } catch {
-      }
-    }
     return { ok: false, code: codeOf(error62) };
   }
 }
