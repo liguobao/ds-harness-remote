@@ -70,6 +70,8 @@ interface AttentionTrackerOptions {
   localGateway?: LocalTypertGateway
   onDigest?: (digest: AttentionDigest) => void
   onHarnessSessionCatalogChanged?: () => void
+  onHarnessSessionWorkspaceRoot?: (sessionId: string, cwd: string) => void
+  onHarnessSessionRemoved?: (sessionId: string) => void
   logger?: SafeLogger
   now?: () => number
   tokenTtlMs?: number
@@ -176,6 +178,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       observerBackoffMs,
       logger: options.logger,
       onHarnessSessionCatalogChanged: options.onHarnessSessionCatalogChanged,
+      onHarnessSessionWorkspaceRoot: options.onHarnessSessionWorkspaceRoot,
       getItems: () => this.items,
       updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
       hasTurnStarted: key => this.turnStartedAt.has(key),
@@ -453,6 +456,11 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.sessionMeta.delete(sessionKey)
     if (backend === 'harness') {
       this.harnessObserver.clearHarnessSessionState(sessionId)
+      try {
+        this.options.onHarnessSessionRemoved?.(sessionId)
+      } catch {
+        // Passive cache eviction must never disrupt session cleanup.
+      }
     }
     this.invalidateTokensForSession(backend, sessionId, acpAdapter)
     const matching = [...this.items.values()].filter(item =>

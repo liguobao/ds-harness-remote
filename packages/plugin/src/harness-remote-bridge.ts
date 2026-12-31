@@ -662,7 +662,7 @@ export class HarnessRemoteBridge {
         }
       }
       if (invalidatesSessionList) {
-        this.sessionListCache?.invalidate()
+        this.sessionListCache?.invalidate(params.endpoint === 'workspace/delete' ? { clearWorkspaceRoots: true } : undefined)
         dispatchedInvalidatingCall = true
       }
       const effectiveArchivedFilter = params.endpoint === 'session/list'
@@ -781,7 +781,7 @@ export class HarnessRemoteBridge {
       throw error
     } finally {
       if (dispatchedInvalidatingCall) {
-        this.sessionListCache?.invalidate()
+        this.sessionListCache?.invalidate(params.endpoint === 'workspace/delete' ? { clearWorkspaceRoots: true } : undefined)
       }
       clearTimeout(timer)
     }
@@ -1302,7 +1302,18 @@ export class HarnessRemoteBridge {
             && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue
           if (this.sessionListCache !== undefined && isRecord(value) && value.type === 'emit'
             && typeof value.event === 'string' && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
-            this.sessionListCache.invalidate()
+            const eventArgs = Array.isArray(value.args) ? value.args : []
+            if (value.event === 'api-session/removed') {
+              const removedSessionId = typeof eventArgs[0] === 'string' && eventArgs[0].length > 0 ? eventArgs[0] : undefined
+              this.sessionListCache.invalidate(removedSessionId === undefined
+                ? { clearWorkspaceRoots: true }
+                : { removedSessionId })
+            } else {
+              if ((value.event === 'api-session/added' || value.event === 'api-session/updated') && isRecord(eventArgs[0])) {
+                this.sessionListCache.recordWorkspaceRoot(eventArgs[0].sessionId, eventArgs[0].cwd)
+              }
+              this.sessionListCache.invalidate()
+            }
           }
           if (this.forwardedEventsObserver !== undefined) {
             try {

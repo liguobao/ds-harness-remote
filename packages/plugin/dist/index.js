@@ -113577,6 +113577,12 @@ var HarnessObserver = class {
   handleHarnessSessionUpsertEmit(raw) {
     if (!isRecord15(raw) || typeof raw.sessionId !== "string" || raw.sessionId.length === 0) return;
     const sessionId = raw.sessionId;
+    if (typeof raw.cwd === "string" && raw.cwd.length > 0) {
+      try {
+        this.host.onHarnessSessionWorkspaceRoot?.(sessionId, raw.cwd);
+      } catch {
+      }
+    }
     const projections = isRecord15(raw.projections) && isRecord15(raw.projections.values) ? raw.projections.values : void 0;
     const metadata = isRecord15(projections?.sessionListMetadata) ? projections.sessionListMetadata : void 0;
     const subagent = isRecord15(projections?.subagent) ? projections.subagent : void 0;
@@ -113746,6 +113752,7 @@ var HostAttentionTracker = class {
       observerBackoffMs,
       logger: options.logger,
       onHarnessSessionCatalogChanged: options.onHarnessSessionCatalogChanged,
+      onHarnessSessionWorkspaceRoot: options.onHarnessSessionWorkspaceRoot,
       getItems: () => this.items,
       updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
       hasTurnStarted: (key) => this.turnStartedAt.has(key),
@@ -114007,6 +114014,10 @@ var HostAttentionTracker = class {
     this.sessionMeta.delete(sessionKey);
     if (backend === "harness") {
       this.harnessObserver.clearHarnessSessionState(sessionId);
+      try {
+        this.options.onHarnessSessionRemoved?.(sessionId);
+      } catch {
+      }
     }
     this.invalidateTokensForSession(backend, sessionId, acpAdapter);
     const matching = [...this.items.values()].filter((item) => item.backend === backend && item.sessionId === sessionId && (acpAdapter === void 0 || item.acpAdapter === acpAdapter));
@@ -140311,6 +140322,8 @@ function readArchivedSessionIdsSafe(reader) {
     return void 0;
   }
 }
+var MAX_KNOWN_WORKSPACE_ROOTS = 8192;
+var MAX_REMOVED_SESSION_EPOCHS = 1024;
 var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
   "permissions",
   "remoteStatusKnown",
@@ -140598,13 +140611,18 @@ var HostSessionListCache = class {
   readArchivedSessionIds;
   lifetime = new AbortController();
   activeScans = /* @__PURE__ */ new Set();
+  pendingWaiterScans = /* @__PURE__ */ new Set();
   scanGateway;
   ownedPeer;
   closed = false;
   epoch = 0;
   minValidEpoch = 0;
+  minValidWorkspaceRootsEpoch = 0;
+  lastAuthoritativeCompleteScanEpoch = 0;
   cached = /* @__PURE__ */ new Map();
   inFlight = /* @__PURE__ */ new Map();
+  knownWorkspaceRoots = /* @__PURE__ */ new Map();
+  removedSessionEpochs = /* @__PURE__ */ new Map();
   async get(payload, signal, archivedFilter = "all") {
     signal.throwIfAborted();
     if (this.closed) {
@@ -140631,7 +140649,7 @@ var HostSessionListCache = class {
       if (existing !== void 0) {
         this.extendScanTimeout(existing);
         try {
-          const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          const outcome2 = await this.awaitScan(existing, waiter.signal);
           const projected2 = this.projectOutcome(outcome2, archivedFilter);
           return {
             result: projected2.result,
@@ -140663,7 +140681,7 @@ var HostSessionListCache = class {
       const nextExisting = this.inFlight.get(key);
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
-        const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        const outcome2 = await this.awaitScan(nextExisting, waiter.signal);
         const projected2 = this.projectOutcome(outcome2, archivedFilter);
         return {
           result: projected2.result,
@@ -140674,7 +140692,7 @@ var HostSessionListCache = class {
         };
       }
       const scan = this.startScan(key, payload);
-      const outcome = await waitWithSignal(scan.promise, waiter.signal);
+      const outcome = await this.awaitScan(scan, waiter.signal);
       const projected = this.projectOutcome(outcome, archivedFilter);
       return {
         result: projected.result,
@@ -140687,50 +140705,77 @@ var HostSessionListCache = class {
       waiter.dispose();
     }
   }
+  /** Record a Host-authoritative `sessionId -> cwd` mapping observed from live Host events. */
+  recordWorkspaceRoot(sessionId, cwd2) {
+    if (this.closed) return;
+    if (typeof sessionId !== "string" || sessionId.length === 0) return;
+    if (typeof cwd2 !== "string" || cwd2.length === 0) return;
+    const recordedEpoch = ++this.epoch;
+    this.setKnownWorkspaceRoot(sessionId, cwd2, recordedEpoch, true);
+  }
   async resolveWorkspaceRoot(sessionId, signal) {
     signal.throwIfAborted();
-    const cachedRoot = this.readValidCache("_request")?.workspaceRoots.get(sessionId) ?? this.readValidCache("empty")?.workspaceRoots.get(sessionId);
+    const cachedRoot = this.readKnownWorkspaceRoot(sessionId);
     if (cachedRoot !== void 0) {
       return cachedRoot;
     }
     if (this.closed) return void 0;
     const waiter = this.createWaiterBudget(signal);
     try {
-      const existing = this.inFlight.get("_request") ?? this.inFlight.get("empty");
+      const existing = this.inFlight.get("_request") ?? this.inFlight.get("empty") ?? this.findReusableWorkspaceScan();
       if (existing !== void 0) {
         this.extendScanTimeout(existing);
         try {
-          const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          const { ok: ok4, root: root3 } = await this.awaitScanForWorkspaceRoot(existing, sessionId, waiter.signal);
           signal.throwIfAborted();
-          if (existing.key === "_request" || outcome2.sanitizedResult.ok === true) {
-            return outcome2.workspaceRoots.get(sessionId);
+          if (existing.key === "_request" || ok4) {
+            if (root3 !== void 0) return root3;
+            if (existing.epoch > this.minValidEpoch) {
+              return void 0;
+            }
           }
         } catch (error62) {
-          if (!existing.timedOut || waiter.signal.aborted || this.closed) {
+          if (!existing.timedOut && !existing.controller.signal.aborted || waiter.signal.aborted || this.closed) {
             throw error62;
           }
         }
         if (this.closed) return void 0;
+        const afterExisting = this.readKnownWorkspaceRoot(sessionId);
+        if (afterExisting !== void 0) return afterExisting;
       }
       const nextExisting = this.inFlight.get("_request");
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
-        const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        const { root: root3 } = await this.awaitScanForWorkspaceRoot(nextExisting, sessionId, waiter.signal);
         signal.throwIfAborted();
-        return outcome2.workspaceRoots.get(sessionId);
+        return root3;
       }
       const scan = this.startScan("_request", { args: { _request: {} } });
-      const outcome = await waitWithSignal(scan.promise, waiter.signal);
+      const { root: root2 } = await this.awaitScanForWorkspaceRoot(scan, sessionId, waiter.signal);
       signal.throwIfAborted();
-      return outcome.workspaceRoots.get(sessionId);
+      return root2;
     } finally {
       waiter.dispose();
     }
   }
-  invalidate() {
+  invalidate(options) {
     this.minValidEpoch = ++this.epoch;
     this.cached.clear();
     this.inFlight.clear();
+    if (options?.clearWorkspaceRoots === true) {
+      this.minValidWorkspaceRootsEpoch = this.epoch;
+      this.knownWorkspaceRoots.clear();
+      this.removedSessionEpochs.clear();
+    } else if (typeof options?.removedSessionId === "string" && options.removedSessionId.length > 0) {
+      this.knownWorkspaceRoots.delete(options.removedSessionId);
+      if (this.activeScans.size > 0 || this.pendingWaiterScans.size > 0) {
+        this.recordRemovedSessionEpoch(options.removedSessionId, this.epoch);
+      }
+    }
+    for (const scan of this.activeScans) {
+      this.abortIfOrphanedInvalidated(scan);
+    }
+    this.pruneObsoleteRemovedSessionEpochs();
   }
   async close() {
     if (this.closed) return;
@@ -140746,7 +140791,8 @@ var HostSessionListCache = class {
       }
     }
     this.activeScans.clear();
-    this.invalidate();
+    this.pendingWaiterScans.clear();
+    this.invalidate({ clearWorkspaceRoots: true });
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort(closeError);
     }
@@ -140770,6 +140816,140 @@ var HostSessionListCache = class {
     }
     outcome.projections.set(projectionKey, entry2);
     return entry2;
+  }
+  extractAllowedScanRoot(outcome, sessionId, scanEpoch) {
+    const known = this.knownWorkspaceRoots.get(sessionId);
+    if (known !== void 0 && known.recordedEpoch > scanEpoch) {
+      return this.readKnownWorkspaceRoot(sessionId);
+    }
+    const allowed = scanEpoch > this.minValidWorkspaceRootsEpoch && scanEpoch >= this.lastAuthoritativeCompleteScanEpoch && (this.removedSessionEpochs.get(sessionId) ?? 0) < scanEpoch;
+    return (allowed ? outcome.workspaceRoots.get(sessionId) : void 0) ?? this.readKnownWorkspaceRoot(sessionId);
+  }
+  readKnownWorkspaceRoot(sessionId) {
+    const known = this.knownWorkspaceRoots.get(sessionId);
+    if (known === void 0) return void 0;
+    this.knownWorkspaceRoots.delete(sessionId);
+    this.knownWorkspaceRoots.set(sessionId, known);
+    return known.cwd;
+  }
+  setKnownWorkspaceRoot(sessionId, cwd2, recordedEpoch, clearRemoval) {
+    if (clearRemoval) this.removedSessionEpochs.delete(sessionId);
+    this.knownWorkspaceRoots.delete(sessionId);
+    this.knownWorkspaceRoots.set(sessionId, { cwd: cwd2, recordedEpoch });
+    while (this.knownWorkspaceRoots.size > MAX_KNOWN_WORKSPACE_ROOTS) {
+      const oldest = this.knownWorkspaceRoots.keys().next().value;
+      if (oldest === void 0) break;
+      this.knownWorkspaceRoots.delete(oldest);
+    }
+  }
+  recordRemovedSessionEpoch(sessionId, epoch) {
+    this.pruneObsoleteRemovedSessionEpochs();
+    this.removedSessionEpochs.delete(sessionId);
+    this.removedSessionEpochs.set(sessionId, epoch);
+    while (this.removedSessionEpochs.size > MAX_REMOVED_SESSION_EPOCHS) {
+      const oldest = this.removedSessionEpochs.entries().next().value;
+      if (oldest === void 0) break;
+      const [evictedId, evictedEpoch] = oldest;
+      this.removedSessionEpochs.delete(evictedId);
+      if (evictedEpoch > this.minValidWorkspaceRootsEpoch) {
+        this.minValidWorkspaceRootsEpoch = evictedEpoch;
+      }
+    }
+  }
+  pruneObsoleteRemovedSessionEpochs() {
+    if (this.removedSessionEpochs.size === 0) return;
+    let minActiveScanEpoch = Infinity;
+    for (const scan of this.activeScans) {
+      if (scan.epoch < minActiveScanEpoch) minActiveScanEpoch = scan.epoch;
+    }
+    for (const scan of this.pendingWaiterScans) {
+      if (scan.epoch < minActiveScanEpoch) minActiveScanEpoch = scan.epoch;
+    }
+    if (!Number.isFinite(minActiveScanEpoch)) {
+      this.removedSessionEpochs.clear();
+      return;
+    }
+    for (const [sessionId, removedEpoch] of [...this.removedSessionEpochs.entries()]) {
+      if (removedEpoch < minActiveScanEpoch || removedEpoch <= this.minValidWorkspaceRootsEpoch) {
+        this.removedSessionEpochs.delete(sessionId);
+      }
+    }
+  }
+  reconcileWorkspaceRootsFromScan(workspaceRoots, scanEpoch, isAuthoritativeComplete) {
+    if (this.closed || scanEpoch <= this.minValidWorkspaceRootsEpoch || scanEpoch < this.lastAuthoritativeCompleteScanEpoch) {
+      workspaceRoots.clear();
+      return;
+    }
+    if (isAuthoritativeComplete && scanEpoch > this.lastAuthoritativeCompleteScanEpoch) {
+      this.lastAuthoritativeCompleteScanEpoch = scanEpoch;
+    }
+    for (const [sessionId, cwd2] of [...workspaceRoots.entries()]) {
+      if ((this.removedSessionEpochs.get(sessionId) ?? 0) >= scanEpoch) {
+        workspaceRoots.delete(sessionId);
+        continue;
+      }
+      const existing = this.knownWorkspaceRoots.get(sessionId);
+      if (existing !== void 0 && existing.recordedEpoch > scanEpoch) continue;
+      this.setKnownWorkspaceRoot(sessionId, cwd2, scanEpoch, false);
+    }
+    if (!isAuthoritativeComplete) return;
+    for (const [sessionId, entry2] of [...this.knownWorkspaceRoots.entries()]) {
+      if (entry2.recordedEpoch <= scanEpoch && !workspaceRoots.has(sessionId)) {
+        this.knownWorkspaceRoots.delete(sessionId);
+      }
+    }
+  }
+  findReusableWorkspaceScan() {
+    let best;
+    for (const scan of this.activeScans) {
+      if (scan.timedOut || scan.controller.signal.aborted || scan.epoch <= this.minValidWorkspaceRootsEpoch || scan.epoch < this.lastAuthoritativeCompleteScanEpoch) {
+        continue;
+      }
+      if (best === void 0) {
+        best = scan;
+        continue;
+      }
+      if (scan.key === "_request" && best.key !== "_request") {
+        best = scan;
+      } else if (scan.key === best.key && scan.epoch > best.epoch) {
+        best = scan;
+      }
+    }
+    return best;
+  }
+  async awaitScan(scan, signal) {
+    scan.waiters += 1;
+    try {
+      return await waitWithSignal(scan.promise, signal);
+    } finally {
+      scan.waiters -= 1;
+      if (scan.waiters === 0) this.pendingWaiterScans.delete(scan);
+      this.abortIfOrphanedInvalidated(scan);
+      this.pruneObsoleteRemovedSessionEpochs();
+    }
+  }
+  async awaitScanForWorkspaceRoot(scan, sessionId, signal) {
+    scan.waiters += 1;
+    this.pendingWaiterScans.add(scan);
+    try {
+      const outcome = await waitWithSignal(scan.promise, signal);
+      return {
+        ok: outcome.sanitizedResult.ok === true,
+        root: this.extractAllowedScanRoot(outcome, sessionId, scan.epoch)
+      };
+    } finally {
+      scan.waiters -= 1;
+      if (scan.waiters === 0) this.pendingWaiterScans.delete(scan);
+      this.abortIfOrphanedInvalidated(scan);
+      this.pruneObsoleteRemovedSessionEpochs();
+    }
+  }
+  abortIfOrphanedInvalidated(scan) {
+    if (scan.waiters > 0 || scan.epoch > this.minValidEpoch || scan.controller.signal.aborted) return;
+    if (this.inFlight.get(scan.key) === scan) {
+      this.inFlight.delete(scan.key);
+    }
+    scan.controller.abort(new DOMException("The session list scan was superseded.", "AbortError"));
   }
   readValidCache(key) {
     const entry2 = this.cached.get(key);
@@ -140842,6 +141022,7 @@ var HostSessionListCache = class {
       startedAt: scanStartedAt,
       deadlineAt: scanStartedAt + this.scanTimeoutMs,
       timedOut: false,
+      waiters: 0,
       controller,
       promise: Promise.resolve()
     };
@@ -140861,11 +141042,15 @@ var HostSessionListCache = class {
         scanDurationMs,
         projections: /* @__PURE__ */ new Map()
       };
-      if (!this.closed && rawResult.ok === true && scanEpoch > this.minValidEpoch && this.ttlMs > 0) {
-        this.cached.set(key, {
-          ...outcome,
-          expiresAt: this.now() + this.ttlMs
-        });
+      if (!this.closed && rawResult.ok === true) {
+        const isAuthoritativeComplete = scanEpoch > this.minValidEpoch;
+        this.reconcileWorkspaceRootsFromScan(workspaceRoots, scanEpoch, isAuthoritativeComplete);
+        if (isAuthoritativeComplete && this.ttlMs > 0) {
+          this.cached.set(key, {
+            ...outcome,
+            expiresAt: this.now() + this.ttlMs
+          });
+        }
       }
       return outcome;
     })().finally(() => {
@@ -140877,6 +141062,7 @@ var HostSessionListCache = class {
       if (this.inFlight.get(key) === scan) {
         this.inFlight.delete(key);
       }
+      this.pruneObsoleteRemovedSessionEpochs();
     });
     void scan.promise.catch(() => void 0);
     this.inFlight.set(key, scan);
@@ -141444,7 +141630,7 @@ var HarnessRemoteBridge = class {
         }
       }
       if (invalidatesSessionList) {
-        this.sessionListCache?.invalidate();
+        this.sessionListCache?.invalidate(params.endpoint === "workspace/delete" ? { clearWorkspaceRoots: true } : void 0);
         dispatchedInvalidatingCall = true;
       }
       const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? "all" : void 0;
@@ -141541,7 +141727,7 @@ var HarnessRemoteBridge = class {
       throw error62;
     } finally {
       if (dispatchedInvalidatingCall) {
-        this.sessionListCache?.invalidate();
+        this.sessionListCache?.invalidate(params.endpoint === "workspace/delete" ? { clearWorkspaceRoots: true } : void 0);
       }
       clearTimeout(timer2);
     }
@@ -141989,7 +142175,16 @@ var HarnessRemoteBridge = class {
           }
           if (eventClientId && this.hive && isRecord32(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
           if (this.sessionListCache !== void 0 && isRecord32(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
-            this.sessionListCache.invalidate();
+            const eventArgs = Array.isArray(value.args) ? value.args : [];
+            if (value.event === "api-session/removed") {
+              const removedSessionId = typeof eventArgs[0] === "string" && eventArgs[0].length > 0 ? eventArgs[0] : void 0;
+              this.sessionListCache.invalidate(removedSessionId === void 0 ? { clearWorkspaceRoots: true } : { removedSessionId });
+            } else {
+              if ((value.event === "api-session/added" || value.event === "api-session/updated") && isRecord32(eventArgs[0])) {
+                this.sessionListCache.recordWorkspaceRoot(eventArgs[0].sessionId, eventArgs[0].cwd);
+              }
+              this.sessionListCache.invalidate();
+            }
           }
           if (this.forwardedEventsObserver !== void 0) {
             try {
@@ -146357,6 +146552,8 @@ var HostPluginRuntime = class {
       localGateway,
       onDigest: (digest) => this.serverConnection?.publishAttentionDigest(digest),
       onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
+      onHarnessSessionWorkspaceRoot: (sessionId, cwd2) => this.sessionListCache?.recordWorkspaceRoot(sessionId, cwd2),
+      onHarnessSessionRemoved: (sessionId) => this.sessionListCache?.invalidate({ removedSessionId: sessionId }),
       logger: logger2,
       turnDiff: this.turnDiff
     });

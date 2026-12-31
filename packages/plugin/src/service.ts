@@ -200,6 +200,8 @@ export class HostPluginRuntime {
       localGateway,
       onDigest: digest => this.serverConnection?.publishAttentionDigest(digest),
       onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
+      onHarnessSessionWorkspaceRoot: (sessionId, cwd) => this.sessionListCache?.recordWorkspaceRoot(sessionId, cwd),
+      onHarnessSessionRemoved: sessionId => this.sessionListCache?.invalidate({ removedSessionId: sessionId }),
       logger,
       turnDiff: this.turnDiff,
     })
