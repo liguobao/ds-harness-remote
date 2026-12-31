@@ -1518,7 +1518,9 @@ const zhTW = {
     sessionCacheHit: '快取命中',
     sessionTokensEmpty: '目前主機尚無已載入的工作階段 Token 紀錄',
     sessionQuotaTitle: '使用額度與餘額',
-    tapTubeHint: '點選柱狀圖切換檢視各視窗明細',
+    showChart: '切換至長條圖',
+    showList: '切換至進度條清單',
+    tapTubeHint: '點選長條圖展開或收合明細',
   },
 } as const
 

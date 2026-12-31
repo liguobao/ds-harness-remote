@@ -1,9 +1,11 @@
 import type { UsageQuotaSnapshot } from '@ds-harness-remote/protocol'
 import type { RemoteUsageQuotaClient } from '@ds-harness-remote/client-core'
 import { create } from 'zustand'
+import { cachedUsageQuota, clearUsageQuotas, saveUsageQuota } from '../services/browse-memory'
 
 export interface UsageQuotaAttachOptions {
   hostId: string
+  scope: string
   generation: number
   supported: boolean
   client?: RemoteUsageQuotaClient
@@ -20,12 +22,11 @@ export interface UsageQuotaStoreState {
   connectionGeneration: number
   supported: boolean
   snapshot?: UsageQuotaSnapshot
-  snapshotsByHost: Record<string, UsageQuotaSnapshot>
+  scope?: string
   loading: boolean
   refreshing: boolean
   stale: boolean
   error?: string
-  lastAttemptAt?: number
   attachConnection(options: UsageQuotaAttachOptions): void
   detachConnection(generation?: number): void
   refresh(options?: UsageQuotaRefreshOptions): Promise<UsageQuotaSnapshot | undefined>
@@ -49,18 +50,18 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
   connectionGeneration: 0,
   supported: false,
   snapshot: undefined,
-  snapshotsByHost: {},
+  scope: undefined,
   loading: false,
   refreshing: false,
   stale: false,
   error: undefined,
-  lastAttemptAt: undefined,
 
-  attachConnection({ hostId, generation, supported, client }) {
+  attachConnection({ hostId, scope, generation, supported, client }) {
     abortActiveRefresh()
     activeClient = supported ? client : undefined
-    const cached = get().snapshotsByHost[hostId]
+    const cached = supported ? cachedUsageQuota(scope, hostId) : undefined
     set({
+      scope,
       hostId,
       connectionGeneration: generation,
       supported,
@@ -70,7 +71,7 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
       stale: cached !== undefined && cached.sources.some(source => source.stale === true),
       error: undefined,
     })
-    if (supported && client !== undefined) {
+    if (supported && client !== undefined && cached === undefined) {
       void get().refresh({ silent: true })
     }
   },
@@ -92,10 +93,12 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
     const state = get()
     const client = activeClient
     const hostId = state.hostId
+    const scope = state.scope
     const generation = state.connectionGeneration
-    if (!state.supported || client === undefined || hostId === undefined) {
+    if (!state.supported || client === undefined || hostId === undefined || scope === undefined) {
       return state.snapshot
     }
+    if (!options.force && state.snapshot && !options.sources?.length) return state.snapshot
     if (inFlightPromise !== undefined && inFlightGeneration === generation && options.force !== true) {
       return inFlightPromise
     }
@@ -110,7 +113,6 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
     set({
       loading: !hasExisting && options.silent !== true,
       refreshing: options.silent !== true || !hasExisting,
-      lastAttemptAt: Date.now(),
       ...(options.force ? { error: undefined } : {}),
     })
 
@@ -130,14 +132,14 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
         const mergedSnapshot = options.sources && options.sources.length > 0 && current.snapshot !== undefined
           ? mergePartialSnapshot(current.snapshot, snapshot)
           : snapshot
-        set(prev => ({
+        saveUsageQuota(scope, hostId, mergedSnapshot, Boolean(options.sources?.length))
+        set({
           snapshot: mergedSnapshot,
-          snapshotsByHost: { ...prev.snapshotsByHost, [hostId]: mergedSnapshot },
           loading: false,
           refreshing: false,
           stale: mergedSnapshot.sources.some(source => source.stale === true),
           error: undefined,
-        }))
+        })
         return mergedSnapshot
       } catch (error) {
         const current = get()
@@ -168,8 +170,7 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
 
   evictHost(hostId) {
     const state = get()
-    const nextMap = { ...state.snapshotsByHost }
-    delete nextMap[hostId]
+    clearUsageQuotas(hostId)
     if (state.hostId === hostId) {
       abortActiveRefresh()
       activeClient = undefined
@@ -177,31 +178,29 @@ export const useUsageQuotaStore = create<UsageQuotaStoreState>((set, get) => ({
         hostId: undefined,
         supported: false,
         snapshot: undefined,
-        snapshotsByHost: nextMap,
+        scope: undefined,
         loading: false,
         refreshing: false,
         stale: false,
         error: undefined,
       })
-      return
     }
-    set({ snapshotsByHost: nextMap })
   },
 
   reset() {
     abortActiveRefresh()
+    clearUsageQuotas()
     activeClient = undefined
     set({
       hostId: undefined,
       connectionGeneration: 0,
       supported: false,
       snapshot: undefined,
-      snapshotsByHost: {},
+      scope: undefined,
       loading: false,
       refreshing: false,
       stale: false,
       error: undefined,
-      lastAttemptAt: undefined,
     })
   },
 }))

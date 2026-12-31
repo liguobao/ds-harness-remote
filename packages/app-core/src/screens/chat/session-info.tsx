@@ -275,16 +275,12 @@ function SessionQuotaCard({
   const supported = useUsageQuotaStore(state => state.supported)
   const snapshot = useUsageQuotaStore(state => state.snapshot)
   const stale = useUsageQuotaStore(state => state.stale)
-  const lastAttemptAt = useUsageQuotaStore(state => state.lastAttemptAt)
   const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
     if (!visible) return
     setNow(Date.now())
-    if (supported && (snapshot === undefined || Date.now() - (lastAttemptAt ?? 0) > 60_000)) {
-      void useUsageQuotaStore.getState().refresh({ silent: true })
-    }
-  }, [visible, supported, snapshot, lastAttemptAt])
+  }, [visible])
 
   if (!supported && snapshot === undefined) return null
 

@@ -1528,7 +1528,9 @@ const ruRU = {
     sessionCacheHit: 'Попадания в кэш',
     sessionTokensEmpty: 'На этом хосте пока нет загруженных данных о токенах',
     sessionQuotaTitle: 'Квоты и баланс',
-    tapTubeHint: 'Нажмите на шкалу для подробностей',
+    showChart: 'Показать диаграмму',
+    showList: 'Показать полосы прогресса',
+    tapTubeHint: 'Нажмите на столбец, чтобы показать или скрыть подробности',
   },
 } satisfies Messages
 

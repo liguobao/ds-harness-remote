@@ -1508,7 +1508,9 @@ const esES = {
     sessionCacheHit: 'Acierto de caché',
     sessionTokensEmpty: 'Aún no hay registros de tokens cargados en este Host',
     sessionQuotaTitle: 'Cuota y saldo',
-    tapTubeHint: 'Toca un indicador para ver el detalle',
+    showChart: 'Mostrar gráfico de columnas',
+    showList: 'Mostrar barras de progreso',
+    tapTubeHint: 'Toca una columna para mostrar u ocultar los detalles',
   },
 } satisfies Messages
 

@@ -1520,7 +1520,9 @@ const enUS = {
     sessionCacheHit: 'Cache hit',
     sessionTokensEmpty: 'No loaded session token records on this Host yet',
     sessionQuotaTitle: 'Quota & Balance',
-    tapTubeHint: 'Tap a meter to inspect window details',
+    showChart: 'Show column chart',
+    showList: 'Show progress bars',
+    tapTubeHint: 'Tap a column to show or hide details',
   },
 } satisfies Messages
 

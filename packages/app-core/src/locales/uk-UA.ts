@@ -1531,7 +1531,9 @@ const ukUA = {
     sessionCacheHit: 'Влучання кешу',
     sessionTokensEmpty: 'На цьому хості ще немає завантажених даних про токени',
     sessionQuotaTitle: 'Квота та баланс',
-    tapTubeHint: 'Натисніть на шкалу для деталей',
+    showChart: 'Показати діаграму',
+    showList: 'Показати смуги прогресу',
+    tapTubeHint: 'Натисніть на стовпчик, щоб показати або сховати подробиці',
   },
 } satisfies Messages
 

@@ -302,6 +302,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
           client: runtime.connection.getAttentionClient?.(),
         })
         useUsageQuotaStore.getState().attachConnection({
+          scope,
           hostId: device.deviceId,
           generation,
           supported: runtime.connection.hasUsageQuota?.() === true,

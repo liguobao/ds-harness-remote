@@ -1508,7 +1508,9 @@ const jaJP = {
     sessionCacheHit: 'キャッシュ率',
     sessionTokensEmpty: 'このホストで読み込み済みのトークン記録はまだありません',
     sessionQuotaTitle: '利用枠と残高',
-    tapTubeHint: 'ゲージをタップして詳細を表示',
+    showChart: '縦棒グラフに切り替え',
+    showList: 'プログレスバーの一覧に切り替え',
+    tapTubeHint: '棒をタップして詳細を表示・非表示',
   },
 } satisfies Messages
 

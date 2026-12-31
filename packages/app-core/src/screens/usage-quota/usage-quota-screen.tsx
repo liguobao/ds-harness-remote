@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
-import { AlertTriangle, RefreshCw } from 'lucide-react-native'
+import { AlertTriangle, ChartColumn, ChartBar, RefreshCw } from 'lucide-react-native'
 import {
   computeQuotaPace,
   quotaCycleRemainingPercent,
@@ -9,6 +9,7 @@ import {
   type UsageQuotaSource,
 } from '@ds-harness-remote/protocol'
 import { strings } from '../../locales/i18n'
+import { browsePreference, useBrowseMemory } from '../../services/browse-memory'
 import { useAppStore } from '../../state/store'
 import { useUsageQuotaStore } from '../../state/usage-quota-store'
 import { QuotaProviderMark } from '../../ui/brand-icons'
@@ -53,18 +54,16 @@ export function UsageQuotaScreen({
   const stale = useUsageQuotaStore(state => state.stale)
   const refresh = useUsageQuotaStore(state => state.refresh)
 
+  const listView = useBrowseMemory(state => state.quotaListView)
   const [selectedSourceId, setSelectedSourceId] = useState<string | undefined>(undefined)
   const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
     if (!active) return
     setNow(Date.now())
-    if (connected && supported) {
-      void refresh({ silent: snapshot !== undefined })
-    }
     const timer = setInterval(() => setNow(Date.now()), 60_000)
     return () => clearInterval(timer)
-  }, [active, connected, supported, refresh])
+  }, [active])
 
   const handleManualRefresh = useCallback(() => {
     void refresh({ force: true })
@@ -88,10 +87,9 @@ export function UsageQuotaScreen({
     [sources],
   )
 
-  const activeDetailSource = useMemo(() => {
-    if (readySubscriptions.length === 0) return undefined
-    return readySubscriptions.find(item => item.id === selectedSourceId) ?? readySubscriptions[0]
-  }, [readySubscriptions, selectedSourceId])
+  const details = listView
+    ? readySubscriptions
+    : readySubscriptions.filter(source => source.id === selectedSourceId)
 
   const tokenOverview = useMemo(
     () => aggregateSessionTokens(sessions, messages),
@@ -153,34 +151,46 @@ export function UsageQuotaScreen({
               {subscriptionSources.length > 0 && (
                 <View style={styles.card}>
                   <View style={styles.cardHeader}>
-                    <Text style={styles.cardTitle}>{strings.usageQuota.plansSection}</Text>
-                    {updatedTime !== null && (
-                      <Text style={styles.metaText}>{strings.usageQuota.updatedAt(updatedTime)}</Text>
+                    <View style={styles.planHeading}>
+                      <Text style={styles.cardTitle}>{strings.usageQuota.plansSection}</Text>
+                      {updatedTime !== null && (
+                        <Text style={styles.metaText}>{strings.usageQuota.updatedAt(updatedTime)}</Text>
+                      )}
+                    </View>
+                    {readySubscriptions.length > 0 && (
+                      <IconButton
+                        dense
+                        icon={listView ? ChartColumn : ChartBar}
+                        label={listView ? strings.usageQuota.showChart : strings.usageQuota.showList}
+                        onPress={() => {
+                          setSelectedSourceId(undefined)
+                          browsePreference({ quotaListView: !listView })
+                        }}
+                      />
                     )}
                   </View>
 
-                  {readySubscriptions.length > 0 && (
+                  {!listView && readySubscriptions.length > 0 && (
                     <>
                       <UsageQuotaColumns
                         sources={readySubscriptions}
                         stale={stale}
                         animate={active}
-                        selectedId={activeDetailSource?.id}
-                        onSelect={source => setSelectedSourceId(source.id)}
+                        selectedId={selectedSourceId}
+                        onSelect={source => setSelectedSourceId(id => id === source.id ? undefined : source.id)}
                       />
-                      {readySubscriptions.length > 1 && (
-                        <Text style={styles.tapHint}>{strings.usageQuota.tapTubeHint}</Text>
-                      )}
+                      <Text style={styles.tapHint}>{strings.usageQuota.tapTubeHint}</Text>
                     </>
                   )}
 
-                  {activeDetailSource !== undefined && (
+                  {details.map(source => (
                     <SubscriptionDetailPanel
-                      source={activeDetailSource}
+                      key={source.id}
+                      source={source}
                       nowMs={now}
                       language={language}
                     />
-                  )}
+                  ))}
 
                   {unreadySubscriptions.map(source => (
                     <View key={source.id} style={styles.unreadyRow}>
@@ -539,6 +549,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+  },
+  planHeading: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   cardTitle: {
     ...type.bodyStrong,

@@ -1518,7 +1518,9 @@ const zhCN = {
     sessionCacheHit: '缓存命中',
     sessionTokensEmpty: '当前主机尚无已加载的会话 Token 记录',
     sessionQuotaTitle: '使用额度与余额',
-    tapTubeHint: '点击柱状图切换查看各窗口明细',
+    showChart: '切换到柱状图',
+    showList: '切换到进度条列表',
+    tapTubeHint: '点击柱状图展开或收起明细',
   },
 } as const
 

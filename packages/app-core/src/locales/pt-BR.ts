@@ -1520,7 +1520,9 @@ const ptBR = {
     sessionCacheHit: 'Acerto de cache',
     sessionTokensEmpty: 'Nenhum registro de tokens carregado neste Host ainda',
     sessionQuotaTitle: 'Cota e saldo',
-    tapTubeHint: 'Toque em um medidor para ver detalhes',
+    showChart: 'Exibir gráfico de colunas',
+    showList: 'Exibir barras de progresso',
+    tapTubeHint: 'Toque em uma coluna para mostrar ou ocultar detalhes',
   },
 } satisfies Messages
 

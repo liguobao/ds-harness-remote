@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UsageQuotaSnapshot } from '@ds-harness-remote/protocol'
 import type { RemoteUsageQuotaClient } from '@ds-harness-remote/client-core'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { cachedUsageQuota } from '../src/services/browse-memory'
 import { useUsageQuotaStore } from '../src/state/usage-quota-store'
 import {
   aggregateSessionTokens,
@@ -60,6 +61,33 @@ describe('useUsageQuotaStore', () => {
     useUsageQuotaStore.getState().reset()
   })
 
+  it('reuses a scoped snapshot for 30 minutes and lets manual refresh bypass the cache', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(2_000_000_000_000)
+    try {
+      const read = vi.fn(async () => sampleSnapshot())
+      const client = { read } as unknown as RemoteUsageQuotaClient
+      const attach = (generation: number, scope = 'server-a') =>
+        useUsageQuotaStore.getState().attachConnection({ scope, hostId: 'same-id', generation, supported: true, client })
+      attach(1)
+      await useUsageQuotaStore.getState().refresh()
+      clock.mockReturnValue(2_000_001_799_999)
+      attach(2)
+      expect(read).toHaveBeenCalledTimes(1)
+      clock.mockReturnValue(2_000_001_800_000)
+      attach(3)
+      await useUsageQuotaStore.getState().refresh()
+      expect(read).toHaveBeenCalledTimes(2)
+      await useUsageQuotaStore.getState().refresh({ force: true })
+      expect(read).toHaveBeenLastCalledWith({ forceRefresh: true }, expect.anything())
+      attach(4, 'server-b')
+      expect(useUsageQuotaStore.getState().snapshot).toBeUndefined()
+      await useUsageQuotaStore.getState().refresh()
+      expect(read).toHaveBeenCalledTimes(4)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('isolates snapshots per host, preserves stale data on refresh error, and fences stale generations', async () => {
     await runScenarios([
       {
@@ -82,21 +110,22 @@ describe('useUsageQuotaStore', () => {
           const clientA = { read: vi.fn(async () => snapA) } as unknown as RemoteUsageQuotaClient
           const clientB = { read: vi.fn(async () => snapB) } as unknown as RemoteUsageQuotaClient
 
-          useUsageQuotaStore.getState().attachConnection({ hostId: 'host-a', generation: 1, supported: true, client: clientA })
+          useUsageQuotaStore.getState().attachConnection({ scope: 'scope-host-a', hostId: 'host-a', generation: 1, supported: true, client: clientA })
           await vi.waitFor(() => expect(useUsageQuotaStore.getState().snapshot?.fetchedAt).toBe(snapA.fetchedAt))
 
-          useUsageQuotaStore.getState().attachConnection({ hostId: 'host-b', generation: 2, supported: true, client: clientB })
+          useUsageQuotaStore.getState().attachConnection({ scope: 'scope-host-b', hostId: 'host-b', generation: 2, supported: true, client: clientB })
           await vi.waitFor(() => expect(useUsageQuotaStore.getState().snapshot?.fetchedAt).toBe(snapB.fetchedAt))
 
-          // Re-attaching host-a immediately surfaces host-a cache while refreshing in background
+          // Re-attaching host-a immediately surfaces host-a cache without another RPC
           const pendingA = deferred<UsageQuotaSnapshot>()
           const slowClientA = { read: vi.fn(() => pendingA.promise) } as unknown as RemoteUsageQuotaClient
-          useUsageQuotaStore.getState().attachConnection({ hostId: 'host-a', generation: 3, supported: true, client: slowClientA })
+          useUsageQuotaStore.getState().attachConnection({ scope: 'scope-host-a', hostId: 'host-a', generation: 3, supported: true, client: slowClientA })
+          expect(slowClientA.read).not.toHaveBeenCalled()
           expect(useUsageQuotaStore.getState().snapshot?.fetchedAt).toBe(snapA.fetchedAt)
-          expect(useUsageQuotaStore.getState().snapshotsByHost['host-b']?.fetchedAt).toBe(snapB.fetchedAt)
+          expect(cachedUsageQuota('scope-host-b', 'host-b')?.fetchedAt).toBe(snapB.fetchedAt)
 
           useUsageQuotaStore.getState().evictHost('host-b')
-          expect(useUsageQuotaStore.getState().snapshotsByHost['host-b']).toBeUndefined()
+          expect(cachedUsageQuota('scope-host-b', 'host-b')).toBeUndefined()
           expect(useUsageQuotaStore.getState().snapshot?.fetchedAt).toBe(snapA.fetchedAt)
         },
       },
@@ -110,7 +139,7 @@ describe('useUsageQuotaStore', () => {
             .mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'NETWORK_ERROR' }))
           const client = { read } as unknown as RemoteUsageQuotaClient
 
-          useUsageQuotaStore.getState().attachConnection({ hostId: 'host-a', generation: 1, supported: true, client })
+          useUsageQuotaStore.getState().attachConnection({ scope: 'scope-host-a', hostId: 'host-a', generation: 1, supported: true, client })
           await vi.waitFor(() => expect(useUsageQuotaStore.getState().snapshot).toEqual(snap))
 
           await useUsageQuotaStore.getState().refresh({ force: true })
@@ -127,7 +156,7 @@ describe('useUsageQuotaStore', () => {
           const lateA = deferred<UsageQuotaSnapshot>()
           const clientA = { read: vi.fn(() => lateA.promise) } as unknown as RemoteUsageQuotaClient
 
-          useUsageQuotaStore.getState().attachConnection({ hostId: 'host-a', generation: 1, supported: true, client: clientA })
+          useUsageQuotaStore.getState().attachConnection({ scope: 'scope-host-a', hostId: 'host-a', generation: 1, supported: true, client: clientA })
           useUsageQuotaStore.getState().detachConnection(1)
 
           lateA.resolve(sampleSnapshot({ fetchedAt: 9_999 }))
@@ -135,7 +164,7 @@ describe('useUsageQuotaStore', () => {
           await Promise.resolve()
 
           expect(useUsageQuotaStore.getState().snapshot).toBeUndefined()
-          expect(useUsageQuotaStore.getState().snapshotsByHost['host-a']).toBeUndefined()
+          expect(cachedUsageQuota('scope-host-a', 'host-a')).toBeUndefined()
         },
       },
       {
@@ -160,7 +189,7 @@ describe('useUsageQuotaStore', () => {
             .mockResolvedValueOnce(partial)
           const client = { read } as unknown as RemoteUsageQuotaClient
 
-          useUsageQuotaStore.getState().attachConnection({ hostId: 'host-a', generation: 1, supported: true, client })
+          useUsageQuotaStore.getState().attachConnection({ scope: 'scope-host-a', hostId: 'host-a', generation: 1, supported: true, client })
           await vi.waitFor(() => expect(useUsageQuotaStore.getState().snapshot?.sources).toHaveLength(2))
 
           await useUsageQuotaStore.getState().refresh({ force: true, sources: ['deepseek'] })

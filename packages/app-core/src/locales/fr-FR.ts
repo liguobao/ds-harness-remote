@@ -1508,7 +1508,9 @@ const frFR = {
     sessionCacheHit: 'Cache',
     sessionTokensEmpty: 'Aucune statistique de jetons chargée sur cet hôte',
     sessionQuotaTitle: 'Quota et solde',
-    tapTubeHint: 'Touchez une jauge pour voir le détail',
+    showChart: 'Afficher le graphique en colonnes',
+    showList: 'Afficher les barres de progression',
+    tapTubeHint: 'Touchez une colonne pour afficher ou masquer les détails',
   },
 } satisfies Messages
 

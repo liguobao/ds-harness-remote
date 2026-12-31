@@ -145,7 +145,7 @@ export const UsageQuotaColumns = memo(function UsageQuotaColumns({
               key={source.id}
               accessibilityRole="button"
               accessibilityLabel={accessibilityLabel}
-              accessibilityState={{ selected: isSelected }}
+              accessibilityState={{ selected: isSelected, expanded: isSelected }}
               onPress={() => onSelect(source)}
               style={({ pressed }) => [
                 styles.column,

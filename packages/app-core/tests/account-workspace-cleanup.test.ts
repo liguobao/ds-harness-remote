@@ -37,7 +37,7 @@ vi.mock('../src/services/login', () => ({
   passwordLoginChannel: { busyAction: 'login' },
 }))
 vi.mock('../src/services/download-cache', () => ({ clearDownloads: vi.fn() }))
-vi.mock('../src/services/browse-memory', () => ({ hostListScope: vi.fn(), pruneHiddenOfflineHosts: vi.fn() }))
+vi.mock('../src/services/browse-memory', () => ({ hostListScope: vi.fn(), pruneHiddenOfflineHosts: vi.fn(), clearUsageQuotas: vi.fn() }))
 
 import { RemoteApiError } from '../src/lib/errors'
 import { createAccountActions } from '../src/state/account-actions'

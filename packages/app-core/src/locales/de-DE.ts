@@ -1508,7 +1508,9 @@ const deDE = {
     sessionCacheHit: 'Cache-Treffer',
     sessionTokensEmpty: 'Noch keine geladenen Sitzungs-Token-Daten auf diesem Host',
     sessionQuotaTitle: 'Kontingent & Guthaben',
-    tapTubeHint: 'Tippen Sie auf eine Säule für Fensterdetails',
+    showChart: 'Säulendiagramm anzeigen',
+    showList: 'Fortschrittsbalken anzeigen',
+    tapTubeHint: 'Auf eine Säule tippen, um Details ein- oder auszublenden',
   },
 } satisfies Messages
 
