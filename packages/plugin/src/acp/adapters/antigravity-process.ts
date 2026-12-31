@@ -4,6 +4,7 @@ import { prepareAgyImageDirectory, stageAgyImages, agyImagePrompt } from './anti
 import { parseAcpImage } from '../image-content.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { canSignalChild, isPromiseLike, spawnCommandAsync } from '../windows-spawn.js'
+import { terminateChildProcess } from './process-lifecycle.js'
 import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import { access } from 'node:fs/promises'
@@ -428,23 +429,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
     const inFlightStart = this.startPromise
     const child = this.process
     this.process = undefined
-    const childExit = !canSignalChild(child)
-      ? Promise.resolve()
-      : new Promise<void>(resolve => {
-          const timer = setTimeout(() => {
-            if (canSignalChild(child)) {
-              try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
-            }
-            resolve()
-          }, 2_000)
-          timer.unref?.()
-          child.once('exit', () => {
-            clearTimeout(timer)
-            resolve()
-          })
-          try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
-        })
-    await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => undefined)])
+    await Promise.all([this.stopPending, terminateChildProcess(child), inFlightStart?.catch(() => undefined)])
   }
 
   private async startOnce(): Promise<void> {
