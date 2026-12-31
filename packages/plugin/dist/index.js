@@ -8924,14 +8924,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve14, reject) => {
+  return await new Promise((resolve15, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve14();
+      resolve15();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -10262,18 +10262,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve14) => {
+  return new Promise((resolve15) => {
     if (done(current()) || event2.ended) {
-      resolve14(current());
+      resolve15(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve14(state2);
+        resolve15(state2);
       },
-      () => resolve14(current())
+      () => resolve15(current())
     );
   });
 }
@@ -10788,7 +10788,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve14, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve15, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10797,22 +10797,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve14(args);
+            resolve15(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve14, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve15, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve14(args);
+            resolve15(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve14([]);
+            resolve15([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -11114,7 +11114,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve14, reject) => {
+        await new Promise((resolve15, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11122,7 +11122,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve14();
+            error62 ? reject(error62) : resolve15();
           };
           const onListening = () => {
             this.listening = true;
@@ -11320,7 +11320,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve14, reject) => {
+        this.connecting = new Promise((resolve15, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11329,7 +11329,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve14();
+            error62 ? reject(error62) : resolve15();
           };
           const onConnect = () => {
             settle2();
@@ -11376,13 +11376,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve14, reject) => {
+        await new Promise((resolve15, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve14();
+            resolve15();
           });
         });
       };
@@ -18633,10 +18633,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve14;
+      let resolve15;
       let reject;
       const p = new Promise((r, f) => {
-        resolve14 = r;
+        resolve15 = r;
         reject = f;
       });
       p.then(() => {
@@ -18647,9 +18647,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve14, reject, onCancel).catch(() => {
+      ex(resolve15, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve14, reject };
+      return { awaitable: p, resolve: resolve15, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -19142,21 +19142,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve14 = this.waitResolve;
+        const resolve15 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve14?.();
+        resolve15?.();
       }
       wait(ms) {
-        return new Promise((resolve14) => {
+        return new Promise((resolve15) => {
           if (this.ended || this.signal?.aborted) {
-            resolve14();
+            resolve15();
             return;
           }
-          this.waitResolve = resolve14;
+          this.waitResolve = resolve15;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve14();
+            resolve15();
           }, ms);
         });
       }
@@ -19437,13 +19437,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry2 = await this.getSocket(addr);
         try {
-          await new Promise((resolve14, reject) => {
+          await new Promise((resolve15, reject) => {
             entry2.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve14();
+              resolve15();
             });
           });
         } catch (error62) {
@@ -19526,7 +19526,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve14, reject) => {
+        const connecting = new Promise((resolve15, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19539,7 +19539,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve14(entry2);
+            resolve15(entry2);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19588,8 +19588,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve14) => {
-          this.server.close(() => resolve14());
+        await new Promise((resolve15) => {
+          this.server.close(() => resolve15());
         });
       }
     };
@@ -20243,8 +20243,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve14) => {
-          this.signalClosed = resolve14;
+        this.closedSignal = new Promise((resolve15) => {
+          this.signalClosed = resolve15;
         });
         this.options = {
           ...defaultOptions,
@@ -21210,8 +21210,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve14) => {
-                timer2 = setTimeout(() => resolve14(void 0), timeout * 1e3);
+              new Promise((resolve15) => {
+                timer2 = setTimeout(() => resolve15(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21477,14 +21477,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve14, reject) => {
+        return new Promise((resolve15, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve14();
+            resolve15();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23511,8 +23511,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId2] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve14) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve14 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve15) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve15 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -29487,9 +29487,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve14, reject) {
+      enqueuePendingRtp(rtp, resolve15, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve14, reject });
+        this.pendingRtp.push({ packet, resolve: resolve15, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29692,8 +29692,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve14, reject) => {
-          this.enqueuePendingRtp(rtp, resolve14, reject);
+        await new Promise((resolve15, reject) => {
+          this.enqueuePendingRtp(rtp, resolve15, reject);
           void this.drainPendingRtp();
         });
       }
@@ -32003,7 +32003,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve14) => setImmediate(resolve14));
+          await new Promise((resolve15) => setImmediate(resolve15));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33970,11 +33970,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve14) => {
-          releaseDone = resolve14;
+        const done = new Promise((resolve15) => {
+          releaseDone = resolve15;
         });
-        const applied = new Promise((resolve14) => {
-          releaseApplied = resolve14;
+        const applied = new Promise((resolve15) => {
+          releaseApplied = resolve15;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34546,7 +34546,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve14) => setImmediate(resolve14));
+            await new Promise((resolve15) => setImmediate(resolve15));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -44698,10 +44698,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve14, reject) {
+        return new Promise(function(resolve15, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve14(renderFunc(data2, canvas, opts));
+            resolve15(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44782,11 +44782,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve14, reject) {
+        return new Promise(function(resolve15, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve14(data3);
+              return err5 ? reject(err5) : resolve15(data3);
             });
           } catch (e) {
             reject(e);
@@ -49921,7 +49921,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve14) {
+function isRecursive(inst, stack, resolve15) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49931,7 +49931,7 @@ function isRecursive(inst, stack, resolve14) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve14);
+      const answer = isRecursive(child, stack, resolve15);
       if (answer > result)
         result = answer;
     }
@@ -49942,7 +49942,7 @@ function isRecursive(inst, stack, resolve14) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve14) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve15) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -50006,7 +50006,7 @@ function isRecursive(inst, stack, resolve14) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve14 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve15 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -67043,8 +67043,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve14) => {
-              this.wakeSender = resolve14;
+            await new Promise((resolve15) => {
+              this.wakeSender = resolve15;
             });
           }
           if (this.finished) {
@@ -67250,7 +67250,7 @@ var Connection = class _Connection {
   pongTimeout;
   closing = false;
   static open(options, signal) {
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -67273,7 +67273,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve14(new _Connection(socket, options));
+        resolve15(new _Connection(socket, options));
       });
     });
   }
@@ -67281,8 +67281,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve14) => {
-      resolveClosed = resolve14;
+    this.closed = new Promise((resolve15) => {
+      resolveClosed = resolve15;
     });
     socket.on("message", (data2, isBinary2) => {
       if (this.closing || this.socket.readyState !== import_websocket.default.OPEN) {
@@ -75062,7 +75062,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry2) => entry2.id !== id7 && (entry2.ticket === void 0 || entry2.ticket < ticket || entry2.ticket === ticket && entry2.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve14) => setTimeout(resolve14, 50));
+      await new Promise((resolve15) => setTimeout(resolve15, 50));
     }
     return await operation();
   } finally {
@@ -75103,7 +75103,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve14) => setTimeout(resolve14, 50));
+      await new Promise((resolve15) => setTimeout(resolve15, 50));
     }
   }
 }
@@ -75785,8 +75785,8 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve14) {
-  resolvers[type] = resolve14;
+Schema.extend = function extend2(type, resolve15) {
+  resolvers[type] = resolve15;
 };
 Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
@@ -76652,11 +76652,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve14, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve15, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -78663,8 +78663,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve14) => {
-      onAbort = () => resolve14(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve15) => {
+      onAbort = () => resolve15(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -78711,8 +78711,8 @@ var Channel = class {
       frame.accept();
       return Promise.resolve(frame.bytes);
     }
-    return new Promise((resolve14) => {
-      this.reader = resolve14;
+    return new Promise((resolve15) => {
+      this.reader = resolve15;
     });
   }
   async receive(frame) {
@@ -78803,14 +78803,14 @@ var PluginStreamPeer = class {
     const revalidate = () => {
       if (!check2()) channel.close();
     };
-    const channel = new Channel(id7, (frame) => new Promise((resolve14, reject) => {
+    const channel = new Channel(id7, (frame) => new Promise((resolve15, reject) => {
       if (!check2()) return reject(failure2());
       const timer2 = setTimeout(() => channel.close(), 3e4);
       pending = {
         seq: frame.seq,
         resolve: () => {
           clearTimeout(timer2);
-          resolve14();
+          resolve15();
         },
         reject: () => {
           clearTimeout(timer2);
@@ -78897,7 +78897,7 @@ async function waitForRelayCapacity(socket, options = {}) {
   const maxWaitMs = options.maxWaitMs ?? DEFAULT_RELAY_MAX_WAIT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_RELAY_POLL_INTERVAL_MS;
   const now = options.now ?? Date.now;
-  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve14) => setTimeout(resolve14, ms)));
+  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve15) => setTimeout(resolve15, ms)));
   const started = now();
   let lastProgressAt = started;
   let lowestBuffered = socket.bufferedAmount ?? 0;
@@ -78968,7 +78968,7 @@ var RelaySendPacer = class {
       if (this.customSleep !== void 0) {
         await this.customSleep(waitMs);
       } else {
-        await new Promise((resolve14) => {
+        await new Promise((resolve15) => {
           let settled = false;
           const finish = () => {
             if (settled)
@@ -78976,7 +78976,7 @@ var RelaySendPacer = class {
             settled = true;
             clearTimeout(timer2);
             this.waiters.delete(finish);
-            resolve14();
+            resolve15();
           };
           const timer2 = setTimeout(finish, waitMs);
           timer2.unref?.();
@@ -78998,7 +78998,7 @@ async function* paceRelayFragments(frames, isRelay) {
     if (index + 1 < frames.length && isRelay()) {
       const delay2 = frame.byteLength / bytesPerMs - (performance.now() - started);
       if (delay2 > 0)
-        await new Promise((resolve14) => setTimeout(resolve14, Math.ceil(delay2)));
+        await new Promise((resolve15) => setTimeout(resolve15, Math.ceil(delay2)));
     }
   }
 }
@@ -79502,8 +79502,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve14, reject) => {
-      this.openResolve = resolve14;
+    this.connectPromise = new Promise((resolve15, reject) => {
+      this.openResolve = resolve15;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -79795,10 +79795,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve14 = this.openResolve;
+        const resolve15 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve14?.();
+        resolve15?.();
       });
     };
     channel.onopen = markChannelOpen;
@@ -79911,7 +79911,7 @@ var RtcDataChannelTransport = class {
       return Promise.reject(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
     if (this.closed)
       return Promise.reject(new Error("WebRTC data channel is not open."));
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       const onAbort = () => {
         const index = this.sendWaiters.indexOf(waiter);
         if (index >= 0)
@@ -79920,7 +79920,7 @@ var RtcDataChannelTransport = class {
         reject(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
       };
       const waiter = {
-        resolve: resolve14,
+        resolve: resolve15,
         reject,
         cleanup: () => signal?.removeEventListener("abort", onAbort)
       };
@@ -79945,7 +79945,7 @@ var RtcDataChannelTransport = class {
     }
   }
   waitForSendCapacity(channel, signal) {
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       const startedAt = Date.now();
       let lastProgressAt = startedAt;
       let lowestBuffered = bufferedBytes(channel);
@@ -79969,7 +79969,7 @@ var RtcDataChannelTransport = class {
         if (error62 !== void 0)
           reject(error62);
         else
-          resolve14();
+          resolve15();
       };
       const onAbort = () => {
         finish(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
@@ -80054,9 +80054,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve14, reject) => {
+    const stats = [...await new Promise((resolve15, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve14, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve15, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -80371,7 +80371,7 @@ function bufferedBytes(channel) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 function sleep2(ms) {
-  return new Promise((resolve14) => setTimeout(resolve14, ms));
+  return new Promise((resolve15) => setTimeout(resolve15, ms));
 }
 
 // packages/p2p/dist/direct-preferred-race.js
@@ -80394,8 +80394,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve14, reject) => {
-      this.resolve = resolve14;
+    this.result = new Promise((resolve15, reject) => {
+      this.resolve = resolve15;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -80777,8 +80777,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve14, reject) => {
-      this.readyResolve = resolve14;
+    await new Promise((resolve15, reject) => {
+      this.readyResolve = resolve15;
       this.readyReject = reject;
       const onAbort = () => this.endConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -81132,12 +81132,12 @@ var AdaptiveTransport = class extends BaseTransport {
       } catch (error62) {
         throwIfAborted(signal);
         if (this.fastLan) {
-          const resolve14 = this.readyResolve;
+          const resolve15 = this.readyResolve;
           const reject = this.readyReject;
           this.readyReject = void 0;
           this.probeResult = "miss";
           this.endConnection(new Error("LAN probe missed"), void 0, true);
-          void this.dial(false).then(resolve14, reject);
+          void this.dial(false).then(resolve15, reject);
           return;
         }
         const reason = error62 instanceof Error ? error62 : new Error("WebRTC negotiation failed.");
@@ -81390,7 +81390,7 @@ var AdaptiveTransport = class extends BaseTransport {
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -81402,7 +81402,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve14(servers);
+          resolve15(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -81454,7 +81454,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve14, reject) => {
+    await new Promise((resolve15, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -81494,7 +81494,7 @@ var AdaptiveTransport = class extends BaseTransport {
             clearTimer();
             this.timings.relayAttachMs = Math.round(performance.now() - attachStarted);
             this.dataReady = true;
-            resolve14();
+            resolve15();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -81753,8 +81753,8 @@ var SerialSend = class {
     }
     this.bytes += safeBytes;
     this.count += 1;
-    return await new Promise((resolve14, reject) => {
-      const item = { bytes: safeBytes, send, resolve: resolve14, reject };
+    return await new Promise((resolve15, reject) => {
+      const item = { bytes: safeBytes, send, resolve: resolve15, reject };
       if (priority === "high")
         this.highQueue.push(item);
       else
@@ -81965,7 +81965,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve14, reject) => {
+  await new Promise((resolve15, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -81979,7 +81979,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve14();
+      resolve15();
     }
     stream.wake = () => {
       previousWake();
@@ -82105,8 +82105,8 @@ var WorkspaceDownloadPeer = class {
     download.pending += 1;
     const previous = download.tail;
     let finish;
-    download.tail = new Promise((resolve14) => {
-      finish = resolve14;
+    download.tail = new Promise((resolve15) => {
+      finish = resolve15;
     });
     try {
       await previous;
@@ -84386,13 +84386,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve14, reject) => {
+    const result = new Promise((resolve15, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve14,
+        resolve: resolve15,
         reject,
         timer: timer2
       };
@@ -84797,7 +84797,7 @@ function attachSharedInFlight(entry2, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry2.waiters += 1;
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -84815,7 +84815,7 @@ function attachSharedInFlight(entry2, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve14(cloneStructured(value));
+        resolve15(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -85499,7 +85499,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
+      const next = await new Promise((resolve15) => this.waiters.push(resolve15));
       if (next.done) return;
       yield next.value;
     }
@@ -89069,11 +89069,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve14) => {
+  return new Promise((resolve15) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve14();
+      resolve15();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -90250,7 +90250,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve14, reject) => {
+  await new Promise((resolve15, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -90265,7 +90265,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve14();
+      if (error62 === void 0) resolve15();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -90646,11 +90646,11 @@ var ClientReconnect = class {
     while (!pending.signal.aborted) {
       const delay2 = reconnectDelay(this.config, attempt);
       attempt = Math.min(attempt + 1, 30);
-      await new Promise((resolve14) => {
+      await new Promise((resolve15) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve14();
+          resolve15();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -90951,7 +90951,7 @@ var LoopbackHost = class {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve14, reject) => {
+          await new Promise((resolve15, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -90961,7 +90961,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve14() : reject(error62);
+              error62 === void 0 ? resolve15() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -90992,22 +90992,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve14, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve14()));
+        await new Promise((resolve15, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve15()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve14) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve15) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve14();
+              resolve15();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve14();
+              resolve15();
             };
           });
           let bytes = 0;
@@ -91054,7 +91054,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -91073,7 +91073,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve14({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve15({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -91089,7 +91089,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -91099,7 +91099,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve14({ protocol: socket.protocol }));
+      socket.once("open", () => resolve15({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -91168,7 +91168,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve14) => running.server.close(() => resolve14()));
+      await new Promise((resolve15) => running.server.close(() => resolve15()));
     }
     this.servers.clear();
   }
@@ -91255,12 +91255,12 @@ var LoopbackPreview = class {
         releaseIfUnattached();
       });
     });
-    await new Promise((resolve14, reject) => {
+    await new Promise((resolve15, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
         server.on("error", () => void 0);
-        resolve14();
+        resolve15();
       });
     });
     const address2 = server.address();
@@ -91326,10 +91326,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve14, reject) => {
+          await new Promise((resolve15, reject) => {
             const ready = () => {
               cleanup();
-              resolve14();
+              resolve15();
             };
             const closed = () => {
               cleanup();
@@ -91389,7 +91389,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve14, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve14()));
+            await new Promise((resolve15, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve15()));
           }
           if (result.closed) break;
         }
@@ -96128,13 +96128,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve14(value);
+        resolve15(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -97208,7 +97208,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord10(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
+        await new Promise((resolve15) => signal.addEventListener("abort", () => resolve15(), { once: true }));
         return;
       }
       throw error62;
@@ -97222,7 +97222,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
+      await new Promise((resolve15) => signal.addEventListener("abort", () => resolve15(), { once: true }));
     }
   }
   async *iterate(streamId2, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -97276,7 +97276,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord10(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
+    await new Promise((resolve15) => signal.addEventListener("abort", () => resolve15(), { once: true }));
   }
   async getWorkspaceFeatures(signal) {
     if (!this.workspaceFeatures) {
@@ -97429,7 +97429,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
+      const next = await new Promise((resolve15) => this.waiters.push(resolve15));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -98522,8 +98522,8 @@ var Queue = class {
         this.bytes -= entry2.bytes;
         yield entry2.value;
       } else if (this.closed) break;
-      else await new Promise((resolve14) => {
-        this.wake = resolve14;
+      else await new Promise((resolve15) => {
+        this.wake = resolve15;
       });
     }
     if (this.error) throw this.error;
@@ -98596,8 +98596,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry2.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve14, reject) => {
-        entry2.pending.set(sequence2, { resolve: resolve14, reject });
+      await new Promise((resolve15, reject) => {
+        entry2.pending.set(sequence2, { resolve: resolve15, reject });
         try {
           entry2.queue.push(value);
         } catch (error62) {
@@ -98634,8 +98634,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve14) => {
-    startInput = resolve14;
+  const ready = new Promise((resolve15) => {
+    startInput = resolve15;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -99253,8 +99253,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve14, reject) => {
-      this.pending.set(id7, { resolve: resolve14, reject });
+    const promise2 = new Promise((resolve15, reject) => {
+      this.pending.set(id7, { resolve: resolve15, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -100481,7 +100481,7 @@ function firstReachableStunUrl(parseMessage2, urls, timeoutMs, signal) {
   if (signal?.aborted) return Promise.resolve(void 0);
   const candidates = urls.map((url2) => ({ url: url2, address: parseStunServerUrl(url2) })).filter((entry2) => entry2.address !== void 0);
   if (candidates.length === 0) return Promise.resolve(void 0);
-  return new Promise((resolve14) => {
+  return new Promise((resolve15) => {
     let pending = candidates.length;
     let settled = false;
     const cancels = [];
@@ -100491,7 +100491,7 @@ function firstReachableStunUrl(parseMessage2, urls, timeoutMs, signal) {
       settled = true;
       if (onAbort !== void 0) signal?.removeEventListener("abort", onAbort);
       for (const cancel of cancels) cancel();
-      resolve14(url2);
+      resolve15(url2);
     };
     onAbort = () => settle2(void 0);
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -100981,10 +100981,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve14, reject) => {
+    return await new Promise((resolve15, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve14(void 0);
+        resolve15(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -100998,7 +100998,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve14(typeof address2 === "string" ? void 0 : address2.address);
+        resolve15(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -102133,7 +102133,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve14) => setTimeout(resolve14, delay2));
+    await new Promise((resolve15) => setTimeout(resolve15, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -103125,8 +103125,8 @@ var Fiber = class {
     let inFlight;
     let removeWrapper = () => false;
     const waitForSetup = () => {
-      setupBarrier ??= new Promise((resolve14, reject) => {
-        resolveSetup = resolve14;
+      setupBarrier ??= new Promise((resolve15, reject) => {
+        resolveSetup = resolve15;
         rejectSetup = reject;
       });
       return setupBarrier;
@@ -103321,7 +103321,7 @@ var Fiber = class {
     if (this._execution) await Promise.resolve();
     const execution = this._execution;
     this._execution = void 0;
-    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve14) => this._release = resolve14);
+    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve15) => this._release = resolve15);
     this._release = void 0;
     if (execution) await Promise.allSettled(execution.tasks);
     await Promise.all(this._disposables.clear().map(async (dispose) => {
@@ -103853,9 +103853,9 @@ var ReflectService = class {
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
         this.ctx.isolate(name2, impl.isolate).reflect.notify([name2]);
-        await new Promise((resolve14) => {
-          impl.release = resolve14;
-          if (!impl.dependents.size) resolve14();
+        await new Promise((resolve15) => {
+          impl.release = resolve15;
+          if (!impl.dependents.size) resolve15();
         });
         impl.release = void 0;
         this.ctx.fiber.provisions.delete(impl);
@@ -104336,16 +104336,16 @@ function Inject(name2, config2) {
   };
 }
 (function(Inject2) {
-  function resolve14(inject, result = /* @__PURE__ */ Object.create(null)) {
+  function resolve15(inject, result = /* @__PURE__ */ Object.create(null)) {
     if (!inject) return result;
     if (Array.isArray(inject)) for (const name2 of inject) result[normalizeServiceName(name2)] = null;
     else if (Reflect.has(inject, symbols.checkProto)) {
-      Object.assign(result, resolve14(Object.getPrototypeOf(inject)));
+      Object.assign(result, resolve15(Object.getPrototypeOf(inject)));
       for (const name2 of Object.keys(inject)) result[normalizeServiceName(name2)] = inject[name2] ?? null;
     } else for (const name2 of Object.keys(inject)) result[normalizeServiceName(name2)] = inject[name2] ?? null;
     return result;
   }
-  Inject2.resolve = resolve14;
+  Inject2.resolve = resolve15;
 })(Inject || (Inject = {}));
 var RegistryService = class {
   ctx;
@@ -107421,13 +107421,13 @@ var ModelShareHost = class {
     };
   }
   waitForChunks(active2, waitMs) {
-    return new Promise((resolve14) => {
+    return new Promise((resolve15) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       };
       const timer2 = setTimeout(finish, Math.min(waitMs, 3e4));
       timer2.unref?.();
@@ -108674,13 +108674,13 @@ var DEFAULT_POOL_IDLE_TIMEOUT_MS = 45e3;
 function waitCancellable(promise2, signal) {
   if (signal === void 0) return promise2;
   if (signal.aborted) return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     const onAbort = () => reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
     signal.addEventListener("abort", onAbort, { once: true });
     void promise2.then(
       () => {
         signal.removeEventListener("abort", onAbort);
-        resolve14();
+        resolve15();
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -110344,11 +110344,11 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         if (gw !== void 0) this.wakeLegacyWaiters(gw);
       }
     }
-    return new Promise((resolve14, reject) => {
+    return new Promise((resolve15, reject) => {
       const waiter = {
         foreground: options.foreground,
         leaseKind: options.leaseKind,
-        resolve: resolve14,
+        resolve: resolve15,
         reject,
         cleanup: () => signal.removeEventListener("abort", onAbort)
       };
@@ -110767,8 +110767,8 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
           continue;
         }
         let resolveProbe;
-        const probeFlight = new Promise((resolve14) => {
-          resolveProbe = resolve14;
+        const probeFlight = new Promise((resolve15) => {
+          resolveProbe = resolve15;
         });
         gw.probeFlight = probeFlight;
         gw.resolveProbe = resolveProbe;
@@ -110799,9 +110799,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       }
       if (gw.legacyActiveHostId !== void 0 && gw.legacyActiveHostId !== targetDeviceId || this.hasOtherActiveHostOnGateway(gatewayBaseUrl, targetDeviceId)) {
         let wake;
-        const waitPromise = new Promise((resolve14) => {
-          wake = resolve14;
-          gw.legacyWaiters.add(resolve14);
+        const waitPromise = new Promise((resolve15) => {
+          wake = resolve15;
+          gw.legacyWaiters.add(resolve15);
         });
         try {
           await waitCancellable(waitPromise, signal);
@@ -111959,8 +111959,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed.");
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve14) => {
-      resolveExit = resolve14;
+    const exitPromise = new Promise((resolve15) => {
+      resolveExit = resolve15;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -112032,13 +112032,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve14, reject) => {
+    const result = new Promise((resolve15, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve14, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve15, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -112132,13 +112132,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve14) => {
+    const termination = new Promise((resolve15) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -112267,7 +112267,7 @@ var CancellableBackoff = class {
   wake;
   wait(delayMs, isClosed) {
     if (isClosed()) return Promise.resolve();
-    return new Promise((resolve14) => {
+    return new Promise((resolve15) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -112279,7 +112279,7 @@ var CancellableBackoff = class {
         if (this.wake === done) {
           this.wake = void 0;
         }
-        resolve14();
+        resolve15();
       };
       this.wake = done;
       this.timer = setTimeout(done, Math.max(0, delayMs));
@@ -118592,8 +118592,8 @@ var WorkspaceGitHost = class {
     let timer2;
     await Promise.race([
       Promise.allSettled(pending),
-      new Promise((resolve14) => {
-        timer2 = setTimeout(resolve14, CLOSE_GRACE_MS);
+      new Promise((resolve15) => {
+        timer2 = setTimeout(resolve15, CLOSE_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -119893,10 +119893,10 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId, controller.signal)).catch(() => void 0),
-      new Promise((resolve14) => {
+      new Promise((resolve15) => {
         timer2 = setTimeout(() => {
           controller.abort();
-          resolve14();
+          resolve15();
         }, timeoutMs);
         timer2.unref?.();
       })
@@ -121765,9 +121765,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve14, reject) => {
-      onClosed = resolve14;
-      state2.closed = resolve14;
+    const closed = new Promise((resolve15, reject) => {
+      onClosed = resolve15;
+      state2.closed = resolve15;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -121936,8 +121936,8 @@ var CodexAutoTitles = class {
 async function generateTitle(worker, threadId, text, signal) {
   let output2;
   let finish;
-  const completed = new Promise((resolve14) => {
-    finish = resolve14;
+  const completed = new Promise((resolve15) => {
+    finish = resolve15;
   });
   const abort = () => finish();
   const offUnavailable = worker.onUnavailable(abort);
@@ -121984,16 +121984,16 @@ function nonempty(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
 function abortable(promise2, signal) {
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     const abort = () => {
       signal.removeEventListener("abort", abort);
-      resolve14(void 0);
+      resolve15(void 0);
     };
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     void promise2.then((value) => {
       signal.removeEventListener("abort", abort);
-      resolve14(value);
+      resolve15(value);
     }, (error62) => {
       signal.removeEventListener("abort", abort);
       reject(error62);
@@ -122906,150 +122906,1617 @@ var CodexRemoteDomain = class {
   }
 };
 
-// packages/plugin/src/acp/adapters/isolated-process.ts
-import { Buffer as Buffer8 } from "node:buffer";
+// packages/plugin/src/acp/gateway.ts
+import { basename as basename11 } from "node:path";
 
-// packages/plugin/src/acp/cursor-workspaces.ts
-import { constants as constants6 } from "node:fs";
-import { lstat as lstat6, open as open6, readdir as readdir5, realpath as realpath5, stat as stat9 } from "node:fs/promises";
+// packages/plugin/src/terminal-policy.ts
+import { isDeepStrictEqual } from "node:util";
+var TERMINAL_CALLS = /* @__PURE__ */ new Set([
+  "terminal/environment",
+  "terminal/shells",
+  "terminal/list",
+  "terminal/create",
+  "terminal/write",
+  "terminal/resize",
+  "terminal/rename",
+  "terminal/close"
+]);
+var TERMINAL_STREAMS = /* @__PURE__ */ new Set(["terminal/follow", "terminal/retain", "terminal/watch"]);
+var id5 = external_exports.string().regex(/^[A-Za-z0-9_:-]{1,256}$/);
+var rosterPayload = external_exports.object({ args: external_exports.object({ sessionId: id5 }).strict() }).strict();
+var TerminalPolicy = class _TerminalPolicy {
+  constructor(enabled, deviceId, owners) {
+    this.enabled = enabled;
+    this.deviceId = deviceId;
+    this.owners = owners;
+    this.claims = _TerminalPolicy.claims.get(owners) ?? /* @__PURE__ */ new Map();
+    _TerminalPolicy.claims.set(owners, this.claims);
+  }
+  static claims = /* @__PURE__ */ new WeakMap();
+  attachments = /* @__PURE__ */ new Map();
+  claims;
+  /** Host process cleanup releases the exact terminal identity for every connection. */
+  static releaseOwner(owners, key) {
+    owners.delete(key);
+    _TerminalPolicy.claims.get(owners)?.delete(key);
+  }
+  check(endpoint, payload) {
+    if (!(typeof this.enabled === "function" ? this.enabled() : this.enabled)) throw new RpcError(
+      "TERMINAL_DISABLED",
+      "Remote terminal is disabled on this Host. Enable Remote terminal in the Host Remote settings; the switch saves and applies immediately. / \u8FDC\u7A0B\u7EC8\u7AEF\u672A\u5F00\u542F\uFF0C\u8BF7\u5728 Host \u7684 Remote \u8BBE\u7F6E\u4E2D\u5F00\u542F\u300C\u8FDC\u7A0B\u7EC8\u7AEF\u300D\uFF0C\u5F00\u5173\u5207\u6362\u540E\u7ACB\u5373\u4FDD\u5B58\u5E76\u751F\u6548\u3002"
+    );
+    if (endpoint === "terminal/watch") {
+      rosterPayload.parse(payload);
+      return {};
+    }
+    for (const [key2, attachment] of this.attachments) if (this.owners.get(key2) !== this.deviceId || this.claims.get(key2) !== attachment.claim) this.attachments.delete(key2);
+    const args = external_exports.object({ args: external_exports.record(external_exports.string(), external_exports.unknown()) }).strict().parse(payload).args;
+    const rawSessionId = args.agentId ?? args.sessionId;
+    const sessionId = id5.parse(rawSessionId);
+    const codexSession = parseCodexSessionId(sessionId);
+    void codexSession;
+    if (endpoint === "terminal/environment" || endpoint === "terminal/shells" || endpoint === "terminal/list") return {};
+    const request2 = endpoint === "terminal/create" ? external_exports.object({ id: id5 }).passthrough().parse(args.request) : void 0;
+    const terminalId = id5.parse(request2?.id ?? args.id);
+    const key = `${sessionId}/${terminalId}`;
+    if (endpoint === "terminal/create") {
+      if (this.owners.has(key) && this.owners.get(key) !== this.deviceId) this.deny();
+      if (!this.owners.has(key) && this.owners.size >= 256) throw new RpcError("RATE_LIMITED", "Too many retained remote terminals.");
+      const created = !this.owners.has(key);
+      this.owners.set(key, this.deviceId);
+      if (created || !this.claims.has(key)) this.claims.set(key, {});
+      return { key, created, claim: this.claims.get(key) };
+    }
+    if (this.owners.get(key) !== this.deviceId) this.deny();
+    if (endpoint === "terminal/follow") this.attachments.set(key, { id: id5.parse(args.attachmentId), claim: this.claims.get(key) });
+    if (endpoint === "terminal/write" || endpoint === "terminal/resize") {
+      if (this.attachments.get(key)?.id !== id5.parse(args.attachmentId)) this.deny();
+    }
+    return { key, claim: this.claims.get(key) };
+  }
+  result(endpoint, payload, result, reservation) {
+    const releases = !result.ok && reservation.created && result.error.code !== "TERMINAL_CLEANUP_FAILED" || result.ok && endpoint === "terminal/close";
+    if (reservation.key !== void 0 && releases && this.owners.get(reservation.key) === this.deviceId && this.claims.get(reservation.key) === reservation.claim) {
+      _TerminalPolicy.releaseOwner(this.owners, reservation.key);
+      this.attachments.delete(reservation.key);
+    }
+    if (endpoint === "terminal/list" && result.ok && Array.isArray(result.value)) {
+      const args = payload.args;
+      const session2 = args.sessionId ?? args.agentId;
+      return { ok: true, value: this.ownedRoster(session2, result.value) };
+    }
+    return result;
+  }
+  async *watch(payload, source) {
+    const { args: { sessionId } } = rosterPayload.parse(payload);
+    let previous;
+    for await (const value of source) {
+      this.check("terminal/watch", payload);
+      if (!Array.isArray(value)) throw new RpcError("INVALID_MESSAGE", "The terminal roster is invalid.");
+      const roster = this.ownedRoster(sessionId, value);
+      if (isDeepStrictEqual(previous, roster)) continue;
+      previous = roster;
+      yield roster;
+    }
+  }
+  ownedRoster(session2, value) {
+    return value.filter((item) => typeof item === "object" && item !== null && "id" in item && typeof item.id === "string" && this.owners.get(`${session2}/${item.id}`) === this.deviceId);
+  }
+  deny() {
+    throw new RpcError("PERMISSION_DENIED", "This terminal or input attachment belongs to another connection or device.");
+  }
+};
+
+// packages/plugin/src/workspace-file-policy.ts
 import { homedir as homedir5 } from "node:os";
-import { dirname as dirname9, isAbsolute as isAbsolute8, join as join12, relative as relative3, resolve as resolve7 } from "node:path";
-
-// packages/plugin/src/acp/catalog-cwd.ts
-import { fileURLToPath as fileURLToPath3 } from "node:url";
-function catalogCwdCandidates(rawCwd, platform3 = process.platform) {
-  if (typeof rawCwd !== "string" || rawCwd.length === 0 || rawCwd.includes("\0")) return [];
-  if (/^file:\/\//i.test(rawCwd)) {
-    return fileUriCandidates(rawCwd, platform3);
+import { isAbsolute as isAbsolute8, parse as parsePath, posix as posix5, relative as relative3, sep as pathSeparator, win32 as win326 } from "node:path";
+var WSL_UNC_ROOT = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/iu;
+var WIN_DRIVE_PATH = /^[a-z]:[/\\][^:]*$/iu;
+var WIN_PROTECTED_NON_HOME_TOP_DIRS = /^(?:windows|program files|program files \(x86\)|programdata|users|system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
+var WIN_PROTECTED_SYSTEM_TOP_DIRS = /^(?:system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
+var WIN_PROTECTED_ROOT_FILES = /^(?:pagefile\.sys|hiberfil\.sys|swapfile\.sys|dumpstack\.log\.tmp)$/iu;
+function readWinEnv(env, name2) {
+  const direct = env[name2];
+  if (typeof direct === "string" && direct.length > 0) return direct;
+  const lower = name2.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && typeof value === "string" && value.length > 0) return value;
   }
-  if (platform3 !== "win32") {
-    return [rawCwd];
-  }
-  const encodedDrive = /^\/([A-Za-z])%3[Aa](?:\/(.*))?$/.exec(rawCwd);
-  if (encodedDrive) {
-    if (rawCwd.includes("\\")) return [];
-    const converted = buildWindowsDrivePath(encodedDrive[1], encodedDrive[2], true);
-    return converted === void 0 ? [] : [converted];
-  }
-  const slashDrive = /^\/([A-Za-z]):(?:\/(.*))?$/.exec(rawCwd);
-  if (slashDrive) {
-    if (rawCwd.includes("\\")) return [];
-    const drive = slashDrive[1];
-    const rest = slashDrive[2];
-    const candidates = [];
-    const literal2 = buildWindowsDrivePath(drive, rest, false);
-    if (literal2 !== void 0) candidates.push(literal2);
-    if (rest !== void 0 && rest.includes("%")) {
-      const decoded = buildWindowsDrivePath(drive, rest, true);
-      if (decoded !== void 0 && decoded !== literal2) candidates.push(decoded);
-    }
-    return candidates;
-  }
-  return [rawCwd];
+  return void 0;
 }
-function fileUriCandidates(rawCwd, platform3) {
-  let url2;
+function windowsDriveRoot(rawPath) {
+  if (typeof rawPath !== "string") return void 0;
+  const match = /^([a-z]):(?:[/\\]|$)/iu.exec(rawPath.trim());
+  return match ? `${match[1].toUpperCase()}:\\` : void 0;
+}
+function readHome(options) {
   try {
-    url2 = new URL(rawCwd);
-  } catch {
-    return [];
-  }
-  if (url2.protocol !== "file:" || url2.search !== "" || url2.hash !== "") return [];
-  if (url2.hostname !== "" && url2.hostname.toLowerCase() !== "localhost") return [];
-  try {
-    const converted = fileURLToPath3(url2, { windows: platform3 === "win32" });
-    if (converted.includes("\0")) return [];
-    if (platform3 === "win32" && /^[A-Za-z]:$/.test(converted)) {
-      return [`${converted}\\`];
-    }
-    return [converted];
-  } catch {
-    return [];
-  }
-}
-function buildWindowsDrivePath(drive, rest, decodeSegments) {
-  if (rest === void 0 || rest.length === 0) return `${drive}:\\`;
-  const segments = rest.split("/");
-  const normalized = [];
-  for (const segment of segments) {
-    if (segment.length === 0) continue;
-    let value = segment;
-    if (decodeSegments) {
-      try {
-        value = decodeURIComponent(segment);
-      } catch {
-        return void 0;
-      }
-      if (value.includes("/") || value.includes("\\") || value.includes("\0")) return void 0;
-    }
-    normalized.push(value);
-  }
-  return `${drive}:\\${normalized.join("\\")}`;
-}
-
-// packages/plugin/src/acp/cursor-workspaces.ts
-var MAX_METADATA_BYTES = 64 * 1024;
-var MAX_WORKSPACES = 2048;
-function cursorWorkspaceStorageDirectory(platform3 = process.platform, home = homedir5(), env = process.env) {
-  const config2 = platform3 === "darwin" ? join12(home, "Library", "Application Support") : platform3 === "win32" ? env.APPDATA || join12(home, "AppData", "Roaming") : env.XDG_CONFIG_HOME || join12(home, ".config");
-  return join12(config2, "Cursor", "User", "workspaceStorage");
-}
-async function readMetadata(path) {
-  if (!(await lstat6(path).catch(() => void 0))?.isFile()) return void 0;
-  const file2 = await open6(path, constants6.O_RDONLY | constants6.O_NOFOLLOW).catch(() => void 0);
-  if (!file2) return void 0;
-  try {
-    const info = await file2.stat();
-    if (!info.isFile() || info.size > MAX_METADATA_BYTES) return void 0;
-    const buffer3 = Buffer.alloc(MAX_METADATA_BYTES + 1);
-    const { bytesRead } = await file2.read(buffer3, 0, buffer3.length, 0);
-    if (bytesRead > MAX_METADATA_BYTES) return void 0;
-    const value = JSON.parse(buffer3.subarray(0, bytesRead).toString("utf8"));
-    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+    const value = (options?.homedir ?? homedir5)();
+    return typeof value === "string" && value.length > 0 ? value : void 0;
   } catch {
     return void 0;
-  } finally {
-    await file2.close();
   }
 }
-async function discoverCursorWorkspaces(storage = cursorWorkspaceStorageDirectory()) {
-  const entries = await readdir5(storage, { withFileTypes: true }).catch(() => []);
-  const root2 = await realpath5(storage).catch(() => void 0);
-  if (!root2) return [];
-  const paths = /* @__PURE__ */ new Set();
-  for (const entry2 of entries.filter((item) => item.isDirectory()).slice(0, MAX_WORKSPACES)) {
-    const directory = join12(storage, entry2.name);
-    const actual = await realpath5(directory).catch(() => void 0);
-    if (!actual || relative3(root2, actual) !== entry2.name) continue;
-    const metadata = await readMetadata(join12(actual, "workspace.json"));
-    const candidates = [];
-    if (typeof metadata?.folder === "string" && metadata.folder.startsWith("file:")) {
-      candidates.push(...catalogCwdCandidates(metadata.folder));
+function windowsProtectedDriveRoots(home, env) {
+  const roots = /* @__PURE__ */ new Set();
+  const systemDrive = windowsDriveRoot(readWinEnv(env, "SystemDrive")) ?? windowsDriveRoot(readWinEnv(env, "SystemRoot")) ?? windowsDriveRoot(readWinEnv(env, "WINDIR")) ?? "C:\\";
+  roots.add(systemDrive);
+  for (const candidate of [
+    home,
+    readWinEnv(env, "USERPROFILE"),
+    readWinEnv(env, "HOMEDRIVE"),
+    readWinEnv(env, "SystemRoot"),
+    readWinEnv(env, "WINDIR")
+  ]) {
+    const drive = windowsDriveRoot(candidate);
+    if (drive !== void 0) roots.add(drive);
+  }
+  return roots;
+}
+function ordinaryUserFile(path, options) {
+  const platform3 = options?.platform ?? process.platform;
+  const isWin = platform3 === "win32";
+  const parts = isWin ? path.split(/[\\/]/u).filter(Boolean) : path.split(pathSeparator);
+  const cleanPart = (part) => isWin ? part.replace(/[. ]+$/u, "") : part;
+  if (parts.some((part) => {
+    const clean4 = cleanPart(part);
+    return clean4.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(clean4);
+  })) return false;
+  if (isWin && parts.length >= 2 && /^[a-z]:$/iu.test(parts[0])) {
+    const top = cleanPart(parts[1]);
+    if (top.startsWith("$") || WIN_PROTECTED_ROOT_FILES.test(top) || WIN_PROTECTED_SYSTEM_TOP_DIRS.test(top)) {
+      return false;
     }
-    if (typeof metadata?.workspace === "string" && metadata.workspace.startsWith("file:")) {
-      for (const path of catalogCwdCandidates(metadata.workspace)) {
-        if (!path.endsWith(".code-workspace")) continue;
-        const workspace2 = await readMetadata(path);
-        if (!Array.isArray(workspace2?.folders)) continue;
-        for (const folder2 of workspace2.folders.slice(0, MAX_WORKSPACES)) {
-          if (!folder2 || typeof folder2 !== "object") continue;
-          if (typeof folder2.path === "string" && !folder2.path.includes("\0") && !/^(?:\\\\|\/\/)/.test(folder2.path)) {
-            candidates.push(resolve7(dirname9(path), folder2.path));
-          } else if (typeof folder2.uri === "string" && folder2.uri.startsWith("file:")) {
-            candidates.push(...catalogCwdCandidates(folder2.uri));
-          }
+    const driveRoot = `${parts[0][0].toUpperCase()}:\\`;
+    const env = options?.env ?? process.env;
+    const protectedDrives = windowsProtectedDriveRoots(readHome(options), env);
+    if (!protectedDrives.has(driveRoot) && WIN_PROTECTED_NON_HOME_TOP_DIRS.test(top)) {
+      return false;
+    }
+  }
+  const name2 = cleanPart(parts.at(-1) ?? "");
+  return !/^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials(?:\.json)?|auth\.json)$/iu.test(name2) && !/\.(?:key|pem|p12|pfx|kdbx|keychain-db)$/iu.test(name2);
+}
+function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot, options) {
+  const platform3 = options?.platform ?? process.platform;
+  const isWin = platform3 === "win32";
+  const pathApi = isWin ? win326 : options?.platform === void 0 ? { isAbsolute: isAbsolute8, parse: parsePath, relative: relative3, sep: pathSeparator } : posix5;
+  if (!pathApi.isAbsolute(path) || path.includes("\0") || path.split(/[\\/]/u).includes("..")) return;
+  if (isWin && !WIN_DRIVE_PATH.test(path)) return;
+  const outside = (root2) => {
+    const rel = pathApi.relative(root2, path);
+    return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
+  };
+  if (!outside(workspaceRoot) || !outside(cwd2)) return;
+  if (!isWin && !outside("/mnt/data")) return "/mnt/data";
+  const home = readHome(options);
+  if (isWin) {
+    const targetDrive = windowsDriveRoot(path);
+    const protectedDrives = windowsProtectedDriveRoots(home, options?.env ?? process.env);
+    if (targetDrive !== void 0 && !protectedDrives.has(targetDrive)) {
+      return targetDrive;
+    }
+  }
+  if (home !== void 0 && pathApi.isAbsolute(home) && home !== pathApi.parse(home).root) return home;
+}
+function wslWorkspacePathAlias(path, workspaceRoot) {
+  if (!/^\/(?!\/)/u.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;
+  let root2 = win326.normalize(workspaceRoot);
+  if (root2.slice(0, 8).toUpperCase() === "\\\\?\\UNC\\") root2 = `\\\\${root2.slice(8)}`;
+  const match = WSL_UNC_ROOT.exec(root2);
+  if (match === null) return void 0;
+  const rest = (match[3] ?? "").replace(/\\+$/u, "");
+  const linuxRoot = rest === "" ? "/" : `/${rest.replace(/\\/gu, "/")}`;
+  const normalized = posix5.normalize(path);
+  if (linuxRoot !== "/" && normalized !== linuxRoot && !normalized.startsWith(`${linuxRoot}/`)) return void 0;
+  const rel = linuxRoot === "/" ? normalized : normalized.slice(linuxRoot.length);
+  const prefix = `\\\\${match[1]}\\${match[2]}${rest === "" ? "" : `\\${rest}`}`;
+  return `${prefix}${rel.replace(/\//gu, "\\")}`;
+}
+
+// packages/plugin/src/tmp-file-root.ts
+import { realpath as realpath5 } from "node:fs/promises";
+import { isAbsolute as isAbsolute9, relative as relative4, resolve as resolve7 } from "node:path";
+async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
+  if (process.platform === "win32" || !isAbsolute9(path) || path.split("/").includes("..")) return;
+  const inside = (root3) => {
+    const rel = relative4(root3, path);
+    return rel !== ".." && !rel.startsWith("../") && !isAbsolute9(rel);
+  };
+  if (inside(workspaceRoot) || inside(cwd2)) return;
+  if (!inside("/tmp") && !(process.platform === "darwin" && inside("/private/tmp"))) return;
+  const root2 = await realpath5("/tmp");
+  const alias = inside("/tmp") ? "/tmp" : root2;
+  if (!inside(alias)) return;
+  return { root: root2, path: resolve7(root2, relative4(alias, path)) };
+}
+
+// packages/plugin/src/workspace-bridge.ts
+import { realpath as realpath6, lstat as lstat6, readdir as readdir5, open as open6, stat as stat9, watch as watch2 } from "node:fs/promises";
+import { isAbsolute as isAbsolute11, join as join13, parse as parse4, relative as relative5, resolve as resolve8, sep as sep3 } from "node:path";
+
+// packages/plugin/src/remote-terminal-controller.ts
+var import_headless = __toESM(require_xterm_headless(), 1);
+var import_addon_serialize = __toESM(require_addon_serialize(), 1);
+
+// packages/plugin/src/remote-terminal-provider.ts
+import { execFile as execFile5, spawn as spawn4 } from "node:child_process";
+import { access as access4 } from "node:fs/promises";
+import { constants as constants6 } from "node:fs";
+import { userInfo } from "node:os";
+import { delimiter as delimiter2, isAbsolute as isAbsolute10, join as join12 } from "node:path";
+import { PassThrough } from "node:stream";
+function profile(path) {
+  const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const kind = name2.toLowerCase().replace(/\.exe$/u, "");
+  return { path, name: name2, args: kind === "cmd" ? [] : ["pwsh", "powershell"].includes(kind) ? ["-NoLogo"] : ["-i"] };
+}
+async function localExecutable(file2, _env, signal) {
+  signal?.throwIfAborted();
+  const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
+  const paths = isAbsolute10(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join12(dir, file2));
+  for (const path of paths) for (const extension3 of extensions) {
+    try {
+      await access4(path + extension3, process.platform === "win32" ? constants6.F_OK : constants6.X_OK);
+      signal?.throwIfAborted();
+      return path + extension3;
+    } catch (error62) {
+      if (signal?.aborted) throw error62;
+    }
+  }
+  throw new RpcError("TERMINAL_SHELL_UNAVAILABLE", "The terminal shell is unavailable.");
+}
+async function discoverTerminalShells(provider, signal = new AbortController().signal) {
+  signal.throwIfAborted();
+  if (provider?.terminalEnvironment && !provider.resolveExecutable) throw new RpcError("TERMINAL_SHELL_UNAVAILABLE", "The terminal provider cannot verify its shells.");
+  const environment = provider?.terminalEnvironment === void 0 ? {
+    platform: process.platform === "win32" ? "windows" : "posix",
+    defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
+  } : await provider.terminalEnvironment(signal);
+  const resolve15 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
+  preferred.path = await resolve15(preferred.path, void 0, signal);
+  if (provider && !provider.terminalEnvironment) return [preferred];
+  const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
+  const found = await Promise.all(candidates.map(async (file2) => {
+    try {
+      return { ...profile(file2), path: await resolve15(file2, void 0, signal) };
+    } catch (error62) {
+      if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
+      throw error62;
+    }
+  }));
+  signal.throwIfAborted();
+  const shells = /* @__PURE__ */ new Map();
+  for (const shell of [preferred, ...found]) if (shell) {
+    const kind = shell.name.toLowerCase().replace(/\.exe$/u, "");
+    if (!shells.has(kind)) shells.set(kind, shell);
+  }
+  return [...shells.values()];
+}
+function terminalEnv(env, filteredKeys = false) {
+  const inherited = { ...process.env, ...env };
+  const rawCount = inherited.GIT_CONFIG_COUNT;
+  if (rawCount === void 0 || !/^\+?\d+$/.test(rawCount)) return env;
+  const count = Number(rawCount);
+  if (!Number.isSafeInteger(count) || count <= 0) return env;
+  const keys = filteredKeys ? env : inherited;
+  if (count > Object.keys(keys).length) return { ...env, GIT_CONFIG_COUNT: "0" };
+  for (let index = 0; index < count; index++) {
+    if (keys[`GIT_CONFIG_KEY_${index}`] === void 0 || inherited[`GIT_CONFIG_VALUE_${index}`] === void 0) {
+      return { ...env, GIT_CONFIG_COUNT: "0" };
+    }
+  }
+  return env;
+}
+function destroyChildStreams(child) {
+  child.stdin.destroy();
+  child.stdout.destroy();
+  child.stderr.destroy();
+}
+function terminatePosixTree(child, force) {
+  const signal = force ? "SIGKILL" : "SIGTERM";
+  const pid = child.pid;
+  if (pid !== void 0) {
+    try {
+      process.kill(-pid, signal);
+    } catch (error62) {
+      if (error62.code !== "ESRCH") {
+        try {
+          child.kill(signal);
+        } catch {
         }
       }
     }
-    for (const candidate of candidates) {
-      if (!isAbsolute8(candidate)) continue;
-      const canonical = await realpath5(candidate).catch(() => void 0);
-      if (canonical && (await stat9(canonical).catch(() => void 0))?.isDirectory()) paths.add(canonical);
-      if (paths.size >= MAX_WORKSPACES) return [...paths];
+  } else {
+    try {
+      child.kill(signal);
+    } catch {
     }
   }
-  return [...paths];
+  if (force) destroyChildStreams(child);
 }
+function pipeTerminalSpawner(hooks) {
+  const platform3 = hooks?.platform ?? process.platform;
+  const runSpawn = hooks?.spawn ?? spawn4;
+  const runExecFile = hooks?.execFile ?? execFile5;
+  return Object.assign(async (spec) => {
+    spec.signal.throwIfAborted();
+    const child = runSpawn(spec.argv[0], spec.argv.slice(1), {
+      cwd: spec.cwd,
+      stdio: "pipe",
+      windowsHide: true,
+      detached: platform3 !== "win32",
+      env: { ...process.env, ...terminalEnv(spec.env), TERM: spec.terminalType }
+    });
+    const ignoreStreamError = () => void 0;
+    child.stdin.on("error", ignoreStreamError);
+    child.stdout.on("error", ignoreStreamError);
+    child.stderr.on("error", ignoreStreamError);
+    const output2 = new PassThrough();
+    output2.setEncoding("utf8");
+    child.stdout.pipe(output2, { end: false });
+    child.stderr.pipe(output2, { end: false });
+    let closed = false;
+    const completed = new Promise((resolve15, reject) => {
+      child.once("error", (error62) => {
+        closed = true;
+        output2.destroy();
+        reject(error62);
+      });
+      child.once("close", (exitCode) => {
+        closed = true;
+        output2.end();
+        resolve15({ exitCode });
+      });
+    });
+    void completed.catch(() => void 0);
+    let windowsKill;
+    const killWindowsTree = () => {
+      const pid = child.pid;
+      if (pid === void 0) {
+        try {
+          child.kill();
+        } catch {
+        }
+        return Promise.resolve();
+      }
+      if (windowsKill) return windowsKill;
+      windowsKill = (async () => {
+        const failed = await new Promise((resolve15) => {
+          runExecFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3 }, (error62) => {
+            resolve15(Boolean(error62));
+          });
+        });
+        if (failed && !closed) {
+          try {
+            child.kill();
+          } catch {
+          }
+        }
+      })();
+      return windowsKill;
+    };
+    const abort = () => {
+      if (closed) return;
+      if (platform3 === "win32") {
+        if (child.pid !== void 0) void killWindowsTree();
+      } else {
+        terminatePosixTree(child, false);
+      }
+    };
+    spec.signal.addEventListener("abort", abort, { once: true });
+    try {
+      await new Promise((resolve15, reject) => {
+        child.once("spawn", resolve15);
+        child.once("error", reject);
+      });
+      spec.signal.throwIfAborted();
+    } catch (error62) {
+      if (!closed) {
+        if (platform3 === "win32") {
+          await killWindowsTree();
+          if (!closed) destroyChildStreams(child);
+        } else {
+          terminatePosixTree(child, true);
+        }
+      }
+      throw error62;
+    } finally {
+      spec.signal.removeEventListener("abort", abort);
+    }
+    return {
+      output: output2,
+      write: (data2) => {
+        if (child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed || child.stdin.writableEnded) return;
+        child.stdin.write(data2, ignoreStreamError);
+      },
+      resize: () => void 0,
+      terminate: async () => {
+        if (closed) {
+          await completed.catch(() => void 0);
+          return;
+        }
+        if (platform3 === "win32") {
+          await killWindowsTree();
+          if (closed) {
+            await completed.catch(() => void 0);
+            return;
+          }
+          const timer3 = setTimeout(() => {
+            if (!closed) destroyChildStreams(child);
+          }, 1e3);
+          timer3.unref();
+          try {
+            await completed.catch(() => void 0);
+          } finally {
+            clearTimeout(timer3);
+          }
+          return;
+        }
+        terminatePosixTree(child, false);
+        const timer2 = setTimeout(() => {
+          if (!closed) terminatePosixTree(child, true);
+        }, 1e3);
+        timer2.unref();
+        try {
+          await completed.catch(() => void 0);
+        } finally {
+          clearTimeout(timer2);
+        }
+      },
+      completed
+    };
+  }, { shells: (signal) => discoverTerminalShells(void 0, signal) });
+}
+function subprocessTerminalSpawner(subprocess) {
+  return Object.assign(async (spec) => {
+    spec.signal.throwIfAborted();
+    const allocation = new AbortController();
+    const abort = () => allocation.abort(spec.signal.reason);
+    spec.signal.addEventListener("abort", abort, { once: true });
+    let handle;
+    try {
+      handle = await subprocess.spawnTerminal({
+        ...spec,
+        env: terminalEnv(spec.env, true),
+        signal: allocation.signal,
+        argv: [...spec.argv],
+        shellActivity: true,
+        graceMs: 1e3
+      });
+    } finally {
+      spec.signal.removeEventListener("abort", abort);
+    }
+    handle.output.setEncoding?.("utf8");
+    const completed = handle.done.then((outcome) => ({ exitCode: typeof outcome?.exitCode === "number" ? outcome.exitCode : null }));
+    void completed.catch(() => {
+      handle.output.destroy();
+    });
+    return {
+      output: handle.output,
+      write: (data2) => handle.write(data2),
+      resize: (cols, rows) => handle.resize(cols, rows),
+      terminate: () => handle.terminate(),
+      completed,
+      ...handle.inspectActivity === void 0 ? {} : { inspectActivity: () => handle.inspectActivity() }
+    };
+  }, { shells: (signal) => discoverTerminalShells(subprocess, signal) });
+}
+
+// packages/plugin/src/remote-terminal-controller.ts
+var MAX_INPUT_BYTES = 64 * 1024;
+var MAX_COLS = 240;
+var MAX_ROWS = 100;
+var MAX_TERMINALS = 256;
+var MAX_SESSION_TERMINALS = 8;
+var SCROLLBACK = 1e3;
+var MAX_SNAPSHOT_BYTES = 256 * 1024;
+var MAX_FOLLOWER_BYTES = 1024 * 1024;
+var OUTPUT_FRAME_OVERHEAD = 48;
+var SNAPSHOT_FRAME_OVERHEAD = 60;
+var FOLLOWER_COMPACT_HEAD = 64;
+var IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1e3;
+var POLL_MS = 3e4;
+function jsonStringExtraBytes(text) {
+  let extra2 = 0;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code < 32) {
+      extra2 += code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 1 : 5;
+    } else if (code === 34 || code === 92) {
+      extra2 += 1;
+    } else if (code >= 55296 && code <= 57343) {
+      if (code <= 56319 && index + 1 < text.length) {
+        const next = text.charCodeAt(index + 1);
+        if (next >= 56320 && next <= 57343) {
+          index++;
+          continue;
+        }
+      }
+      extra2 += 3;
+    }
+  }
+  return extra2;
+}
+function frameByteLength(value) {
+  if (value.type === "output" && typeof value.data === "string") {
+    return Buffer.byteLength(value.data) + jsonStringExtraBytes(value.data) + OUTPUT_FRAME_OVERHEAD;
+  }
+  if (value.type === "snapshot" && typeof value.screen === "string") {
+    const infoBytes = value.info === void 0 ? 0 : Buffer.byteLength(JSON.stringify(value.info));
+    return Buffer.byteLength(value.screen) + jsonStringExtraBytes(value.screen) + infoBytes + SNAPSHOT_FRAME_OVERHEAD;
+  }
+  return Buffer.byteLength(JSON.stringify(value));
+}
+function analyzeOutputChunk(text) {
+  let newlines = 0;
+  let hasInPlaceOverwrite = false;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 10) {
+      newlines++;
+    } else if (code === 13) {
+      if (index + 1 >= text.length || text.charCodeAt(index + 1) !== 10) {
+        hasInPlaceOverwrite = true;
+      }
+    } else if (!hasInPlaceOverwrite && code === 27 && index + 1 < text.length && text.charCodeAt(index + 1) === 91) {
+      let cursor3 = index + 2;
+      while (cursor3 < text.length) {
+        const param = text.charCodeAt(cursor3);
+        if (param >= 48 && param <= 63) cursor3++;
+        else break;
+      }
+      while (cursor3 < text.length) {
+        const intermediate = text.charCodeAt(cursor3);
+        if (intermediate >= 32 && intermediate <= 47) cursor3++;
+        else break;
+      }
+      if (cursor3 < text.length) {
+        const final = text.charCodeAt(cursor3);
+        if (final >= 65 && final <= 72 || final === 74 || final === 75 || final === 102) {
+          hasInPlaceOverwrite = true;
+        }
+      }
+    }
+  }
+  return { newlines, hasInPlaceOverwrite };
+}
+var TerminalFollower = class {
+  constructor(detach) {
+    this.detach = detach;
+  }
+  values = [];
+  head = 0;
+  bytes = 0;
+  wake;
+  finished = false;
+  closed = false;
+  failure;
+  push(value, bytes = frameByteLength(value)) {
+    if (this.closed || this.finished) return;
+    if (this.bytes + bytes > MAX_FOLLOWER_BYTES) {
+      this.failure = new RpcError("TERMINAL_BUFFER_EXCEEDED", "Terminal output fell behind. Reconnect to recover the screen.");
+      this.close();
+      return;
+    }
+    this.bytes += bytes;
+    this.values.push({ value, bytes });
+    const wake = this.wake;
+    if (wake) {
+      this.wake = void 0;
+      wake();
+    }
+  }
+  finish() {
+    this.finished = true;
+    const wake = this.wake;
+    if (wake) {
+      this.wake = void 0;
+      wake();
+    }
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.values = [];
+    this.head = 0;
+    this.bytes = 0;
+    this.detach();
+    const wake = this.wake;
+    if (wake) {
+      this.wake = void 0;
+      wake();
+    }
+  }
+  dequeue() {
+    if (this.head >= this.values.length) return void 0;
+    const next = this.values[this.head];
+    this.values[this.head] = void 0;
+    this.head++;
+    if (this.head >= this.values.length) {
+      this.values.length = 0;
+      this.head = 0;
+    } else if (this.head >= FOLLOWER_COMPACT_HEAD && this.head * 2 >= this.values.length) {
+      this.values = this.values.slice(this.head);
+      this.head = 0;
+    }
+    return next;
+  }
+  async *[Symbol.asyncIterator]() {
+    try {
+      while (!this.closed) {
+        const next = this.dequeue();
+        if (next) {
+          this.bytes -= next.bytes;
+          yield next.value;
+        } else if (this.finished) break;
+        else await new Promise((resolve15) => {
+          this.wake = resolve15;
+        });
+      }
+      if (this.failure) throw this.failure;
+    } finally {
+      this.close();
+    }
+  }
+};
+var OwnedTerminal = class {
+  constructor(sessionId, id7, cwd2, cols, rows, removed, rosterChanged) {
+    this.sessionId = sessionId;
+    this.id = id7;
+    this.cwd = cwd2;
+    this.cols = cols;
+    this.rows = rows;
+    this.removed = removed;
+    this.rosterChanged = rosterChanged;
+    this.screen = new import_headless.default.Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true });
+    this.screen.loadAddon(this.serializer);
+  }
+  allocation = new AbortController();
+  screen;
+  serializer = new import_addon_serialize.default.SerializeAddon();
+  followers = /* @__PURE__ */ new Set();
+  holders = /* @__PURE__ */ new Set();
+  pending;
+  process;
+  shell;
+  title = "";
+  controller;
+  controllerId;
+  sequence = 0;
+  state = "running";
+  exitCode = null;
+  error;
+  closing = false;
+  disposed = false;
+  operations = Promise.resolve();
+  cleanup;
+  timer;
+  idle;
+  activityEpoch = 0;
+  bytesPerRow = 0;
+  cachedSnapshot;
+  info() {
+    return {
+      id: this.id,
+      title: this.title,
+      shell: this.shell && { ...this.shell, args: [...this.shell.args] },
+      cwd: this.cwd,
+      cols: this.cols,
+      rows: this.rows,
+      state: this.state,
+      exitCode: this.exitCode,
+      ...this.error === void 0 ? {} : { error: this.error },
+      ...this.controllerId === void 0 ? {} : { controllerId: this.controllerId }
+    };
+  }
+  enqueue(operation) {
+    const result = this.operations.then(operation);
+    this.operations = result.then(() => void 0, () => void 0);
+    return result;
+  }
+  emit(value, bytes) {
+    if (this.followers.size > 0) {
+      const frameBytes = bytes ?? frameByteLength(value);
+      for (const follower of this.followers) follower.push(value, frameBytes);
+    }
+    if (value.type === "state") this.rosterChanged();
+  }
+  invalidate() {
+    this.activityEpoch++;
+    this.idle = void 0;
+  }
+  resize(cols, rows) {
+    this.screen.resize(cols, rows);
+    this.cols = cols;
+    this.rows = rows;
+    this.cachedSnapshot = void 0;
+  }
+  recordObservedDensity(writtenBytes, rowsProduced) {
+    if (rowsProduced <= 0 || writtenBytes <= 0) return;
+    const chunkDensity = writtenBytes / rowsProduced;
+    if (this.bytesPerRow <= 0) {
+      this.bytesPerRow = chunkDensity;
+      return;
+    }
+    const alpha = Math.min(1, rowsProduced / 128);
+    this.bytesPerRow = this.bytesPerRow * (1 - alpha) + chunkDensity * alpha;
+  }
+  recordSerializedDensity(bytes, scrollbackLines) {
+    const serializedRows = Math.max(1, scrollbackLines + this.rows);
+    this.bytesPerRow = bytes / serializedRows;
+  }
+  async pump() {
+    const process2 = this.process;
+    const outcome = process2.completed.then((value) => ({ value }), () => ({ value: void 0 }));
+    let failed = false;
+    try {
+      for await (const chunk of process2.output) {
+        for (let start = 0; start < chunk.length; ) {
+          let end = Math.min(start + 16384, chunk.length);
+          if (end < chunk.length && /[\uD800-\uDBFF]/u.test(chunk[end - 1])) end--;
+          const data2 = chunk.slice(start, end);
+          start = end;
+          await this.enqueue(async () => {
+            if (this.disposed) return;
+            this.cachedSnapshot = void 0;
+            const prevBaseY = this.screen.buffer.active.baseY;
+            const prevCursorY = this.screen.buffer.active.cursorY;
+            await new Promise((resolve15) => this.screen.write(data2, resolve15));
+            const writtenBytes = Buffer.byteLength(data2);
+            const nextBaseY = this.screen.buffer.active.baseY;
+            const nextCursorY = this.screen.buffer.active.cursorY;
+            const { newlines, hasInPlaceOverwrite } = analyzeOutputChunk(data2);
+            if (!hasInPlaceOverwrite) {
+              const rowsProduced = Math.max(nextBaseY - prevBaseY + (nextCursorY - prevCursorY), newlines);
+              this.recordObservedDensity(writtenBytes, rowsProduced);
+            }
+            this.sequence++;
+            this.emit(
+              { type: "output", sequence: this.sequence, data: data2 },
+              this.followers.size > 0 ? writtenBytes + jsonStringExtraBytes(data2) + OUTPUT_FRAME_OVERHEAD : 0
+            );
+          });
+        }
+      }
+    } catch {
+      failed = true;
+    }
+    if (failed) {
+      await this.enqueue(() => {
+        if (this.disposed) return;
+        this.state = "failed";
+        this.error = "The terminal output stream failed.";
+        this.emit({ type: "state", info: this.info() });
+      });
+      await this.close().catch(() => void 0);
+      return;
+    }
+    const ended = await outcome;
+    await this.enqueue(() => {
+      if (this.disposed) return;
+      this.exitCode = ended.value?.exitCode ?? null;
+      if (failed || ended.value === void 0) {
+        this.state = "failed";
+        this.error = "The terminal process or output stream failed.";
+      } else this.state = "exited";
+      this.invalidate();
+      this.emit({ type: "state", info: this.info() });
+      for (const follower of this.followers) follower.finish();
+      this.monitor();
+    });
+  }
+  snapshot() {
+    if (this.cachedSnapshot && this.cachedSnapshot.sequence === this.sequence && this.cachedSnapshot.cols === this.cols && this.cachedSnapshot.rows === this.rows) {
+      return this.cachedSnapshot.screen;
+    }
+    const availableScrollback = Math.min(SCROLLBACK, Math.max(0, this.screen.buffer.active.baseY));
+    let lines = availableScrollback;
+    if (this.bytesPerRow > 0 && lines > 0) {
+      const estimatedBytes = (lines + this.rows) * this.bytesPerRow;
+      if (estimatedBytes > MAX_SNAPSHOT_BYTES) {
+        const targetRows = Math.floor(MAX_SNAPSHOT_BYTES * 0.9 / this.bytesPerRow);
+        lines = Math.max(0, Math.min(availableScrollback, targetRows - this.rows));
+      }
+    }
+    const preTruncated = lines < availableScrollback;
+    let screen = this.serializer.serialize({ scrollback: lines });
+    let bytes = Buffer.byteLength(screen);
+    this.recordSerializedDensity(bytes, lines);
+    if (preTruncated && bytes < MAX_SNAPSHOT_BYTES) {
+      const actualBytesPerRow = bytes / Math.max(1, lines + this.rows);
+      let expandedLines = lines;
+      if ((availableScrollback + this.rows) * actualBytesPerRow <= MAX_SNAPSHOT_BYTES) {
+        expandedLines = availableScrollback;
+      } else if (bytes < MAX_SNAPSHOT_BYTES * 0.8) {
+        const targetRows = Math.floor(MAX_SNAPSHOT_BYTES * 0.9 / Math.max(1, actualBytesPerRow));
+        expandedLines = Math.min(availableScrollback, Math.max(lines, targetRows - this.rows));
+      }
+      if (expandedLines > lines) {
+        lines = expandedLines;
+        screen = this.serializer.serialize({ scrollback: lines });
+        bytes = Buffer.byteLength(screen);
+        this.recordSerializedDensity(bytes, lines);
+      }
+    }
+    let usedProportional = false;
+    while (bytes > MAX_SNAPSHOT_BYTES && lines > 0) {
+      if (!usedProportional) {
+        usedProportional = true;
+        lines = Math.max(0, Math.min(lines - 1, Math.floor(lines * MAX_SNAPSHOT_BYTES * 0.9 / bytes)));
+      } else {
+        lines = Math.floor(lines / 2);
+      }
+      screen = this.serializer.serialize({ scrollback: lines });
+      bytes = Buffer.byteLength(screen);
+      this.recordSerializedDensity(bytes, lines);
+    }
+    if (bytes > MAX_SNAPSHOT_BYTES) throw new RpcError("TERMINAL_BUFFER_EXCEEDED", "The terminal screen exceeds the recovery limit.");
+    this.cachedSnapshot = { sequence: this.sequence, cols: this.cols, rows: this.rows, screen, bytes };
+    return screen;
+  }
+  snapshotFrameBytes(screen, info) {
+    let screenJsonBytes;
+    if (this.cachedSnapshot?.screen === screen) {
+      if (this.cachedSnapshot.jsonBytes === void 0) {
+        this.cachedSnapshot.jsonBytes = this.cachedSnapshot.bytes + jsonStringExtraBytes(screen);
+      }
+      screenJsonBytes = this.cachedSnapshot.jsonBytes;
+    } else {
+      screenJsonBytes = Buffer.byteLength(screen) + jsonStringExtraBytes(screen);
+    }
+    return screenJsonBytes + Buffer.byteLength(JSON.stringify(info)) + SNAPSHOT_FRAME_OVERHEAD;
+  }
+  monitor() {
+    if (this.timer || this.disposed || !this.closing && this.state === "running" && !this.process?.inspectActivity) return;
+    this.timer = setTimeout(() => {
+      this.timer = void 0;
+      void this.observe().finally(() => this.monitor());
+    }, POLL_MS);
+    this.timer.unref();
+  }
+  async observe() {
+    if (this.closing) {
+      await this.close().catch(() => void 0);
+      return;
+    }
+    if (this.holders.size || this.followers.size) {
+      this.invalidate();
+      return;
+    }
+    if (this.state !== "running") {
+      const now = performance.now();
+      if (this.idle?.revision !== -1 || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: -1, observedAt: now };
+      else {
+        this.idle.observedAt = now;
+        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => void 0);
+      }
+      return;
+    }
+    if (!this.process?.inspectActivity) return;
+    const epoch = this.activityEpoch;
+    try {
+      const activity = await this.process.inspectActivity();
+      if (this.disposed || epoch !== this.activityEpoch) return;
+      if (activity.state !== "idle") {
+        this.idle = void 0;
+        return;
+      }
+      const now = performance.now();
+      if (this.idle?.revision !== activity.revision || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: activity.revision, observedAt: now };
+      else {
+        this.idle.observedAt = now;
+        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => void 0);
+      }
+    } catch {
+      this.idle = void 0;
+    }
+  }
+  /** Failed cleanup remains owned and closed to input, allowing a later retry. */
+  close() {
+    if (this.cleanup) return this.cleanup;
+    this.closing = true;
+    this.cachedSnapshot = void 0;
+    this.invalidate();
+    this.allocation.abort();
+    this.cleanup = (async () => {
+      await this.pending?.catch(() => void 0);
+      await this.process?.terminate();
+      await this.enqueue(() => {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.cachedSnapshot = void 0;
+        if (this.timer) clearTimeout(this.timer);
+        this.state = "exited";
+        this.emit({ type: "state", info: this.info() });
+        for (const follower of [...this.followers, ...this.holders]) follower.finish();
+        this.screen.dispose();
+        this.removed();
+      });
+    })().catch(() => {
+      this.cleanup = void 0;
+      this.state = "failed";
+      this.error = "Terminal cleanup failed. Close the terminal again to retry.";
+      this.emit({ type: "state", info: this.info() });
+      this.monitor();
+      throw new RpcError("TERMINAL_CLEANUP_FAILED", "The terminal process could not be fully stopped. Retry closing it.");
+    });
+    return this.cleanup;
+  }
+};
+var RemoteTerminalState = class {
+  constructor(onRemoved = () => {
+  }) {
+    this.onRemoved = onRemoved;
+  }
+  terminals = /* @__PURE__ */ new Map();
+  rosters = /* @__PURE__ */ new Map();
+  revision = 0;
+  notifyRoster(sessionId) {
+    for (const listener of this.rosters.get(sessionId) ?? []) listener();
+  }
+  async dispose(matches = () => true) {
+    this.revision++;
+    const results = await Promise.allSettled([...this.terminals.values()].filter((terminal) => matches(terminal.sessionId)).map((terminal) => terminal.close()));
+    if (results.some((result) => result.status === "rejected")) throw new RpcError("TERMINAL_CLEANUP_FAILED", "Some terminal processes could not be stopped. Retry cleanup.");
+  }
+};
+var RemoteTerminalController = class {
+  constructor(shared, spawn5, enabled, scopeError) {
+    this.shared = shared;
+    this.spawn = spawn5;
+    this.enabled = enabled;
+    this.scopeError = scopeError;
+  }
+  subscriptions = /* @__PURE__ */ new Set();
+  rosterLifetime = new AbortController();
+  async call(endpoint, sessionId, cwd2, args, signal) {
+    this.check(signal);
+    if (endpoint === "terminal/environment") return { ok: true, value: { cwd: cwd2, maxInputBytes: MAX_INPUT_BYTES, maxCols: MAX_COLS, maxRows: MAX_ROWS, scrollback: SCROLLBACK } };
+    if (endpoint === "terminal/shells") return { ok: true, value: await this.shells(signal) };
+    if (endpoint === "terminal/list") return { ok: true, value: this.roster(sessionId) };
+    if (endpoint === "terminal/create") return { ok: true, value: await this.create(sessionId, cwd2, args, signal) };
+    const id7 = identifier(args.id);
+    if (endpoint === "terminal/close") {
+      await this.shared.terminals.get(`${sessionId}/${id7}`)?.close();
+      return { ok: true };
+    }
+    const terminal = this.requireTerminal(sessionId, id7);
+    await terminal.enqueue(async () => {
+      this.check(signal);
+      if (terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
+      if (endpoint === "terminal/rename") {
+        if (typeof args.title !== "string" || !args.title.trim() || args.title.length > 120) throw new RpcError("INVALID_MESSAGE", "The terminal title is invalid.");
+        terminal.title = args.title.trim();
+        terminal.emit({ type: "state", info: terminal.info() });
+        return;
+      }
+      if (endpoint !== "terminal/write" && endpoint !== "terminal/resize") throw new RpcError("METHOD_NOT_FOUND", "The terminal method does not exist.");
+      if (identifier(args.attachmentId) !== terminal.controllerId || !terminal.controller || !this.subscriptions.has(terminal.controller) || terminal.state !== "running") throw new RpcError("PERMISSION_DENIED", "This attachment does not own terminal input.");
+      terminal.invalidate();
+      if (endpoint === "terminal/write") {
+        if (typeof args.data !== "string" || Buffer.byteLength(args.data) > MAX_INPUT_BYTES) throw new RpcError("INVALID_MESSAGE", "Terminal input is invalid or too large.");
+        await terminal.process.write(args.data);
+      } else {
+        const cols = dimension(args.cols, MAX_COLS), rows = dimension(args.rows, MAX_ROWS);
+        await terminal.process.resize(cols, rows);
+        terminal.resize(cols, rows);
+        terminal.emit({ type: "state", info: terminal.info() });
+      }
+    });
+    return { ok: true };
+  }
+  async open(endpoint, sessionId, args, signal) {
+    this.check(signal);
+    if (endpoint === "terminal/watch") return this.watch(sessionId, AbortSignal.any([signal, this.rosterLifetime.signal]));
+    const terminal = this.requireTerminal(sessionId, identifier(args.id));
+    let follower;
+    const abort = () => follower.close();
+    follower = new TerminalFollower(() => {
+      signal.removeEventListener("abort", abort);
+      this.subscriptions.delete(follower);
+      terminal.followers.delete(follower);
+      terminal.holders.delete(follower);
+      terminal.invalidate();
+      if (terminal.controller === follower) {
+        terminal.controller = void 0;
+        terminal.controllerId = void 0;
+        terminal.emit({ type: "state", info: terminal.info() });
+      }
+      terminal.monitor();
+    });
+    this.subscriptions.add(follower);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    try {
+      if (endpoint === "terminal/retain") {
+        terminal.invalidate();
+        terminal.holders.add(follower);
+        follower.push({ type: "retained" });
+      } else if (endpoint === "terminal/follow") {
+        const attachmentId = identifier(args.attachmentId);
+        await terminal.enqueue(() => {
+          this.check(signal);
+          if (!this.subscriptions.has(follower)) throw new RpcError("TRANSPORT_CLOSED", "The terminal attachment was disconnected.");
+          if (terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
+          const screen = terminal.snapshot();
+          terminal.invalidate();
+          terminal.controller = follower;
+          terminal.controllerId = attachmentId;
+          const info = terminal.info();
+          terminal.emit({ type: "state", info });
+          follower.push(
+            { type: "snapshot", sequence: terminal.sequence, screen, info },
+            terminal.snapshotFrameBytes(screen, info)
+          );
+          terminal.followers.add(follower);
+          if (terminal.state !== "running") follower.finish();
+        });
+      } else throw new RpcError("METHOD_NOT_FOUND", "The terminal stream does not exist.");
+      this.check(signal);
+      if (!this.subscriptions.has(follower)) throw new RpcError("TRANSPORT_CLOSED", "The terminal attachment was disconnected.");
+      return follower;
+    } catch (error62) {
+      follower.close();
+      throw error62;
+    }
+  }
+  /** A connection only disposes its subscriptions; the Host still owns the shells. */
+  closeAll() {
+    this.rosterLifetime.abort();
+    for (const subscription of [...this.subscriptions]) subscription.close();
+  }
+  roster(sessionId) {
+    return [...this.shared.terminals.values()].filter((item) => item.sessionId === sessionId && item.shell && item.process).map((item) => item.info());
+  }
+  async *watch(sessionId, signal) {
+    const listeners = this.shared.rosters.get(sessionId) ?? /* @__PURE__ */ new Set();
+    let dirty = true;
+    let wake;
+    const notify = () => {
+      dirty = true;
+      wake?.();
+    };
+    listeners.add(notify);
+    this.shared.rosters.set(sessionId, listeners);
+    signal.addEventListener("abort", notify, { once: true });
+    try {
+      while (!signal.aborted) {
+        this.check(signal);
+        if (dirty) {
+          dirty = false;
+          yield this.roster(sessionId);
+        } else {
+          await new Promise((resolve15) => {
+            wake = resolve15;
+          });
+          wake = void 0;
+        }
+      }
+    } finally {
+      signal.removeEventListener("abort", notify);
+      listeners.delete(notify);
+      if (listeners.size === 0) this.shared.rosters.delete(sessionId);
+    }
+  }
+  async shells(signal) {
+    try {
+      const result = await (this.spawn.shells?.(signal) ?? discoverTerminalShells(void 0, signal));
+      this.check(signal);
+      if (!result.length) throw new Error();
+      return result;
+    } catch (error62) {
+      if (signal.aborted) throw error62;
+      if (error62 instanceof RpcError && error62.code === "TERMINAL_DISABLED") throw error62;
+      throw this.scopeError("TERMINAL_UNAVAILABLE", "The Host terminal shells could not be discovered.");
+    }
+  }
+  async create(sessionId, cwd2, args, signal) {
+    const request2 = typeof args.request === "object" && args.request !== null ? args.request : {};
+    const id7 = identifier(request2.id), key = `${sessionId}/${id7}`;
+    const existing = this.shared.terminals.get(key);
+    if (existing) {
+      if (existing.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
+      await existing.pending;
+      this.check(signal);
+      if (existing.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
+      return existing.info();
+    }
+    if (this.shared.terminals.size >= MAX_TERMINALS || [...this.shared.terminals.values()].filter((item) => item.sessionId === sessionId).length >= MAX_SESSION_TERMINALS) throw new RpcError("RATE_LIMITED", "Too many remote terminals are active.");
+    const terminal = new OwnedTerminal(
+      sessionId,
+      id7,
+      cwd2,
+      dimension(request2.cols ?? 80, MAX_COLS),
+      dimension(request2.rows ?? 24, MAX_ROWS),
+      () => {
+        if (this.shared.terminals.get(key) === terminal) {
+          this.shared.terminals.delete(key);
+          this.shared.onRemoved(key);
+          this.shared.notifyRoster(sessionId);
+        }
+      },
+      () => this.shared.notifyRoster(sessionId)
+    );
+    this.shared.terminals.set(key, terminal);
+    const allocationSignal = AbortSignal.any([signal, terminal.allocation.signal]);
+    terminal.pending = (async () => {
+      const shells = await this.shells(allocationSignal);
+      const shell = request2.shellPath === void 0 ? shells[0] : shells.find((shell2) => shell2.path === request2.shellPath);
+      if (!shell) throw new RpcError("INVALID_MESSAGE", "The requested shell is not available for this workspace.");
+      terminal.shell = shell;
+      terminal.title = shell.name;
+      terminal.process = await this.spawn({
+        argv: [shell.path, ...shell.args],
+        cwd: cwd2,
+        cols: terminal.cols,
+        rows: terminal.rows,
+        terminalType: "xterm-256color",
+        env: { DSH_SESSION_ID: sessionId },
+        signal: allocationSignal
+      });
+      this.check(allocationSignal);
+      this.shared.notifyRoster(sessionId);
+      void terminal.pump();
+      terminal.monitor();
+    })();
+    try {
+      await terminal.pending;
+      if (terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
+      return terminal.info();
+    } catch (error62) {
+      await terminal.close();
+      if (error62 instanceof RpcError || signal.aborted) throw error62;
+      throw this.scopeError("TERMINAL_UNAVAILABLE", "The Host terminal could not be started.");
+    }
+  }
+  check(signal) {
+    signal.throwIfAborted();
+    if (!this.enabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
+  }
+  requireTerminal(sessionId, id7) {
+    const terminal = this.shared.terminals.get(`${sessionId}/${id7}`);
+    if (!terminal?.process || terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is no longer available.");
+    return terminal;
+  }
+};
+function identifier(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(value)) throw new RpcError("INVALID_MESSAGE", "The terminal identifier is invalid.");
+  return value;
+}
+function dimension(value, max) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > max) throw new RpcError("INVALID_MESSAGE", "Terminal dimensions exceed the allowed limits.");
+  return value;
+}
+
+// packages/plugin/src/workspace-bridge.ts
+var MAX_READ_BYTES = 4 * 1024 * 1024;
+var MAX_LIST_ENTRIES = 500;
+var LIST_LSTAT_CONCURRENCY = 8;
+function raceWithAbort(promise2, signal) {
+  void promise2.catch(() => void 0);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  let onAbort;
+  const abortPromise = new Promise((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([promise2, abortPromise]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
+}
+async function listWorkspaceDirectory(target3, signal, ops) {
+  const readDir = ops?.readDir ?? ((dir, options) => readdir5(dir, options));
+  const statEntry = ops?.statEntry ?? ((entryPath) => lstat6(entryPath));
+  const platform3 = ops?.platform ?? process.platform;
+  const rawConcurrency = ops?.concurrency ?? LIST_LSTAT_CONCURRENCY;
+  const concurrency = Number.isFinite(rawConcurrency) ? Math.max(1, Math.floor(rawConcurrency)) : LIST_LSTAT_CONCURRENCY;
+  signal.throwIfAborted();
+  const entries = await raceWithAbort(readDir(target3, { withFileTypes: true }), signal);
+  signal.throwIfAborted();
+  const slice = entries.slice(0, MAX_LIST_ENTRIES);
+  const truncated = entries.length > MAX_LIST_ENTRIES;
+  const slots = new Array(slice.length);
+  const pending = [];
+  for (let i = 0; i < slice.length; i++) {
+    const entry2 = slice[i];
+    if (entry2.isSymbolicLink()) {
+      if (platform3 === "win32") pending.push({ index: i, name: entry2.name });
+      continue;
+    }
+    if (entry2.isDirectory()) {
+      slots[i] = { name: entry2.name, type: "directory" };
+      continue;
+    }
+    pending.push({ index: i, name: entry2.name });
+  }
+  if (pending.length > 0) {
+    const settled = new Uint8Array(pending.length);
+    let nextPending = 0;
+    let firstUnsettled = 0;
+    let earliestErrorPending = Number.POSITIVE_INFINITY;
+    let earliestError = void 0;
+    let workersSettled = false;
+    const workerCount = Math.min(concurrency, pending.length);
+    const workersDone = new Promise((resolveWorkers, rejectWorkers) => {
+      const maybeFinish = () => {
+        if (workersSettled) return;
+        while (firstUnsettled < pending.length && settled[firstUnsettled] === 1) {
+          firstUnsettled += 1;
+        }
+        if (firstUnsettled >= earliestErrorPending) {
+          workersSettled = true;
+          rejectWorkers(earliestError);
+        } else if (firstUnsettled === pending.length) {
+          workersSettled = true;
+          resolveWorkers();
+        }
+      };
+      const worker = async () => {
+        while (!signal.aborted && !workersSettled) {
+          const current = nextPending++;
+          if (current >= pending.length || current >= earliestErrorPending) return;
+          const { index, name: name2 } = pending[current];
+          try {
+            const info = await statEntry(join13(target3, name2));
+            if (signal.aborted || workersSettled) return;
+            if (!info.isSymbolicLink()) {
+              slots[index] = {
+                name: name2,
+                type: info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
+                ...info.isFile() ? { size: info.size } : {}
+              };
+            }
+          } catch (error62) {
+            if (signal.aborted || workersSettled) return;
+            if (current < earliestErrorPending) {
+              earliestErrorPending = current;
+              earliestError = error62;
+            }
+          }
+          settled[current] = 1;
+          maybeFinish();
+        }
+      };
+      for (let w = 0; w < workerCount; w++) void worker();
+    });
+    await raceWithAbort(workersDone, signal);
+  }
+  signal.throwIfAborted();
+  const result = [];
+  for (const item of slots) {
+    if (item !== void 0) result.push(item);
+  }
+  return { entries: result, truncated };
+}
+var WorkspaceBridgeState = class extends RemoteTerminalState {
+};
+var AsyncQueue = class {
+  values = [];
+  waiters = [];
+  ended = false;
+  push(value) {
+    if (this.ended) return;
+    const waiter = this.waiters.shift();
+    if (waiter) waiter({ done: false, value });
+    else this.values.push(value);
+  }
+  end() {
+    this.ended = true;
+    while (this.waiters.length) this.waiters.shift()({ done: true, value: void 0 });
+  }
+  next() {
+    const value = this.values.shift();
+    if (value !== void 0) return Promise.resolve({ done: false, value });
+    if (this.ended) return Promise.resolve({ done: true, value: void 0 });
+    return new Promise((resolve15) => this.waiters.push(resolve15));
+  }
+  [Symbol.asyncIterator]() {
+    return this;
+  }
+};
+var WorkspaceBridge = class {
+  constructor(resolveCwd, terminalEnabled, state2 = new WorkspaceBridgeState(), spawnTerminal = pipeTerminalSpawner(), scope3, listOptions) {
+    this.resolveCwd = resolveCwd;
+    this.terminalEnabled = terminalEnabled;
+    this.state = state2;
+    this.scope = scope3;
+    this.listOptions = listOptions;
+    this.terminal = new RemoteTerminalController(state2, spawnTerminal, terminalEnabled, (code, message) => this.scopeError(code, message));
+  }
+  terminal;
+  ownedSubscribers = /* @__PURE__ */ new Set();
+  isScope(value) {
+    return this.scope.parse(value) !== void 0;
+  }
+  async call(endpoint, payload, signal) {
+    const args = argsOf(payload);
+    const raw = toolScope(endpoint, args);
+    const session2 = this.scope.parse(raw);
+    if (session2 === void 0) {
+      if (this.scope.owns(raw)) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
+      return void 0;
+    }
+    if (endpoint === "workspaceFiles/search") throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace search requires a native Harness session.");
+    if (endpoint.startsWith("workspaceFiles/")) return this.fileCall(endpoint, session2.sessionId, args, signal);
+    if (endpoint.startsWith("terminal/")) {
+      if (!this.terminalEnabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
+      const revision = this.state.revision;
+      const cwd2 = await this.rootFor(session2.sessionId, signal);
+      if (revision !== this.state.revision) throw this.scopeError("TERMINAL_UNAVAILABLE", "The terminal backend changed. Retry the request.");
+      return this.terminal.call(endpoint, session2.sessionId, cwd2, args, signal);
+    }
+    return void 0;
+  }
+  async open(endpoint, payload, signal) {
+    const args = argsOf(payload);
+    const raw = toolScope(endpoint, args);
+    const session2 = this.scope.parse(raw);
+    if (session2 === void 0) {
+      if (this.scope.owns(raw)) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
+      return void 0;
+    }
+    if (endpoint === "workspaceFiles/changes") return this.watchChanges(session2.sessionId, args, signal);
+    if (endpoint === "terminal/retain" || endpoint === "terminal/follow" || endpoint === "terminal/watch") {
+      if (!this.terminalEnabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
+      await this.rootFor(session2.sessionId, signal);
+      return this.terminal.open(endpoint, session2.sessionId, args, signal);
+    }
+    return void 0;
+  }
+  async closeAll() {
+    this.terminal.closeAll();
+    for (const queue of this.ownedSubscribers) queue.end();
+    this.ownedSubscribers.clear();
+  }
+  async fileCall(endpoint, sessionId, args, signal) {
+    const root2 = await this.rootFor(sessionId, signal);
+    const path = typeof args.path === "string" ? args.path : ".";
+    signal.throwIfAborted();
+    const directory = endpoint === "workspaceFiles/list";
+    const temp = directory ? void 0 : await tmpFileRoot(path, root2);
+    const userRoot = temp === void 0 && !directory && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) ? userFileReadRoot(path, root2) : void 0;
+    const outside = userRoot !== void 0 && this.scope.canReadOutside?.(sessionId) === true;
+    const external = outside || temp !== void 0;
+    if (external) {
+      await this.assertAllowedFilePath(temp?.path ?? path, signal, true);
+    }
+    const readRoot = temp?.root ?? (outside ? userRoot : root2);
+    const target3 = await this.safePath(readRoot, temp?.path ?? path, directory);
+    signal.throwIfAborted();
+    if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
+    }
+    await this.assertAllowedFilePath(target3, signal, external);
+    try {
+      if (endpoint === "workspaceFiles/list") {
+        const { entries, truncated } = await listWorkspaceDirectory(target3, signal, this.listOptions);
+        return { ok: true, value: { path, entries, truncated } };
+      }
+      const info = await lstat6(target3);
+      const absolutePath = target3;
+      const version3 = `${info.mtimeMs}:${info.size}`;
+      if (endpoint === "workspaceFiles/stat") {
+        if (external && !info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
+        return { ok: true, value: { absolutePath, version: version3, bytes: info.size } };
+      }
+      if (!info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
+      const binary = endpoint === "workspaceFiles/readBytes";
+      if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
+      const offset2 = readOffset(args);
+      const limit = readLimit(args);
+      const start = binary ? offset2 : 0;
+      const capacity = binary ? Math.min(limit, Math.max(0, info.size - start)) : info.size + 1;
+      const file2 = await open6(target3, "r");
+      let bytes;
+      try {
+        const current = await file2.stat();
+        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.ctimeMs !== info.ctimeMs) {
+          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        }
+        const buffer3 = Buffer.allocUnsafe(capacity);
+        let length = 0;
+        while (length < buffer3.length) {
+          signal.throwIfAborted();
+          const read = await file2.read(buffer3, length, buffer3.length - length, start + length);
+          if (read.bytesRead === 0) break;
+          length += read.bytesRead;
+        }
+        if (!binary && length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
+        const after = await file2.stat();
+        if (length !== (binary ? capacity : info.size) || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) {
+          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        }
+        bytes = buffer3.subarray(0, length);
+      } finally {
+        await file2.close();
+      }
+      if (binary) {
+        return {
+          ok: true,
+          value: {
+            absolutePath,
+            version: version3,
+            bytes: info.size,
+            offset: offset2,
+            data: bytes.toString("base64"),
+            eof: offset2 + bytes.length >= info.size
+          }
+        };
+      }
+      const text = bytes.toString("utf8");
+      if (endpoint === "workspaceFiles/read") {
+        const lineOffset = Math.max(1, offset2);
+        let pageStart = 0;
+        let pageEnd = 0;
+        let lines = 0;
+        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
+          const newline = text.indexOf("\n", pageEnd);
+          pageEnd = newline === -1 ? text.length : newline + 1;
+          if (line < lineOffset) pageStart = pageEnd;
+          else lines++;
+        }
+        return { ok: true, value: { absolutePath, version: version3, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
+      }
+      const slice = text.slice(offset2, offset2 + limit);
+      return { ok: true, value: { absolutePath, version: version3, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      if (signal.aborted) signal.throwIfAborted();
+      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
+      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace file is unavailable.", { reason });
+    }
+  }
+  async watchChanges(sessionId, args, signal) {
+    const root2 = await this.rootFor(sessionId, signal);
+    const target3 = await this.safePath(root2, typeof args.path === "string" ? args.path : ".", true);
+    const queue = new AsyncQueue();
+    signal.throwIfAborted();
+    const watcher = watch2(target3, { recursive: false });
+    const abort = () => {
+      void watcher.return?.().catch(() => void 0);
+      queue.end();
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    void (async () => {
+      try {
+        for await (const event2 of watcher) queue.push({ kind: "change", type: event2.eventType, path: event2.filename ?? "" });
+      } catch {
+      } finally {
+        signal.removeEventListener("abort", abort);
+        queue.end();
+      }
+    })();
+    return queue;
+  }
+  async assertAllowedFilePath(candidate, signal, external) {
+    const result = await inspectWorkspacePath(candidate);
+    signal.throwIfAborted();
+    if (external && result.allowed && !ordinaryUserFile(candidate)) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", { reason: "protected-path" });
+    }
+    if (!result.allowed && (external || result.reason === "dsh-home")) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", {
+        reason: result.reason ?? "protected-path"
+      });
+    }
+  }
+  scopeError(code, message, details2) {
+    return new RpcError(`${this.scope.domain}_${code}`, message.replaceAll("CodeX", this.scope.domain === "CODEX" ? "CodeX" : this.scope.domain), details2);
+  }
+  async rootFor(sessionId, signal) {
+    const parsed = this.scope.parse(sessionId);
+    if (!parsed) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
+    const cwd2 = await this.resolveCwd(parsed.nativeId, signal);
+    if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
+    try {
+      const root2 = await realpath6(cwd2);
+      const info = await stat9(root2);
+      if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
+      return root2;
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "authority-unavailable" });
+    }
+  }
+  async safePath(root2, path, directory) {
+    const candidate = isAbsolute11(path) ? resolve8(path) : resolve8(root2, path);
+    if (process.platform === "win32") {
+      const rootDrive = parse4(root2).root.toLowerCase();
+      const candDrive = parse4(candidate).root.toLowerCase();
+      if (rootDrive !== candDrive) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+      }
+    }
+    const rel = relative5(root2, candidate);
+    if (isPathOutside2(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+    try {
+      const rootLstat = await lstat6(root2);
+      if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", { reason: "root-invalid" });
+      }
+      const parts = rel.split(sep3).filter((p) => p.length > 0 && p !== ".");
+      let currentPath = root2;
+      for (let i = 0; i < parts.length - 1; i++) {
+        currentPath = join13(currentPath, parts[i]);
+        if (isPathOutside2(relative5(root2, currentPath))) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+        }
+        const dirLstat = await lstat6(currentPath);
+        if (dirLstat.isSymbolicLink()) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "symlink" });
+        }
+        if (!dirLstat.isDirectory()) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "not-regular-file" });
+        }
+      }
+      const info = await lstat6(candidate);
+      if (info.isSymbolicLink()) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "symlink" });
+      }
+      const canonical = await realpath6(candidate);
+      if (process.platform === "win32") {
+        const rootDrive = parse4(root2).root.toLowerCase();
+        const canonicalDrive = parse4(canonical).root.toLowerCase();
+        if (rootDrive !== canonicalDrive) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+        }
+      }
+      const canonicalRel = relative5(root2, canonical);
+      if (isPathOutside2(canonicalRel)) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+      }
+      if (directory && !info.isDirectory()) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a directory.", { reason: "not-regular-file" });
+      }
+      return canonical;
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", { reason });
+    }
+  }
+};
+function isPathOutside2(rel) {
+  if (rel === ".." || isAbsolute11(rel)) return true;
+  if (process.platform === "win32") {
+    return rel.startsWith("..\\") || rel.startsWith("../");
+  }
+  return rel.startsWith("../");
+}
+function argsOf(payload) {
+  const value = isRecord18(payload) ? payload : {};
+  return isRecord18(value.args) ? value.args : value;
+}
+function toolScope(endpoint, args) {
+  const session2 = args.agentId ?? args.sessionId;
+  if (!endpoint.startsWith("terminal/")) return args.workspaceFileScopeId ?? session2;
+  if ([args.agentId, args.sessionId, args.workspaceFileScopeId].some((value) => value !== void 0 && value !== session2)) {
+    throw new RpcError("PERMISSION_DENIED", "The terminal scope does not match its session.");
+  }
+  return session2;
+}
+function isRecord18(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function byteOrLineRange(args) {
+  const options = isRecord18(args.options) ? args.options : void 0;
+  if (options !== void 0 && isRecord18(options.range)) return options.range;
+  return isRecord18(args.range) ? args.range : args;
+}
+function readOffset(args) {
+  const range = byteOrLineRange(args);
+  return typeof range.offset === "number" && Number.isInteger(range.offset) && range.offset >= 0 ? range.offset : 0;
+}
+function readLimit(args) {
+  const range = byteOrLineRange(args);
+  const value = typeof range.length === "number" ? range.length : range.limit;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? Math.min(value, MAX_READ_BYTES) : MAX_READ_BYTES;
+}
+
+// packages/plugin/src/acp/adapters/claude-process.ts
+import { Buffer as Buffer8 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/session-models.ts
 var KNOWN_LABELS = {
@@ -123359,25 +124826,25 @@ var DEFAULT_LOGIN_COMMANDS = {
   copilot: "copilot login"
 };
 function parseInitializeMetadata(result) {
-  if (!isRecord18(result)) {
+  if (!isRecord19(result)) {
     return { agentCapabilities: {}, authMethods: [] };
   }
-  const caps = isRecord18(result.agentCapabilities) ? result.agentCapabilities : {};
-  const promptCaps = isRecord18(caps.promptCapabilities) ? caps.promptCapabilities : void 0;
-  const sessionCaps = isRecord18(caps.sessionCapabilities) ? caps.sessionCapabilities : isRecord18(caps.session_capabilities) ? caps.session_capabilities : void 0;
-  const rawMeta = isRecord18(result._meta) ? result._meta : isRecord18(caps._meta) ? caps._meta : void 0;
-  const steering = isRecord18(rawMeta?.steering) && rawMeta.steering.supported === true;
-  const rawCapsMeta = isRecord18(caps._meta) ? caps._meta : void 0;
-  const rawAntigravityMeta = isRecord18(rawCapsMeta?.antigravity) ? rawCapsMeta.antigravity : void 0;
+  const caps = isRecord19(result.agentCapabilities) ? result.agentCapabilities : {};
+  const promptCaps = isRecord19(caps.promptCapabilities) ? caps.promptCapabilities : void 0;
+  const sessionCaps = isRecord19(caps.sessionCapabilities) ? caps.sessionCapabilities : isRecord19(caps.session_capabilities) ? caps.session_capabilities : void 0;
+  const rawMeta = isRecord19(result._meta) ? result._meta : isRecord19(caps._meta) ? caps._meta : void 0;
+  const steering = isRecord19(rawMeta?.steering) && rawMeta.steering.supported === true;
+  const rawCapsMeta = isRecord19(caps._meta) ? caps._meta : void 0;
+  const rawAntigravityMeta = isRecord19(rawCapsMeta?.antigravity) ? rawCapsMeta.antigravity : void 0;
   const antigravityMeta = rawAntigravityMeta ? {
     ...typeof rawAntigravityMeta.autoReview === "boolean" ? { autoReview: rawAntigravityMeta.autoReview } : {},
     ...typeof rawAntigravityMeta.turnUsage === "boolean" ? { turnUsage: rawAntigravityMeta.turnUsage } : {},
     ...typeof rawAntigravityMeta.tier === "boolean" ? { tier: rawAntigravityMeta.tier } : {}
   } : void 0;
-  const rawInfo = isRecord18(result.agentInfo) ? result.agentInfo : void 0;
+  const rawInfo = isRecord19(result.agentInfo) ? result.agentInfo : void 0;
   const authMethods = Array.isArray(result.authMethods) ? result.authMethods.flatMap((item) => {
-    if (!isRecord18(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
-    const terminalAuth = isRecord18(item._meta) && isRecord18(item._meta["terminal-auth"]) ? item._meta["terminal-auth"] : void 0;
+    if (!isRecord19(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
+    const terminalAuth = isRecord19(item._meta) && isRecord19(item._meta["terminal-auth"]) ? item._meta["terminal-auth"] : void 0;
     const type = typeof item.type === "string" ? item.type : terminalAuth !== void 0 ? "terminal" : void 0;
     const rawArgs = Array.isArray(item.args) ? item.args : Array.isArray(terminalAuth?.args) ? terminalAuth.args : void 0;
     const args = rawArgs ? redactAuthArgs(rawArgs.filter((arg) => typeof arg === "string").slice(0, 8)) : void 0;
@@ -123407,12 +124874,12 @@ function parseInitializeMetadata(result) {
       } : {},
       ...sessionCaps ? {
         sessionCapabilities: {
-          ...isRecord18(sessionCaps.list) || sessionCaps.list === true ? { list: true } : {},
-          ...isRecord18(sessionCaps.fork) || sessionCaps.fork === true ? { fork: true } : {},
-          ...isRecord18(sessionCaps.delete) || sessionCaps.delete === true ? { delete: true } : {},
-          ...isRecord18(sessionCaps.resume) || sessionCaps.resume === true ? { resume: true } : {},
-          ...isRecord18(sessionCaps.close) || sessionCaps.close === true ? { close: true } : {},
-          ...isRecord18(sessionCaps.additionalDirectories) || sessionCaps.additionalDirectories === true ? { additionalDirectories: true } : {}
+          ...isRecord19(sessionCaps.list) || sessionCaps.list === true ? { list: true } : {},
+          ...isRecord19(sessionCaps.fork) || sessionCaps.fork === true ? { fork: true } : {},
+          ...isRecord19(sessionCaps.delete) || sessionCaps.delete === true ? { delete: true } : {},
+          ...isRecord19(sessionCaps.resume) || sessionCaps.resume === true ? { resume: true } : {},
+          ...isRecord19(sessionCaps.close) || sessionCaps.close === true ? { close: true } : {},
+          ...isRecord19(sessionCaps.additionalDirectories) || sessionCaps.additionalDirectories === true ? { additionalDirectories: true } : {}
         }
       } : {},
       ...steering ? { steering: true } : {},
@@ -123422,10 +124889,10 @@ function parseInitializeMetadata(result) {
   };
 }
 function detectUpstreamAuthFailure(backend, errorValue, authMethods = []) {
-  if (!isRecord18(errorValue)) return void 0;
+  if (!isRecord19(errorValue)) return void 0;
   const rpcCode = typeof errorValue.code === "number" ? errorValue.code : void 0;
   const messageText = typeof errorValue.message === "string" ? errorValue.message : "";
-  const dataMessage = isRecord18(errorValue.data) && typeof errorValue.data.message === "string" ? errorValue.data.message : "";
+  const dataMessage = isRecord19(errorValue.data) && typeof errorValue.data.message === "string" ? errorValue.data.message : "";
   const combined = `${messageText} ${dataMessage}`.trim();
   const lower = combined.toLowerCase();
   const browserOpenFailed = (rpcCode === -32602 || lower.includes("browser")) && lower.includes("open browser");
@@ -123475,12 +124942,12 @@ function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, read
   };
 }
 function parseAvailableCommands(update, backend) {
-  if (!isRecord18(update) || !Array.isArray(update.availableCommands)) return [];
+  if (!isRecord19(update) || !Array.isArray(update.availableCommands)) return [];
   return update.availableCommands.flatMap((item) => {
-    if (!isRecord18(item) || typeof item.name !== "string") return [];
+    if (!isRecord19(item) || typeof item.name !== "string") return [];
     const name2 = item.name.trim();
     if (name2.length === 0 || backend !== void 0 && isDisallowedBackendCommand(backend, name2)) return [];
-    const input4 = isRecord18(item.input) && typeof item.input.hint === "string" ? { hint: item.input.hint } : void 0;
+    const input4 = isRecord19(item.input) && typeof item.input.hint === "string" ? { hint: item.input.hint } : void 0;
     return [{
       name: name2,
       ...typeof item.description === "string" ? { description: item.description } : {},
@@ -123550,7 +125017,7 @@ function redactPaths(text) {
     return "<host-path>";
   });
 }
-function isRecord18(value) {
+function isRecord19(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -123572,7 +125039,7 @@ var AcpStdioJsonRpcChannel = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve14, reject) => {
+    const result = new Promise((resolve15, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -123581,7 +125048,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve14, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve15, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -123634,7 +125101,7 @@ var AcpStdioJsonRpcChannel = class {
       );
       return;
     }
-    if (!isRecord19(value)) {
+    if (!isRecord20(value)) {
       this.options.onProtocolFailure(
         this.options.errorCode("INVALID_RESPONSE"),
         new Error(`${this.options.getLabel()} ACP emitted an invalid message.`)
@@ -123673,7 +125140,7 @@ var AcpStdioJsonRpcChannel = class {
   }
 };
 function safeUpstreamError2(value, label) {
-  if (!isRecord19(value) || typeof value.message !== "string") return `${label} ACP rejected the request.`;
+  if (!isRecord20(value) || typeof value.message !== "string") return `${label} ACP rejected the request.`;
   const message = value.message.toLowerCase();
   if (message.includes("auth") || message.includes("login") || message.includes("api key")) {
     return `${label} ACP authentication failed.`;
@@ -123681,7 +125148,7 @@ function safeUpstreamError2(value, label) {
   if (message.includes("not initialized")) return `${label} ACP is not initialized.`;
   return `${label} ACP rejected the request.`;
 }
-function isRecord19(value) {
+function isRecord20(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -123835,7 +125302,7 @@ var CursorAcpClient = class {
   async call(method, params, timeoutMs) {
     if (!this.ready) throw new CursorAcpError(this.code("UNAVAILABLE"), `${this.adapterLabel} ACP is not ready.`);
     const backend = this.options.modelBackend ?? this.backend;
-    const id7 = isRecord20(params) && typeof params.sessionId === "string" ? params.sessionId : void 0;
+    const id7 = isRecord21(params) && typeof params.sessionId === "string" ? params.sessionId : void 0;
     if (method === "dsh/sessionCommands") {
       return { commands: id7 ? [...this.sessionCommands.get(id7) ?? []] : [] };
     }
@@ -123868,7 +125335,7 @@ var CursorAcpClient = class {
       if (!state2 || !id7) throw new CursorAcpError("ACP_SESSION_NOT_LOADED", "Load the ACP session before changing its mode.");
       if (method === "dsh/sessionModes") return state2.modesCatalog();
       if (this.modelBusy.has(id7)) throw new CursorAcpError("PROMPT_IN_PROGRESS", "Stop the reply before changing its mode.");
-      const modeId = isRecord20(params) ? params.modeId : void 0;
+      const modeId = isRecord21(params) ? params.modeId : void 0;
       this.modelBusy.add(id7);
       try {
         const result2 = await state2.setMode(
@@ -123887,7 +125354,7 @@ var CursorAcpClient = class {
       }
     }
     if (backend && method === "session/prompt" && id7) {
-      const disallowedCommand = findDisallowedBackendPromptCommand(backend, isRecord20(params) ? params.prompt : void 0);
+      const disallowedCommand = findDisallowedBackendPromptCommand(backend, isRecord21(params) ? params.prompt : void 0);
       if (disallowedCommand) {
         throw new CursorAcpError("METHOD_NOT_ALLOWED", `The Copilot ACP slash command /${disallowedCommand} is disabled.`);
       }
@@ -123945,7 +125412,7 @@ var CursorAcpClient = class {
       if (trackingLoad && id7) this.loadingSessions.delete(id7);
     }
     if (backend && (method === "session/new" || isAttachMethod || method === "session/fork")) {
-      const returnedId = isRecord20(result) && typeof result.sessionId === "string" ? result.sessionId : void 0;
+      const returnedId = isRecord21(result) && typeof result.sessionId === "string" ? result.sessionId : void 0;
       const sessionId = isAttachMethod ? id7 : returnedId;
       if (!this.ready || !sessionId || returnedId && returnedId !== sessionId) {
         if (provisionalLoad && id7) {
@@ -123969,7 +125436,7 @@ var CursorAcpClient = class {
         }
       }
       this.markAuthConfirmed();
-      if (backend === "copilot" && isRecord20(result) && (isRecord20(result.modes) || state2.modesCatalog().availableModes.length > 0)) {
+      if (backend === "copilot" && isRecord21(result) && (isRecord21(result.modes) || state2.modesCatalog().availableModes.length > 0)) {
         return { ...result, modes: state2.modesCatalog() };
       }
     }
@@ -124006,7 +125473,7 @@ var CursorAcpClient = class {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve15) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -124014,18 +125481,18 @@ var CursorAcpClient = class {
           } catch {
           }
         }
-        resolve14();
+        resolve15();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       }
     });
     await Promise.all([childExit, inFlightStart?.catch(() => void 0)]);
@@ -124150,17 +125617,17 @@ var CursorAcpClient = class {
   handleInbound(inbound) {
     const params = inbound.params;
     let outbound = inbound;
-    if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord20(params) && typeof params.sessionId === "string") {
+    if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord21(params) && typeof params.sessionId === "string") {
       const backend = this.options.modelBackend ?? this.backend;
       const state2 = this.modelStates.get(params.sessionId);
       state2?.update(params.update);
       if (this.options.enforceSafeSessionDefaults && state2?.hasUnsafeState() && !this.modelBusy.has(params.sessionId) && !this.loadingSessions.has(params.sessionId) && !this.reconcilingSessions.has(params.sessionId)) {
         void this.reconcileUnsafeSession(params.sessionId);
       }
-      if (isRecord20(params.update) && params.update.sessionUpdate === "current_mode_update" && typeof params.update.currentModeId === "string" && isDisallowedBackendMode(backend, params.update.currentModeId)) {
+      if (isRecord21(params.update) && params.update.sessionUpdate === "current_mode_update" && typeof params.update.currentModeId === "string" && isDisallowedBackendMode(backend, params.update.currentModeId)) {
         return;
       }
-      if (backend === "copilot" && isRecord20(params.update) && params.update.sessionUpdate === "config_option_update" && Array.isArray(params.update.configOptions)) {
+      if (backend === "copilot" && isRecord21(params.update) && params.update.sessionUpdate === "config_option_update" && Array.isArray(params.update.configOptions)) {
         outbound = {
           ...inbound,
           params: {
@@ -124171,7 +125638,7 @@ var CursorAcpClient = class {
             }
           }
         };
-      } else if (isRecord20(params.update) && params.update.sessionUpdate === "usage_update") {
+      } else if (isRecord21(params.update) && params.update.sessionUpdate === "usage_update") {
         const used = params.update.used;
         const size2 = params.update.size;
         if (typeof used === "number" && Number.isFinite(used) && used >= 0 && typeof size2 === "number" && Number.isFinite(size2) && size2 > 0) {
@@ -124182,7 +125649,7 @@ var CursorAcpClient = class {
             if (oldest !== void 0) this.sessionContextUsage.delete(oldest);
           }
         }
-      } else if (isRecord20(params.update) && params.update.sessionUpdate === "available_commands_update") {
+      } else if (isRecord21(params.update) && params.update.sessionUpdate === "available_commands_update") {
         this.sessionCommands.delete(params.sessionId);
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update, backend));
         if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
@@ -124199,10 +125666,10 @@ var CursorAcpClient = class {
               update: {
                 ...params.update,
                 ...rawCommands ? {
-                  availableCommands: rawCommands.filter((item) => !isRecord20(item) || typeof item.name !== "string" || !isDisallowedBackendCommand(backend, item.name))
+                  availableCommands: rawCommands.filter((item) => !isRecord21(item) || typeof item.name !== "string" || !isDisallowedBackendCommand(backend, item.name))
                 } : {},
                 ...rawAltCommands ? {
-                  commands: rawAltCommands.filter((item) => !isRecord20(item) || typeof item.name !== "string" || !isDisallowedBackendCommand(backend, item.name))
+                  commands: rawAltCommands.filter((item) => !isRecord21(item) || typeof item.name !== "string" || !isDisallowedBackendCommand(backend, item.name))
                 } : {}
               }
             }
@@ -124265,7 +125732,7 @@ var CursorAcpClient = class {
 };
 function filterModeConfigChoiceList(backend, options) {
   return options.flatMap((entry2) => {
-    if (!isRecord20(entry2)) return [entry2];
+    if (!isRecord21(entry2)) return [entry2];
     if (Array.isArray(entry2.options)) {
       const filtered = filterModeConfigChoiceList(backend, entry2.options);
       return filtered.length > 0 ? [{ ...entry2, options: filtered }] : [];
@@ -124278,7 +125745,7 @@ function filterModeConfigChoiceList(backend, options) {
 }
 function sanitizeCopilotConfigOptions(backend, configOptions) {
   return configOptions.map((option) => {
-    if (!isRecord20(option) || option.id !== "mode" && option.category !== "mode") return option;
+    if (!isRecord21(option) || option.id !== "mode" && option.category !== "mode") return option;
     const next = { ...option };
     if (typeof next.currentValue === "string" && isDisallowedBackendMode(backend, next.currentValue)) {
       delete next.currentValue;
@@ -124289,8 +125756,2035 @@ function sanitizeCopilotConfigOptions(backend, configOptions) {
     return next;
   });
 }
-function isRecord20(value) {
+function isRecord21(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// packages/plugin/src/acp/adapters/claude-process.ts
+var DEFAULT_LOAD_TOMBSTONE_TTL_MS = 6e4;
+var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
+var MAX_LOAD_TOMBSTONES = 256;
+var MAX_HISTORY_METADATA = 64;
+var ClaudeAcpClient = class extends CursorAcpClient {
+  constructor(binary = "claude-agent-acp", logger2, spawnAcp, retention = {}, backend = "claude") {
+    const config2 = {
+      args: retention.args ?? [],
+      cwd: retention.cwd,
+      authenticationMethod: null,
+      modelBackend: backend,
+      backend,
+      ...retention.clientCapabilitiesMeta !== void 0 ? { clientCapabilitiesMeta: retention.clientCapabilitiesMeta } : {},
+      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {},
+      ...retention.enforceSafeSessionDefaults !== void 0 ? { enforceSafeSessionDefaults: retention.enforceSafeSessionDefaults } : {}
+    };
+    const historyConfig = {
+      args: retention.args ?? [],
+      cwd: retention.cwd,
+      authenticationMethod: null,
+      modelBackend: backend,
+      backend,
+      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}
+    };
+    super(binary, logger2, spawnAcp, config2);
+    this.retention = retention;
+    this.historyLogger = logger2;
+    this.makeClient = () => new CursorAcpClient(binary, logger2, spawnAcp, historyConfig);
+    this.modelLabel = backend;
+    super.onUnavailable(() => {
+      this.live.clear();
+      this.clearAllLoadSuppressions();
+      this.liveHistoryCollectors.clear();
+      this.discardPrewarmedHistory();
+    });
+    super.onInbound((message) => {
+      const id7 = isRecord22(message.params) && typeof message.params.sessionId === "string" ? message.params.sessionId : void 0;
+      if (id7 && (this.loadSuppressions.has(id7) || this.closingSessions.has(id7))) {
+        if (message.kind === "request") {
+          void (message.method === "session/request_permission" ? this.respond(message.id, { outcome: { outcome: "cancelled" } }) : this.respondError(message.id, -32600, `${this.label} session is not loaded.`)).catch(() => void 0);
+        } else if (message.kind === "notification" && message.method === "session/update") {
+          this.liveHistoryCollectors.get(id7)?.(message);
+        }
+        return;
+      }
+      if (id7 && message.method === "session/update") this.touchLive(id7);
+      for (const handler of this.claudeInboundHandlers) handler(message);
+    });
+  }
+  live = /* @__PURE__ */ new Map();
+  closingSessions = /* @__PURE__ */ new Map();
+  loads = /* @__PURE__ */ new Map();
+  claudeInboundHandlers = /* @__PURE__ */ new Set();
+  loadSuppressions = /* @__PURE__ */ new Map();
+  liveHistoryCollectors = /* @__PURE__ */ new Map();
+  loadGen = 0;
+  pendingNew = 0;
+  awaitHistoryCloseOnReturn = false;
+  historyStop;
+  historyReading = false;
+  shuttingDown = false;
+  prewarmedHistory;
+  retiringHistoryStops = /* @__PURE__ */ new Set();
+  historyMetadata = /* @__PURE__ */ new Map();
+  makeClient;
+  historyLogger;
+  /** History events and model catalogs are labelled with the backend that produced them. */
+  modelLabel;
+  get label() {
+    return ADAPTER_LABELS[this.modelLabel] ?? this.modelLabel;
+  }
+  onInbound(handler) {
+    this.claudeInboundHandlers.add(handler);
+    return () => this.claudeInboundHandlers.delete(handler);
+  }
+  async call(method, params, timeoutMs) {
+    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+    const id7 = params?.sessionId;
+    if (method === "session/load" && typeof id7 === "string") {
+      if (this.live.has(id7)) {
+        if (!this.liveHistoryCollectors.has(id7)) this.clearLoadSuppression(id7);
+        return this.touchLive(id7);
+      }
+      const pending = this.loads.get(id7);
+      if (pending) return pending;
+      const closing = this.closingSessions.get(id7);
+      const eviction = this.reserveLiveSlot();
+      const budget = timeoutMs ?? ACP_HISTORY_LOAD_TIMEOUT_MS;
+      const gen = this.beginLoadSuppression(id7);
+      let responded = false;
+      const attachMethod = this.capabilities().sessionCapabilities?.resume === true ? "session/resume" : method;
+      const attachParams = attachMethod === "session/resume" ? sanitizeResumeParams(params, id7) : params;
+      const load = Promise.all([closing, eviction]).then(() => {
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+        return super.call(attachMethod, attachParams, budget);
+      }).then((result) => {
+        responded = true;
+        this.assertLoaded(result, id7);
+        this.loads.delete(id7);
+        const cachedHistory = this.historyMetadata.get(id7);
+        this.rememberLive(id7, result);
+        this.seedSessionMetadata(id7, cachedHistory);
+        this.historyMetadata.delete(id7);
+        this.clearLoadSuppression(id7, gen);
+        return result;
+      });
+      this.loads.set(id7, load);
+      try {
+        return await load;
+      } catch (error62) {
+        if (responded || this.shuttingDown || !this.isReady()) {
+          this.clearLoadSuppression(id7, gen);
+        } else {
+          this.armLoadTombstone(id7, gen, budget);
+        }
+        throw error62;
+      } finally {
+        if (this.loads.get(id7) === load) this.loads.delete(id7);
+      }
+    }
+    if (method === "session/new" || method === "session/fork") {
+      const eviction = this.reserveLiveSlot(id7);
+      this.pendingNew++;
+      try {
+        if (eviction) await eviction;
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+        const result = await super.call(method, params, timeoutMs);
+        const newId = result?.sessionId;
+        if (typeof newId !== "string" || this.shuttingDown) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid session.`);
+        this.rememberLive(newId, result);
+        this.historyMetadata.delete(newId);
+        this.clearLoadSuppression(newId);
+        return result;
+      } finally {
+        this.pendingNew--;
+      }
+    }
+    if (typeof id7 === "string") this.touchLive(id7);
+    if (method === "session/delete" && typeof id7 === "string") {
+      const result = await super.call(method, params, timeoutMs);
+      this.live.delete(id7);
+      this.historyMetadata.delete(id7);
+      this.evictSessionState(id7);
+      this.onSessionReleased(id7);
+      return result;
+    }
+    if (method === "session/prompt" && typeof id7 === "string" && !this.liveHistoryCollectors.has(id7)) {
+      this.clearLoadSuppression(id7);
+    }
+    if ((method === "dsh/selectModel" || method === "session/set_mode") && typeof id7 === "string") {
+      this.historyMetadata.delete(id7);
+    }
+    return super.call(method, params, timeoutMs);
+  }
+  beginLoadSuppression(sessionId) {
+    this.clearLoadSuppression(sessionId);
+    const gen = ++this.loadGen;
+    this.loadSuppressions.set(sessionId, { gen });
+    return gen;
+  }
+  armLoadTombstone(sessionId, gen, timeoutMs) {
+    const current = this.loadSuppressions.get(sessionId);
+    if (!current || current.gen !== gen) return;
+    if (current.timer !== void 0) clearTimeout(current.timer);
+    while (this.loadSuppressions.size > MAX_LOAD_TOMBSTONES) {
+      let evictKey;
+      for (const [key, entry2] of this.loadSuppressions) {
+        if (key !== sessionId && entry2.timer !== void 0) {
+          evictKey = key;
+          break;
+        }
+      }
+      if (evictKey === void 0) {
+        for (const key of this.loadSuppressions.keys()) {
+          if (key !== sessionId) {
+            evictKey = key;
+            break;
+          }
+        }
+      }
+      if (evictKey === void 0) break;
+      this.clearLoadSuppression(evictKey);
+    }
+    const ttl = Math.min(Math.max(timeoutMs ?? DEFAULT_LOAD_TOMBSTONE_TTL_MS, DEFAULT_LOAD_TOMBSTONE_TTL_MS), MAX_LOAD_TOMBSTONE_TTL_MS);
+    const timer2 = setTimeout(() => {
+      this.clearLoadSuppression(sessionId, gen);
+    }, ttl);
+    timer2.unref?.();
+    this.loadSuppressions.set(sessionId, { gen, timer: timer2 });
+  }
+  clearLoadSuppression(sessionId, expectedGen) {
+    const entry2 = this.loadSuppressions.get(sessionId);
+    if (!entry2) return;
+    if (expectedGen !== void 0 && entry2.gen !== expectedGen) return;
+    if (entry2.timer !== void 0) clearTimeout(entry2.timer);
+    this.loadSuppressions.delete(sessionId);
+  }
+  clearAllLoadSuppressions() {
+    for (const entry2 of this.loadSuppressions.values()) {
+      if (entry2.timer !== void 0) clearTimeout(entry2.timer);
+    }
+    this.loadSuppressions.clear();
+  }
+  touchLive(id7) {
+    const entry2 = this.live.get(id7);
+    if (entry2) {
+      this.live.delete(id7);
+      this.live.set(id7, entry2);
+    }
+    return entry2?.result;
+  }
+  rememberLive(id7, result) {
+    this.live.delete(id7);
+    this.live.set(id7, { result });
+    this.onSessionLoaded(id7);
+  }
+  onSessionLoaded(_id) {
+  }
+  onSessionReleased(_id) {
+  }
+  pendingSessionClose(id7) {
+    return this.closingSessions.get(id7);
+  }
+  reserveLiveSlot(exclude) {
+    if (this.live.size + this.loads.size + this.pendingNew < 30) return;
+    let victim;
+    for (const id7 of this.live.keys()) {
+      if (id7 === exclude || this.isSessionBusy(id7) || this.loads.has(id7) || this.liveHistoryCollectors.has(id7) || this.retention.isSessionPinned?.(id7)) continue;
+      victim ??= id7;
+      if (!this.retention.hasOpenStream?.(id7)) {
+        victim = id7;
+        break;
+      }
+    }
+    if (victim === void 0) throw new CursorAcpError("ACP_PROCESS_LIMIT", `Too many ${this.label} sessions are active.`);
+    return this.evictLive(victim);
+  }
+  evictLive(id7) {
+    this.live.delete(id7);
+    this.rememberHistoryMetadata(id7, this.sessionMetadata(id7));
+    this.evictSessionState(id7);
+    if (this.capabilities().sessionCapabilities?.close !== true) return;
+    const closing = super.call("session/close", { sessionId: id7 }, 5e3).then(() => this.onSessionReleased(id7), () => void 0).finally(() => {
+      this.closingSessions.delete(id7);
+    });
+    this.closingSessions.set(id7, closing);
+    return closing;
+  }
+  assertLoaded(result, sessionId) {
+    const id7 = result?.sessionId;
+    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+    if (id7 !== void 0 && id7 !== sessionId) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`);
+  }
+  isSessionLoaded(sessionId) {
+    return this.live.has(sessionId);
+  }
+  sessionLoadToken(sessionId) {
+    return this.live.get(sessionId);
+  }
+  pendingSessionLoad(sessionId) {
+    return this.loads.get(sessionId);
+  }
+  invalidateHistoryMetadata(sessionId) {
+    this.historyMetadata.delete(sessionId);
+  }
+  lastHistoryMetadata(sessionId) {
+    return this.historyMetadata.get(sessionId);
+  }
+  createHistoryFilter() {
+    return () => true;
+  }
+  /**
+   * Reload history via a suppressed `session/load` on the active process instead of
+   * spawning a second process, for backends that enforce an exclusive per-session lock.
+   */
+  async readLiveHistory(sessionId, cwd2, signal) {
+    signal?.throwIfAborted();
+    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
+    this.historyReading = true;
+    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
+    const shouldKeep = this.createHistoryFilter();
+    let rawBytes = 0;
+    let rawCount = 0;
+    let overflow = false;
+    let responded = false;
+    const gen = this.beginLoadSuppression(sessionId);
+    this.liveHistoryCollectors.set(sessionId, (message) => {
+      if (overflow) return;
+      rawCount++;
+      rawBytes += Buffer8.byteLength(JSON.stringify(message));
+      if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
+        overflow = true;
+        return;
+      }
+      if (!shouldKeep(message)) return;
+      if (!accumulator.push(message)) overflow = true;
+    });
+    try {
+      const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+      responded = true;
+      this.assertLoaded(result, sessionId);
+      const entry2 = this.live.get(sessionId);
+      if (entry2) {
+        entry2.result = result;
+        this.touchLive(sessionId);
+      }
+      this.onSessionLoaded(sessionId);
+      this.clearLoadSuppression(sessionId, gen);
+      signal?.throwIfAborted();
+      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+      const folded = accumulator.finish();
+      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+      await this.populateHistoryMetadata(
+        sessionId,
+        (method, params) => super.call(method, params),
+        signal,
+        () => this.lastContextUsage(sessionId)
+      );
+      if (folded.truncated) {
+        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
+          retainedEvents: folded.events.length
+        });
+      }
+      return folded.events;
+    } catch (error62) {
+      if (!responded && !this.shuttingDown && this.isReady()) {
+        this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS);
+      } else {
+        this.clearLoadSuppression(sessionId, gen);
+      }
+      signal?.throwIfAborted();
+      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+      throw error62;
+    } finally {
+      this.liveHistoryCollectors.delete(sessionId);
+      if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
+      this.historyReading = false;
+    }
+  }
+  async populateHistoryMetadata(sessionId, callMetadata, signal, readContextUsage) {
+    const [modelsRaw, modesRaw, commandsRaw] = await Promise.all([
+      callMetadata("dsh/sessionModels", { sessionId }).catch(() => void 0),
+      callMetadata("dsh/sessionModes", { sessionId }).catch(() => void 0),
+      callMetadata("dsh/sessionCommands", { sessionId }).catch(() => void 0)
+    ]);
+    signal?.throwIfAborted();
+    const models = isRecord22(modelsRaw) ? modelsRaw : void 0;
+    const modes = isRecord22(modesRaw) && Array.isArray(modesRaw.availableModes) ? modesRaw : void 0;
+    const commands = isRecord22(commandsRaw) && Array.isArray(commandsRaw.commands) && commandsRaw.commands.length > 0 ? commandsRaw.commands : void 0;
+    const contextUsage = readContextUsage?.();
+    this.rememberHistoryMetadata(sessionId, { models, modes, commands, contextUsage });
+  }
+  rememberHistoryMetadata(id7, metadata) {
+    if (metadata.models === void 0 && metadata.modes === void 0 && metadata.commands === void 0 && metadata.contextUsage === void 0) return;
+    this.historyMetadata.delete(id7);
+    this.historyMetadata.set(id7, metadata);
+    if (this.historyMetadata.size > MAX_HISTORY_METADATA) {
+      const oldest = this.historyMetadata.keys().next().value;
+      if (oldest !== void 0) this.historyMetadata.delete(oldest);
+    }
+  }
+  /** Keeps at most one warm idle history reader ready for the next `history()` call. */
+  prewarmHistory() {
+    if (this.shuttingDown || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
+    const client = this.makeClient();
+    const timer2 = setTimeout(() => {
+      if (this.prewarmedHistory === entry2) this.discardPrewarmedHistory();
+    }, 6e4);
+    timer2.unref?.();
+    const entry2 = {
+      client,
+      ready: Promise.resolve(false),
+      timer: timer2,
+      unavailable: false
+    };
+    client.onUnavailable(() => {
+      entry2.unavailable = true;
+      if (this.prewarmedHistory === entry2) this.discardPrewarmedHistory();
+    });
+    entry2.ready = client.start().then(
+      () => !entry2.unavailable && !this.shuttingDown && client.isReady(),
+      () => {
+        entry2.unavailable = true;
+        if (this.prewarmedHistory === entry2) this.discardPrewarmedHistory();
+        return false;
+      }
+    );
+    this.prewarmedHistory = entry2;
+  }
+  claimPrewarmedHistory() {
+    const entry2 = this.prewarmedHistory;
+    if (!entry2) return void 0;
+    this.prewarmedHistory = void 0;
+    clearTimeout(entry2.timer);
+    return entry2;
+  }
+  discardPrewarmedHistory() {
+    const entry2 = this.claimPrewarmedHistory();
+    if (!entry2) return;
+    entry2.unavailable = true;
+    this.retireHistoryStop(() => entry2.client.close());
+  }
+  retireHistoryStop(stop) {
+    const promise2 = stop().catch(() => void 0).finally(() => {
+      this.retiringHistoryStops.delete(promise2);
+    });
+    this.retiringHistoryStops.add(promise2);
+  }
+  /** One temporary process, separate from all live sessions (including active prompts). */
+  async history(sessionId, cwd2, signal, beforeSeq) {
+    signal?.throwIfAborted();
+    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
+    this.historyReading = true;
+    let currentStop;
+    const makeStop = (target3) => {
+      let stopping;
+      return () => stopping ??= target3.close();
+    };
+    const onAbort = () => {
+      void currentStop?.().catch(() => void 0);
+    };
+    this.historyStop = () => currentStop?.() ?? Promise.resolve();
+    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel), beforeSeq);
+    const shouldKeep = this.createHistoryFilter();
+    let rawBytes = 0;
+    let rawCount = 0;
+    let overflow = false;
+    let unsubscribe;
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      while (this.retiringHistoryStops.size >= 2) {
+        await Promise.race(this.retiringHistoryStops);
+        signal?.throwIfAborted();
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+      }
+      let client;
+      const claimed = this.claimPrewarmedHistory();
+      if (claimed) {
+        currentStop = makeStop(claimed.client);
+        const ok4 = await claimed.ready;
+        signal?.throwIfAborted();
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
+          client = claimed.client;
+        } else {
+          this.retireHistoryStop(currentStop);
+          currentStop = void 0;
+        }
+      }
+      if (!client) {
+        const fresh = this.makeClient();
+        currentStop = makeStop(fresh);
+        await fresh.start();
+        signal?.throwIfAborted();
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+        client = fresh;
+      }
+      const reader = client;
+      const stopReader = currentStop;
+      unsubscribe = reader.onInbound((message) => {
+        if (message.kind === "request") {
+          void (message.method === "session/request_permission" ? reader.respond(message.id, { outcome: { outcome: "cancelled" } }) : reader.respondError(message.id, -32601, "History reader does not support requests.")).catch(() => void 0);
+          return;
+        }
+        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
+        rawCount++;
+        rawBytes += Buffer8.byteLength(JSON.stringify(message));
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
+          overflow = true;
+          void stopReader().catch(() => void 0);
+        }
+      });
+      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+      signal?.throwIfAborted();
+      this.assertLoaded(result, sessionId);
+      this.markAuthConfirmed();
+      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+      const folded = accumulator.finish();
+      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+      await this.populateHistoryMetadata(
+        sessionId,
+        (method, params) => reader.call(method, params),
+        signal,
+        () => reader.lastContextUsage(sessionId)
+      );
+      if (folded.truncated) {
+        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
+          retainedEvents: folded.events.length
+        });
+      }
+      return folded.events;
+    } catch (error62) {
+      if (error62 instanceof CursorAcpError && error62.authDiagnostic !== void 0) {
+        this.recordAuthDiagnostic(error62.authDiagnostic);
+      }
+      signal?.throwIfAborted();
+      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+      throw error62;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      unsubscribe?.();
+      const stop = currentStop;
+      try {
+        if (stop) {
+          if (this.awaitHistoryCloseOnReturn) {
+            await stop();
+          } else {
+            this.retireHistoryStop(stop);
+          }
+        }
+      } finally {
+        this.historyStop = void 0;
+        this.historyReading = false;
+      }
+    }
+  }
+  async close() {
+    this.shuttingDown = true;
+    this.clearAllLoadSuppressions();
+    this.liveHistoryCollectors.clear();
+    this.historyMetadata.clear();
+    this.discardPrewarmedHistory();
+    await Promise.all([super.close(), this.historyStop?.(), ...this.retiringHistoryStops]);
+    this.live.clear();
+  }
+};
+function sanitizeResumeParams(params, sessionId) {
+  const record15 = isRecord22(params) ? params : {};
+  return {
+    sessionId,
+    ...typeof record15.cwd === "string" ? { cwd: record15.cwd } : {},
+    mcpServers: Array.isArray(record15.mcpServers) ? record15.mcpServers : []
+  };
+}
+function isRecord22(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// packages/plugin/src/acp/adapters/antigravity-acp.ts
+var NEGATIVE_CACHE_TTL_MS = 3e4;
+var NATIVE_PROBE_TIMEOUT_MS = 5e3;
+var nativeAcpSupportCache = /* @__PURE__ */ new Map();
+function supportsAntigravityNativeAcp(binary = "agy") {
+  const key = binary.trim() || "agy";
+  const cached2 = nativeAcpSupportCache.get(key);
+  if (cached2 && (cached2.expiresAt === void 0 || cached2.expiresAt > Date.now())) {
+    return cached2.promise;
+  }
+  const entry2 = {
+    promise: execFileCommand(key, ["acp", "--help"], {
+      timeout: NATIVE_PROBE_TIMEOUT_MS,
+      windowsHide: true
+    }).then(
+      () => true,
+      () => {
+        entry2.expiresAt = Date.now() + NEGATIVE_CACHE_TTL_MS;
+        return false;
+      }
+    )
+  };
+  nativeAcpSupportCache.set(key, entry2);
+  return entry2.promise;
+}
+function isLegacyAntigravityStreamJsonArgs(args) {
+  if (!args || args.length === 0) return false;
+  return args.includes("--input-format") || args.includes("stream-json");
+}
+var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
+  constructor(binary = "agy", logger2, spawnAcp, options = {}) {
+    super(binary, logger2, spawnAcp, {
+      ...options,
+      deferAuthConfirmation: true,
+      args: options.args && options.args.length > 0 && !isLegacyAntigravityStreamJsonArgs(options.args) ? options.args : ["acp"]
+    }, "antigravity");
+  }
+};
+
+// packages/plugin/src/acp/adapters/antigravity/reply.ts
+function agyReply(content, images) {
+  const blocks = [...acpContentBlocks(content), ...acpContentBlocks(images)];
+  const text = typeof content === "string" ? content : blocks.flatMap((block) => block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("");
+  return {
+    text,
+    images: blocks.flatMap((block) => {
+      if (block.type !== "image") return [];
+      try {
+        return [parseAcpImage(block)];
+      } catch {
+        return [];
+      }
+    })
+  };
+}
+
+// packages/plugin/src/acp/adapters/antigravity/models.ts
+import { execFile as execFile6 } from "node:child_process";
+import { promisify as promisify6 } from "node:util";
+var exec2 = promisify6(execFile6);
+function cachedAgyModels(load) {
+  let catalog;
+  let pending;
+  return () => {
+    if (catalog) return Promise.resolve(catalog);
+    pending ??= load().then((value) => {
+      catalog = value;
+      return value;
+    }).finally(() => {
+      pending = void 0;
+    });
+    return pending;
+  };
+}
+function parseAgyModels(output2) {
+  const models = /* @__PURE__ */ new Map();
+  const variants = /* @__PURE__ */ new Map();
+  for (const line of output2.split(/\r?\n/)) {
+    const match = line.match(/^([A-Za-z0-9_.-]{1,128})\t([^\t]{1,256})$/);
+    if (!match) continue;
+    const wireId = match[1];
+    const suffix = wireId.match(/-(none|low|medium|high|xhigh|max|thinking)$/)?.[1];
+    const effort = suffix ?? (/\(Thinking\)$/i.test(match[2]) ? "thinking" : void 0);
+    const id7 = suffix ? wireId.slice(0, -(suffix.length + 1)) : wireId;
+    const model = models.get(id7) ?? { id: id7, name: match[2].replace(/\s+\((None|Low|Medium|High|Xhigh|Max|Thinking)\)$/i, "") };
+    if (effort) {
+      model.reasoning ??= { efforts: [], defaultEffort: effort };
+      if (!model.reasoning.efforts.some((item) => item.id === effort)) model.reasoning.efforts.push({ id: effort, name: effort[0].toUpperCase() + effort.slice(1) });
+    }
+    models.set(id7, model);
+    variants.set(`${id7}/${effort ?? ""}`, wireId);
+  }
+  if (!models.size) throw new Error("The installed AGY CLI did not return a model catalog.");
+  return { groups: [{ id: "antigravity", name: "Antigravity", models: [...models.values()] }], variants };
+}
+async function readAgyModels(binary) {
+  try {
+    const result = await exec2(binary, ["models"], { timeout: 3e4, maxBuffer: 1024 * 1024, encoding: "utf8", windowsHide: true });
+    return parseAgyModels(result.stdout);
+  } catch {
+    throw new Error("The installed AGY model catalog is unavailable. Retry after checking the Host CLI.");
+  }
+}
+function agySelectionArgs(catalog, modelId, effort) {
+  const model = catalog.groups[0].models.find((item) => item.id === modelId);
+  const chosenEffort = effort ?? model?.reasoning?.defaultEffort;
+  const wireId = catalog.variants.get(`${modelId}/${chosenEffort ?? ""}`);
+  if (!model || !wireId) throw new Error("The selected AGY model or reasoning effort is unavailable.");
+  return {
+    selection: { provider: "antigravity", model: modelId, ...chosenEffort ? { reasoningEffort: chosenEffort } : {} },
+    args: ["--model", wireId, ...chosenEffort && chosenEffort !== "thinking" ? ["--effort", chosenEffort] : []]
+  };
+}
+
+// packages/plugin/src/acp/adapters/antigravity/image-store.ts
+import { promises as fs, realpathSync as realpathSync2, constants as constants7 } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join14, basename as basename8 } from "node:path";
+import { createHash as createHash8, randomUUID as randomUUID19 } from "node:crypto";
+var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
+var TTL = 24 * 60 * 60 * 1e3;
+var AGY_IMAGE_ROOT = join14(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
+var stagingChain = Promise.resolve();
+var sessionFolder = (sessionId) => createHash8("sha256").update(sessionId).digest("hex");
+async function privateDirectory(path) {
+  await fs.mkdir(path, { recursive: true, mode: 448 });
+  const info = await fs.lstat(path);
+  if (!info.isDirectory() || info.isSymbolicLink() || await fs.realpath(path) !== path || process.getuid && (info.uid !== process.getuid() || (info.mode & 63) !== 0)) throw new Error("Invalid AGY image cache directory.");
+}
+async function prepareAgyImageDirectory(root2 = AGY_IMAGE_ROOT) {
+  await privateDirectory(root2);
+  return root2;
+}
+function stageAgyImages(sessionId, images, root2 = AGY_IMAGE_ROOT) {
+  const result = stagingChain.then(() => stageImages(sessionId, images, root2));
+  stagingChain = result.then(() => void 0, () => void 0);
+  return result;
+}
+async function stageImages(sessionId, images, root2) {
+  await prepareAgyImageDirectory(root2);
+  let total = 0;
+  for (const entry2 of await fs.readdir(root2)) {
+    if (!/^[0-9a-f]{64}$/.test(entry2)) continue;
+    const dir = join14(root2, entry2);
+    const info = await fs.lstat(dir);
+    if (!info.isDirectory() || info.isSymbolicLink()) continue;
+    for (const name2 of await fs.readdir(dir)) {
+      if (!IMAGE_NAME.test(name2)) continue;
+      const path = join14(dir, name2);
+      const file2 = await fs.lstat(path);
+      if (!file2.isFile() || file2.isSymbolicLink()) continue;
+      if (Date.now() - file2.mtimeMs > TTL) await fs.unlink(path);
+      else total += file2.size;
+    }
+  }
+  const parsed = images.map(parseAcpImage);
+  if (total + parsed.reduce((sum, image) => sum + imageByteLength(image.data), 0) > 512 * 1024 * 1024) throw new Error("AGY temporary image cache is full.");
+  const directory = join14(root2, sessionFolder(sessionId));
+  await privateDirectory(directory);
+  const paths = [];
+  try {
+    for (const image of parsed) {
+      const path = join14(directory, `${randomUUID19()}.${EXTENSIONS[image.mimeType]}`);
+      await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
+      paths.push(path);
+    }
+    return paths;
+  } catch (error62) {
+    await Promise.all(paths.map((path) => fs.unlink(path).catch(() => void 0)));
+    throw error62;
+  }
+}
+function agyImagePrompt(text, paths) {
+  return `${text}
+<AGY_REMOTE_IMAGES>
+User attached images. Use view_file to inspect these images before answering.
+${JSON.stringify(paths)}
+</AGY_REMOTE_IMAGES>`;
+}
+function stripAgyImageReferences(text) {
+  return text.replace(/\n?<AGY_REMOTE_IMAGES>[\s\S]*?<\/AGY_REMOTE_IMAGES>/g, "").trim();
+}
+function agyImageReferences(text) {
+  const block = /<AGY_REMOTE_IMAGES>\n[^\n]*\n([^\n]+)\n<\/AGY_REMOTE_IMAGES>/.exec(text);
+  if (!block) return [];
+  try {
+    const value = JSON.parse(block[1]);
+    return Array.isArray(value) && value.length <= 4 ? value.filter((path) => typeof path === "string") : [];
+  } catch {
+    return [];
+  }
+}
+async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
+  const name2 = basename8(path);
+  if (!IMAGE_NAME.test(name2) || path !== join14(root2, sessionFolder(sessionId), name2)) return void 0;
+  try {
+    await privateDirectory(root2);
+    await privateDirectory(join14(root2, sessionFolder(sessionId)));
+    const info = await fs.lstat(path);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024 || Date.now() - info.mtimeMs > TTL) return void 0;
+    const file2 = await fs.open(path, constants7.O_RDONLY | (constants7.O_NOFOLLOW ?? 0));
+    try {
+      const current = await file2.stat();
+      if (current.ino !== info.ino || current.dev !== info.dev || current.size !== info.size) return void 0;
+      const mediaType = Object.entries(EXTENSIONS).find(([, ext]) => name2.endsWith(`.${ext}`))?.[0];
+      const image = parseAcpImage({ type: "image", mimeType: mediaType, data: (await file2.readFile()).toString("base64") });
+      return acpImageContent(image, `agy-image:${name2}`);
+    } finally {
+      await file2.close();
+    }
+  } catch {
+    return void 0;
+  }
+}
+
+// packages/plugin/src/acp/adapters/antigravity-process.ts
+import { Buffer as Buffer9 } from "node:buffer";
+import { access as access5 } from "node:fs/promises";
+
+// packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
+import { promises as fs2 } from "node:fs";
+import { join as join15 } from "node:path";
+import { EventEmitter as EventEmitter2 } from "node:events";
+import { homedir as homedir6 } from "node:os";
+import { StringDecoder } from "node:string_decoder";
+var READ_CHUNK_BYTES = 64 * 1024;
+var READ_ROUND_BYTES = 1024 * 1024;
+var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
+var TranscriptWatcher = class extends EventEmitter2 {
+  constructor(conversationId, baseDir = join15(homedir6(), ".gemini/antigravity-cli/brain")) {
+    super();
+    this.conversationId = conversationId;
+    this.baseDir = baseDir;
+    const brainDir = join15(this.baseDir, conversationId, ".system_generated/logs");
+    this.transcriptPath = join15(brainDir, "transcript.jsonl");
+    this.transcriptFullPath = join15(brainDir, "transcript_full.jsonl");
+  }
+  offset = 0;
+  lineParts = [];
+  lineBytes = 0;
+  skipLine = false;
+  decoder = new StringDecoder("utf8");
+  readTail = Promise.resolve();
+  readQueued = false;
+  pollTimer;
+  closed = false;
+  transcriptPath;
+  transcriptFullPath;
+  fullScanCursor;
+  on(event2, listener) {
+    return super.on(event2, listener);
+  }
+  emit(event2, ...args) {
+    return super.emit(event2, ...args);
+  }
+  /**
+   * 启动增量文件监听
+   */
+  start(intervalMs = 250) {
+    if (this.closed) return;
+    const poll = async () => {
+      try {
+        await this.flush();
+      } catch {
+      }
+      if (!this.closed) {
+        this.pollTimer = setTimeout(() => {
+          void poll();
+        }, intervalMs);
+        this.pollTimer.unref?.();
+      }
+    };
+    void poll();
+  }
+  stop() {
+    this.closed = true;
+    if (this.pollTimer !== void 0) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = void 0;
+    }
+    this.resetDecoder();
+  }
+  /**
+   * 重置读取偏移与解码器状态
+   */
+  reset() {
+    this.offset = 0;
+    this.resetDecoder();
+  }
+  resetDecoder() {
+    this.lineParts = [];
+    this.lineBytes = 0;
+    this.skipLine = false;
+    this.decoder.end();
+    this.decoder = new StringDecoder("utf8");
+    this.fullScanCursor = void 0;
+  }
+  /**
+   * 立即触发一次读取（同步/主动检查）
+   */
+  flush() {
+    if (this.closed) return Promise.resolve();
+    if (!this.readQueued) {
+      this.readQueued = true;
+      this.readTail = this.readTail.catch(() => void 0).then(async () => {
+        this.readQueued = false;
+        if (!this.closed) await this.readNewLines();
+      });
+    }
+    return this.readTail;
+  }
+  async readNewLines() {
+    let stat18;
+    try {
+      stat18 = await fs2.stat(this.transcriptPath);
+    } catch {
+      return;
+    }
+    if (stat18.size <= this.offset) return;
+    const handle = await fs2.open(this.transcriptPath, "r");
+    try {
+      const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
+      let roundBytes = 0;
+      while (!this.closed && this.offset < stat18.size) {
+        const length = Math.min(buffer3.length, stat18.size - this.offset);
+        const { bytesRead } = await handle.read(buffer3, 0, length, this.offset);
+        if (bytesRead === 0) return;
+        this.offset += bytesRead;
+        roundBytes += bytesRead;
+        await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
+        if (roundBytes >= READ_ROUND_BYTES) {
+          roundBytes = 0;
+          await new Promise((resolve15) => setImmediate(resolve15));
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+  appendLinePart(part) {
+    if (this.skipLine || part.length === 0) return;
+    this.lineBytes += Buffer.byteLength(part);
+    if (this.lineBytes > MAX_WATCHER_LINE_BYTES) {
+      this.lineParts = [];
+      this.lineBytes = 0;
+      this.skipLine = true;
+      return;
+    }
+    this.lineParts.push(part);
+  }
+  async consumeText(text) {
+    let start = 0;
+    while (!this.closed) {
+      const end = text.indexOf("\n", start);
+      if (end < 0) {
+        this.appendLinePart(text.slice(start));
+        return;
+      }
+      this.appendLinePart(text.slice(start, end));
+      const line = this.skipLine ? "" : this.lineParts.join("").trim();
+      this.lineParts = [];
+      this.lineBytes = 0;
+      this.skipLine = false;
+      if (line) await this.parseAndDispatch(line);
+      start = end + 1;
+    }
+  }
+  async parseAndDispatch(rawLine) {
+    let record15;
+    try {
+      record15 = JSON.parse(rawLine);
+    } catch {
+      return;
+    }
+    if (Array.isArray(record15.truncated_fields) && record15.truncated_fields.length > 0) {
+      record15 = await this.enrichFromFullTranscript(record15);
+    }
+    if (this.closed) return;
+    this.emit("step", record15);
+    if (record15.type === "PLANNER_RESPONSE") {
+      if (record15.thinking && record15.thinking.trim() !== "") {
+        this.emit("thinking", {
+          stepIndex: record15.step_index,
+          thinking: record15.thinking,
+          createdAt: record15.created_at
+        });
+      }
+      if (Array.isArray(record15.tool_calls) && record15.tool_calls.length > 0) {
+        this.emit("toolCall", {
+          stepIndex: record15.step_index,
+          toolCalls: record15.tool_calls,
+          createdAt: record15.created_at
+        });
+      }
+      if (typeof record15.content === "string" && record15.content.trim() !== "") {
+        this.emit("message", {
+          stepIndex: record15.step_index,
+          text: record15.content,
+          createdAt: record15.created_at
+        });
+      }
+    } else if (record15.type === "USER_INPUT" && record15.content) {
+      this.emit("message", {
+        stepIndex: record15.step_index,
+        text: record15.content,
+        createdAt: record15.created_at
+      });
+    }
+    if (record15.status === "DONE" && record15.type === "PLANNER_RESPONSE") {
+      this.emit("complete", this.conversationId);
+    }
+  }
+  async enrichFromFullTranscript(record15) {
+    let handle;
+    try {
+      handle = await fs2.open(this.transcriptFullPath, "r");
+      const stat18 = await handle.stat();
+      const cursor3 = this.fullScanCursor;
+      const start = cursor3 !== void 0 && cursor3.dev === stat18.dev && cursor3.ino === stat18.ino && cursor3.size === stat18.size && cursor3.mtimeMs === stat18.mtimeMs && cursor3.ctimeMs === stat18.ctimeMs && record15.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
+      let match = await this.scanFullTranscript(handle, record15.step_index, start, stat18.size);
+      if (match.record === void 0 && start > 0) {
+        match = await this.scanFullTranscript(handle, record15.step_index, 0, start);
+      }
+      if (match.record === void 0) return record15;
+      this.fullScanCursor = match.cursorSafe ? {
+        dev: stat18.dev,
+        ino: stat18.ino,
+        size: stat18.size,
+        mtimeMs: stat18.mtimeMs,
+        ctimeMs: stat18.ctimeMs,
+        nextOffset: match.nextOffset,
+        stepIndex: record15.step_index
+      } : void 0;
+      return match.record;
+    } catch {
+      return record15;
+    } finally {
+      await handle?.close().catch(() => void 0);
+    }
+  }
+  async scanFullTranscript(handle, stepIndex, start, end) {
+    const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
+    let position = start;
+    let roundBytes = 0;
+    let decoder2 = new StringDecoder("utf8");
+    let parts = [];
+    let lineBytes = 0;
+    let skipLine = false;
+    let cursorSafe = true;
+    const parseLine = () => {
+      if (skipLine) return void 0;
+      const text = (parts.join("") + decoder2.end()).trim();
+      if (!text) return void 0;
+      const full = JSON.parse(text);
+      if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false;
+      return full.step_index === stepIndex ? full : void 0;
+    };
+    while (!this.closed && position < end) {
+      const length = Math.min(buffer3.length, end - position);
+      const { bytesRead } = await handle.read(buffer3, 0, length, position);
+      if (this.closed) return { nextOffset: position, cursorSafe: false };
+      if (bytesRead === 0) break;
+      let startOfLine = 0;
+      while (startOfLine < bytesRead) {
+        const newline = buffer3.indexOf(10, startOfLine);
+        const lineEnd = newline < 0 || newline >= bytesRead ? bytesRead : newline;
+        const segment = buffer3.subarray(startOfLine, lineEnd);
+        if (!skipLine) {
+          lineBytes += segment.length;
+          if (lineBytes > MAX_WATCHER_LINE_BYTES) {
+            skipLine = true;
+            parts = [];
+            cursorSafe = false;
+          } else {
+            parts.push(decoder2.write(segment));
+          }
+        }
+        if (lineEnd === bytesRead) break;
+        const match = parseLine();
+        if (match !== void 0) return { record: match, nextOffset: position + lineEnd + 1, cursorSafe };
+        decoder2 = new StringDecoder("utf8");
+        parts = [];
+        lineBytes = 0;
+        skipLine = false;
+        startOfLine = lineEnd + 1;
+      }
+      position += bytesRead;
+      roundBytes += bytesRead;
+      if (roundBytes >= READ_ROUND_BYTES) {
+        roundBytes = 0;
+        await new Promise((resolve15) => setImmediate(resolve15));
+      }
+    }
+    if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe };
+    return { nextOffset: position, cursorSafe: false };
+  }
+};
+
+// packages/plugin/src/acp/adapters/antigravity-process.ts
+var ACP_PROMPT_TIMEOUT_MS2 = 10 * 6e4;
+var ACP_START_TIMEOUT_MS2 = 2e4;
+var MAX_ACP_LINE_BYTES2 = 288 * 1024 * 1024;
+var MAX_STDERR_CAPTURE_BYTES3 = 4 * 1024;
+var AntigravityAcpError = class extends Error {
+  constructor(code, message, options) {
+    super(message, options);
+    this.code = code;
+    this.name = "AntigravityAcpError";
+  }
+};
+async function resolveAntigravityBinaryAsync(preferred) {
+  if (preferred && preferred.trim() !== "" && preferred !== "agent" && preferred !== "cursor") {
+    return preferred.trim();
+  }
+  const defaultLocal = "/var/lib/dsh/.local/bin/agy";
+  try {
+    await access5(defaultLocal);
+    return defaultLocal;
+  } catch {
+    return "agy";
+  }
+}
+var AntigravityAcpClient = class _AntigravityAcpClient {
+  constructor(binary = "agy", logger2, spawnAcp = (bin, args, cwd2, signal) => spawnCommandAsync(bin, args, {
+    cwd: cwd2,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    env: process.env
+  }, signal ? { signal } : {}), options = {}) {
+    this.binary = binary;
+    this.logger = logger2;
+    this.spawnAcp = spawnAcp;
+    const loadModels = options.readModels ?? (async () => readAgyModels(await resolveAntigravityBinaryAsync(this.binary)));
+    this.readModels = options.sessionWorker ? loadModels : cachedAgyModels(loadModels);
+    this.args = options.args ?? ["--input-format", "stream-json", "--output-format", "stream-json"];
+    this.cwd = options.cwd ?? process.cwd();
+    this.brainDir = options.brainDir;
+    this.sessionWorker = options.sessionWorker === true;
+    this.initialConversationClaimed = options.conversationId !== void 0;
+    this.skipPermissions = options.skipPermissions === true;
+    this.activeConversationId = options.conversationId;
+  }
+  process;
+  inboundHandlers = /* @__PURE__ */ new Set();
+  unavailableHandlers = /* @__PURE__ */ new Set();
+  watcher;
+  stdoutBuffer = Buffer9.alloc(0);
+  stderrBytes = 0;
+  ready = false;
+  closed = false;
+  startPromise;
+  closePromise;
+  startupAbort = new AbortController();
+  stopPending;
+  activeConversationId;
+  skipPermissions;
+  sessionWorker;
+  initialConversationClaimed = false;
+  sessions = /* @__PURE__ */ new Map();
+  spare;
+  spareCwd;
+  args;
+  cwd;
+  readModels;
+  brainDir;
+  dispatchedThinkingSteps = /* @__PURE__ */ new Set();
+  selections = /* @__PURE__ */ new Map();
+  selecting = /* @__PURE__ */ new Set();
+  currentPromptPending;
+  start() {
+    if (this.closed) return Promise.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed."));
+    if (this.ready) return Promise.resolve();
+    this.startPromise ??= this.startOnce().finally(() => {
+      this.startPromise = void 0;
+    });
+    return this.startPromise;
+  }
+  isReady() {
+    return this.ready;
+  }
+  prepareSession(conversationId, cwd2 = this.cwd, selectionArgs) {
+    if (this.closed) return Promise.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed."));
+    const worker = new _AntigravityAcpClient(this.binary, this.logger, this.spawnAcp, {
+      args: selectionArgs ? [...withoutSelectionArgs(this.args), ...selectionArgs] : this.args,
+      readModels: this.readModels,
+      skipPermissions: this.skipPermissions,
+      sessionWorker: true,
+      cwd: cwd2,
+      brainDir: this.brainDir,
+      ...conversationId === void 0 ? {} : { conversationId }
+    });
+    worker.onInbound((frame) => {
+      for (const handler of this.inboundHandlers) handler(frame);
+    });
+    worker.onUnavailable((code) => {
+      for (const [sid, entry2] of this.sessions) {
+        if (entry2 === worker) this.sessions.delete(sid);
+      }
+      const currentSpare = this.spare;
+      if (currentSpare !== void 0) {
+        void currentSpare.then((sp) => {
+          if (sp === worker && this.spare === currentSpare) this.spare = void 0;
+        }).catch(() => void 0);
+      }
+      this.logger?.warn("Antigravity session worker unavailable", {
+        conversationId: worker.activeConversationId,
+        code
+      });
+      void worker.close().catch(() => void 0);
+    });
+    return worker.start().then(async () => {
+      if (this.closed) {
+        await worker.close();
+        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+      }
+      if (!worker.activeConversationId || conversationId !== void 0 && worker.activeConversationId !== conversationId) {
+        await worker.close();
+        throw new AntigravityAcpError("SESSION_MISMATCH", "Antigravity initialized the wrong conversation.");
+      }
+      return worker;
+    }).catch(async (error62) => {
+      await worker.close();
+      throw error62;
+    });
+  }
+  warmNextSession(cwd2 = this.cwd) {
+    if (this.sessionWorker || this.closed || this.spare !== void 0) return;
+    const spare = this.prepareSession(void 0, cwd2);
+    this.spareCwd = cwd2;
+    this.spare = spare;
+    void spare.catch(() => {
+      if (this.spare === spare) this.spare = void 0;
+    });
+  }
+  prewarmSession(cwd2) {
+    if (this.sessionWorker || this.closed || this.spare !== void 0 && this.spareCwd === cwd2) return;
+    const previous = this.spare;
+    this.spare = void 0;
+    if (previous !== void 0) void previous.then((worker) => worker.close()).catch(() => void 0);
+    this.warmNextSession(cwd2);
+  }
+  async call(method, params, timeoutMs) {
+    if (!this.ready) {
+      if (this.startPromise) {
+        await this.startPromise;
+      } else if (!this.closed) {
+        await this.start();
+      }
+    }
+    if (!this.ready) throw new AntigravityAcpError("ANTIGRAVITY_UNAVAILABLE", "Antigravity ACP is not ready.");
+    if (method === "initialize") {
+      return {
+        protocolVersion: 1,
+        capabilities: {
+          loadSession: true,
+          promptTypes: ["text", "image"]
+        },
+        agentInfo: {
+          name: "antigravity",
+          version: "1.2.16"
+        },
+        backend: "antigravity"
+      };
+    }
+    if (method === "session/new") {
+      if (this.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A prompt is in progress.");
+      const cwd2 = typeof params?.cwd === "string" ? params.cwd : this.cwd;
+      if (!this.initialConversationClaimed && this.activeConversationId !== void 0 && cwd2 === this.cwd) {
+        this.initialConversationClaimed = true;
+        this.warmNextSession(cwd2);
+        return { sessionId: this.activeConversationId };
+      }
+      const cached2 = this.spare;
+      const pending = cached2 !== void 0 && this.spareCwd === cwd2 ? cached2 : this.prepareSession(void 0, cwd2);
+      if (cached2 !== void 0 && this.spareCwd !== cwd2) void cached2.then((worker2) => worker2.close()).catch(() => void 0);
+      this.spare = void 0;
+      const worker = await pending;
+      const sessionId2 = worker.activeConversationId;
+      if (sessionId2 === this.activeConversationId || this.sessions.has(sessionId2)) {
+        await worker.close();
+        throw new AntigravityAcpError("SESSION_MISMATCH", "Antigravity reused an existing conversation for session/new.");
+      }
+      this.sessions.set(sessionId2, worker);
+      this.warmNextSession(cwd2);
+      return { sessionId: sessionId2 };
+    }
+    if (method === "dsh/sessionModels") {
+      const sessionId2 = String(params.sessionId);
+      const catalog = await this.readModels();
+      return {
+        current: this.selections.get(sessionId2) ?? { provider: "antigravity", model: "host-settings" },
+        routable: true,
+        groups: catalog.groups,
+        failures: []
+      };
+    }
+    if (method === "dsh/selectModel") {
+      const p = params;
+      if (this.selecting.has(p.sessionId)) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A model change is already in progress.");
+      const current = this.sessions.get(p.sessionId) ?? (p.sessionId === this.activeConversationId ? this : void 0);
+      if (!current && !p.cwd) throw new AntigravityAcpError("SESSION_MISMATCH", "Load the conversation before selecting its model.");
+      if (current?.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Stop the reply before changing its model.");
+      this.selecting.add(p.sessionId);
+      try {
+        const chosen = agySelectionArgs(await this.readModels(), p.model, p.reasoningEffort);
+        const previous = this.selections.get(p.sessionId);
+        if (current?.isReady() && previous?.model === chosen.selection.model && previous.reasoningEffort === chosen.selection.reasoningEffort) return { selected: previous };
+        const replacement = await this.prepareSession(p.sessionId, current?.cwd ?? p.cwd, chosen.args);
+        if (current?.currentPromptPending) {
+          await replacement.close();
+          throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A reply started during model selection.");
+        }
+        this.sessions.set(p.sessionId, replacement);
+        this.selections.set(p.sessionId, chosen.selection);
+        replacement.selections.set(p.sessionId, chosen.selection);
+        if (p.sessionId === this.activeConversationId) this.initialConversationClaimed = true;
+        if (current && current !== this) await current.close();
+        else if (current === this) {
+          this.initialConversationClaimed = true;
+          this.watcher?.stop();
+          this.watcher = void 0;
+          const child = this.process;
+          this.process = void 0;
+          child?.stdout.removeAllListeners("data");
+          if (child && !child.killed) child.kill("SIGTERM");
+        }
+        this.emitNotification("session/update", { sessionId: p.sessionId, update: { sessionUpdate: "model_selection", selected: chosen.selection } });
+        return { selected: chosen.selection };
+      } finally {
+        this.selecting.delete(p.sessionId);
+      }
+    }
+    const sessionId = typeof params?.sessionId === "string" ? params.sessionId : void 0;
+    if (sessionId !== void 0 && this.selecting.has(sessionId)) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A model change is in progress.");
+    if (!this.sessionWorker && sessionId !== void 0 && (sessionId !== this.activeConversationId || this.sessions.has(sessionId))) {
+      let worker = this.sessions.get(sessionId);
+      if (worker === void 0) {
+        worker = await this.prepareSession(sessionId, typeof params.cwd === "string" ? params.cwd : this.cwd);
+        this.sessions.set(sessionId, worker);
+      }
+      return worker.call(method, params, timeoutMs);
+    }
+    if (method === "session/load") {
+      if (sessionId !== this.activeConversationId) throw new AntigravityAcpError("SESSION_MISMATCH", "The process is bound to another conversation.");
+      return { sessionId };
+    }
+    if (method === "session/cancel") {
+      await this.cancelTurn();
+      return { cancelled: true };
+    }
+    if (method === "session/prompt") {
+      const p = params;
+      let promptText = p.prompt.filter((item) => item.type === "text").map((item) => item.text ?? "").join("\n");
+      const images = p.prompt.filter((item) => item.type === "image").map(parseAcpImage);
+      if (images.length > 0) {
+        if (images.length > 4) throw new AntigravityAcpError("INVALID_MESSAGE", "Too many AGY image attachments.");
+        if (this.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Another prompt is already in progress.");
+        const paths = await stageAgyImages(p.sessionId, images);
+        promptText = agyImagePrompt(promptText, paths);
+      }
+      return this.sendPrompt(p.sessionId, promptText, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS2);
+    }
+    throw new AntigravityAcpError("METHOD_NOT_SUPPORTED", `Method ${method} is not supported by Antigravity ACP adapter.`);
+  }
+  async respond(_id, _result) {
+  }
+  async respondError(_id, _code, _message) {
+  }
+  onInbound(handler) {
+    this.inboundHandlers.add(handler);
+    return () => this.inboundHandlers.delete(handler);
+  }
+  onUnavailable(handler) {
+    this.unavailableHandlers.add(handler);
+    return () => this.unavailableHandlers.delete(handler);
+  }
+  async cancelTurn() {
+    if (this.currentPromptPending) {
+      clearTimeout(this.currentPromptPending.timer);
+      const pending = this.currentPromptPending;
+      this.currentPromptPending = void 0;
+      pending.resolve({ stopReason: "cancelled" });
+    }
+    if (this.watcher) {
+      this.watcher.stop();
+      this.watcher = void 0;
+    }
+    const child = this.process;
+    this.process = void 0;
+    this.ready = false;
+    this.stdoutBuffer = Buffer9.alloc(0);
+    if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
+      child.stdout.removeAllListeners("data");
+      child.stderr.removeAllListeners("data");
+      const stopping = this.stopChildProcess(child);
+      this.stopPending = stopping;
+      try {
+        await stopping;
+      } finally {
+        if (this.stopPending === stopping) this.stopPending = void 0;
+      }
+    } else if (this.stopPending) {
+      await this.stopPending;
+    }
+    if (this.activeConversationId && !this.closed) {
+      void this.start().catch((err5) => {
+        this.logger?.warn("Failed to restart Antigravity process after cancellation", { error: String(err5) });
+      });
+    }
+  }
+  async stopChildProcess(child) {
+    if (!canSignalChild(child)) return;
+    await new Promise((resolve15) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(sigkillTimer);
+        clearTimeout(fallbackTimer);
+        child.removeListener("exit", onExit);
+        resolve15();
+      };
+      const onExit = () => finish();
+      const sigkillTimer = setTimeout(() => {
+        if (canSignalChild(child)) {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+          }
+        }
+      }, 1e3);
+      sigkillTimer.unref?.();
+      const fallbackTimer = setTimeout(finish, 2e3);
+      fallbackTimer.unref?.();
+      child.once("exit", onExit);
+      try {
+        child.kill("SIGINT");
+      } catch {
+        finish();
+      }
+    });
+  }
+  close() {
+    return this.closePromise ??= this.closeInternal();
+  }
+  async closeInternal() {
+    this.closed = true;
+    this.startupAbort.abort();
+    const spare = this.spare;
+    this.spare = void 0;
+    void spare?.then((worker) => worker.close()).catch(() => void 0);
+    await Promise.all([...this.sessions.values()].map((worker) => worker.close()));
+    this.sessions.clear();
+    this.ready = false;
+    if (this.watcher) {
+      this.watcher.stop();
+      this.watcher = void 0;
+    }
+    if (this.currentPromptPending) {
+      clearTimeout(this.currentPromptPending.timer);
+      this.currentPromptPending.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "Antigravity ACP was closed."));
+      this.currentPromptPending = void 0;
+    }
+    const inFlightStart = this.startPromise;
+    const child = this.process;
+    this.process = void 0;
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve15) => {
+      const timer2 = setTimeout(() => {
+        if (canSignalChild(child)) {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+          }
+        }
+        resolve15();
+      }, 2e3);
+      timer2.unref?.();
+      child.once("exit", () => {
+        clearTimeout(timer2);
+        resolve15();
+      });
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        clearTimeout(timer2);
+        resolve15();
+      }
+    });
+    await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => void 0)]);
+  }
+  async startOnce() {
+    if (this.stopPending) await this.stopPending;
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    if (this.process !== void 0) {
+      throw new AntigravityAcpError("ANTIGRAVITY_STARTING", "Antigravity ACP is already starting.");
+    }
+    const bin = await resolveAntigravityBinaryAsync(this.binary);
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    const imageDirectory = await prepareAgyImageDirectory();
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    const args = [...this.args, "--add-dir", imageDirectory];
+    if (this.activeConversationId) {
+      args.push("--conversation", this.activeConversationId);
+    }
+    if (this.skipPermissions) {
+      args.push("--dangerously-skip-permissions");
+    }
+    let child;
+    try {
+      const maybeChild = this.spawnAcp(bin, args, this.cwd, this.startupAbort.signal);
+      child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild;
+    } catch (error62) {
+      if (this.closed || this.startupAbort.signal.aborted) {
+        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+      }
+      this.ready = false;
+      const cause = error62 instanceof Error ? error62 : new Error(String(error62));
+      if (!this.closed) {
+        this.logger?.warn("Antigravity binary error", {
+          code: cause.code ?? "ANTIGRAVITY_BINARY_UNAVAILABLE"
+        });
+        this.notifyUnavailable("ANTIGRAVITY_BINARY_UNAVAILABLE");
+      }
+      throw new AntigravityAcpError("ANTIGRAVITY_BINARY_UNAVAILABLE", "Failed to start the Antigravity CLI.", { cause });
+    }
+    if (this.closed || this.startupAbort.signal.aborted) {
+      child.on("error", () => void 0);
+      if (canSignalChild(child)) {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+        }
+      }
+      throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    }
+    this.process = child;
+    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stderrBytes = 0;
+    let streamFailure;
+    let initResolved = false;
+    let rejectInit;
+    let onAbort;
+    const initPromise = new Promise((resolve15, reject) => {
+      rejectInit = reject;
+      const timer2 = setTimeout(() => {
+        if (!initResolved) {
+          reject(new AntigravityAcpError("ANTIGRAVITY_INIT_TIMEOUT", "Timed out waiting for Antigravity init event."));
+        }
+      }, ACP_START_TIMEOUT_MS2);
+      timer2.unref?.();
+      onAbort = () => {
+        if (initResolved) return;
+        clearTimeout(timer2);
+        reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "Antigravity ACP was closed."));
+      };
+      if (this.startupAbort.signal.aborted) {
+        onAbort();
+        return;
+      }
+      this.startupAbort.signal.addEventListener("abort", onAbort, { once: true });
+      const checkInit = (chunk) => {
+        this.consumeStdout(chunk, (event2) => {
+          if (event2.event === "init") {
+            initResolved = true;
+            clearTimeout(timer2);
+            if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
+            const conversationId = event2.conversation_id;
+            if (typeof conversationId === "string") {
+              this.activeConversationId = conversationId;
+              this.attachWatcher(conversationId);
+            }
+            resolve15();
+          }
+        });
+      };
+      child.stdout.on("data", (chunk) => {
+        if (this.process !== child) return;
+        try {
+          const bytes = Buffer9.isBuffer(chunk) ? chunk : Buffer9.from(chunk);
+          if (!initResolved) checkInit(bytes);
+          else this.consumeStdout(bytes);
+        } catch (error62) {
+          if (!(error62 instanceof AntigravityAcpError) || error62.code !== "ANTIGRAVITY_RESPONSE_TOO_LARGE") throw error62;
+          streamFailure = error62;
+          clearTimeout(timer2);
+          rejectInit?.(error62);
+          this.ready = false;
+          this.process = void 0;
+          this.stdoutBuffer = Buffer9.alloc(0);
+          this.watcher?.stop();
+          this.watcher = void 0;
+          if (this.currentPromptPending) {
+            clearTimeout(this.currentPromptPending.timer);
+            this.currentPromptPending.reject(error62);
+            this.currentPromptPending = void 0;
+          }
+          child.stdout.removeAllListeners("data");
+          child.stdout.resume();
+          const killTimer = setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+          }, 1e3);
+          killTimer.unref?.();
+          child.once("exit", () => clearTimeout(killTimer));
+          child.kill("SIGTERM");
+          this.logger?.warn("Antigravity ACP communication failed", { code: error62.code });
+          if (!this.closed) this.notifyUnavailable(error62.code);
+        }
+      });
+    });
+    child.stderr.on("data", (chunk) => {
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer9.byteLength(chunk));
+    });
+    child.on("error", (error62) => {
+      if (this.process !== child) return;
+      this.ready = false;
+      if (!initResolved) {
+        rejectInit?.(new AntigravityAcpError("ANTIGRAVITY_BINARY_UNAVAILABLE", "Failed to start the Antigravity CLI.", { cause: error62 }));
+      }
+      if (!this.closed) {
+        this.logger?.warn("Antigravity binary error", { message: error62.message });
+        this.notifyUnavailable("ANTIGRAVITY_BINARY_UNAVAILABLE");
+      }
+    });
+    child.on("exit", (code, signal) => {
+      if (this.process !== child) return;
+      this.process = void 0;
+      this.ready = false;
+      if (!initResolved) {
+        rejectInit?.(new AntigravityAcpError("ANTIGRAVITY_EXITED", "Antigravity exited before initialization."));
+      }
+      if (this.currentPromptPending) {
+        clearTimeout(this.currentPromptPending.timer);
+        this.currentPromptPending.reject(new AntigravityAcpError("ANTIGRAVITY_EXITED", "Antigravity exited unexpectedly."));
+        this.currentPromptPending = void 0;
+      }
+      if (!this.closed) {
+        this.logger?.warn("Antigravity process exited", { code: code ?? "none", signal: signal ?? "none" });
+        this.notifyUnavailable("ANTIGRAVITY_EXITED");
+      }
+    });
+    try {
+      await initPromise;
+      if (streamFailure) throw streamFailure;
+      if (this.closed || this.process !== child) {
+        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+      }
+      this.ready = true;
+      this.warmNextSession();
+      this.logger?.info("Antigravity ACP ready", { conversationId: this.activeConversationId });
+    } catch (err5) {
+      if (this.process === child) this.process = void 0;
+      if (canSignalChild(child)) {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+        }
+      }
+      throw err5;
+    } finally {
+      if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
+    }
+  }
+  sendPrompt(sessionId, promptText, timeoutMs) {
+    if (this.currentPromptPending) {
+      throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Another prompt is already in progress.");
+    }
+    const selected = this.selections.get(sessionId);
+    if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
+    return new Promise((resolve15, reject) => {
+      const timer2 = setTimeout(() => {
+        if (this.currentPromptPending) {
+          this.currentPromptPending = void 0;
+          reject(new AntigravityAcpError("ANTIGRAVITY_REQUEST_TIMEOUT", "Antigravity turn timed out."));
+        }
+      }, timeoutMs);
+      timer2.unref?.();
+      this.currentPromptPending = { sessionId, resolve: resolve15, reject, timer: timer2 };
+      const payload = {
+        event: "user",
+        message: { content: promptText }
+      };
+      const data2 = Buffer9.from(`${JSON.stringify(payload)}
+`, "utf8");
+      this.process?.stdin.write(data2);
+    });
+  }
+  attachWatcher(conversationId) {
+    if (this.watcher) {
+      this.watcher.stop();
+      this.watcher = void 0;
+    }
+    const watcher = new TranscriptWatcher(conversationId, this.brainDir);
+    this.watcher = watcher;
+    this.dispatchedThinkingSteps.clear();
+    watcher.on("thinking", ({ stepIndex, thinking }) => {
+      if (this.dispatchedThinkingSteps.has(stepIndex)) return;
+      this.dispatchedThinkingSteps.add(stepIndex);
+      const trimmed = thinking?.trim();
+      if (!trimmed) return;
+      const sessionId = this.currentPromptPending?.sessionId ?? this.activeConversationId ?? "default";
+      this.emitNotification("session/update", {
+        sessionId,
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          text: `${trimmed}
+
+`
+        }
+      });
+    });
+    watcher.start();
+  }
+  consumeStdout(chunk, onRawEvent) {
+    if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
+      throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
+    }
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer9.concat([this.stdoutBuffer, chunk]);
+    while (true) {
+      const newlineIndex = this.stdoutBuffer.indexOf(10);
+      if (newlineIndex === -1) break;
+      const line = this.stdoutBuffer.subarray(0, newlineIndex).toString("utf8").trim();
+      this.stdoutBuffer = this.stdoutBuffer.subarray(newlineIndex + 1);
+      if (line === "") continue;
+      try {
+        const parsed = JSON.parse(line);
+        if (onRawEvent) {
+          onRawEvent(parsed);
+        }
+        this.handleAgyEvent(parsed);
+        void this.watcher?.flush().catch(() => void 0);
+      } catch (err5) {
+        this.logger?.debug("Failed to parse agy stdout line", { code: "INVALID_AGY_STREAM_EVENT" });
+      }
+    }
+  }
+  handleAgyEvent(event2) {
+    const eventName = event2.event;
+    const current = this.currentPromptPending;
+    const sessionId = current?.sessionId ?? this.activeConversationId ?? "default";
+    if (eventName === "step_update" && typeof event2.step_update === "object" && event2.step_update !== null) {
+      const step = event2.step_update;
+      const stepType = step.step_type;
+      if (stepType === "agent_response") {
+        const reply = agyReply(step.content, step.images);
+        const text = typeof step.text_delta === "string" ? step.text_delta : reply.text;
+        if (text) this.emitNotification("session/update", {
+          sessionId,
+          update: { sessionUpdate: "agent_message_chunk", text }
+        });
+        for (const content of reply.images) this.emitNotification("session/update", {
+          sessionId,
+          update: { sessionUpdate: "agent_message_chunk", content }
+        });
+      } else if (stepType === "thought" || stepType === "reasoning") {
+        const text = typeof step.text_delta === "string" ? step.text_delta : typeof step.thought === "string" ? step.thought : typeof step.reasoning === "string" ? step.reasoning : void 0;
+        if (text) {
+          if (typeof step.step_index === "number") {
+            this.dispatchedThinkingSteps.add(step.step_index);
+          }
+          this.emitNotification("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "agent_thought_chunk",
+              text
+            }
+          });
+        }
+      } else if (stepType === "tool") {
+        const toolInfo = step.tool_info ?? {};
+        const toolName = typeof step.tool_name === "string" ? step.tool_name : toolInfo.name ?? "tool";
+        const callId2 = String(step.step_index ?? Date.now());
+        if (step.state === "ACTIVE") {
+          this.emitNotification("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              callId: callId2,
+              name: toolName,
+              parameters: toolInfo.parameters ?? {}
+            }
+          });
+        } else if (step.state === "DONE") {
+          const reply = agyReply(toolInfo.output);
+          const status2 = step.status === "ERROR" ? "failed" : "completed";
+          this.emitNotification("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              callId: callId2,
+              status: status2,
+              ...reply.images.length ? { content: reply.images, output: reply.text } : { output: typeof toolInfo.output === "string" ? toolInfo.output : JSON.stringify(toolInfo.output ?? "") }
+            }
+          });
+        }
+      }
+    } else if (eventName === "result" && typeof event2.result === "object" && event2.result !== null) {
+      const result = event2.result;
+      if (current) {
+        clearTimeout(current.timer);
+        this.currentPromptPending = void 0;
+        const finish = async () => {
+          try {
+            await this.watcher?.flush();
+          } catch {
+          }
+          if (result.status === "ERROR") {
+            const error62 = new AntigravityAcpError("ANTIGRAVITY_TURN_FAILED", "Antigravity turn failed.");
+            const upstreamError = extractAntigravityResultError(result);
+            if (upstreamError !== void 0) {
+              attachSessionUpstreamFailure(error62, upstreamError);
+            }
+            current.reject(error62);
+          } else {
+            current.resolve({ stopReason: "end_turn", response: result.response });
+          }
+        };
+        void finish();
+      }
+    }
+  }
+  emitNotification(method, params) {
+    const notification = { kind: "notification", method, params };
+    for (const handler of this.inboundHandlers) {
+      try {
+        handler(notification);
+      } catch (err5) {
+        this.logger?.warn("Error in inbound ACP handler", { error: String(err5) });
+      }
+    }
+  }
+  notifyUnavailable(code) {
+    for (const handler of this.unavailableHandlers) {
+      try {
+        handler(code);
+      } catch (err5) {
+        this.logger?.warn("Error in unavailable ACP handler", { error: String(err5) });
+      }
+    }
+  }
+};
+var AGY_RESULT_ERROR_FIELDS = [
+  "code",
+  "status",
+  "statusCode",
+  "httpStatusCode",
+  "type",
+  "reason",
+  "message",
+  "details",
+  "retryable",
+  "retryAfter",
+  "retryAfterMs"
+];
+function extractAntigravityResultError(result) {
+  if (result.error !== void 0 && result.error !== null) {
+    return result.error;
+  }
+  const extracted = {};
+  for (const key of AGY_RESULT_ERROR_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(result, key) && result[key] !== void 0) {
+      extracted[key] = result[key];
+    }
+  }
+  return Object.keys(extracted).length > 0 ? extracted : void 0;
+}
+function withoutSelectionArgs(args) {
+  const filtered = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--model" || args[i] === "--effort") {
+      i++;
+      continue;
+    }
+    if (args[i].startsWith("--model=") || args[i].startsWith("--effort=")) continue;
+    filtered.push(args[i]);
+  }
+  return filtered;
+}
+
+// packages/plugin/src/acp/adapters/copilot-process.ts
+var COPILOT_ACP_COMMAND = "copilot";
+var COPILOT_ACP_ARGS = ["--acp"];
+var CopilotAcpClient = class extends ClaudeAcpClient {
+  constructor(binary = COPILOT_ACP_COMMAND, logger2, spawnAcp, options = {}) {
+    const interactive = options.interactive !== false;
+    super(
+      binary,
+      logger2,
+      spawnAcp,
+      {
+        ...options,
+        args: options.args ?? [...COPILOT_ACP_ARGS],
+        deferAuthConfirmation: true,
+        enforceSafeSessionDefaults: true,
+        ...interactive ? { clientCapabilitiesMeta: { "github.com/copilot": { interactive: true } } } : {}
+      },
+      "copilot"
+    );
+  }
+  // A fresh session is already loaded here but invisible to a separate history reader.
+  // Track the live instance so eviction or a later load of the same id cannot inherit it.
+  freshSessions = /* @__PURE__ */ new WeakSet();
+  async call(method, params, timeoutMs) {
+    const result = await super.call(method, params, timeoutMs);
+    if (method === "session/new") {
+      const token = this.sessionLoadToken(result.sessionId);
+      if (token) this.freshSessions.add(token);
+    }
+    return result;
+  }
+  async requestPrompt(sessionId, params, timeoutMs) {
+    const token = this.sessionLoadToken(sessionId);
+    try {
+      return await super.requestPrompt(sessionId, params, timeoutMs);
+    } finally {
+      if (token) this.freshSessions.delete(token);
+    }
+  }
+  isFresh(sessionId) {
+    const token = this.sessionLoadToken(sessionId);
+    return token !== void 0 && this.freshSessions.has(token);
+  }
+  async history(sessionId, cwd2, signal, beforeSeq) {
+    signal?.throwIfAborted();
+    if (this.isFresh(sessionId)) return [];
+    return super.history(sessionId, cwd2, signal, beforeSeq);
+  }
+  lastHistoryMetadata(sessionId) {
+    return this.isFresh(sessionId) ? this.sessionMetadata(sessionId) : super.lastHistoryMetadata(sessionId);
+  }
+};
+
+// packages/plugin/src/acp/adapters/hermes-process.ts
+var HERMES_ACP_COMMAND = "hermes";
+var HERMES_ACP_ARGS = ["acp"];
+var HermesAcpClient = class extends ClaudeAcpClient {
+  constructor(binary = HERMES_ACP_COMMAND, logger2, spawnAcp, options = {}) {
+    super(binary, logger2, spawnAcp, { ...options, args: options.args ?? [...HERMES_ACP_ARGS] }, "hermes");
+  }
+};
+
+// packages/plugin/src/acp/adapters/isolated-process.ts
+import { Buffer as Buffer10 } from "node:buffer";
+
+// packages/plugin/src/acp/cursor-workspaces.ts
+import { constants as constants8 } from "node:fs";
+import { lstat as lstat7, open as open7, readdir as readdir6, realpath as realpath7, stat as stat10 } from "node:fs/promises";
+import { homedir as homedir7 } from "node:os";
+import { dirname as dirname9, isAbsolute as isAbsolute12, join as join16, relative as relative6, resolve as resolve9 } from "node:path";
+
+// packages/plugin/src/acp/catalog-cwd.ts
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+function catalogCwdCandidates(rawCwd, platform3 = process.platform) {
+  if (typeof rawCwd !== "string" || rawCwd.length === 0 || rawCwd.includes("\0")) return [];
+  if (/^file:\/\//i.test(rawCwd)) {
+    return fileUriCandidates(rawCwd, platform3);
+  }
+  if (platform3 !== "win32") {
+    return [rawCwd];
+  }
+  const encodedDrive = /^\/([A-Za-z])%3[Aa](?:\/(.*))?$/.exec(rawCwd);
+  if (encodedDrive) {
+    if (rawCwd.includes("\\")) return [];
+    const converted = buildWindowsDrivePath(encodedDrive[1], encodedDrive[2], true);
+    return converted === void 0 ? [] : [converted];
+  }
+  const slashDrive = /^\/([A-Za-z]):(?:\/(.*))?$/.exec(rawCwd);
+  if (slashDrive) {
+    if (rawCwd.includes("\\")) return [];
+    const drive = slashDrive[1];
+    const rest = slashDrive[2];
+    const candidates = [];
+    const literal2 = buildWindowsDrivePath(drive, rest, false);
+    if (literal2 !== void 0) candidates.push(literal2);
+    if (rest !== void 0 && rest.includes("%")) {
+      const decoded = buildWindowsDrivePath(drive, rest, true);
+      if (decoded !== void 0 && decoded !== literal2) candidates.push(decoded);
+    }
+    return candidates;
+  }
+  return [rawCwd];
+}
+function fileUriCandidates(rawCwd, platform3) {
+  let url2;
+  try {
+    url2 = new URL(rawCwd);
+  } catch {
+    return [];
+  }
+  if (url2.protocol !== "file:" || url2.search !== "" || url2.hash !== "") return [];
+  if (url2.hostname !== "" && url2.hostname.toLowerCase() !== "localhost") return [];
+  try {
+    const converted = fileURLToPath3(url2, { windows: platform3 === "win32" });
+    if (converted.includes("\0")) return [];
+    if (platform3 === "win32" && /^[A-Za-z]:$/.test(converted)) {
+      return [`${converted}\\`];
+    }
+    return [converted];
+  } catch {
+    return [];
+  }
+}
+function buildWindowsDrivePath(drive, rest, decodeSegments) {
+  if (rest === void 0 || rest.length === 0) return `${drive}:\\`;
+  const segments = rest.split("/");
+  const normalized = [];
+  for (const segment of segments) {
+    if (segment.length === 0) continue;
+    let value = segment;
+    if (decodeSegments) {
+      try {
+        value = decodeURIComponent(segment);
+      } catch {
+        return void 0;
+      }
+      if (value.includes("/") || value.includes("\\") || value.includes("\0")) return void 0;
+    }
+    normalized.push(value);
+  }
+  return `${drive}:\\${normalized.join("\\")}`;
+}
+
+// packages/plugin/src/acp/cursor-workspaces.ts
+var MAX_METADATA_BYTES = 64 * 1024;
+var MAX_WORKSPACES = 2048;
+function cursorWorkspaceStorageDirectory(platform3 = process.platform, home = homedir7(), env = process.env) {
+  const config2 = platform3 === "darwin" ? join16(home, "Library", "Application Support") : platform3 === "win32" ? env.APPDATA || join16(home, "AppData", "Roaming") : env.XDG_CONFIG_HOME || join16(home, ".config");
+  return join16(config2, "Cursor", "User", "workspaceStorage");
+}
+async function readMetadata(path) {
+  if (!(await lstat7(path).catch(() => void 0))?.isFile()) return void 0;
+  const file2 = await open7(path, constants8.O_RDONLY | constants8.O_NOFOLLOW).catch(() => void 0);
+  if (!file2) return void 0;
+  try {
+    const info = await file2.stat();
+    if (!info.isFile() || info.size > MAX_METADATA_BYTES) return void 0;
+    const buffer3 = Buffer.alloc(MAX_METADATA_BYTES + 1);
+    const { bytesRead } = await file2.read(buffer3, 0, buffer3.length, 0);
+    if (bytesRead > MAX_METADATA_BYTES) return void 0;
+    const value = JSON.parse(buffer3.subarray(0, bytesRead).toString("utf8"));
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+  } catch {
+    return void 0;
+  } finally {
+    await file2.close();
+  }
+}
+async function discoverCursorWorkspaces(storage = cursorWorkspaceStorageDirectory()) {
+  const entries = await readdir6(storage, { withFileTypes: true }).catch(() => []);
+  const root2 = await realpath7(storage).catch(() => void 0);
+  if (!root2) return [];
+  const paths = /* @__PURE__ */ new Set();
+  for (const entry2 of entries.filter((item) => item.isDirectory()).slice(0, MAX_WORKSPACES)) {
+    const directory = join16(storage, entry2.name);
+    const actual = await realpath7(directory).catch(() => void 0);
+    if (!actual || relative6(root2, actual) !== entry2.name) continue;
+    const metadata = await readMetadata(join16(actual, "workspace.json"));
+    const candidates = [];
+    if (typeof metadata?.folder === "string" && metadata.folder.startsWith("file:")) {
+      candidates.push(...catalogCwdCandidates(metadata.folder));
+    }
+    if (typeof metadata?.workspace === "string" && metadata.workspace.startsWith("file:")) {
+      for (const path of catalogCwdCandidates(metadata.workspace)) {
+        if (!path.endsWith(".code-workspace")) continue;
+        const workspace2 = await readMetadata(path);
+        if (!Array.isArray(workspace2?.folders)) continue;
+        for (const folder2 of workspace2.folders.slice(0, MAX_WORKSPACES)) {
+          if (!folder2 || typeof folder2 !== "object") continue;
+          if (typeof folder2.path === "string" && !folder2.path.includes("\0") && !/^(?:\\\\|\/\/)/.test(folder2.path)) {
+            candidates.push(resolve9(dirname9(path), folder2.path));
+          } else if (typeof folder2.uri === "string" && folder2.uri.startsWith("file:")) {
+            candidates.push(...catalogCwdCandidates(folder2.uri));
+          }
+        }
+      }
+    }
+    for (const candidate of candidates) {
+      if (!isAbsolute12(candidate)) continue;
+      const canonical = await realpath7(candidate).catch(() => void 0);
+      if (canonical && (await stat10(canonical).catch(() => void 0))?.isDirectory()) paths.add(canonical);
+      if (paths.size >= MAX_WORKSPACES) return [...paths];
+    }
+  }
+  return [...paths];
 }
 
 // packages/plugin/src/acp/adapters/isolated-process.ts
@@ -124747,7 +128241,7 @@ var IsolatedAcpClient = class {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer8.byteLength(JSON.stringify(message));
+        rawBytes += Buffer10.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -124854,2207 +128348,6 @@ var IsolatedAcpClient = class {
     this.historyMetadata.clear();
     this.all.clear();
     this.callbacks.clear();
-  }
-};
-
-// packages/plugin/src/workspace-file-policy.ts
-import { homedir as homedir6 } from "node:os";
-import { isAbsolute as isAbsolute9, parse as parsePath, posix as posix5, relative as relative4, sep as pathSeparator, win32 as win326 } from "node:path";
-var WSL_UNC_ROOT = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/iu;
-var WIN_DRIVE_PATH = /^[a-z]:[/\\][^:]*$/iu;
-var WIN_PROTECTED_NON_HOME_TOP_DIRS = /^(?:windows|program files|program files \(x86\)|programdata|users|system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
-var WIN_PROTECTED_SYSTEM_TOP_DIRS = /^(?:system volume information|windowsapps|recovery|perflogs|msocache|config\.msi)$/iu;
-var WIN_PROTECTED_ROOT_FILES = /^(?:pagefile\.sys|hiberfil\.sys|swapfile\.sys|dumpstack\.log\.tmp)$/iu;
-function readWinEnv(env, name2) {
-  const direct = env[name2];
-  if (typeof direct === "string" && direct.length > 0) return direct;
-  const lower = name2.toLowerCase();
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toLowerCase() === lower && typeof value === "string" && value.length > 0) return value;
-  }
-  return void 0;
-}
-function windowsDriveRoot(rawPath) {
-  if (typeof rawPath !== "string") return void 0;
-  const match = /^([a-z]):(?:[/\\]|$)/iu.exec(rawPath.trim());
-  return match ? `${match[1].toUpperCase()}:\\` : void 0;
-}
-function readHome(options) {
-  try {
-    const value = (options?.homedir ?? homedir6)();
-    return typeof value === "string" && value.length > 0 ? value : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function windowsProtectedDriveRoots(home, env) {
-  const roots = /* @__PURE__ */ new Set();
-  const systemDrive = windowsDriveRoot(readWinEnv(env, "SystemDrive")) ?? windowsDriveRoot(readWinEnv(env, "SystemRoot")) ?? windowsDriveRoot(readWinEnv(env, "WINDIR")) ?? "C:\\";
-  roots.add(systemDrive);
-  for (const candidate of [
-    home,
-    readWinEnv(env, "USERPROFILE"),
-    readWinEnv(env, "HOMEDRIVE"),
-    readWinEnv(env, "SystemRoot"),
-    readWinEnv(env, "WINDIR")
-  ]) {
-    const drive = windowsDriveRoot(candidate);
-    if (drive !== void 0) roots.add(drive);
-  }
-  return roots;
-}
-function ordinaryUserFile(path, options) {
-  const platform3 = options?.platform ?? process.platform;
-  const isWin = platform3 === "win32";
-  const parts = isWin ? path.split(/[\\/]/u).filter(Boolean) : path.split(pathSeparator);
-  const cleanPart = (part) => isWin ? part.replace(/[. ]+$/u, "") : part;
-  if (parts.some((part) => {
-    const clean4 = cleanPart(part);
-    return clean4.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(clean4);
-  })) return false;
-  if (isWin && parts.length >= 2 && /^[a-z]:$/iu.test(parts[0])) {
-    const top = cleanPart(parts[1]);
-    if (top.startsWith("$") || WIN_PROTECTED_ROOT_FILES.test(top) || WIN_PROTECTED_SYSTEM_TOP_DIRS.test(top)) {
-      return false;
-    }
-    const driveRoot = `${parts[0][0].toUpperCase()}:\\`;
-    const env = options?.env ?? process.env;
-    const protectedDrives = windowsProtectedDriveRoots(readHome(options), env);
-    if (!protectedDrives.has(driveRoot) && WIN_PROTECTED_NON_HOME_TOP_DIRS.test(top)) {
-      return false;
-    }
-  }
-  const name2 = cleanPart(parts.at(-1) ?? "");
-  return !/^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials(?:\.json)?|auth\.json)$/iu.test(name2) && !/\.(?:key|pem|p12|pfx|kdbx|keychain-db)$/iu.test(name2);
-}
-function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot, options) {
-  const platform3 = options?.platform ?? process.platform;
-  const isWin = platform3 === "win32";
-  const pathApi = isWin ? win326 : options?.platform === void 0 ? { isAbsolute: isAbsolute9, parse: parsePath, relative: relative4, sep: pathSeparator } : posix5;
-  if (!pathApi.isAbsolute(path) || path.includes("\0") || path.split(/[\\/]/u).includes("..")) return;
-  if (isWin && !WIN_DRIVE_PATH.test(path)) return;
-  const outside = (root2) => {
-    const rel = pathApi.relative(root2, path);
-    return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
-  };
-  if (!outside(workspaceRoot) || !outside(cwd2)) return;
-  if (!isWin && !outside("/mnt/data")) return "/mnt/data";
-  const home = readHome(options);
-  if (isWin) {
-    const targetDrive = windowsDriveRoot(path);
-    const protectedDrives = windowsProtectedDriveRoots(home, options?.env ?? process.env);
-    if (targetDrive !== void 0 && !protectedDrives.has(targetDrive)) {
-      return targetDrive;
-    }
-  }
-  if (home !== void 0 && pathApi.isAbsolute(home) && home !== pathApi.parse(home).root) return home;
-}
-function wslWorkspacePathAlias(path, workspaceRoot) {
-  if (!/^\/(?!\/)/u.test(path) || /[\\\u0000-\u001f\u007f]/u.test(path) || path.split("/").includes("..")) return void 0;
-  let root2 = win326.normalize(workspaceRoot);
-  if (root2.slice(0, 8).toUpperCase() === "\\\\?\\UNC\\") root2 = `\\\\${root2.slice(8)}`;
-  const match = WSL_UNC_ROOT.exec(root2);
-  if (match === null) return void 0;
-  const rest = (match[3] ?? "").replace(/\\+$/u, "");
-  const linuxRoot = rest === "" ? "/" : `/${rest.replace(/\\/gu, "/")}`;
-  const normalized = posix5.normalize(path);
-  if (linuxRoot !== "/" && normalized !== linuxRoot && !normalized.startsWith(`${linuxRoot}/`)) return void 0;
-  const rel = linuxRoot === "/" ? normalized : normalized.slice(linuxRoot.length);
-  const prefix = `\\\\${match[1]}\\${match[2]}${rest === "" ? "" : `\\${rest}`}`;
-  return `${prefix}${rel.replace(/\//gu, "\\")}`;
-}
-
-// packages/plugin/src/tmp-file-root.ts
-import { realpath as realpath6 } from "node:fs/promises";
-import { isAbsolute as isAbsolute10, relative as relative5, resolve as resolve8 } from "node:path";
-async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
-  if (process.platform === "win32" || !isAbsolute10(path) || path.split("/").includes("..")) return;
-  const inside = (root3) => {
-    const rel = relative5(root3, path);
-    return rel !== ".." && !rel.startsWith("../") && !isAbsolute10(rel);
-  };
-  if (inside(workspaceRoot) || inside(cwd2)) return;
-  if (!inside("/tmp") && !(process.platform === "darwin" && inside("/private/tmp"))) return;
-  const root2 = await realpath6("/tmp");
-  const alias = inside("/tmp") ? "/tmp" : root2;
-  if (!inside(alias)) return;
-  return { root: root2, path: resolve8(root2, relative5(alias, path)) };
-}
-
-// packages/plugin/src/workspace-bridge.ts
-import { realpath as realpath7, lstat as lstat7, readdir as readdir6, open as open7, stat as stat10, watch as watch2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute12, join as join14, parse as parse4, relative as relative6, resolve as resolve9, sep as sep3 } from "node:path";
-
-// packages/plugin/src/remote-terminal-controller.ts
-var import_headless = __toESM(require_xterm_headless(), 1);
-var import_addon_serialize = __toESM(require_addon_serialize(), 1);
-
-// packages/plugin/src/remote-terminal-provider.ts
-import { execFile as execFile5, spawn as spawn4 } from "node:child_process";
-import { access as access4 } from "node:fs/promises";
-import { constants as constants7 } from "node:fs";
-import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute11, join as join13 } from "node:path";
-import { PassThrough } from "node:stream";
-function profile(path) {
-  const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
-  const kind = name2.toLowerCase().replace(/\.exe$/u, "");
-  return { path, name: name2, args: kind === "cmd" ? [] : ["pwsh", "powershell"].includes(kind) ? ["-NoLogo"] : ["-i"] };
-}
-async function localExecutable(file2, _env, signal) {
-  signal?.throwIfAborted();
-  const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute11(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join13(dir, file2));
-  for (const path of paths) for (const extension3 of extensions) {
-    try {
-      await access4(path + extension3, process.platform === "win32" ? constants7.F_OK : constants7.X_OK);
-      signal?.throwIfAborted();
-      return path + extension3;
-    } catch (error62) {
-      if (signal?.aborted) throw error62;
-    }
-  }
-  throw new RpcError("TERMINAL_SHELL_UNAVAILABLE", "The terminal shell is unavailable.");
-}
-async function discoverTerminalShells(provider, signal = new AbortController().signal) {
-  signal.throwIfAborted();
-  if (provider?.terminalEnvironment && !provider.resolveExecutable) throw new RpcError("TERMINAL_SHELL_UNAVAILABLE", "The terminal provider cannot verify its shells.");
-  const environment = provider?.terminalEnvironment === void 0 ? {
-    platform: process.platform === "win32" ? "windows" : "posix",
-    defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
-  } : await provider.terminalEnvironment(signal);
-  const resolve14 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
-  const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve14(preferred.path, void 0, signal);
-  if (provider && !provider.terminalEnvironment) return [preferred];
-  const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
-  const found = await Promise.all(candidates.map(async (file2) => {
-    try {
-      return { ...profile(file2), path: await resolve14(file2, void 0, signal) };
-    } catch (error62) {
-      if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
-      throw error62;
-    }
-  }));
-  signal.throwIfAborted();
-  const shells = /* @__PURE__ */ new Map();
-  for (const shell of [preferred, ...found]) if (shell) {
-    const kind = shell.name.toLowerCase().replace(/\.exe$/u, "");
-    if (!shells.has(kind)) shells.set(kind, shell);
-  }
-  return [...shells.values()];
-}
-function terminalEnv(env, filteredKeys = false) {
-  const inherited = { ...process.env, ...env };
-  const rawCount = inherited.GIT_CONFIG_COUNT;
-  if (rawCount === void 0 || !/^\+?\d+$/.test(rawCount)) return env;
-  const count = Number(rawCount);
-  if (!Number.isSafeInteger(count) || count <= 0) return env;
-  const keys = filteredKeys ? env : inherited;
-  if (count > Object.keys(keys).length) return { ...env, GIT_CONFIG_COUNT: "0" };
-  for (let index = 0; index < count; index++) {
-    if (keys[`GIT_CONFIG_KEY_${index}`] === void 0 || inherited[`GIT_CONFIG_VALUE_${index}`] === void 0) {
-      return { ...env, GIT_CONFIG_COUNT: "0" };
-    }
-  }
-  return env;
-}
-function destroyChildStreams(child) {
-  child.stdin.destroy();
-  child.stdout.destroy();
-  child.stderr.destroy();
-}
-function terminatePosixTree(child, force) {
-  const signal = force ? "SIGKILL" : "SIGTERM";
-  const pid = child.pid;
-  if (pid !== void 0) {
-    try {
-      process.kill(-pid, signal);
-    } catch (error62) {
-      if (error62.code !== "ESRCH") {
-        try {
-          child.kill(signal);
-        } catch {
-        }
-      }
-    }
-  } else {
-    try {
-      child.kill(signal);
-    } catch {
-    }
-  }
-  if (force) destroyChildStreams(child);
-}
-function pipeTerminalSpawner(hooks) {
-  const platform3 = hooks?.platform ?? process.platform;
-  const runSpawn = hooks?.spawn ?? spawn4;
-  const runExecFile = hooks?.execFile ?? execFile5;
-  return Object.assign(async (spec) => {
-    spec.signal.throwIfAborted();
-    const child = runSpawn(spec.argv[0], spec.argv.slice(1), {
-      cwd: spec.cwd,
-      stdio: "pipe",
-      windowsHide: true,
-      detached: platform3 !== "win32",
-      env: { ...process.env, ...terminalEnv(spec.env), TERM: spec.terminalType }
-    });
-    const ignoreStreamError = () => void 0;
-    child.stdin.on("error", ignoreStreamError);
-    child.stdout.on("error", ignoreStreamError);
-    child.stderr.on("error", ignoreStreamError);
-    const output2 = new PassThrough();
-    output2.setEncoding("utf8");
-    child.stdout.pipe(output2, { end: false });
-    child.stderr.pipe(output2, { end: false });
-    let closed = false;
-    const completed = new Promise((resolve14, reject) => {
-      child.once("error", (error62) => {
-        closed = true;
-        output2.destroy();
-        reject(error62);
-      });
-      child.once("close", (exitCode) => {
-        closed = true;
-        output2.end();
-        resolve14({ exitCode });
-      });
-    });
-    void completed.catch(() => void 0);
-    let windowsKill;
-    const killWindowsTree = () => {
-      const pid = child.pid;
-      if (pid === void 0) {
-        try {
-          child.kill();
-        } catch {
-        }
-        return Promise.resolve();
-      }
-      if (windowsKill) return windowsKill;
-      windowsKill = (async () => {
-        const failed = await new Promise((resolve14) => {
-          runExecFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3 }, (error62) => {
-            resolve14(Boolean(error62));
-          });
-        });
-        if (failed && !closed) {
-          try {
-            child.kill();
-          } catch {
-          }
-        }
-      })();
-      return windowsKill;
-    };
-    const abort = () => {
-      if (closed) return;
-      if (platform3 === "win32") {
-        if (child.pid !== void 0) void killWindowsTree();
-      } else {
-        terminatePosixTree(child, false);
-      }
-    };
-    spec.signal.addEventListener("abort", abort, { once: true });
-    try {
-      await new Promise((resolve14, reject) => {
-        child.once("spawn", resolve14);
-        child.once("error", reject);
-      });
-      spec.signal.throwIfAborted();
-    } catch (error62) {
-      if (!closed) {
-        if (platform3 === "win32") {
-          await killWindowsTree();
-          if (!closed) destroyChildStreams(child);
-        } else {
-          terminatePosixTree(child, true);
-        }
-      }
-      throw error62;
-    } finally {
-      spec.signal.removeEventListener("abort", abort);
-    }
-    return {
-      output: output2,
-      write: (data2) => {
-        if (child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed || child.stdin.writableEnded) return;
-        child.stdin.write(data2, ignoreStreamError);
-      },
-      resize: () => void 0,
-      terminate: async () => {
-        if (closed) {
-          await completed.catch(() => void 0);
-          return;
-        }
-        if (platform3 === "win32") {
-          await killWindowsTree();
-          if (closed) {
-            await completed.catch(() => void 0);
-            return;
-          }
-          const timer3 = setTimeout(() => {
-            if (!closed) destroyChildStreams(child);
-          }, 1e3);
-          timer3.unref();
-          try {
-            await completed.catch(() => void 0);
-          } finally {
-            clearTimeout(timer3);
-          }
-          return;
-        }
-        terminatePosixTree(child, false);
-        const timer2 = setTimeout(() => {
-          if (!closed) terminatePosixTree(child, true);
-        }, 1e3);
-        timer2.unref();
-        try {
-          await completed.catch(() => void 0);
-        } finally {
-          clearTimeout(timer2);
-        }
-      },
-      completed
-    };
-  }, { shells: (signal) => discoverTerminalShells(void 0, signal) });
-}
-function subprocessTerminalSpawner(subprocess) {
-  return Object.assign(async (spec) => {
-    spec.signal.throwIfAborted();
-    const allocation = new AbortController();
-    const abort = () => allocation.abort(spec.signal.reason);
-    spec.signal.addEventListener("abort", abort, { once: true });
-    let handle;
-    try {
-      handle = await subprocess.spawnTerminal({
-        ...spec,
-        env: terminalEnv(spec.env, true),
-        signal: allocation.signal,
-        argv: [...spec.argv],
-        shellActivity: true,
-        graceMs: 1e3
-      });
-    } finally {
-      spec.signal.removeEventListener("abort", abort);
-    }
-    handle.output.setEncoding?.("utf8");
-    const completed = handle.done.then((outcome) => ({ exitCode: typeof outcome?.exitCode === "number" ? outcome.exitCode : null }));
-    void completed.catch(() => {
-      handle.output.destroy();
-    });
-    return {
-      output: handle.output,
-      write: (data2) => handle.write(data2),
-      resize: (cols, rows) => handle.resize(cols, rows),
-      terminate: () => handle.terminate(),
-      completed,
-      ...handle.inspectActivity === void 0 ? {} : { inspectActivity: () => handle.inspectActivity() }
-    };
-  }, { shells: (signal) => discoverTerminalShells(subprocess, signal) });
-}
-
-// packages/plugin/src/remote-terminal-controller.ts
-var MAX_INPUT_BYTES = 64 * 1024;
-var MAX_COLS = 240;
-var MAX_ROWS = 100;
-var MAX_TERMINALS = 256;
-var MAX_SESSION_TERMINALS = 8;
-var SCROLLBACK = 1e3;
-var MAX_SNAPSHOT_BYTES = 256 * 1024;
-var MAX_FOLLOWER_BYTES = 1024 * 1024;
-var OUTPUT_FRAME_OVERHEAD = 48;
-var SNAPSHOT_FRAME_OVERHEAD = 60;
-var FOLLOWER_COMPACT_HEAD = 64;
-var IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1e3;
-var POLL_MS = 3e4;
-function jsonStringExtraBytes(text) {
-  let extra2 = 0;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    if (code < 32) {
-      extra2 += code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 1 : 5;
-    } else if (code === 34 || code === 92) {
-      extra2 += 1;
-    } else if (code >= 55296 && code <= 57343) {
-      if (code <= 56319 && index + 1 < text.length) {
-        const next = text.charCodeAt(index + 1);
-        if (next >= 56320 && next <= 57343) {
-          index++;
-          continue;
-        }
-      }
-      extra2 += 3;
-    }
-  }
-  return extra2;
-}
-function frameByteLength(value) {
-  if (value.type === "output" && typeof value.data === "string") {
-    return Buffer.byteLength(value.data) + jsonStringExtraBytes(value.data) + OUTPUT_FRAME_OVERHEAD;
-  }
-  if (value.type === "snapshot" && typeof value.screen === "string") {
-    const infoBytes = value.info === void 0 ? 0 : Buffer.byteLength(JSON.stringify(value.info));
-    return Buffer.byteLength(value.screen) + jsonStringExtraBytes(value.screen) + infoBytes + SNAPSHOT_FRAME_OVERHEAD;
-  }
-  return Buffer.byteLength(JSON.stringify(value));
-}
-function analyzeOutputChunk(text) {
-  let newlines = 0;
-  let hasInPlaceOverwrite = false;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    if (code === 10) {
-      newlines++;
-    } else if (code === 13) {
-      if (index + 1 >= text.length || text.charCodeAt(index + 1) !== 10) {
-        hasInPlaceOverwrite = true;
-      }
-    } else if (!hasInPlaceOverwrite && code === 27 && index + 1 < text.length && text.charCodeAt(index + 1) === 91) {
-      let cursor3 = index + 2;
-      while (cursor3 < text.length) {
-        const param = text.charCodeAt(cursor3);
-        if (param >= 48 && param <= 63) cursor3++;
-        else break;
-      }
-      while (cursor3 < text.length) {
-        const intermediate = text.charCodeAt(cursor3);
-        if (intermediate >= 32 && intermediate <= 47) cursor3++;
-        else break;
-      }
-      if (cursor3 < text.length) {
-        const final = text.charCodeAt(cursor3);
-        if (final >= 65 && final <= 72 || final === 74 || final === 75 || final === 102) {
-          hasInPlaceOverwrite = true;
-        }
-      }
-    }
-  }
-  return { newlines, hasInPlaceOverwrite };
-}
-var TerminalFollower = class {
-  constructor(detach) {
-    this.detach = detach;
-  }
-  values = [];
-  head = 0;
-  bytes = 0;
-  wake;
-  finished = false;
-  closed = false;
-  failure;
-  push(value, bytes = frameByteLength(value)) {
-    if (this.closed || this.finished) return;
-    if (this.bytes + bytes > MAX_FOLLOWER_BYTES) {
-      this.failure = new RpcError("TERMINAL_BUFFER_EXCEEDED", "Terminal output fell behind. Reconnect to recover the screen.");
-      this.close();
-      return;
-    }
-    this.bytes += bytes;
-    this.values.push({ value, bytes });
-    const wake = this.wake;
-    if (wake) {
-      this.wake = void 0;
-      wake();
-    }
-  }
-  finish() {
-    this.finished = true;
-    const wake = this.wake;
-    if (wake) {
-      this.wake = void 0;
-      wake();
-    }
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.values = [];
-    this.head = 0;
-    this.bytes = 0;
-    this.detach();
-    const wake = this.wake;
-    if (wake) {
-      this.wake = void 0;
-      wake();
-    }
-  }
-  dequeue() {
-    if (this.head >= this.values.length) return void 0;
-    const next = this.values[this.head];
-    this.values[this.head] = void 0;
-    this.head++;
-    if (this.head >= this.values.length) {
-      this.values.length = 0;
-      this.head = 0;
-    } else if (this.head >= FOLLOWER_COMPACT_HEAD && this.head * 2 >= this.values.length) {
-      this.values = this.values.slice(this.head);
-      this.head = 0;
-    }
-    return next;
-  }
-  async *[Symbol.asyncIterator]() {
-    try {
-      while (!this.closed) {
-        const next = this.dequeue();
-        if (next) {
-          this.bytes -= next.bytes;
-          yield next.value;
-        } else if (this.finished) break;
-        else await new Promise((resolve14) => {
-          this.wake = resolve14;
-        });
-      }
-      if (this.failure) throw this.failure;
-    } finally {
-      this.close();
-    }
-  }
-};
-var OwnedTerminal = class {
-  constructor(sessionId, id7, cwd2, cols, rows, removed, rosterChanged) {
-    this.sessionId = sessionId;
-    this.id = id7;
-    this.cwd = cwd2;
-    this.cols = cols;
-    this.rows = rows;
-    this.removed = removed;
-    this.rosterChanged = rosterChanged;
-    this.screen = new import_headless.default.Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true });
-    this.screen.loadAddon(this.serializer);
-  }
-  allocation = new AbortController();
-  screen;
-  serializer = new import_addon_serialize.default.SerializeAddon();
-  followers = /* @__PURE__ */ new Set();
-  holders = /* @__PURE__ */ new Set();
-  pending;
-  process;
-  shell;
-  title = "";
-  controller;
-  controllerId;
-  sequence = 0;
-  state = "running";
-  exitCode = null;
-  error;
-  closing = false;
-  disposed = false;
-  operations = Promise.resolve();
-  cleanup;
-  timer;
-  idle;
-  activityEpoch = 0;
-  bytesPerRow = 0;
-  cachedSnapshot;
-  info() {
-    return {
-      id: this.id,
-      title: this.title,
-      shell: this.shell && { ...this.shell, args: [...this.shell.args] },
-      cwd: this.cwd,
-      cols: this.cols,
-      rows: this.rows,
-      state: this.state,
-      exitCode: this.exitCode,
-      ...this.error === void 0 ? {} : { error: this.error },
-      ...this.controllerId === void 0 ? {} : { controllerId: this.controllerId }
-    };
-  }
-  enqueue(operation) {
-    const result = this.operations.then(operation);
-    this.operations = result.then(() => void 0, () => void 0);
-    return result;
-  }
-  emit(value, bytes) {
-    if (this.followers.size > 0) {
-      const frameBytes = bytes ?? frameByteLength(value);
-      for (const follower of this.followers) follower.push(value, frameBytes);
-    }
-    if (value.type === "state") this.rosterChanged();
-  }
-  invalidate() {
-    this.activityEpoch++;
-    this.idle = void 0;
-  }
-  resize(cols, rows) {
-    this.screen.resize(cols, rows);
-    this.cols = cols;
-    this.rows = rows;
-    this.cachedSnapshot = void 0;
-  }
-  recordObservedDensity(writtenBytes, rowsProduced) {
-    if (rowsProduced <= 0 || writtenBytes <= 0) return;
-    const chunkDensity = writtenBytes / rowsProduced;
-    if (this.bytesPerRow <= 0) {
-      this.bytesPerRow = chunkDensity;
-      return;
-    }
-    const alpha = Math.min(1, rowsProduced / 128);
-    this.bytesPerRow = this.bytesPerRow * (1 - alpha) + chunkDensity * alpha;
-  }
-  recordSerializedDensity(bytes, scrollbackLines) {
-    const serializedRows = Math.max(1, scrollbackLines + this.rows);
-    this.bytesPerRow = bytes / serializedRows;
-  }
-  async pump() {
-    const process2 = this.process;
-    const outcome = process2.completed.then((value) => ({ value }), () => ({ value: void 0 }));
-    let failed = false;
-    try {
-      for await (const chunk of process2.output) {
-        for (let start = 0; start < chunk.length; ) {
-          let end = Math.min(start + 16384, chunk.length);
-          if (end < chunk.length && /[\uD800-\uDBFF]/u.test(chunk[end - 1])) end--;
-          const data2 = chunk.slice(start, end);
-          start = end;
-          await this.enqueue(async () => {
-            if (this.disposed) return;
-            this.cachedSnapshot = void 0;
-            const prevBaseY = this.screen.buffer.active.baseY;
-            const prevCursorY = this.screen.buffer.active.cursorY;
-            await new Promise((resolve14) => this.screen.write(data2, resolve14));
-            const writtenBytes = Buffer.byteLength(data2);
-            const nextBaseY = this.screen.buffer.active.baseY;
-            const nextCursorY = this.screen.buffer.active.cursorY;
-            const { newlines, hasInPlaceOverwrite } = analyzeOutputChunk(data2);
-            if (!hasInPlaceOverwrite) {
-              const rowsProduced = Math.max(nextBaseY - prevBaseY + (nextCursorY - prevCursorY), newlines);
-              this.recordObservedDensity(writtenBytes, rowsProduced);
-            }
-            this.sequence++;
-            this.emit(
-              { type: "output", sequence: this.sequence, data: data2 },
-              this.followers.size > 0 ? writtenBytes + jsonStringExtraBytes(data2) + OUTPUT_FRAME_OVERHEAD : 0
-            );
-          });
-        }
-      }
-    } catch {
-      failed = true;
-    }
-    if (failed) {
-      await this.enqueue(() => {
-        if (this.disposed) return;
-        this.state = "failed";
-        this.error = "The terminal output stream failed.";
-        this.emit({ type: "state", info: this.info() });
-      });
-      await this.close().catch(() => void 0);
-      return;
-    }
-    const ended = await outcome;
-    await this.enqueue(() => {
-      if (this.disposed) return;
-      this.exitCode = ended.value?.exitCode ?? null;
-      if (failed || ended.value === void 0) {
-        this.state = "failed";
-        this.error = "The terminal process or output stream failed.";
-      } else this.state = "exited";
-      this.invalidate();
-      this.emit({ type: "state", info: this.info() });
-      for (const follower of this.followers) follower.finish();
-      this.monitor();
-    });
-  }
-  snapshot() {
-    if (this.cachedSnapshot && this.cachedSnapshot.sequence === this.sequence && this.cachedSnapshot.cols === this.cols && this.cachedSnapshot.rows === this.rows) {
-      return this.cachedSnapshot.screen;
-    }
-    const availableScrollback = Math.min(SCROLLBACK, Math.max(0, this.screen.buffer.active.baseY));
-    let lines = availableScrollback;
-    if (this.bytesPerRow > 0 && lines > 0) {
-      const estimatedBytes = (lines + this.rows) * this.bytesPerRow;
-      if (estimatedBytes > MAX_SNAPSHOT_BYTES) {
-        const targetRows = Math.floor(MAX_SNAPSHOT_BYTES * 0.9 / this.bytesPerRow);
-        lines = Math.max(0, Math.min(availableScrollback, targetRows - this.rows));
-      }
-    }
-    const preTruncated = lines < availableScrollback;
-    let screen = this.serializer.serialize({ scrollback: lines });
-    let bytes = Buffer.byteLength(screen);
-    this.recordSerializedDensity(bytes, lines);
-    if (preTruncated && bytes < MAX_SNAPSHOT_BYTES) {
-      const actualBytesPerRow = bytes / Math.max(1, lines + this.rows);
-      let expandedLines = lines;
-      if ((availableScrollback + this.rows) * actualBytesPerRow <= MAX_SNAPSHOT_BYTES) {
-        expandedLines = availableScrollback;
-      } else if (bytes < MAX_SNAPSHOT_BYTES * 0.8) {
-        const targetRows = Math.floor(MAX_SNAPSHOT_BYTES * 0.9 / Math.max(1, actualBytesPerRow));
-        expandedLines = Math.min(availableScrollback, Math.max(lines, targetRows - this.rows));
-      }
-      if (expandedLines > lines) {
-        lines = expandedLines;
-        screen = this.serializer.serialize({ scrollback: lines });
-        bytes = Buffer.byteLength(screen);
-        this.recordSerializedDensity(bytes, lines);
-      }
-    }
-    let usedProportional = false;
-    while (bytes > MAX_SNAPSHOT_BYTES && lines > 0) {
-      if (!usedProportional) {
-        usedProportional = true;
-        lines = Math.max(0, Math.min(lines - 1, Math.floor(lines * MAX_SNAPSHOT_BYTES * 0.9 / bytes)));
-      } else {
-        lines = Math.floor(lines / 2);
-      }
-      screen = this.serializer.serialize({ scrollback: lines });
-      bytes = Buffer.byteLength(screen);
-      this.recordSerializedDensity(bytes, lines);
-    }
-    if (bytes > MAX_SNAPSHOT_BYTES) throw new RpcError("TERMINAL_BUFFER_EXCEEDED", "The terminal screen exceeds the recovery limit.");
-    this.cachedSnapshot = { sequence: this.sequence, cols: this.cols, rows: this.rows, screen, bytes };
-    return screen;
-  }
-  snapshotFrameBytes(screen, info) {
-    let screenJsonBytes;
-    if (this.cachedSnapshot?.screen === screen) {
-      if (this.cachedSnapshot.jsonBytes === void 0) {
-        this.cachedSnapshot.jsonBytes = this.cachedSnapshot.bytes + jsonStringExtraBytes(screen);
-      }
-      screenJsonBytes = this.cachedSnapshot.jsonBytes;
-    } else {
-      screenJsonBytes = Buffer.byteLength(screen) + jsonStringExtraBytes(screen);
-    }
-    return screenJsonBytes + Buffer.byteLength(JSON.stringify(info)) + SNAPSHOT_FRAME_OVERHEAD;
-  }
-  monitor() {
-    if (this.timer || this.disposed || !this.closing && this.state === "running" && !this.process?.inspectActivity) return;
-    this.timer = setTimeout(() => {
-      this.timer = void 0;
-      void this.observe().finally(() => this.monitor());
-    }, POLL_MS);
-    this.timer.unref();
-  }
-  async observe() {
-    if (this.closing) {
-      await this.close().catch(() => void 0);
-      return;
-    }
-    if (this.holders.size || this.followers.size) {
-      this.invalidate();
-      return;
-    }
-    if (this.state !== "running") {
-      const now = performance.now();
-      if (this.idle?.revision !== -1 || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: -1, observedAt: now };
-      else {
-        this.idle.observedAt = now;
-        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => void 0);
-      }
-      return;
-    }
-    if (!this.process?.inspectActivity) return;
-    const epoch = this.activityEpoch;
-    try {
-      const activity = await this.process.inspectActivity();
-      if (this.disposed || epoch !== this.activityEpoch) return;
-      if (activity.state !== "idle") {
-        this.idle = void 0;
-        return;
-      }
-      const now = performance.now();
-      if (this.idle?.revision !== activity.revision || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: activity.revision, observedAt: now };
-      else {
-        this.idle.observedAt = now;
-        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => void 0);
-      }
-    } catch {
-      this.idle = void 0;
-    }
-  }
-  /** Failed cleanup remains owned and closed to input, allowing a later retry. */
-  close() {
-    if (this.cleanup) return this.cleanup;
-    this.closing = true;
-    this.cachedSnapshot = void 0;
-    this.invalidate();
-    this.allocation.abort();
-    this.cleanup = (async () => {
-      await this.pending?.catch(() => void 0);
-      await this.process?.terminate();
-      await this.enqueue(() => {
-        if (this.disposed) return;
-        this.disposed = true;
-        this.cachedSnapshot = void 0;
-        if (this.timer) clearTimeout(this.timer);
-        this.state = "exited";
-        this.emit({ type: "state", info: this.info() });
-        for (const follower of [...this.followers, ...this.holders]) follower.finish();
-        this.screen.dispose();
-        this.removed();
-      });
-    })().catch(() => {
-      this.cleanup = void 0;
-      this.state = "failed";
-      this.error = "Terminal cleanup failed. Close the terminal again to retry.";
-      this.emit({ type: "state", info: this.info() });
-      this.monitor();
-      throw new RpcError("TERMINAL_CLEANUP_FAILED", "The terminal process could not be fully stopped. Retry closing it.");
-    });
-    return this.cleanup;
-  }
-};
-var RemoteTerminalState = class {
-  constructor(onRemoved = () => {
-  }) {
-    this.onRemoved = onRemoved;
-  }
-  terminals = /* @__PURE__ */ new Map();
-  rosters = /* @__PURE__ */ new Map();
-  revision = 0;
-  notifyRoster(sessionId) {
-    for (const listener of this.rosters.get(sessionId) ?? []) listener();
-  }
-  async dispose(matches = () => true) {
-    this.revision++;
-    const results = await Promise.allSettled([...this.terminals.values()].filter((terminal) => matches(terminal.sessionId)).map((terminal) => terminal.close()));
-    if (results.some((result) => result.status === "rejected")) throw new RpcError("TERMINAL_CLEANUP_FAILED", "Some terminal processes could not be stopped. Retry cleanup.");
-  }
-};
-var RemoteTerminalController = class {
-  constructor(shared, spawn5, enabled, scopeError) {
-    this.shared = shared;
-    this.spawn = spawn5;
-    this.enabled = enabled;
-    this.scopeError = scopeError;
-  }
-  subscriptions = /* @__PURE__ */ new Set();
-  rosterLifetime = new AbortController();
-  async call(endpoint, sessionId, cwd2, args, signal) {
-    this.check(signal);
-    if (endpoint === "terminal/environment") return { ok: true, value: { cwd: cwd2, maxInputBytes: MAX_INPUT_BYTES, maxCols: MAX_COLS, maxRows: MAX_ROWS, scrollback: SCROLLBACK } };
-    if (endpoint === "terminal/shells") return { ok: true, value: await this.shells(signal) };
-    if (endpoint === "terminal/list") return { ok: true, value: this.roster(sessionId) };
-    if (endpoint === "terminal/create") return { ok: true, value: await this.create(sessionId, cwd2, args, signal) };
-    const id7 = identifier(args.id);
-    if (endpoint === "terminal/close") {
-      await this.shared.terminals.get(`${sessionId}/${id7}`)?.close();
-      return { ok: true };
-    }
-    const terminal = this.requireTerminal(sessionId, id7);
-    await terminal.enqueue(async () => {
-      this.check(signal);
-      if (terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
-      if (endpoint === "terminal/rename") {
-        if (typeof args.title !== "string" || !args.title.trim() || args.title.length > 120) throw new RpcError("INVALID_MESSAGE", "The terminal title is invalid.");
-        terminal.title = args.title.trim();
-        terminal.emit({ type: "state", info: terminal.info() });
-        return;
-      }
-      if (endpoint !== "terminal/write" && endpoint !== "terminal/resize") throw new RpcError("METHOD_NOT_FOUND", "The terminal method does not exist.");
-      if (identifier(args.attachmentId) !== terminal.controllerId || !terminal.controller || !this.subscriptions.has(terminal.controller) || terminal.state !== "running") throw new RpcError("PERMISSION_DENIED", "This attachment does not own terminal input.");
-      terminal.invalidate();
-      if (endpoint === "terminal/write") {
-        if (typeof args.data !== "string" || Buffer.byteLength(args.data) > MAX_INPUT_BYTES) throw new RpcError("INVALID_MESSAGE", "Terminal input is invalid or too large.");
-        await terminal.process.write(args.data);
-      } else {
-        const cols = dimension(args.cols, MAX_COLS), rows = dimension(args.rows, MAX_ROWS);
-        await terminal.process.resize(cols, rows);
-        terminal.resize(cols, rows);
-        terminal.emit({ type: "state", info: terminal.info() });
-      }
-    });
-    return { ok: true };
-  }
-  async open(endpoint, sessionId, args, signal) {
-    this.check(signal);
-    if (endpoint === "terminal/watch") return this.watch(sessionId, AbortSignal.any([signal, this.rosterLifetime.signal]));
-    const terminal = this.requireTerminal(sessionId, identifier(args.id));
-    let follower;
-    const abort = () => follower.close();
-    follower = new TerminalFollower(() => {
-      signal.removeEventListener("abort", abort);
-      this.subscriptions.delete(follower);
-      terminal.followers.delete(follower);
-      terminal.holders.delete(follower);
-      terminal.invalidate();
-      if (terminal.controller === follower) {
-        terminal.controller = void 0;
-        terminal.controllerId = void 0;
-        terminal.emit({ type: "state", info: terminal.info() });
-      }
-      terminal.monitor();
-    });
-    this.subscriptions.add(follower);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
-    try {
-      if (endpoint === "terminal/retain") {
-        terminal.invalidate();
-        terminal.holders.add(follower);
-        follower.push({ type: "retained" });
-      } else if (endpoint === "terminal/follow") {
-        const attachmentId = identifier(args.attachmentId);
-        await terminal.enqueue(() => {
-          this.check(signal);
-          if (!this.subscriptions.has(follower)) throw new RpcError("TRANSPORT_CLOSED", "The terminal attachment was disconnected.");
-          if (terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
-          const screen = terminal.snapshot();
-          terminal.invalidate();
-          terminal.controller = follower;
-          terminal.controllerId = attachmentId;
-          const info = terminal.info();
-          terminal.emit({ type: "state", info });
-          follower.push(
-            { type: "snapshot", sequence: terminal.sequence, screen, info },
-            terminal.snapshotFrameBytes(screen, info)
-          );
-          terminal.followers.add(follower);
-          if (terminal.state !== "running") follower.finish();
-        });
-      } else throw new RpcError("METHOD_NOT_FOUND", "The terminal stream does not exist.");
-      this.check(signal);
-      if (!this.subscriptions.has(follower)) throw new RpcError("TRANSPORT_CLOSED", "The terminal attachment was disconnected.");
-      return follower;
-    } catch (error62) {
-      follower.close();
-      throw error62;
-    }
-  }
-  /** A connection only disposes its subscriptions; the Host still owns the shells. */
-  closeAll() {
-    this.rosterLifetime.abort();
-    for (const subscription of [...this.subscriptions]) subscription.close();
-  }
-  roster(sessionId) {
-    return [...this.shared.terminals.values()].filter((item) => item.sessionId === sessionId && item.shell && item.process).map((item) => item.info());
-  }
-  async *watch(sessionId, signal) {
-    const listeners = this.shared.rosters.get(sessionId) ?? /* @__PURE__ */ new Set();
-    let dirty = true;
-    let wake;
-    const notify = () => {
-      dirty = true;
-      wake?.();
-    };
-    listeners.add(notify);
-    this.shared.rosters.set(sessionId, listeners);
-    signal.addEventListener("abort", notify, { once: true });
-    try {
-      while (!signal.aborted) {
-        this.check(signal);
-        if (dirty) {
-          dirty = false;
-          yield this.roster(sessionId);
-        } else {
-          await new Promise((resolve14) => {
-            wake = resolve14;
-          });
-          wake = void 0;
-        }
-      }
-    } finally {
-      signal.removeEventListener("abort", notify);
-      listeners.delete(notify);
-      if (listeners.size === 0) this.shared.rosters.delete(sessionId);
-    }
-  }
-  async shells(signal) {
-    try {
-      const result = await (this.spawn.shells?.(signal) ?? discoverTerminalShells(void 0, signal));
-      this.check(signal);
-      if (!result.length) throw new Error();
-      return result;
-    } catch (error62) {
-      if (signal.aborted) throw error62;
-      if (error62 instanceof RpcError && error62.code === "TERMINAL_DISABLED") throw error62;
-      throw this.scopeError("TERMINAL_UNAVAILABLE", "The Host terminal shells could not be discovered.");
-    }
-  }
-  async create(sessionId, cwd2, args, signal) {
-    const request2 = typeof args.request === "object" && args.request !== null ? args.request : {};
-    const id7 = identifier(request2.id), key = `${sessionId}/${id7}`;
-    const existing = this.shared.terminals.get(key);
-    if (existing) {
-      if (existing.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
-      await existing.pending;
-      this.check(signal);
-      if (existing.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
-      return existing.info();
-    }
-    if (this.shared.terminals.size >= MAX_TERMINALS || [...this.shared.terminals.values()].filter((item) => item.sessionId === sessionId).length >= MAX_SESSION_TERMINALS) throw new RpcError("RATE_LIMITED", "Too many remote terminals are active.");
-    const terminal = new OwnedTerminal(
-      sessionId,
-      id7,
-      cwd2,
-      dimension(request2.cols ?? 80, MAX_COLS),
-      dimension(request2.rows ?? 24, MAX_ROWS),
-      () => {
-        if (this.shared.terminals.get(key) === terminal) {
-          this.shared.terminals.delete(key);
-          this.shared.onRemoved(key);
-          this.shared.notifyRoster(sessionId);
-        }
-      },
-      () => this.shared.notifyRoster(sessionId)
-    );
-    this.shared.terminals.set(key, terminal);
-    const allocationSignal = AbortSignal.any([signal, terminal.allocation.signal]);
-    terminal.pending = (async () => {
-      const shells = await this.shells(allocationSignal);
-      const shell = request2.shellPath === void 0 ? shells[0] : shells.find((shell2) => shell2.path === request2.shellPath);
-      if (!shell) throw new RpcError("INVALID_MESSAGE", "The requested shell is not available for this workspace.");
-      terminal.shell = shell;
-      terminal.title = shell.name;
-      terminal.process = await this.spawn({
-        argv: [shell.path, ...shell.args],
-        cwd: cwd2,
-        cols: terminal.cols,
-        rows: terminal.rows,
-        terminalType: "xterm-256color",
-        env: { DSH_SESSION_ID: sessionId },
-        signal: allocationSignal
-      });
-      this.check(allocationSignal);
-      this.shared.notifyRoster(sessionId);
-      void terminal.pump();
-      terminal.monitor();
-    })();
-    try {
-      await terminal.pending;
-      if (terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is closing.");
-      return terminal.info();
-    } catch (error62) {
-      await terminal.close();
-      if (error62 instanceof RpcError || signal.aborted) throw error62;
-      throw this.scopeError("TERMINAL_UNAVAILABLE", "The Host terminal could not be started.");
-    }
-  }
-  check(signal) {
-    signal.throwIfAborted();
-    if (!this.enabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
-  }
-  requireTerminal(sessionId, id7) {
-    const terminal = this.shared.terminals.get(`${sessionId}/${id7}`);
-    if (!terminal?.process || terminal.closing) throw this.scopeError("TERMINAL_NOT_FOUND", "The terminal is no longer available.");
-    return terminal;
-  }
-};
-function identifier(value) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(value)) throw new RpcError("INVALID_MESSAGE", "The terminal identifier is invalid.");
-  return value;
-}
-function dimension(value, max) {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > max) throw new RpcError("INVALID_MESSAGE", "Terminal dimensions exceed the allowed limits.");
-  return value;
-}
-
-// packages/plugin/src/workspace-bridge.ts
-var MAX_READ_BYTES = 4 * 1024 * 1024;
-var MAX_LIST_ENTRIES = 500;
-var LIST_LSTAT_CONCURRENCY = 8;
-function raceWithAbort(promise2, signal) {
-  void promise2.catch(() => void 0);
-  if (signal.aborted) return Promise.reject(signal.reason);
-  let onAbort;
-  const abortPromise = new Promise((_, reject) => {
-    onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  return Promise.race([promise2, abortPromise]).finally(() => {
-    if (onAbort) signal.removeEventListener("abort", onAbort);
-  });
-}
-async function listWorkspaceDirectory(target3, signal, ops) {
-  const readDir = ops?.readDir ?? ((dir, options) => readdir6(dir, options));
-  const statEntry = ops?.statEntry ?? ((entryPath) => lstat7(entryPath));
-  const platform3 = ops?.platform ?? process.platform;
-  const rawConcurrency = ops?.concurrency ?? LIST_LSTAT_CONCURRENCY;
-  const concurrency = Number.isFinite(rawConcurrency) ? Math.max(1, Math.floor(rawConcurrency)) : LIST_LSTAT_CONCURRENCY;
-  signal.throwIfAborted();
-  const entries = await raceWithAbort(readDir(target3, { withFileTypes: true }), signal);
-  signal.throwIfAborted();
-  const slice = entries.slice(0, MAX_LIST_ENTRIES);
-  const truncated = entries.length > MAX_LIST_ENTRIES;
-  const slots = new Array(slice.length);
-  const pending = [];
-  for (let i = 0; i < slice.length; i++) {
-    const entry2 = slice[i];
-    if (entry2.isSymbolicLink()) {
-      if (platform3 === "win32") pending.push({ index: i, name: entry2.name });
-      continue;
-    }
-    if (entry2.isDirectory()) {
-      slots[i] = { name: entry2.name, type: "directory" };
-      continue;
-    }
-    pending.push({ index: i, name: entry2.name });
-  }
-  if (pending.length > 0) {
-    const settled = new Uint8Array(pending.length);
-    let nextPending = 0;
-    let firstUnsettled = 0;
-    let earliestErrorPending = Number.POSITIVE_INFINITY;
-    let earliestError = void 0;
-    let workersSettled = false;
-    const workerCount = Math.min(concurrency, pending.length);
-    const workersDone = new Promise((resolveWorkers, rejectWorkers) => {
-      const maybeFinish = () => {
-        if (workersSettled) return;
-        while (firstUnsettled < pending.length && settled[firstUnsettled] === 1) {
-          firstUnsettled += 1;
-        }
-        if (firstUnsettled >= earliestErrorPending) {
-          workersSettled = true;
-          rejectWorkers(earliestError);
-        } else if (firstUnsettled === pending.length) {
-          workersSettled = true;
-          resolveWorkers();
-        }
-      };
-      const worker = async () => {
-        while (!signal.aborted && !workersSettled) {
-          const current = nextPending++;
-          if (current >= pending.length || current >= earliestErrorPending) return;
-          const { index, name: name2 } = pending[current];
-          try {
-            const info = await statEntry(join14(target3, name2));
-            if (signal.aborted || workersSettled) return;
-            if (!info.isSymbolicLink()) {
-              slots[index] = {
-                name: name2,
-                type: info.isDirectory() ? "directory" : info.isFile() ? "file" : "other",
-                ...info.isFile() ? { size: info.size } : {}
-              };
-            }
-          } catch (error62) {
-            if (signal.aborted || workersSettled) return;
-            if (current < earliestErrorPending) {
-              earliestErrorPending = current;
-              earliestError = error62;
-            }
-          }
-          settled[current] = 1;
-          maybeFinish();
-        }
-      };
-      for (let w = 0; w < workerCount; w++) void worker();
-    });
-    await raceWithAbort(workersDone, signal);
-  }
-  signal.throwIfAborted();
-  const result = [];
-  for (const item of slots) {
-    if (item !== void 0) result.push(item);
-  }
-  return { entries: result, truncated };
-}
-var WorkspaceBridgeState = class extends RemoteTerminalState {
-};
-var AsyncQueue = class {
-  values = [];
-  waiters = [];
-  ended = false;
-  push(value) {
-    if (this.ended) return;
-    const waiter = this.waiters.shift();
-    if (waiter) waiter({ done: false, value });
-    else this.values.push(value);
-  }
-  end() {
-    this.ended = true;
-    while (this.waiters.length) this.waiters.shift()({ done: true, value: void 0 });
-  }
-  next() {
-    const value = this.values.shift();
-    if (value !== void 0) return Promise.resolve({ done: false, value });
-    if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve14) => this.waiters.push(resolve14));
-  }
-  [Symbol.asyncIterator]() {
-    return this;
-  }
-};
-var WorkspaceBridge = class {
-  constructor(resolveCwd, terminalEnabled, state2 = new WorkspaceBridgeState(), spawnTerminal = pipeTerminalSpawner(), scope3, listOptions) {
-    this.resolveCwd = resolveCwd;
-    this.terminalEnabled = terminalEnabled;
-    this.state = state2;
-    this.scope = scope3;
-    this.listOptions = listOptions;
-    this.terminal = new RemoteTerminalController(state2, spawnTerminal, terminalEnabled, (code, message) => this.scopeError(code, message));
-  }
-  terminal;
-  ownedSubscribers = /* @__PURE__ */ new Set();
-  isScope(value) {
-    return this.scope.parse(value) !== void 0;
-  }
-  async call(endpoint, payload, signal) {
-    const args = argsOf(payload);
-    const raw = toolScope(endpoint, args);
-    const session2 = this.scope.parse(raw);
-    if (session2 === void 0) {
-      if (this.scope.owns(raw)) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
-      return void 0;
-    }
-    if (endpoint === "workspaceFiles/search") throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace search requires a native Harness session.");
-    if (endpoint.startsWith("workspaceFiles/")) return this.fileCall(endpoint, session2.sessionId, args, signal);
-    if (endpoint.startsWith("terminal/")) {
-      if (!this.terminalEnabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
-      const revision = this.state.revision;
-      const cwd2 = await this.rootFor(session2.sessionId, signal);
-      if (revision !== this.state.revision) throw this.scopeError("TERMINAL_UNAVAILABLE", "The terminal backend changed. Retry the request.");
-      return this.terminal.call(endpoint, session2.sessionId, cwd2, args, signal);
-    }
-    return void 0;
-  }
-  async open(endpoint, payload, signal) {
-    const args = argsOf(payload);
-    const raw = toolScope(endpoint, args);
-    const session2 = this.scope.parse(raw);
-    if (session2 === void 0) {
-      if (this.scope.owns(raw)) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
-      return void 0;
-    }
-    if (endpoint === "workspaceFiles/changes") return this.watchChanges(session2.sessionId, args, signal);
-    if (endpoint === "terminal/retain" || endpoint === "terminal/follow" || endpoint === "terminal/watch") {
-      if (!this.terminalEnabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
-      await this.rootFor(session2.sessionId, signal);
-      return this.terminal.open(endpoint, session2.sessionId, args, signal);
-    }
-    return void 0;
-  }
-  async closeAll() {
-    this.terminal.closeAll();
-    for (const queue of this.ownedSubscribers) queue.end();
-    this.ownedSubscribers.clear();
-  }
-  async fileCall(endpoint, sessionId, args, signal) {
-    const root2 = await this.rootFor(sessionId, signal);
-    const path = typeof args.path === "string" ? args.path : ".";
-    signal.throwIfAborted();
-    const directory = endpoint === "workspaceFiles/list";
-    const temp = directory ? void 0 : await tmpFileRoot(path, root2);
-    const userRoot = temp === void 0 && !directory && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) ? userFileReadRoot(path, root2) : void 0;
-    const outside = userRoot !== void 0 && this.scope.canReadOutside?.(sessionId) === true;
-    const external = outside || temp !== void 0;
-    if (external) {
-      await this.assertAllowedFilePath(temp?.path ?? path, signal, true);
-    }
-    const readRoot = temp?.root ?? (outside ? userRoot : root2);
-    const target3 = await this.safePath(readRoot, temp?.path ?? path, directory);
-    signal.throwIfAborted();
-    if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
-      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
-    }
-    await this.assertAllowedFilePath(target3, signal, external);
-    try {
-      if (endpoint === "workspaceFiles/list") {
-        const { entries, truncated } = await listWorkspaceDirectory(target3, signal, this.listOptions);
-        return { ok: true, value: { path, entries, truncated } };
-      }
-      const info = await lstat7(target3);
-      const absolutePath = target3;
-      const version3 = `${info.mtimeMs}:${info.size}`;
-      if (endpoint === "workspaceFiles/stat") {
-        if (external && !info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
-        return { ok: true, value: { absolutePath, version: version3, bytes: info.size } };
-      }
-      if (!info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
-      const binary = endpoint === "workspaceFiles/readBytes";
-      if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
-      const offset2 = readOffset(args);
-      const limit = readLimit(args);
-      const start = binary ? offset2 : 0;
-      const capacity = binary ? Math.min(limit, Math.max(0, info.size - start)) : info.size + 1;
-      const file2 = await open7(target3, "r");
-      let bytes;
-      try {
-        const current = await file2.stat();
-        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.ctimeMs !== info.ctimeMs) {
-          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
-        }
-        const buffer3 = Buffer.allocUnsafe(capacity);
-        let length = 0;
-        while (length < buffer3.length) {
-          signal.throwIfAborted();
-          const read = await file2.read(buffer3, length, buffer3.length - length, start + length);
-          if (read.bytesRead === 0) break;
-          length += read.bytesRead;
-        }
-        if (!binary && length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
-        const after = await file2.stat();
-        if (length !== (binary ? capacity : info.size) || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) {
-          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
-        }
-        bytes = buffer3.subarray(0, length);
-      } finally {
-        await file2.close();
-      }
-      if (binary) {
-        return {
-          ok: true,
-          value: {
-            absolutePath,
-            version: version3,
-            bytes: info.size,
-            offset: offset2,
-            data: bytes.toString("base64"),
-            eof: offset2 + bytes.length >= info.size
-          }
-        };
-      }
-      const text = bytes.toString("utf8");
-      if (endpoint === "workspaceFiles/read") {
-        const lineOffset = Math.max(1, offset2);
-        let pageStart = 0;
-        let pageEnd = 0;
-        let lines = 0;
-        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
-          const newline = text.indexOf("\n", pageEnd);
-          pageEnd = newline === -1 ? text.length : newline + 1;
-          if (line < lineOffset) pageStart = pageEnd;
-          else lines++;
-        }
-        return { ok: true, value: { absolutePath, version: version3, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
-      }
-      const slice = text.slice(offset2, offset2 + limit);
-      return { ok: true, value: { absolutePath, version: version3, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      if (signal.aborted) signal.throwIfAborted();
-      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
-      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace file is unavailable.", { reason });
-    }
-  }
-  async watchChanges(sessionId, args, signal) {
-    const root2 = await this.rootFor(sessionId, signal);
-    const target3 = await this.safePath(root2, typeof args.path === "string" ? args.path : ".", true);
-    const queue = new AsyncQueue();
-    signal.throwIfAborted();
-    const watcher = watch2(target3, { recursive: false });
-    const abort = () => {
-      void watcher.return?.().catch(() => void 0);
-      queue.end();
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    void (async () => {
-      try {
-        for await (const event2 of watcher) queue.push({ kind: "change", type: event2.eventType, path: event2.filename ?? "" });
-      } catch {
-      } finally {
-        signal.removeEventListener("abort", abort);
-        queue.end();
-      }
-    })();
-    return queue;
-  }
-  async assertAllowedFilePath(candidate, signal, external) {
-    const result = await inspectWorkspacePath(candidate);
-    signal.throwIfAborted();
-    if (external && result.allowed && !ordinaryUserFile(candidate)) {
-      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", { reason: "protected-path" });
-    }
-    if (!result.allowed && (external || result.reason === "dsh-home")) {
-      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", {
-        reason: result.reason ?? "protected-path"
-      });
-    }
-  }
-  scopeError(code, message, details2) {
-    return new RpcError(`${this.scope.domain}_${code}`, message.replaceAll("CodeX", this.scope.domain === "CODEX" ? "CodeX" : this.scope.domain), details2);
-  }
-  async rootFor(sessionId, signal) {
-    const parsed = this.scope.parse(sessionId);
-    if (!parsed) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
-    const cwd2 = await this.resolveCwd(parsed.nativeId, signal);
-    if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
-    try {
-      const root2 = await realpath7(cwd2);
-      const info = await stat10(root2);
-      if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
-      return root2;
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "authority-unavailable" });
-    }
-  }
-  async safePath(root2, path, directory) {
-    const candidate = isAbsolute12(path) ? resolve9(path) : resolve9(root2, path);
-    if (process.platform === "win32") {
-      const rootDrive = parse4(root2).root.toLowerCase();
-      const candDrive = parse4(candidate).root.toLowerCase();
-      if (rootDrive !== candDrive) {
-        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
-      }
-    }
-    const rel = relative6(root2, candidate);
-    if (isPathOutside2(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
-    try {
-      const rootLstat = await lstat7(root2);
-      if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
-        throw this.scopeError("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", { reason: "root-invalid" });
-      }
-      const parts = rel.split(sep3).filter((p) => p.length > 0 && p !== ".");
-      let currentPath = root2;
-      for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join14(currentPath, parts[i]);
-        if (isPathOutside2(relative6(root2, currentPath))) {
-          throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
-        }
-        const dirLstat = await lstat7(currentPath);
-        if (dirLstat.isSymbolicLink()) {
-          throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "symlink" });
-        }
-        if (!dirLstat.isDirectory()) {
-          throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "not-regular-file" });
-        }
-      }
-      const info = await lstat7(candidate);
-      if (info.isSymbolicLink()) {
-        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "symlink" });
-      }
-      const canonical = await realpath7(candidate);
-      if (process.platform === "win32") {
-        const rootDrive = parse4(root2).root.toLowerCase();
-        const canonicalDrive = parse4(canonical).root.toLowerCase();
-        if (rootDrive !== canonicalDrive) {
-          throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
-        }
-      }
-      const canonicalRel = relative6(root2, canonical);
-      if (isPathOutside2(canonicalRel)) {
-        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
-      }
-      if (directory && !info.isDirectory()) {
-        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a directory.", { reason: "not-regular-file" });
-      }
-      return canonical;
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
-      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", { reason });
-    }
-  }
-};
-function isPathOutside2(rel) {
-  if (rel === ".." || isAbsolute12(rel)) return true;
-  if (process.platform === "win32") {
-    return rel.startsWith("..\\") || rel.startsWith("../");
-  }
-  return rel.startsWith("../");
-}
-function argsOf(payload) {
-  const value = isRecord21(payload) ? payload : {};
-  return isRecord21(value.args) ? value.args : value;
-}
-function toolScope(endpoint, args) {
-  const session2 = args.agentId ?? args.sessionId;
-  if (!endpoint.startsWith("terminal/")) return args.workspaceFileScopeId ?? session2;
-  if ([args.agentId, args.sessionId, args.workspaceFileScopeId].some((value) => value !== void 0 && value !== session2)) {
-    throw new RpcError("PERMISSION_DENIED", "The terminal scope does not match its session.");
-  }
-  return session2;
-}
-function isRecord21(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function byteOrLineRange(args) {
-  const options = isRecord21(args.options) ? args.options : void 0;
-  if (options !== void 0 && isRecord21(options.range)) return options.range;
-  return isRecord21(args.range) ? args.range : args;
-}
-function readOffset(args) {
-  const range = byteOrLineRange(args);
-  return typeof range.offset === "number" && Number.isInteger(range.offset) && range.offset >= 0 ? range.offset : 0;
-}
-function readLimit(args) {
-  const range = byteOrLineRange(args);
-  const value = typeof range.length === "number" ? range.length : range.limit;
-  return typeof value === "number" && Number.isInteger(value) && value > 0 ? Math.min(value, MAX_READ_BYTES) : MAX_READ_BYTES;
-}
-
-// packages/plugin/src/terminal-policy.ts
-import { isDeepStrictEqual } from "node:util";
-var TERMINAL_CALLS = /* @__PURE__ */ new Set([
-  "terminal/environment",
-  "terminal/shells",
-  "terminal/list",
-  "terminal/create",
-  "terminal/write",
-  "terminal/resize",
-  "terminal/rename",
-  "terminal/close"
-]);
-var TERMINAL_STREAMS = /* @__PURE__ */ new Set(["terminal/follow", "terminal/retain", "terminal/watch"]);
-var id5 = external_exports.string().regex(/^[A-Za-z0-9_:-]{1,256}$/);
-var rosterPayload = external_exports.object({ args: external_exports.object({ sessionId: id5 }).strict() }).strict();
-var TerminalPolicy = class _TerminalPolicy {
-  constructor(enabled, deviceId, owners) {
-    this.enabled = enabled;
-    this.deviceId = deviceId;
-    this.owners = owners;
-    this.claims = _TerminalPolicy.claims.get(owners) ?? /* @__PURE__ */ new Map();
-    _TerminalPolicy.claims.set(owners, this.claims);
-  }
-  static claims = /* @__PURE__ */ new WeakMap();
-  attachments = /* @__PURE__ */ new Map();
-  claims;
-  /** Host process cleanup releases the exact terminal identity for every connection. */
-  static releaseOwner(owners, key) {
-    owners.delete(key);
-    _TerminalPolicy.claims.get(owners)?.delete(key);
-  }
-  check(endpoint, payload) {
-    if (!(typeof this.enabled === "function" ? this.enabled() : this.enabled)) throw new RpcError(
-      "TERMINAL_DISABLED",
-      "Remote terminal is disabled on this Host. Enable Remote terminal in the Host Remote settings; the switch saves and applies immediately. / \u8FDC\u7A0B\u7EC8\u7AEF\u672A\u5F00\u542F\uFF0C\u8BF7\u5728 Host \u7684 Remote \u8BBE\u7F6E\u4E2D\u5F00\u542F\u300C\u8FDC\u7A0B\u7EC8\u7AEF\u300D\uFF0C\u5F00\u5173\u5207\u6362\u540E\u7ACB\u5373\u4FDD\u5B58\u5E76\u751F\u6548\u3002"
-    );
-    if (endpoint === "terminal/watch") {
-      rosterPayload.parse(payload);
-      return {};
-    }
-    for (const [key2, attachment] of this.attachments) if (this.owners.get(key2) !== this.deviceId || this.claims.get(key2) !== attachment.claim) this.attachments.delete(key2);
-    const args = external_exports.object({ args: external_exports.record(external_exports.string(), external_exports.unknown()) }).strict().parse(payload).args;
-    const rawSessionId = args.agentId ?? args.sessionId;
-    const sessionId = id5.parse(rawSessionId);
-    const codexSession = parseCodexSessionId(sessionId);
-    void codexSession;
-    if (endpoint === "terminal/environment" || endpoint === "terminal/shells" || endpoint === "terminal/list") return {};
-    const request2 = endpoint === "terminal/create" ? external_exports.object({ id: id5 }).passthrough().parse(args.request) : void 0;
-    const terminalId = id5.parse(request2?.id ?? args.id);
-    const key = `${sessionId}/${terminalId}`;
-    if (endpoint === "terminal/create") {
-      if (this.owners.has(key) && this.owners.get(key) !== this.deviceId) this.deny();
-      if (!this.owners.has(key) && this.owners.size >= 256) throw new RpcError("RATE_LIMITED", "Too many retained remote terminals.");
-      const created = !this.owners.has(key);
-      this.owners.set(key, this.deviceId);
-      if (created || !this.claims.has(key)) this.claims.set(key, {});
-      return { key, created, claim: this.claims.get(key) };
-    }
-    if (this.owners.get(key) !== this.deviceId) this.deny();
-    if (endpoint === "terminal/follow") this.attachments.set(key, { id: id5.parse(args.attachmentId), claim: this.claims.get(key) });
-    if (endpoint === "terminal/write" || endpoint === "terminal/resize") {
-      if (this.attachments.get(key)?.id !== id5.parse(args.attachmentId)) this.deny();
-    }
-    return { key, claim: this.claims.get(key) };
-  }
-  result(endpoint, payload, result, reservation) {
-    const releases = !result.ok && reservation.created && result.error.code !== "TERMINAL_CLEANUP_FAILED" || result.ok && endpoint === "terminal/close";
-    if (reservation.key !== void 0 && releases && this.owners.get(reservation.key) === this.deviceId && this.claims.get(reservation.key) === reservation.claim) {
-      _TerminalPolicy.releaseOwner(this.owners, reservation.key);
-      this.attachments.delete(reservation.key);
-    }
-    if (endpoint === "terminal/list" && result.ok && Array.isArray(result.value)) {
-      const args = payload.args;
-      const session2 = args.sessionId ?? args.agentId;
-      return { ok: true, value: this.ownedRoster(session2, result.value) };
-    }
-    return result;
-  }
-  async *watch(payload, source) {
-    const { args: { sessionId } } = rosterPayload.parse(payload);
-    let previous;
-    for await (const value of source) {
-      this.check("terminal/watch", payload);
-      if (!Array.isArray(value)) throw new RpcError("INVALID_MESSAGE", "The terminal roster is invalid.");
-      const roster = this.ownedRoster(sessionId, value);
-      if (isDeepStrictEqual(previous, roster)) continue;
-      previous = roster;
-      yield roster;
-    }
-  }
-  ownedRoster(session2, value) {
-    return value.filter((item) => typeof item === "object" && item !== null && "id" in item && typeof item.id === "string" && this.owners.get(`${session2}/${item.id}`) === this.deviceId);
-  }
-  deny() {
-    throw new RpcError("PERMISSION_DENIED", "This terminal or input attachment belongs to another connection or device.");
-  }
-};
-
-// packages/plugin/src/acp/workspace-tools.ts
-var AcpWorkspaceTools = class {
-  constructor(bridge, terminal) {
-    this.bridge = bridge;
-    this.terminal = terminal;
-  }
-  payload(sessionId, backend, args) {
-    const scopedId = `${backend === "antigravity" ? "acp" : backend}:${sessionId}`;
-    const ids = [args.workspaceFileScopeId, args.agentId, args.sessionId].filter((id7) => id7 !== void 0);
-    if (!ids.length || ids.some((id7) => id7 !== scopedId)) throw new RpcError("PERMISSION_DENIED", "The tool scope does not match the ACP session.");
-    return { args };
-  }
-  async call(sessionId, backend, endpoint, args) {
-    const payload = this.payload(sessionId, backend, args);
-    const reservation = endpoint.startsWith("terminal/") ? this.terminal.check(endpoint, payload) : void 0;
-    try {
-      const result = await this.bridge.call(endpoint, payload, AbortSignal.timeout(6e4));
-      if (!result) throw new RpcError("METHOD_NOT_ALLOWED", "The ACP workspace tool is unavailable.");
-      const checked = reservation ? this.terminal.result(endpoint, payload, result, reservation) : result;
-      if (!checked.ok) throw new RpcError(checked.error.code, checked.error.message, checked.error.details);
-      return checked.value;
-    } catch (error62) {
-      if (reservation) this.terminal.result(endpoint, payload, { ok: false, error: { code: error62 instanceof RpcError ? error62.code : "FAILED", message: "", details: {} } }, reservation);
-      throw error62;
-    }
-  }
-  async open(sessionId, backend, endpoint, args, signal) {
-    const payload = this.payload(sessionId, backend, args);
-    if (endpoint.startsWith("terminal/")) this.terminal.check(endpoint, payload);
-    const source = await this.bridge.open(endpoint, payload, signal);
-    if (!source) throw new RpcError("METHOD_NOT_ALLOWED", "The ACP tool stream is unavailable.");
-    return source;
-  }
-  close() {
-    return this.bridge.closeAll();
-  }
-};
-
-// packages/plugin/src/acp/gateway.ts
-import { randomUUID as randomUUID20 } from "node:crypto";
-import { readdir as readdir7, realpath as realpath10, stat as stat11 } from "node:fs/promises";
-import { homedir as homedir9 } from "node:os";
-import { basename as basename9, isAbsolute as isAbsolute14, join as join19, relative as relative8, resolve as resolve11 } from "node:path";
-
-// packages/plugin/src/acp/adapters/claude-process.ts
-import { Buffer as Buffer9 } from "node:buffer";
-var DEFAULT_LOAD_TOMBSTONE_TTL_MS = 6e4;
-var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
-var MAX_LOAD_TOMBSTONES = 256;
-var MAX_HISTORY_METADATA = 64;
-var ClaudeAcpClient = class extends CursorAcpClient {
-  constructor(binary = "claude-agent-acp", logger2, spawnAcp, retention = {}, backend = "claude") {
-    const config2 = {
-      args: retention.args ?? [],
-      cwd: retention.cwd,
-      authenticationMethod: null,
-      modelBackend: backend,
-      backend,
-      ...retention.clientCapabilitiesMeta !== void 0 ? { clientCapabilitiesMeta: retention.clientCapabilitiesMeta } : {},
-      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {},
-      ...retention.enforceSafeSessionDefaults !== void 0 ? { enforceSafeSessionDefaults: retention.enforceSafeSessionDefaults } : {}
-    };
-    const historyConfig = {
-      args: retention.args ?? [],
-      cwd: retention.cwd,
-      authenticationMethod: null,
-      modelBackend: backend,
-      backend,
-      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}
-    };
-    super(binary, logger2, spawnAcp, config2);
-    this.retention = retention;
-    this.historyLogger = logger2;
-    this.makeClient = () => new CursorAcpClient(binary, logger2, spawnAcp, historyConfig);
-    this.modelLabel = backend;
-    super.onUnavailable(() => {
-      this.live.clear();
-      this.clearAllLoadSuppressions();
-      this.liveHistoryCollectors.clear();
-      this.discardPrewarmedHistory();
-    });
-    super.onInbound((message) => {
-      const id7 = isRecord22(message.params) && typeof message.params.sessionId === "string" ? message.params.sessionId : void 0;
-      if (id7 && (this.loadSuppressions.has(id7) || this.closingSessions.has(id7))) {
-        if (message.kind === "request") {
-          void (message.method === "session/request_permission" ? this.respond(message.id, { outcome: { outcome: "cancelled" } }) : this.respondError(message.id, -32600, `${this.label} session is not loaded.`)).catch(() => void 0);
-        } else if (message.kind === "notification" && message.method === "session/update") {
-          this.liveHistoryCollectors.get(id7)?.(message);
-        }
-        return;
-      }
-      if (id7 && message.method === "session/update") this.touchLive(id7);
-      for (const handler of this.claudeInboundHandlers) handler(message);
-    });
-  }
-  live = /* @__PURE__ */ new Map();
-  closingSessions = /* @__PURE__ */ new Map();
-  loads = /* @__PURE__ */ new Map();
-  claudeInboundHandlers = /* @__PURE__ */ new Set();
-  loadSuppressions = /* @__PURE__ */ new Map();
-  liveHistoryCollectors = /* @__PURE__ */ new Map();
-  loadGen = 0;
-  pendingNew = 0;
-  awaitHistoryCloseOnReturn = false;
-  historyStop;
-  historyReading = false;
-  shuttingDown = false;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
-  historyMetadata = /* @__PURE__ */ new Map();
-  makeClient;
-  historyLogger;
-  /** History events and model catalogs are labelled with the backend that produced them. */
-  modelLabel;
-  get label() {
-    return ADAPTER_LABELS[this.modelLabel] ?? this.modelLabel;
-  }
-  onInbound(handler) {
-    this.claudeInboundHandlers.add(handler);
-    return () => this.claudeInboundHandlers.delete(handler);
-  }
-  async call(method, params, timeoutMs) {
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    const id7 = params?.sessionId;
-    if (method === "session/load" && typeof id7 === "string") {
-      if (this.live.has(id7)) {
-        if (!this.liveHistoryCollectors.has(id7)) this.clearLoadSuppression(id7);
-        return this.touchLive(id7);
-      }
-      const pending = this.loads.get(id7);
-      if (pending) return pending;
-      const closing = this.closingSessions.get(id7);
-      const eviction = this.reserveLiveSlot();
-      const budget = timeoutMs ?? ACP_HISTORY_LOAD_TIMEOUT_MS;
-      const gen = this.beginLoadSuppression(id7);
-      let responded = false;
-      const attachMethod = this.capabilities().sessionCapabilities?.resume === true ? "session/resume" : method;
-      const attachParams = attachMethod === "session/resume" ? sanitizeResumeParams(params, id7) : params;
-      const load = Promise.all([closing, eviction]).then(() => {
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        return super.call(attachMethod, attachParams, budget);
-      }).then((result) => {
-        responded = true;
-        this.assertLoaded(result, id7);
-        this.loads.delete(id7);
-        const cachedHistory = this.historyMetadata.get(id7);
-        this.rememberLive(id7, result);
-        this.seedSessionMetadata(id7, cachedHistory);
-        this.historyMetadata.delete(id7);
-        this.clearLoadSuppression(id7, gen);
-        return result;
-      });
-      this.loads.set(id7, load);
-      try {
-        return await load;
-      } catch (error62) {
-        if (responded || this.shuttingDown || !this.isReady()) {
-          this.clearLoadSuppression(id7, gen);
-        } else {
-          this.armLoadTombstone(id7, gen, budget);
-        }
-        throw error62;
-      } finally {
-        if (this.loads.get(id7) === load) this.loads.delete(id7);
-      }
-    }
-    if (method === "session/new" || method === "session/fork") {
-      const eviction = this.reserveLiveSlot(id7);
-      this.pendingNew++;
-      try {
-        if (eviction) await eviction;
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        const result = await super.call(method, params, timeoutMs);
-        const newId = result?.sessionId;
-        if (typeof newId !== "string" || this.shuttingDown) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid session.`);
-        this.rememberLive(newId, result);
-        this.historyMetadata.delete(newId);
-        this.clearLoadSuppression(newId);
-        return result;
-      } finally {
-        this.pendingNew--;
-      }
-    }
-    if (typeof id7 === "string") this.touchLive(id7);
-    if (method === "session/delete" && typeof id7 === "string") {
-      const result = await super.call(method, params, timeoutMs);
-      this.live.delete(id7);
-      this.historyMetadata.delete(id7);
-      this.evictSessionState(id7);
-      this.onSessionReleased(id7);
-      return result;
-    }
-    if (method === "session/prompt" && typeof id7 === "string" && !this.liveHistoryCollectors.has(id7)) {
-      this.clearLoadSuppression(id7);
-    }
-    if ((method === "dsh/selectModel" || method === "session/set_mode") && typeof id7 === "string") {
-      this.historyMetadata.delete(id7);
-    }
-    return super.call(method, params, timeoutMs);
-  }
-  beginLoadSuppression(sessionId) {
-    this.clearLoadSuppression(sessionId);
-    const gen = ++this.loadGen;
-    this.loadSuppressions.set(sessionId, { gen });
-    return gen;
-  }
-  armLoadTombstone(sessionId, gen, timeoutMs) {
-    const current = this.loadSuppressions.get(sessionId);
-    if (!current || current.gen !== gen) return;
-    if (current.timer !== void 0) clearTimeout(current.timer);
-    while (this.loadSuppressions.size > MAX_LOAD_TOMBSTONES) {
-      let evictKey;
-      for (const [key, entry2] of this.loadSuppressions) {
-        if (key !== sessionId && entry2.timer !== void 0) {
-          evictKey = key;
-          break;
-        }
-      }
-      if (evictKey === void 0) {
-        for (const key of this.loadSuppressions.keys()) {
-          if (key !== sessionId) {
-            evictKey = key;
-            break;
-          }
-        }
-      }
-      if (evictKey === void 0) break;
-      this.clearLoadSuppression(evictKey);
-    }
-    const ttl = Math.min(Math.max(timeoutMs ?? DEFAULT_LOAD_TOMBSTONE_TTL_MS, DEFAULT_LOAD_TOMBSTONE_TTL_MS), MAX_LOAD_TOMBSTONE_TTL_MS);
-    const timer2 = setTimeout(() => {
-      this.clearLoadSuppression(sessionId, gen);
-    }, ttl);
-    timer2.unref?.();
-    this.loadSuppressions.set(sessionId, { gen, timer: timer2 });
-  }
-  clearLoadSuppression(sessionId, expectedGen) {
-    const entry2 = this.loadSuppressions.get(sessionId);
-    if (!entry2) return;
-    if (expectedGen !== void 0 && entry2.gen !== expectedGen) return;
-    if (entry2.timer !== void 0) clearTimeout(entry2.timer);
-    this.loadSuppressions.delete(sessionId);
-  }
-  clearAllLoadSuppressions() {
-    for (const entry2 of this.loadSuppressions.values()) {
-      if (entry2.timer !== void 0) clearTimeout(entry2.timer);
-    }
-    this.loadSuppressions.clear();
-  }
-  touchLive(id7) {
-    const entry2 = this.live.get(id7);
-    if (entry2) {
-      this.live.delete(id7);
-      this.live.set(id7, entry2);
-    }
-    return entry2?.result;
-  }
-  rememberLive(id7, result) {
-    this.live.delete(id7);
-    this.live.set(id7, { result });
-    this.onSessionLoaded(id7);
-  }
-  onSessionLoaded(_id) {
-  }
-  onSessionReleased(_id) {
-  }
-  pendingSessionClose(id7) {
-    return this.closingSessions.get(id7);
-  }
-  reserveLiveSlot(exclude) {
-    if (this.live.size + this.loads.size + this.pendingNew < 30) return;
-    let victim;
-    for (const id7 of this.live.keys()) {
-      if (id7 === exclude || this.isSessionBusy(id7) || this.loads.has(id7) || this.liveHistoryCollectors.has(id7) || this.retention.isSessionPinned?.(id7)) continue;
-      victim ??= id7;
-      if (!this.retention.hasOpenStream?.(id7)) {
-        victim = id7;
-        break;
-      }
-    }
-    if (victim === void 0) throw new CursorAcpError("ACP_PROCESS_LIMIT", `Too many ${this.label} sessions are active.`);
-    return this.evictLive(victim);
-  }
-  evictLive(id7) {
-    this.live.delete(id7);
-    this.rememberHistoryMetadata(id7, this.sessionMetadata(id7));
-    this.evictSessionState(id7);
-    if (this.capabilities().sessionCapabilities?.close !== true) return;
-    const closing = super.call("session/close", { sessionId: id7 }, 5e3).then(() => this.onSessionReleased(id7), () => void 0).finally(() => {
-      this.closingSessions.delete(id7);
-    });
-    this.closingSessions.set(id7, closing);
-    return closing;
-  }
-  assertLoaded(result, sessionId) {
-    const id7 = result?.sessionId;
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (id7 !== void 0 && id7 !== sessionId) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`);
-  }
-  isSessionLoaded(sessionId) {
-    return this.live.has(sessionId);
-  }
-  sessionLoadToken(sessionId) {
-    return this.live.get(sessionId);
-  }
-  pendingSessionLoad(sessionId) {
-    return this.loads.get(sessionId);
-  }
-  invalidateHistoryMetadata(sessionId) {
-    this.historyMetadata.delete(sessionId);
-  }
-  lastHistoryMetadata(sessionId) {
-    return this.historyMetadata.get(sessionId);
-  }
-  createHistoryFilter() {
-    return () => true;
-  }
-  /**
-   * Reload history via a suppressed `session/load` on the active process instead of
-   * spawning a second process, for backends that enforce an exclusive per-session lock.
-   */
-  async readLiveHistory(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyReading = true;
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
-    const shouldKeep = this.createHistoryFilter();
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let responded = false;
-    const gen = this.beginLoadSuppression(sessionId);
-    this.liveHistoryCollectors.set(sessionId, (message) => {
-      if (overflow) return;
-      rawCount++;
-      rawBytes += Buffer9.byteLength(JSON.stringify(message));
-      if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
-        overflow = true;
-        return;
-      }
-      if (!shouldKeep(message)) return;
-      if (!accumulator.push(message)) overflow = true;
-    });
-    try {
-      const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      responded = true;
-      this.assertLoaded(result, sessionId);
-      const entry2 = this.live.get(sessionId);
-      if (entry2) {
-        entry2.result = result;
-        this.touchLive(sessionId);
-      }
-      this.onSessionLoaded(sessionId);
-      this.clearLoadSuppression(sessionId, gen);
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(
-        sessionId,
-        (method, params) => super.call(method, params),
-        signal,
-        () => this.lastContextUsage(sessionId)
-      );
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      if (!responded && !this.shuttingDown && this.isReady()) {
-        this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      } else {
-        this.clearLoadSuppression(sessionId, gen);
-      }
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      this.liveHistoryCollectors.delete(sessionId);
-      if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
-      this.historyReading = false;
-    }
-  }
-  async populateHistoryMetadata(sessionId, callMetadata, signal, readContextUsage) {
-    const [modelsRaw, modesRaw, commandsRaw] = await Promise.all([
-      callMetadata("dsh/sessionModels", { sessionId }).catch(() => void 0),
-      callMetadata("dsh/sessionModes", { sessionId }).catch(() => void 0),
-      callMetadata("dsh/sessionCommands", { sessionId }).catch(() => void 0)
-    ]);
-    signal?.throwIfAborted();
-    const models = isRecord22(modelsRaw) ? modelsRaw : void 0;
-    const modes = isRecord22(modesRaw) && Array.isArray(modesRaw.availableModes) ? modesRaw : void 0;
-    const commands = isRecord22(commandsRaw) && Array.isArray(commandsRaw.commands) && commandsRaw.commands.length > 0 ? commandsRaw.commands : void 0;
-    const contextUsage = readContextUsage?.();
-    this.rememberHistoryMetadata(sessionId, { models, modes, commands, contextUsage });
-  }
-  rememberHistoryMetadata(id7, metadata) {
-    if (metadata.models === void 0 && metadata.modes === void 0 && metadata.commands === void 0 && metadata.contextUsage === void 0) return;
-    this.historyMetadata.delete(id7);
-    this.historyMetadata.set(id7, metadata);
-    if (this.historyMetadata.size > MAX_HISTORY_METADATA) {
-      const oldest = this.historyMetadata.keys().next().value;
-      if (oldest !== void 0) this.historyMetadata.delete(oldest);
-    }
-  }
-  /** Keeps at most one warm idle history reader ready for the next `history()` call. */
-  prewarmHistory() {
-    if (this.shuttingDown || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
-    const client = this.makeClient();
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry2) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry2 = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry2.unavailable = true;
-      if (this.prewarmedHistory === entry2) this.discardPrewarmedHistory();
-    });
-    entry2.ready = client.start().then(
-      () => !entry2.unavailable && !this.shuttingDown && client.isReady(),
-      () => {
-        entry2.unavailable = true;
-        if (this.prewarmedHistory === entry2) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry2;
-  }
-  claimPrewarmedHistory() {
-    const entry2 = this.prewarmedHistory;
-    if (!entry2) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry2.timer);
-    return entry2;
-  }
-  discardPrewarmedHistory() {
-    const entry2 = this.claimPrewarmedHistory();
-    if (!entry2) return;
-    entry2.unavailable = true;
-    this.retireHistoryStop(() => entry2.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
-  }
-  /** One temporary process, separate from all live sessions (including active prompts). */
-  async history(sessionId, cwd2, signal, beforeSeq) {
-    signal?.throwIfAborted();
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyReading = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel), beforeSeq);
-    const shouldKeep = this.createHistoryFilter();
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let unsubscribe;
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      while (this.retiringHistoryStops.size >= 2) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-      }
-      let client;
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          this.retireHistoryStop(currentStop);
-          currentStop = void 0;
-        }
-      }
-      if (!client) {
-        const fresh = this.makeClient();
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void (message.method === "session/request_permission" ? reader.respond(message.id, { outcome: { outcome: "cancelled" } }) : reader.respondError(message.id, -32601, "History reader does not support requests.")).catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer9.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        }
-      });
-      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      this.assertLoaded(result, sessionId);
-      this.markAuthConfirmed();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(
-        sessionId,
-        (method, params) => reader.call(method, params),
-        signal,
-        () => reader.lastContextUsage(sessionId)
-      );
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      if (error62 instanceof CursorAcpError && error62.authDiagnostic !== void 0) {
-        this.recordAuthDiagnostic(error62.authDiagnostic);
-      }
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      const stop = currentStop;
-      try {
-        if (stop) {
-          if (this.awaitHistoryCloseOnReturn) {
-            await stop();
-          } else {
-            this.retireHistoryStop(stop);
-          }
-        }
-      } finally {
-        this.historyStop = void 0;
-        this.historyReading = false;
-      }
-    }
-  }
-  async close() {
-    this.shuttingDown = true;
-    this.clearAllLoadSuppressions();
-    this.liveHistoryCollectors.clear();
-    this.historyMetadata.clear();
-    this.discardPrewarmedHistory();
-    await Promise.all([super.close(), this.historyStop?.(), ...this.retiringHistoryStops]);
-    this.live.clear();
-  }
-};
-function sanitizeResumeParams(params, sessionId) {
-  const record15 = isRecord22(params) ? params : {};
-  return {
-    sessionId,
-    ...typeof record15.cwd === "string" ? { cwd: record15.cwd } : {},
-    mcpServers: Array.isArray(record15.mcpServers) ? record15.mcpServers : []
-  };
-}
-function isRecord22(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// packages/plugin/src/acp/adapters/hermes-process.ts
-var HERMES_ACP_COMMAND = "hermes";
-var HERMES_ACP_ARGS = ["acp"];
-var HermesAcpClient = class extends ClaudeAcpClient {
-  constructor(binary = HERMES_ACP_COMMAND, logger2, spawnAcp, options = {}) {
-    super(binary, logger2, spawnAcp, { ...options, args: options.args ?? [...HERMES_ACP_ARGS] }, "hermes");
   }
 };
 
@@ -127226,13 +128519,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve14(value);
+        resolve15(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -127252,1342 +128545,6 @@ function abortReasonError(signal) {
 function isRecord23(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-// packages/plugin/src/acp/adapters/copilot-process.ts
-var COPILOT_ACP_COMMAND = "copilot";
-var COPILOT_ACP_ARGS = ["--acp"];
-var CopilotAcpClient = class extends ClaudeAcpClient {
-  constructor(binary = COPILOT_ACP_COMMAND, logger2, spawnAcp, options = {}) {
-    const interactive = options.interactive !== false;
-    super(
-      binary,
-      logger2,
-      spawnAcp,
-      {
-        ...options,
-        args: options.args ?? [...COPILOT_ACP_ARGS],
-        deferAuthConfirmation: true,
-        enforceSafeSessionDefaults: true,
-        ...interactive ? { clientCapabilitiesMeta: { "github.com/copilot": { interactive: true } } } : {}
-      },
-      "copilot"
-    );
-  }
-  // A fresh session is already loaded here but invisible to a separate history reader.
-  // Track the live instance so eviction or a later load of the same id cannot inherit it.
-  freshSessions = /* @__PURE__ */ new WeakSet();
-  async call(method, params, timeoutMs) {
-    const result = await super.call(method, params, timeoutMs);
-    if (method === "session/new") {
-      const token = this.sessionLoadToken(result.sessionId);
-      if (token) this.freshSessions.add(token);
-    }
-    return result;
-  }
-  async requestPrompt(sessionId, params, timeoutMs) {
-    const token = this.sessionLoadToken(sessionId);
-    try {
-      return await super.requestPrompt(sessionId, params, timeoutMs);
-    } finally {
-      if (token) this.freshSessions.delete(token);
-    }
-  }
-  isFresh(sessionId) {
-    const token = this.sessionLoadToken(sessionId);
-    return token !== void 0 && this.freshSessions.has(token);
-  }
-  async history(sessionId, cwd2, signal, beforeSeq) {
-    signal?.throwIfAborted();
-    if (this.isFresh(sessionId)) return [];
-    return super.history(sessionId, cwd2, signal, beforeSeq);
-  }
-  lastHistoryMetadata(sessionId) {
-    return this.isFresh(sessionId) ? this.sessionMetadata(sessionId) : super.lastHistoryMetadata(sessionId);
-  }
-};
-
-// packages/plugin/src/acp/adapters/pi-process.ts
-var PiAcpClient = class extends IsolatedAcpClient {
-};
-
-// packages/plugin/src/acp/adapters/antigravity/reply.ts
-function agyReply(content, images) {
-  const blocks = [...acpContentBlocks(content), ...acpContentBlocks(images)];
-  const text = typeof content === "string" ? content : blocks.flatMap((block) => block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("");
-  return {
-    text,
-    images: blocks.flatMap((block) => {
-      if (block.type !== "image") return [];
-      try {
-        return [parseAcpImage(block)];
-      } catch {
-        return [];
-      }
-    })
-  };
-}
-
-// packages/plugin/src/acp/adapters/antigravity/models.ts
-import { execFile as execFile6 } from "node:child_process";
-import { promisify as promisify6 } from "node:util";
-var exec2 = promisify6(execFile6);
-function cachedAgyModels(load) {
-  let catalog;
-  let pending;
-  return () => {
-    if (catalog) return Promise.resolve(catalog);
-    pending ??= load().then((value) => {
-      catalog = value;
-      return value;
-    }).finally(() => {
-      pending = void 0;
-    });
-    return pending;
-  };
-}
-function parseAgyModels(output2) {
-  const models = /* @__PURE__ */ new Map();
-  const variants = /* @__PURE__ */ new Map();
-  for (const line of output2.split(/\r?\n/)) {
-    const match = line.match(/^([A-Za-z0-9_.-]{1,128})\t([^\t]{1,256})$/);
-    if (!match) continue;
-    const wireId = match[1];
-    const suffix = wireId.match(/-(none|low|medium|high|xhigh|max|thinking)$/)?.[1];
-    const effort = suffix ?? (/\(Thinking\)$/i.test(match[2]) ? "thinking" : void 0);
-    const id7 = suffix ? wireId.slice(0, -(suffix.length + 1)) : wireId;
-    const model = models.get(id7) ?? { id: id7, name: match[2].replace(/\s+\((None|Low|Medium|High|Xhigh|Max|Thinking)\)$/i, "") };
-    if (effort) {
-      model.reasoning ??= { efforts: [], defaultEffort: effort };
-      if (!model.reasoning.efforts.some((item) => item.id === effort)) model.reasoning.efforts.push({ id: effort, name: effort[0].toUpperCase() + effort.slice(1) });
-    }
-    models.set(id7, model);
-    variants.set(`${id7}/${effort ?? ""}`, wireId);
-  }
-  if (!models.size) throw new Error("The installed AGY CLI did not return a model catalog.");
-  return { groups: [{ id: "antigravity", name: "Antigravity", models: [...models.values()] }], variants };
-}
-async function readAgyModels(binary) {
-  try {
-    const result = await exec2(binary, ["models"], { timeout: 3e4, maxBuffer: 1024 * 1024, encoding: "utf8", windowsHide: true });
-    return parseAgyModels(result.stdout);
-  } catch {
-    throw new Error("The installed AGY model catalog is unavailable. Retry after checking the Host CLI.");
-  }
-}
-function agySelectionArgs(catalog, modelId, effort) {
-  const model = catalog.groups[0].models.find((item) => item.id === modelId);
-  const chosenEffort = effort ?? model?.reasoning?.defaultEffort;
-  const wireId = catalog.variants.get(`${modelId}/${chosenEffort ?? ""}`);
-  if (!model || !wireId) throw new Error("The selected AGY model or reasoning effort is unavailable.");
-  return {
-    selection: { provider: "antigravity", model: modelId, ...chosenEffort ? { reasoningEffort: chosenEffort } : {} },
-    args: ["--model", wireId, ...chosenEffort && chosenEffort !== "thinking" ? ["--effort", chosenEffort] : []]
-  };
-}
-
-// packages/plugin/src/acp/adapters/antigravity/image-store.ts
-import { promises as fs, realpathSync as realpathSync2, constants as constants8 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join as join15, basename as basename8 } from "node:path";
-import { createHash as createHash8, randomUUID as randomUUID19 } from "node:crypto";
-var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
-var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
-var TTL = 24 * 60 * 60 * 1e3;
-var AGY_IMAGE_ROOT = join15(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
-var stagingChain = Promise.resolve();
-var sessionFolder = (sessionId) => createHash8("sha256").update(sessionId).digest("hex");
-async function privateDirectory(path) {
-  await fs.mkdir(path, { recursive: true, mode: 448 });
-  const info = await fs.lstat(path);
-  if (!info.isDirectory() || info.isSymbolicLink() || await fs.realpath(path) !== path || process.getuid && (info.uid !== process.getuid() || (info.mode & 63) !== 0)) throw new Error("Invalid AGY image cache directory.");
-}
-async function prepareAgyImageDirectory(root2 = AGY_IMAGE_ROOT) {
-  await privateDirectory(root2);
-  return root2;
-}
-function stageAgyImages(sessionId, images, root2 = AGY_IMAGE_ROOT) {
-  const result = stagingChain.then(() => stageImages(sessionId, images, root2));
-  stagingChain = result.then(() => void 0, () => void 0);
-  return result;
-}
-async function stageImages(sessionId, images, root2) {
-  await prepareAgyImageDirectory(root2);
-  let total = 0;
-  for (const entry2 of await fs.readdir(root2)) {
-    if (!/^[0-9a-f]{64}$/.test(entry2)) continue;
-    const dir = join15(root2, entry2);
-    const info = await fs.lstat(dir);
-    if (!info.isDirectory() || info.isSymbolicLink()) continue;
-    for (const name2 of await fs.readdir(dir)) {
-      if (!IMAGE_NAME.test(name2)) continue;
-      const path = join15(dir, name2);
-      const file2 = await fs.lstat(path);
-      if (!file2.isFile() || file2.isSymbolicLink()) continue;
-      if (Date.now() - file2.mtimeMs > TTL) await fs.unlink(path);
-      else total += file2.size;
-    }
-  }
-  const parsed = images.map(parseAcpImage);
-  if (total + parsed.reduce((sum, image) => sum + imageByteLength(image.data), 0) > 512 * 1024 * 1024) throw new Error("AGY temporary image cache is full.");
-  const directory = join15(root2, sessionFolder(sessionId));
-  await privateDirectory(directory);
-  const paths = [];
-  try {
-    for (const image of parsed) {
-      const path = join15(directory, `${randomUUID19()}.${EXTENSIONS[image.mimeType]}`);
-      await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
-      paths.push(path);
-    }
-    return paths;
-  } catch (error62) {
-    await Promise.all(paths.map((path) => fs.unlink(path).catch(() => void 0)));
-    throw error62;
-  }
-}
-function agyImagePrompt(text, paths) {
-  return `${text}
-<AGY_REMOTE_IMAGES>
-User attached images. Use view_file to inspect these images before answering.
-${JSON.stringify(paths)}
-</AGY_REMOTE_IMAGES>`;
-}
-function stripAgyImageReferences(text) {
-  return text.replace(/\n?<AGY_REMOTE_IMAGES>[\s\S]*?<\/AGY_REMOTE_IMAGES>/g, "").trim();
-}
-function agyImageReferences(text) {
-  const block = /<AGY_REMOTE_IMAGES>\n[^\n]*\n([^\n]+)\n<\/AGY_REMOTE_IMAGES>/.exec(text);
-  if (!block) return [];
-  try {
-    const value = JSON.parse(block[1]);
-    return Array.isArray(value) && value.length <= 4 ? value.filter((path) => typeof path === "string") : [];
-  } catch {
-    return [];
-  }
-}
-async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
-  const name2 = basename8(path);
-  if (!IMAGE_NAME.test(name2) || path !== join15(root2, sessionFolder(sessionId), name2)) return void 0;
-  try {
-    await privateDirectory(root2);
-    await privateDirectory(join15(root2, sessionFolder(sessionId)));
-    const info = await fs.lstat(path);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024 || Date.now() - info.mtimeMs > TTL) return void 0;
-    const file2 = await fs.open(path, constants8.O_RDONLY | (constants8.O_NOFOLLOW ?? 0));
-    try {
-      const current = await file2.stat();
-      if (current.ino !== info.ino || current.dev !== info.dev || current.size !== info.size) return void 0;
-      const mediaType = Object.entries(EXTENSIONS).find(([, ext]) => name2.endsWith(`.${ext}`))?.[0];
-      const image = parseAcpImage({ type: "image", mimeType: mediaType, data: (await file2.readFile()).toString("base64") });
-      return acpImageContent(image, `agy-image:${name2}`);
-    } finally {
-      await file2.close();
-    }
-  } catch {
-    return void 0;
-  }
-}
-
-// packages/plugin/src/acp/adapters/antigravity-process.ts
-import { Buffer as Buffer10 } from "node:buffer";
-import { access as access5 } from "node:fs/promises";
-
-// packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
-import { promises as fs2 } from "node:fs";
-import { join as join16 } from "node:path";
-import { EventEmitter as EventEmitter2 } from "node:events";
-import { homedir as homedir7 } from "node:os";
-import { StringDecoder } from "node:string_decoder";
-var READ_CHUNK_BYTES = 64 * 1024;
-var READ_ROUND_BYTES = 1024 * 1024;
-var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
-var TranscriptWatcher = class extends EventEmitter2 {
-  constructor(conversationId, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain")) {
-    super();
-    this.conversationId = conversationId;
-    this.baseDir = baseDir;
-    const brainDir = join16(this.baseDir, conversationId, ".system_generated/logs");
-    this.transcriptPath = join16(brainDir, "transcript.jsonl");
-    this.transcriptFullPath = join16(brainDir, "transcript_full.jsonl");
-  }
-  offset = 0;
-  lineParts = [];
-  lineBytes = 0;
-  skipLine = false;
-  decoder = new StringDecoder("utf8");
-  readTail = Promise.resolve();
-  readQueued = false;
-  pollTimer;
-  closed = false;
-  transcriptPath;
-  transcriptFullPath;
-  fullScanCursor;
-  on(event2, listener) {
-    return super.on(event2, listener);
-  }
-  emit(event2, ...args) {
-    return super.emit(event2, ...args);
-  }
-  /**
-   * 启动增量文件监听
-   */
-  start(intervalMs = 250) {
-    if (this.closed) return;
-    const poll = async () => {
-      try {
-        await this.flush();
-      } catch {
-      }
-      if (!this.closed) {
-        this.pollTimer = setTimeout(() => {
-          void poll();
-        }, intervalMs);
-        this.pollTimer.unref?.();
-      }
-    };
-    void poll();
-  }
-  stop() {
-    this.closed = true;
-    if (this.pollTimer !== void 0) {
-      clearTimeout(this.pollTimer);
-      this.pollTimer = void 0;
-    }
-    this.resetDecoder();
-  }
-  /**
-   * 重置读取偏移与解码器状态
-   */
-  reset() {
-    this.offset = 0;
-    this.resetDecoder();
-  }
-  resetDecoder() {
-    this.lineParts = [];
-    this.lineBytes = 0;
-    this.skipLine = false;
-    this.decoder.end();
-    this.decoder = new StringDecoder("utf8");
-    this.fullScanCursor = void 0;
-  }
-  /**
-   * 立即触发一次读取（同步/主动检查）
-   */
-  flush() {
-    if (this.closed) return Promise.resolve();
-    if (!this.readQueued) {
-      this.readQueued = true;
-      this.readTail = this.readTail.catch(() => void 0).then(async () => {
-        this.readQueued = false;
-        if (!this.closed) await this.readNewLines();
-      });
-    }
-    return this.readTail;
-  }
-  async readNewLines() {
-    let stat18;
-    try {
-      stat18 = await fs2.stat(this.transcriptPath);
-    } catch {
-      return;
-    }
-    if (stat18.size <= this.offset) return;
-    const handle = await fs2.open(this.transcriptPath, "r");
-    try {
-      const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
-      let roundBytes = 0;
-      while (!this.closed && this.offset < stat18.size) {
-        const length = Math.min(buffer3.length, stat18.size - this.offset);
-        const { bytesRead } = await handle.read(buffer3, 0, length, this.offset);
-        if (bytesRead === 0) return;
-        this.offset += bytesRead;
-        roundBytes += bytesRead;
-        await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
-        if (roundBytes >= READ_ROUND_BYTES) {
-          roundBytes = 0;
-          await new Promise((resolve14) => setImmediate(resolve14));
-        }
-      }
-    } finally {
-      await handle.close();
-    }
-  }
-  appendLinePart(part) {
-    if (this.skipLine || part.length === 0) return;
-    this.lineBytes += Buffer.byteLength(part);
-    if (this.lineBytes > MAX_WATCHER_LINE_BYTES) {
-      this.lineParts = [];
-      this.lineBytes = 0;
-      this.skipLine = true;
-      return;
-    }
-    this.lineParts.push(part);
-  }
-  async consumeText(text) {
-    let start = 0;
-    while (!this.closed) {
-      const end = text.indexOf("\n", start);
-      if (end < 0) {
-        this.appendLinePart(text.slice(start));
-        return;
-      }
-      this.appendLinePart(text.slice(start, end));
-      const line = this.skipLine ? "" : this.lineParts.join("").trim();
-      this.lineParts = [];
-      this.lineBytes = 0;
-      this.skipLine = false;
-      if (line) await this.parseAndDispatch(line);
-      start = end + 1;
-    }
-  }
-  async parseAndDispatch(rawLine) {
-    let record15;
-    try {
-      record15 = JSON.parse(rawLine);
-    } catch {
-      return;
-    }
-    if (Array.isArray(record15.truncated_fields) && record15.truncated_fields.length > 0) {
-      record15 = await this.enrichFromFullTranscript(record15);
-    }
-    if (this.closed) return;
-    this.emit("step", record15);
-    if (record15.type === "PLANNER_RESPONSE") {
-      if (record15.thinking && record15.thinking.trim() !== "") {
-        this.emit("thinking", {
-          stepIndex: record15.step_index,
-          thinking: record15.thinking,
-          createdAt: record15.created_at
-        });
-      }
-      if (Array.isArray(record15.tool_calls) && record15.tool_calls.length > 0) {
-        this.emit("toolCall", {
-          stepIndex: record15.step_index,
-          toolCalls: record15.tool_calls,
-          createdAt: record15.created_at
-        });
-      }
-      if (typeof record15.content === "string" && record15.content.trim() !== "") {
-        this.emit("message", {
-          stepIndex: record15.step_index,
-          text: record15.content,
-          createdAt: record15.created_at
-        });
-      }
-    } else if (record15.type === "USER_INPUT" && record15.content) {
-      this.emit("message", {
-        stepIndex: record15.step_index,
-        text: record15.content,
-        createdAt: record15.created_at
-      });
-    }
-    if (record15.status === "DONE" && record15.type === "PLANNER_RESPONSE") {
-      this.emit("complete", this.conversationId);
-    }
-  }
-  async enrichFromFullTranscript(record15) {
-    let handle;
-    try {
-      handle = await fs2.open(this.transcriptFullPath, "r");
-      const stat18 = await handle.stat();
-      const cursor3 = this.fullScanCursor;
-      const start = cursor3 !== void 0 && cursor3.dev === stat18.dev && cursor3.ino === stat18.ino && cursor3.size === stat18.size && cursor3.mtimeMs === stat18.mtimeMs && cursor3.ctimeMs === stat18.ctimeMs && record15.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
-      let match = await this.scanFullTranscript(handle, record15.step_index, start, stat18.size);
-      if (match.record === void 0 && start > 0) {
-        match = await this.scanFullTranscript(handle, record15.step_index, 0, start);
-      }
-      if (match.record === void 0) return record15;
-      this.fullScanCursor = match.cursorSafe ? {
-        dev: stat18.dev,
-        ino: stat18.ino,
-        size: stat18.size,
-        mtimeMs: stat18.mtimeMs,
-        ctimeMs: stat18.ctimeMs,
-        nextOffset: match.nextOffset,
-        stepIndex: record15.step_index
-      } : void 0;
-      return match.record;
-    } catch {
-      return record15;
-    } finally {
-      await handle?.close().catch(() => void 0);
-    }
-  }
-  async scanFullTranscript(handle, stepIndex, start, end) {
-    const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
-    let position = start;
-    let roundBytes = 0;
-    let decoder2 = new StringDecoder("utf8");
-    let parts = [];
-    let lineBytes = 0;
-    let skipLine = false;
-    let cursorSafe = true;
-    const parseLine = () => {
-      if (skipLine) return void 0;
-      const text = (parts.join("") + decoder2.end()).trim();
-      if (!text) return void 0;
-      const full = JSON.parse(text);
-      if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false;
-      return full.step_index === stepIndex ? full : void 0;
-    };
-    while (!this.closed && position < end) {
-      const length = Math.min(buffer3.length, end - position);
-      const { bytesRead } = await handle.read(buffer3, 0, length, position);
-      if (this.closed) return { nextOffset: position, cursorSafe: false };
-      if (bytesRead === 0) break;
-      let startOfLine = 0;
-      while (startOfLine < bytesRead) {
-        const newline = buffer3.indexOf(10, startOfLine);
-        const lineEnd = newline < 0 || newline >= bytesRead ? bytesRead : newline;
-        const segment = buffer3.subarray(startOfLine, lineEnd);
-        if (!skipLine) {
-          lineBytes += segment.length;
-          if (lineBytes > MAX_WATCHER_LINE_BYTES) {
-            skipLine = true;
-            parts = [];
-            cursorSafe = false;
-          } else {
-            parts.push(decoder2.write(segment));
-          }
-        }
-        if (lineEnd === bytesRead) break;
-        const match = parseLine();
-        if (match !== void 0) return { record: match, nextOffset: position + lineEnd + 1, cursorSafe };
-        decoder2 = new StringDecoder("utf8");
-        parts = [];
-        lineBytes = 0;
-        skipLine = false;
-        startOfLine = lineEnd + 1;
-      }
-      position += bytesRead;
-      roundBytes += bytesRead;
-      if (roundBytes >= READ_ROUND_BYTES) {
-        roundBytes = 0;
-        await new Promise((resolve14) => setImmediate(resolve14));
-      }
-    }
-    if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe };
-    return { nextOffset: position, cursorSafe: false };
-  }
-};
-
-// packages/plugin/src/acp/adapters/antigravity-process.ts
-var ACP_PROMPT_TIMEOUT_MS2 = 10 * 6e4;
-var ACP_START_TIMEOUT_MS2 = 2e4;
-var MAX_ACP_LINE_BYTES2 = 288 * 1024 * 1024;
-var MAX_STDERR_CAPTURE_BYTES3 = 4 * 1024;
-var AntigravityAcpError = class extends Error {
-  constructor(code, message, options) {
-    super(message, options);
-    this.code = code;
-    this.name = "AntigravityAcpError";
-  }
-};
-async function resolveAntigravityBinaryAsync(preferred) {
-  if (preferred && preferred.trim() !== "" && preferred !== "agent" && preferred !== "cursor") {
-    return preferred.trim();
-  }
-  const defaultLocal = "/var/lib/dsh/.local/bin/agy";
-  try {
-    await access5(defaultLocal);
-    return defaultLocal;
-  } catch {
-    return "agy";
-  }
-}
-var AntigravityAcpClient = class _AntigravityAcpClient {
-  constructor(binary = "agy", logger2, spawnAcp = (bin, args, cwd2, signal) => spawnCommandAsync(bin, args, {
-    cwd: cwd2,
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
-    env: process.env
-  }, signal ? { signal } : {}), options = {}) {
-    this.binary = binary;
-    this.logger = logger2;
-    this.spawnAcp = spawnAcp;
-    const loadModels = options.readModels ?? (async () => readAgyModels(await resolveAntigravityBinaryAsync(this.binary)));
-    this.readModels = options.sessionWorker ? loadModels : cachedAgyModels(loadModels);
-    this.args = options.args ?? ["--input-format", "stream-json", "--output-format", "stream-json"];
-    this.cwd = options.cwd ?? process.cwd();
-    this.brainDir = options.brainDir;
-    this.sessionWorker = options.sessionWorker === true;
-    this.initialConversationClaimed = options.conversationId !== void 0;
-    this.skipPermissions = options.skipPermissions === true;
-    this.activeConversationId = options.conversationId;
-  }
-  process;
-  inboundHandlers = /* @__PURE__ */ new Set();
-  unavailableHandlers = /* @__PURE__ */ new Set();
-  watcher;
-  stdoutBuffer = Buffer10.alloc(0);
-  stderrBytes = 0;
-  ready = false;
-  closed = false;
-  startPromise;
-  closePromise;
-  startupAbort = new AbortController();
-  stopPending;
-  activeConversationId;
-  skipPermissions;
-  sessionWorker;
-  initialConversationClaimed = false;
-  sessions = /* @__PURE__ */ new Map();
-  spare;
-  spareCwd;
-  args;
-  cwd;
-  readModels;
-  brainDir;
-  dispatchedThinkingSteps = /* @__PURE__ */ new Set();
-  selections = /* @__PURE__ */ new Map();
-  selecting = /* @__PURE__ */ new Set();
-  currentPromptPending;
-  start() {
-    if (this.closed) return Promise.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed."));
-    if (this.ready) return Promise.resolve();
-    this.startPromise ??= this.startOnce().finally(() => {
-      this.startPromise = void 0;
-    });
-    return this.startPromise;
-  }
-  isReady() {
-    return this.ready;
-  }
-  prepareSession(conversationId, cwd2 = this.cwd, selectionArgs) {
-    if (this.closed) return Promise.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed."));
-    const worker = new _AntigravityAcpClient(this.binary, this.logger, this.spawnAcp, {
-      args: selectionArgs ? [...withoutSelectionArgs(this.args), ...selectionArgs] : this.args,
-      readModels: this.readModels,
-      skipPermissions: this.skipPermissions,
-      sessionWorker: true,
-      cwd: cwd2,
-      brainDir: this.brainDir,
-      ...conversationId === void 0 ? {} : { conversationId }
-    });
-    worker.onInbound((frame) => {
-      for (const handler of this.inboundHandlers) handler(frame);
-    });
-    worker.onUnavailable((code) => {
-      for (const [sid, entry2] of this.sessions) {
-        if (entry2 === worker) this.sessions.delete(sid);
-      }
-      const currentSpare = this.spare;
-      if (currentSpare !== void 0) {
-        void currentSpare.then((sp) => {
-          if (sp === worker && this.spare === currentSpare) this.spare = void 0;
-        }).catch(() => void 0);
-      }
-      this.logger?.warn("Antigravity session worker unavailable", {
-        conversationId: worker.activeConversationId,
-        code
-      });
-      void worker.close().catch(() => void 0);
-    });
-    return worker.start().then(async () => {
-      if (this.closed) {
-        await worker.close();
-        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-      }
-      if (!worker.activeConversationId || conversationId !== void 0 && worker.activeConversationId !== conversationId) {
-        await worker.close();
-        throw new AntigravityAcpError("SESSION_MISMATCH", "Antigravity initialized the wrong conversation.");
-      }
-      return worker;
-    }).catch(async (error62) => {
-      await worker.close();
-      throw error62;
-    });
-  }
-  warmNextSession(cwd2 = this.cwd) {
-    if (this.sessionWorker || this.closed || this.spare !== void 0) return;
-    const spare = this.prepareSession(void 0, cwd2);
-    this.spareCwd = cwd2;
-    this.spare = spare;
-    void spare.catch(() => {
-      if (this.spare === spare) this.spare = void 0;
-    });
-  }
-  prewarmSession(cwd2) {
-    if (this.sessionWorker || this.closed || this.spare !== void 0 && this.spareCwd === cwd2) return;
-    const previous = this.spare;
-    this.spare = void 0;
-    if (previous !== void 0) void previous.then((worker) => worker.close()).catch(() => void 0);
-    this.warmNextSession(cwd2);
-  }
-  async call(method, params, timeoutMs) {
-    if (!this.ready) {
-      if (this.startPromise) {
-        await this.startPromise;
-      } else if (!this.closed) {
-        await this.start();
-      }
-    }
-    if (!this.ready) throw new AntigravityAcpError("ANTIGRAVITY_UNAVAILABLE", "Antigravity ACP is not ready.");
-    if (method === "initialize") {
-      return {
-        protocolVersion: 1,
-        capabilities: {
-          loadSession: true,
-          promptTypes: ["text", "image"]
-        },
-        agentInfo: {
-          name: "antigravity",
-          version: "1.2.16"
-        },
-        backend: "antigravity"
-      };
-    }
-    if (method === "session/new") {
-      if (this.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A prompt is in progress.");
-      const cwd2 = typeof params?.cwd === "string" ? params.cwd : this.cwd;
-      if (!this.initialConversationClaimed && this.activeConversationId !== void 0 && cwd2 === this.cwd) {
-        this.initialConversationClaimed = true;
-        this.warmNextSession(cwd2);
-        return { sessionId: this.activeConversationId };
-      }
-      const cached2 = this.spare;
-      const pending = cached2 !== void 0 && this.spareCwd === cwd2 ? cached2 : this.prepareSession(void 0, cwd2);
-      if (cached2 !== void 0 && this.spareCwd !== cwd2) void cached2.then((worker2) => worker2.close()).catch(() => void 0);
-      this.spare = void 0;
-      const worker = await pending;
-      const sessionId2 = worker.activeConversationId;
-      if (sessionId2 === this.activeConversationId || this.sessions.has(sessionId2)) {
-        await worker.close();
-        throw new AntigravityAcpError("SESSION_MISMATCH", "Antigravity reused an existing conversation for session/new.");
-      }
-      this.sessions.set(sessionId2, worker);
-      this.warmNextSession(cwd2);
-      return { sessionId: sessionId2 };
-    }
-    if (method === "dsh/sessionModels") {
-      const sessionId2 = String(params.sessionId);
-      const catalog = await this.readModels();
-      return {
-        current: this.selections.get(sessionId2) ?? { provider: "antigravity", model: "host-settings" },
-        routable: true,
-        groups: catalog.groups,
-        failures: []
-      };
-    }
-    if (method === "dsh/selectModel") {
-      const p = params;
-      if (this.selecting.has(p.sessionId)) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A model change is already in progress.");
-      const current = this.sessions.get(p.sessionId) ?? (p.sessionId === this.activeConversationId ? this : void 0);
-      if (!current && !p.cwd) throw new AntigravityAcpError("SESSION_MISMATCH", "Load the conversation before selecting its model.");
-      if (current?.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Stop the reply before changing its model.");
-      this.selecting.add(p.sessionId);
-      try {
-        const chosen = agySelectionArgs(await this.readModels(), p.model, p.reasoningEffort);
-        const previous = this.selections.get(p.sessionId);
-        if (current?.isReady() && previous?.model === chosen.selection.model && previous.reasoningEffort === chosen.selection.reasoningEffort) return { selected: previous };
-        const replacement = await this.prepareSession(p.sessionId, current?.cwd ?? p.cwd, chosen.args);
-        if (current?.currentPromptPending) {
-          await replacement.close();
-          throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A reply started during model selection.");
-        }
-        this.sessions.set(p.sessionId, replacement);
-        this.selections.set(p.sessionId, chosen.selection);
-        replacement.selections.set(p.sessionId, chosen.selection);
-        if (p.sessionId === this.activeConversationId) this.initialConversationClaimed = true;
-        if (current && current !== this) await current.close();
-        else if (current === this) {
-          this.initialConversationClaimed = true;
-          this.watcher?.stop();
-          this.watcher = void 0;
-          const child = this.process;
-          this.process = void 0;
-          child?.stdout.removeAllListeners("data");
-          if (child && !child.killed) child.kill("SIGTERM");
-        }
-        this.emitNotification("session/update", { sessionId: p.sessionId, update: { sessionUpdate: "model_selection", selected: chosen.selection } });
-        return { selected: chosen.selection };
-      } finally {
-        this.selecting.delete(p.sessionId);
-      }
-    }
-    const sessionId = typeof params?.sessionId === "string" ? params.sessionId : void 0;
-    if (sessionId !== void 0 && this.selecting.has(sessionId)) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "A model change is in progress.");
-    if (!this.sessionWorker && sessionId !== void 0 && (sessionId !== this.activeConversationId || this.sessions.has(sessionId))) {
-      let worker = this.sessions.get(sessionId);
-      if (worker === void 0) {
-        worker = await this.prepareSession(sessionId, typeof params.cwd === "string" ? params.cwd : this.cwd);
-        this.sessions.set(sessionId, worker);
-      }
-      return worker.call(method, params, timeoutMs);
-    }
-    if (method === "session/load") {
-      if (sessionId !== this.activeConversationId) throw new AntigravityAcpError("SESSION_MISMATCH", "The process is bound to another conversation.");
-      return { sessionId };
-    }
-    if (method === "session/cancel") {
-      await this.cancelTurn();
-      return { cancelled: true };
-    }
-    if (method === "session/prompt") {
-      const p = params;
-      let promptText = p.prompt.filter((item) => item.type === "text").map((item) => item.text ?? "").join("\n");
-      const images = p.prompt.filter((item) => item.type === "image").map(parseAcpImage);
-      if (images.length > 0) {
-        if (images.length > 4) throw new AntigravityAcpError("INVALID_MESSAGE", "Too many AGY image attachments.");
-        if (this.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Another prompt is already in progress.");
-        const paths = await stageAgyImages(p.sessionId, images);
-        promptText = agyImagePrompt(promptText, paths);
-      }
-      return this.sendPrompt(p.sessionId, promptText, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS2);
-    }
-    throw new AntigravityAcpError("METHOD_NOT_SUPPORTED", `Method ${method} is not supported by Antigravity ACP adapter.`);
-  }
-  async respond(_id, _result) {
-  }
-  async respondError(_id, _code, _message) {
-  }
-  onInbound(handler) {
-    this.inboundHandlers.add(handler);
-    return () => this.inboundHandlers.delete(handler);
-  }
-  onUnavailable(handler) {
-    this.unavailableHandlers.add(handler);
-    return () => this.unavailableHandlers.delete(handler);
-  }
-  async cancelTurn() {
-    if (this.currentPromptPending) {
-      clearTimeout(this.currentPromptPending.timer);
-      const pending = this.currentPromptPending;
-      this.currentPromptPending = void 0;
-      pending.resolve({ stopReason: "cancelled" });
-    }
-    if (this.watcher) {
-      this.watcher.stop();
-      this.watcher = void 0;
-    }
-    const child = this.process;
-    this.process = void 0;
-    this.ready = false;
-    this.stdoutBuffer = Buffer10.alloc(0);
-    if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
-      child.stdout.removeAllListeners("data");
-      child.stderr.removeAllListeners("data");
-      const stopping = this.stopChildProcess(child);
-      this.stopPending = stopping;
-      try {
-        await stopping;
-      } finally {
-        if (this.stopPending === stopping) this.stopPending = void 0;
-      }
-    } else if (this.stopPending) {
-      await this.stopPending;
-    }
-    if (this.activeConversationId && !this.closed) {
-      void this.start().catch((err5) => {
-        this.logger?.warn("Failed to restart Antigravity process after cancellation", { error: String(err5) });
-      });
-    }
-  }
-  async stopChildProcess(child) {
-    if (!canSignalChild(child)) return;
-    await new Promise((resolve14) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(sigkillTimer);
-        clearTimeout(fallbackTimer);
-        child.removeListener("exit", onExit);
-        resolve14();
-      };
-      const onExit = () => finish();
-      const sigkillTimer = setTimeout(() => {
-        if (canSignalChild(child)) {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-          }
-        }
-      }, 1e3);
-      sigkillTimer.unref?.();
-      const fallbackTimer = setTimeout(finish, 2e3);
-      fallbackTimer.unref?.();
-      child.once("exit", onExit);
-      try {
-        child.kill("SIGINT");
-      } catch {
-        finish();
-      }
-    });
-  }
-  close() {
-    return this.closePromise ??= this.closeInternal();
-  }
-  async closeInternal() {
-    this.closed = true;
-    this.startupAbort.abort();
-    const spare = this.spare;
-    this.spare = void 0;
-    void spare?.then((worker) => worker.close()).catch(() => void 0);
-    await Promise.all([...this.sessions.values()].map((worker) => worker.close()));
-    this.sessions.clear();
-    this.ready = false;
-    if (this.watcher) {
-      this.watcher.stop();
-      this.watcher = void 0;
-    }
-    if (this.currentPromptPending) {
-      clearTimeout(this.currentPromptPending.timer);
-      this.currentPromptPending.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "Antigravity ACP was closed."));
-      this.currentPromptPending = void 0;
-    }
-    const inFlightStart = this.startPromise;
-    const child = this.process;
-    this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
-      const timer2 = setTimeout(() => {
-        if (canSignalChild(child)) {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-          }
-        }
-        resolve14();
-      }, 2e3);
-      timer2.unref?.();
-      child.once("exit", () => {
-        clearTimeout(timer2);
-        resolve14();
-      });
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        clearTimeout(timer2);
-        resolve14();
-      }
-    });
-    await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => void 0)]);
-  }
-  async startOnce() {
-    if (this.stopPending) await this.stopPending;
-    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-    if (this.process !== void 0) {
-      throw new AntigravityAcpError("ANTIGRAVITY_STARTING", "Antigravity ACP is already starting.");
-    }
-    const bin = await resolveAntigravityBinaryAsync(this.binary);
-    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-    const imageDirectory = await prepareAgyImageDirectory();
-    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-    const args = [...this.args, "--add-dir", imageDirectory];
-    if (this.activeConversationId) {
-      args.push("--conversation", this.activeConversationId);
-    }
-    if (this.skipPermissions) {
-      args.push("--dangerously-skip-permissions");
-    }
-    let child;
-    try {
-      const maybeChild = this.spawnAcp(bin, args, this.cwd, this.startupAbort.signal);
-      child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild;
-    } catch (error62) {
-      if (this.closed || this.startupAbort.signal.aborted) {
-        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-      }
-      this.ready = false;
-      const cause = error62 instanceof Error ? error62 : new Error(String(error62));
-      if (!this.closed) {
-        this.logger?.warn("Antigravity binary error", {
-          code: cause.code ?? "ANTIGRAVITY_BINARY_UNAVAILABLE"
-        });
-        this.notifyUnavailable("ANTIGRAVITY_BINARY_UNAVAILABLE");
-      }
-      throw new AntigravityAcpError("ANTIGRAVITY_BINARY_UNAVAILABLE", "Failed to start the Antigravity CLI.", { cause });
-    }
-    if (this.closed || this.startupAbort.signal.aborted) {
-      child.on("error", () => void 0);
-      if (canSignalChild(child)) {
-        try {
-          child.kill("SIGTERM");
-        } catch {
-        }
-      }
-      throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-    }
-    this.process = child;
-    this.stdoutBuffer = Buffer10.alloc(0);
-    this.stderrBytes = 0;
-    let streamFailure;
-    let initResolved = false;
-    let rejectInit;
-    let onAbort;
-    const initPromise = new Promise((resolve14, reject) => {
-      rejectInit = reject;
-      const timer2 = setTimeout(() => {
-        if (!initResolved) {
-          reject(new AntigravityAcpError("ANTIGRAVITY_INIT_TIMEOUT", "Timed out waiting for Antigravity init event."));
-        }
-      }, ACP_START_TIMEOUT_MS2);
-      timer2.unref?.();
-      onAbort = () => {
-        if (initResolved) return;
-        clearTimeout(timer2);
-        reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "Antigravity ACP was closed."));
-      };
-      if (this.startupAbort.signal.aborted) {
-        onAbort();
-        return;
-      }
-      this.startupAbort.signal.addEventListener("abort", onAbort, { once: true });
-      const checkInit = (chunk) => {
-        this.consumeStdout(chunk, (event2) => {
-          if (event2.event === "init") {
-            initResolved = true;
-            clearTimeout(timer2);
-            if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
-            const conversationId = event2.conversation_id;
-            if (typeof conversationId === "string") {
-              this.activeConversationId = conversationId;
-              this.attachWatcher(conversationId);
-            }
-            resolve14();
-          }
-        });
-      };
-      child.stdout.on("data", (chunk) => {
-        if (this.process !== child) return;
-        try {
-          const bytes = Buffer10.isBuffer(chunk) ? chunk : Buffer10.from(chunk);
-          if (!initResolved) checkInit(bytes);
-          else this.consumeStdout(bytes);
-        } catch (error62) {
-          if (!(error62 instanceof AntigravityAcpError) || error62.code !== "ANTIGRAVITY_RESPONSE_TOO_LARGE") throw error62;
-          streamFailure = error62;
-          clearTimeout(timer2);
-          rejectInit?.(error62);
-          this.ready = false;
-          this.process = void 0;
-          this.stdoutBuffer = Buffer10.alloc(0);
-          this.watcher?.stop();
-          this.watcher = void 0;
-          if (this.currentPromptPending) {
-            clearTimeout(this.currentPromptPending.timer);
-            this.currentPromptPending.reject(error62);
-            this.currentPromptPending = void 0;
-          }
-          child.stdout.removeAllListeners("data");
-          child.stdout.resume();
-          const killTimer = setTimeout(() => {
-            if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-          }, 1e3);
-          killTimer.unref?.();
-          child.once("exit", () => clearTimeout(killTimer));
-          child.kill("SIGTERM");
-          this.logger?.warn("Antigravity ACP communication failed", { code: error62.code });
-          if (!this.closed) this.notifyUnavailable(error62.code);
-        }
-      });
-    });
-    child.stderr.on("data", (chunk) => {
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer10.byteLength(chunk));
-    });
-    child.on("error", (error62) => {
-      if (this.process !== child) return;
-      this.ready = false;
-      if (!initResolved) {
-        rejectInit?.(new AntigravityAcpError("ANTIGRAVITY_BINARY_UNAVAILABLE", "Failed to start the Antigravity CLI.", { cause: error62 }));
-      }
-      if (!this.closed) {
-        this.logger?.warn("Antigravity binary error", { message: error62.message });
-        this.notifyUnavailable("ANTIGRAVITY_BINARY_UNAVAILABLE");
-      }
-    });
-    child.on("exit", (code, signal) => {
-      if (this.process !== child) return;
-      this.process = void 0;
-      this.ready = false;
-      if (!initResolved) {
-        rejectInit?.(new AntigravityAcpError("ANTIGRAVITY_EXITED", "Antigravity exited before initialization."));
-      }
-      if (this.currentPromptPending) {
-        clearTimeout(this.currentPromptPending.timer);
-        this.currentPromptPending.reject(new AntigravityAcpError("ANTIGRAVITY_EXITED", "Antigravity exited unexpectedly."));
-        this.currentPromptPending = void 0;
-      }
-      if (!this.closed) {
-        this.logger?.warn("Antigravity process exited", { code: code ?? "none", signal: signal ?? "none" });
-        this.notifyUnavailable("ANTIGRAVITY_EXITED");
-      }
-    });
-    try {
-      await initPromise;
-      if (streamFailure) throw streamFailure;
-      if (this.closed || this.process !== child) {
-        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
-      }
-      this.ready = true;
-      this.warmNextSession();
-      this.logger?.info("Antigravity ACP ready", { conversationId: this.activeConversationId });
-    } catch (err5) {
-      if (this.process === child) this.process = void 0;
-      if (canSignalChild(child)) {
-        try {
-          child.kill("SIGTERM");
-        } catch {
-        }
-      }
-      throw err5;
-    } finally {
-      if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
-    }
-  }
-  sendPrompt(sessionId, promptText, timeoutMs) {
-    if (this.currentPromptPending) {
-      throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Another prompt is already in progress.");
-    }
-    const selected = this.selections.get(sessionId);
-    if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve14, reject) => {
-      const timer2 = setTimeout(() => {
-        if (this.currentPromptPending) {
-          this.currentPromptPending = void 0;
-          reject(new AntigravityAcpError("ANTIGRAVITY_REQUEST_TIMEOUT", "Antigravity turn timed out."));
-        }
-      }, timeoutMs);
-      timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve14, reject, timer: timer2 };
-      const payload = {
-        event: "user",
-        message: { content: promptText }
-      };
-      const data2 = Buffer10.from(`${JSON.stringify(payload)}
-`, "utf8");
-      this.process?.stdin.write(data2);
-    });
-  }
-  attachWatcher(conversationId) {
-    if (this.watcher) {
-      this.watcher.stop();
-      this.watcher = void 0;
-    }
-    const watcher = new TranscriptWatcher(conversationId, this.brainDir);
-    this.watcher = watcher;
-    this.dispatchedThinkingSteps.clear();
-    watcher.on("thinking", ({ stepIndex, thinking }) => {
-      if (this.dispatchedThinkingSteps.has(stepIndex)) return;
-      this.dispatchedThinkingSteps.add(stepIndex);
-      const trimmed = thinking?.trim();
-      if (!trimmed) return;
-      const sessionId = this.currentPromptPending?.sessionId ?? this.activeConversationId ?? "default";
-      this.emitNotification("session/update", {
-        sessionId,
-        update: {
-          sessionUpdate: "agent_thought_chunk",
-          text: `${trimmed}
-
-`
-        }
-      });
-    });
-    watcher.start();
-  }
-  consumeStdout(chunk, onRawEvent) {
-    if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
-      throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
-    }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer10.concat([this.stdoutBuffer, chunk]);
-    while (true) {
-      const newlineIndex = this.stdoutBuffer.indexOf(10);
-      if (newlineIndex === -1) break;
-      const line = this.stdoutBuffer.subarray(0, newlineIndex).toString("utf8").trim();
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newlineIndex + 1);
-      if (line === "") continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (onRawEvent) {
-          onRawEvent(parsed);
-        }
-        this.handleAgyEvent(parsed);
-        void this.watcher?.flush().catch(() => void 0);
-      } catch (err5) {
-        this.logger?.debug("Failed to parse agy stdout line", { code: "INVALID_AGY_STREAM_EVENT" });
-      }
-    }
-  }
-  handleAgyEvent(event2) {
-    const eventName = event2.event;
-    const current = this.currentPromptPending;
-    const sessionId = current?.sessionId ?? this.activeConversationId ?? "default";
-    if (eventName === "step_update" && typeof event2.step_update === "object" && event2.step_update !== null) {
-      const step = event2.step_update;
-      const stepType = step.step_type;
-      if (stepType === "agent_response") {
-        const reply = agyReply(step.content, step.images);
-        const text = typeof step.text_delta === "string" ? step.text_delta : reply.text;
-        if (text) this.emitNotification("session/update", {
-          sessionId,
-          update: { sessionUpdate: "agent_message_chunk", text }
-        });
-        for (const content of reply.images) this.emitNotification("session/update", {
-          sessionId,
-          update: { sessionUpdate: "agent_message_chunk", content }
-        });
-      } else if (stepType === "thought" || stepType === "reasoning") {
-        const text = typeof step.text_delta === "string" ? step.text_delta : typeof step.thought === "string" ? step.thought : typeof step.reasoning === "string" ? step.reasoning : void 0;
-        if (text) {
-          if (typeof step.step_index === "number") {
-            this.dispatchedThinkingSteps.add(step.step_index);
-          }
-          this.emitNotification("session/update", {
-            sessionId,
-            update: {
-              sessionUpdate: "agent_thought_chunk",
-              text
-            }
-          });
-        }
-      } else if (stepType === "tool") {
-        const toolInfo = step.tool_info ?? {};
-        const toolName = typeof step.tool_name === "string" ? step.tool_name : toolInfo.name ?? "tool";
-        const callId2 = String(step.step_index ?? Date.now());
-        if (step.state === "ACTIVE") {
-          this.emitNotification("session/update", {
-            sessionId,
-            update: {
-              sessionUpdate: "tool_call",
-              callId: callId2,
-              name: toolName,
-              parameters: toolInfo.parameters ?? {}
-            }
-          });
-        } else if (step.state === "DONE") {
-          const reply = agyReply(toolInfo.output);
-          const status2 = step.status === "ERROR" ? "failed" : "completed";
-          this.emitNotification("session/update", {
-            sessionId,
-            update: {
-              sessionUpdate: "tool_call_update",
-              callId: callId2,
-              status: status2,
-              ...reply.images.length ? { content: reply.images, output: reply.text } : { output: typeof toolInfo.output === "string" ? toolInfo.output : JSON.stringify(toolInfo.output ?? "") }
-            }
-          });
-        }
-      }
-    } else if (eventName === "result" && typeof event2.result === "object" && event2.result !== null) {
-      const result = event2.result;
-      if (current) {
-        clearTimeout(current.timer);
-        this.currentPromptPending = void 0;
-        const finish = async () => {
-          try {
-            await this.watcher?.flush();
-          } catch {
-          }
-          if (result.status === "ERROR") {
-            const error62 = new AntigravityAcpError("ANTIGRAVITY_TURN_FAILED", "Antigravity turn failed.");
-            const upstreamError = extractAntigravityResultError(result);
-            if (upstreamError !== void 0) {
-              attachSessionUpstreamFailure(error62, upstreamError);
-            }
-            current.reject(error62);
-          } else {
-            current.resolve({ stopReason: "end_turn", response: result.response });
-          }
-        };
-        void finish();
-      }
-    }
-  }
-  emitNotification(method, params) {
-    const notification = { kind: "notification", method, params };
-    for (const handler of this.inboundHandlers) {
-      try {
-        handler(notification);
-      } catch (err5) {
-        this.logger?.warn("Error in inbound ACP handler", { error: String(err5) });
-      }
-    }
-  }
-  notifyUnavailable(code) {
-    for (const handler of this.unavailableHandlers) {
-      try {
-        handler(code);
-      } catch (err5) {
-        this.logger?.warn("Error in unavailable ACP handler", { error: String(err5) });
-      }
-    }
-  }
-};
-var AGY_RESULT_ERROR_FIELDS = [
-  "code",
-  "status",
-  "statusCode",
-  "httpStatusCode",
-  "type",
-  "reason",
-  "message",
-  "details",
-  "retryable",
-  "retryAfter",
-  "retryAfterMs"
-];
-function extractAntigravityResultError(result) {
-  if (result.error !== void 0 && result.error !== null) {
-    return result.error;
-  }
-  const extracted = {};
-  for (const key of AGY_RESULT_ERROR_FIELDS) {
-    if (Object.prototype.hasOwnProperty.call(result, key) && result[key] !== void 0) {
-      extracted[key] = result[key];
-    }
-  }
-  return Object.keys(extracted).length > 0 ? extracted : void 0;
-}
-function withoutSelectionArgs(args) {
-  const filtered = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--model" || args[i] === "--effort") {
-      i++;
-      continue;
-    }
-    if (args[i].startsWith("--model=") || args[i].startsWith("--effort=")) continue;
-    filtered.push(args[i]);
-  }
-  return filtered;
-}
-
-// packages/plugin/src/acp/adapters/antigravity-acp.ts
-var NEGATIVE_CACHE_TTL_MS = 3e4;
-var NATIVE_PROBE_TIMEOUT_MS = 5e3;
-var nativeAcpSupportCache = /* @__PURE__ */ new Map();
-function supportsAntigravityNativeAcp(binary = "agy") {
-  const key = binary.trim() || "agy";
-  const cached2 = nativeAcpSupportCache.get(key);
-  if (cached2 && (cached2.expiresAt === void 0 || cached2.expiresAt > Date.now())) {
-    return cached2.promise;
-  }
-  const entry2 = {
-    promise: execFileCommand(key, ["acp", "--help"], {
-      timeout: NATIVE_PROBE_TIMEOUT_MS,
-      windowsHide: true
-    }).then(
-      () => true,
-      () => {
-        entry2.expiresAt = Date.now() + NEGATIVE_CACHE_TTL_MS;
-        return false;
-      }
-    )
-  };
-  nativeAcpSupportCache.set(key, entry2);
-  return entry2.promise;
-}
-function isLegacyAntigravityStreamJsonArgs(args) {
-  if (!args || args.length === 0) return false;
-  return args.includes("--input-format") || args.includes("stream-json");
-}
-var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
-  constructor(binary = "agy", logger2, spawnAcp, options = {}) {
-    super(binary, logger2, spawnAcp, {
-      ...options,
-      deferAuthConfirmation: true,
-      args: options.args && options.args.length > 0 && !isLegacyAntigravityStreamJsonArgs(options.args) ? options.args : ["acp"]
-    }, "antigravity");
-  }
-};
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
 import { Buffer as Buffer11 } from "node:buffer";
@@ -128722,12 +128679,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve14, reject) => {
+  await new Promise((resolve15, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve14());
+    server.listen(0, "127.0.0.1", () => resolve15());
   });
   const address2 = server.address();
-  await new Promise((resolve14, reject) => server.close((error62) => error62 ? reject(error62) : resolve14()));
+  await new Promise((resolve15, reject) => server.close((error62) => error62 ? reject(error62) : resolve15()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -129226,7 +129183,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve15) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -129234,18 +129191,18 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
           } catch {
           }
         }
-        resolve14();
+        resolve15();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       }
     });
     await Promise.all([history2, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => void 0)]);
@@ -129420,90 +129377,9 @@ function isRecord24(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// packages/plugin/src/acp/history-pagination.ts
-var DEFAULT_ACP_HISTORY_PAGE_MESSAGES = 60;
-var MAX_ACP_HISTORY_PAGE_MESSAGES = 200;
-var COUNTED_HISTORY_EVENT_TYPES = /* @__PURE__ */ new Set([
-  "user/message",
-  "assistant/message",
-  "system/message",
-  "developer/message"
-]);
-function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HISTORY_PAGE_MESSAGES) {
-  const limit = Math.max(1, Math.min(MAX_ACP_HISTORY_PAGE_MESSAGES, Math.floor(maxMessages)));
-  const cutoff = beforeSeq === void 0 ? events.length : events.findIndex((row) => {
-    const seq = acpHistoryEventSeq(row);
-    return seq !== void 0 && seq >= beforeSeq;
-  });
-  const pool = cutoff === -1 ? events : events.slice(0, cutoff);
-  if (pool.length === 0) return { events: [], hasMore: false };
-  let startIndex = pool.length;
-  let visibleCount = 0;
-  const remainingCalls = /* @__PURE__ */ new Map();
-  for (const row of pool) {
-    const event2 = innerEvent(row);
-    if (event2?.type !== "tool/call") continue;
-    const id7 = extractToolCallId(event2.data);
-    if (id7 !== void 0) remainingCalls.set(id7, (remainingCalls.get(id7) ?? 0) + 1);
-  }
-  const neededToolCalls = /* @__PURE__ */ new Set();
-  for (let index = pool.length - 1; index >= 0; index -= 1) {
-    if (visibleCount >= limit && neededToolCalls.size === 0) break;
-    startIndex = index;
-    const inner = innerEvent(pool[index]);
-    const type = typeof inner?.type === "string" ? inner.type : "";
-    if (type === "tool/result") {
-      const callId2 = extractToolCallId(inner?.data);
-      if (callId2 !== void 0 && remainingCalls.has(callId2)) neededToolCalls.add(callId2);
-      continue;
-    }
-    if (type === "tool/call") {
-      const callId2 = extractToolCallId(inner?.data);
-      if (callId2 !== void 0) {
-        neededToolCalls.delete(callId2);
-        const remaining = (remainingCalls.get(callId2) ?? 1) - 1;
-        if (remaining === 0) remainingCalls.delete(callId2);
-        else remainingCalls.set(callId2, remaining);
-      }
-      visibleCount += 1;
-      continue;
-    }
-    if (COUNTED_HISTORY_EVENT_TYPES.has(type)) visibleCount += 1;
-  }
-  while (startIndex > 0) {
-    const prevType = innerEvent(pool[startIndex - 1])?.type;
-    if (prevType !== "turn/start" && prevType !== "step/start") break;
-    startIndex -= 1;
-  }
-  const sliced = pool.slice(startIndex);
-  const oldestSeq = acpHistoryEventSeq(sliced[0]);
-  return {
-    events: sliced,
-    hasMore: startIndex > 0,
-    ...oldestSeq !== void 0 ? { oldestSeq } : {}
-  };
-}
-function innerEvent(row) {
-  if (!isRecord25(row)) return void 0;
-  if (row.type === "event" && isRecord25(row.event)) return row.event;
-  return row;
-}
-function acpHistoryEventSeq(row) {
-  const seq = innerEvent(row)?.seq;
-  return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 ? seq : void 0;
-}
-function extractToolCallId(data2) {
-  if (!isRecord25(data2)) return void 0;
-  const message = isRecord25(data2.message) ? data2.message : void 0;
-  const source = message && isRecord25(message.source) ? message.source : void 0;
-  if (typeof source?.callId === "string" && source.callId.length > 0) return source.callId;
-  if (typeof data2.callId === "string" && data2.callId.length > 0) return data2.callId;
-  if (typeof data2.id === "string" && data2.id.length > 0) return data2.id;
-  return void 0;
-}
-function isRecord25(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+// packages/plugin/src/acp/adapters/pi-process.ts
+var PiAcpClient = class extends IsolatedAcpClient {
+};
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer12 } from "node:buffer";
@@ -130100,6 +129976,3190 @@ async function transcriptPath(baseDir, conversationId) {
   }
 }
 
+// packages/plugin/src/acp/history-pagination.ts
+var DEFAULT_ACP_HISTORY_PAGE_MESSAGES = 60;
+var MAX_ACP_HISTORY_PAGE_MESSAGES = 200;
+var COUNTED_HISTORY_EVENT_TYPES = /* @__PURE__ */ new Set([
+  "user/message",
+  "assistant/message",
+  "system/message",
+  "developer/message"
+]);
+function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HISTORY_PAGE_MESSAGES) {
+  const limit = Math.max(1, Math.min(MAX_ACP_HISTORY_PAGE_MESSAGES, Math.floor(maxMessages)));
+  const cutoff = beforeSeq === void 0 ? events.length : events.findIndex((row) => {
+    const seq = acpHistoryEventSeq(row);
+    return seq !== void 0 && seq >= beforeSeq;
+  });
+  const pool = cutoff === -1 ? events : events.slice(0, cutoff);
+  if (pool.length === 0) return { events: [], hasMore: false };
+  let startIndex = pool.length;
+  let visibleCount = 0;
+  const remainingCalls = /* @__PURE__ */ new Map();
+  for (const row of pool) {
+    const event2 = innerEvent(row);
+    if (event2?.type !== "tool/call") continue;
+    const id7 = extractToolCallId(event2.data);
+    if (id7 !== void 0) remainingCalls.set(id7, (remainingCalls.get(id7) ?? 0) + 1);
+  }
+  const neededToolCalls = /* @__PURE__ */ new Set();
+  for (let index = pool.length - 1; index >= 0; index -= 1) {
+    if (visibleCount >= limit && neededToolCalls.size === 0) break;
+    startIndex = index;
+    const inner = innerEvent(pool[index]);
+    const type = typeof inner?.type === "string" ? inner.type : "";
+    if (type === "tool/result") {
+      const callId2 = extractToolCallId(inner?.data);
+      if (callId2 !== void 0 && remainingCalls.has(callId2)) neededToolCalls.add(callId2);
+      continue;
+    }
+    if (type === "tool/call") {
+      const callId2 = extractToolCallId(inner?.data);
+      if (callId2 !== void 0) {
+        neededToolCalls.delete(callId2);
+        const remaining = (remainingCalls.get(callId2) ?? 1) - 1;
+        if (remaining === 0) remainingCalls.delete(callId2);
+        else remainingCalls.set(callId2, remaining);
+      }
+      visibleCount += 1;
+      continue;
+    }
+    if (COUNTED_HISTORY_EVENT_TYPES.has(type)) visibleCount += 1;
+  }
+  while (startIndex > 0) {
+    const prevType = innerEvent(pool[startIndex - 1])?.type;
+    if (prevType !== "turn/start" && prevType !== "step/start") break;
+    startIndex -= 1;
+  }
+  const sliced = pool.slice(startIndex);
+  const oldestSeq = acpHistoryEventSeq(sliced[0]);
+  return {
+    events: sliced,
+    hasMore: startIndex > 0,
+    ...oldestSeq !== void 0 ? { oldestSeq } : {}
+  };
+}
+function innerEvent(row) {
+  if (!isRecord25(row)) return void 0;
+  if (row.type === "event" && isRecord25(row.event)) return row.event;
+  return row;
+}
+function acpHistoryEventSeq(row) {
+  const seq = innerEvent(row)?.seq;
+  return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 ? seq : void 0;
+}
+function extractToolCallId(data2) {
+  if (!isRecord25(data2)) return void 0;
+  const message = isRecord25(data2.message) ? data2.message : void 0;
+  const source = message && isRecord25(message.source) ? message.source : void 0;
+  if (typeof source?.callId === "string" && source.callId.length > 0) return source.callId;
+  if (typeof data2.callId === "string" && data2.callId.length > 0) return data2.callId;
+  if (typeof data2.id === "string" && data2.id.length > 0) return data2.id;
+  return void 0;
+}
+function isRecord25(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// packages/plugin/src/acp/gateway/helpers.ts
+import { homedir as homedir9 } from "node:os";
+import { basename as basename9, join as join18, relative as relative8, resolve as resolve11 } from "node:path";
+
+// packages/plugin/src/acp/gateway/types.ts
+var PINNED_SESSION_METHODS = /* @__PURE__ */ new Set([
+  "dsh/sessionModels",
+  "dsh/sessionModes",
+  "dsh/selectModel",
+  "session/set_mode",
+  "session/fork",
+  "dsh/selectPermission"
+]);
+var APPROVAL_TTL_MS2 = 5 * 6e4;
+var MAX_SESSION_TITLE_ENTRIES = 256;
+var MAX_PROMPT_FALLBACK_TITLE_CHARS = 60;
+var OPENCODE_DEFAULT_TITLE2 = /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
+  "session/request_permission",
+  "cursor/ask_question"
+]);
+var BACKEND_STABLE_MS = 3e4;
+var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
+var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi", "copilot"]);
+var ACP_DIRECTORY_ENTRY_LIMIT = 500;
+var MAX_BUFFERED_ACP_FRAMES = 200;
+var MAX_BUFFERED_ACP_SESSIONS = 64;
+var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
+var ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS = 3e4;
+var ACP_BUFFER_WARN_INTERVAL_MS = 1e4;
+var ACP_ENVELOPE_UPPER_BOUND_BYTES = 512;
+var MAX_TURN_CATCH_UP_FRAMES = 120;
+var CATCH_UP_SESSION_UPDATES = /* @__PURE__ */ new Set([
+  "agent_thought_chunk",
+  "agent_thought",
+  "agent_message_chunk",
+  "agent_message",
+  "user_message_chunk",
+  "tool_call",
+  "tool_call_update"
+]);
+
+// packages/plugin/src/acp/gateway/helpers.ts
+var CachedBinaryUnavailableError = class extends CursorAcpError {
+};
+function parseCallEnvelope2(input4) {
+  if (!isRecord26(input4) || typeof input4.method !== "string") {
+    throw new RpcError("INVALID_MESSAGE", "The Cursor call envelope is invalid.");
+  }
+  return { method: input4.method, params: input4.params ?? {} };
+}
+var VALID_RESPOND_KEYS = /* @__PURE__ */ new Set(["requestHandle", "decision", "result"]);
+var VALID_RESPOND_DECISIONS = /* @__PURE__ */ new Set(["allow-once", "reject-once", "cancel"]);
+function parseRespondEnvelope(input4) {
+  if (!isRecord26(input4) || typeof input4.requestHandle !== "string" || input4.requestHandle.length === 0 || Object.keys(input4).some((key) => !VALID_RESPOND_KEYS.has(key)) || typeof input4.decision !== "string" || !VALID_RESPOND_DECISIONS.has(input4.decision)) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP respond envelope is invalid.");
+  }
+  return input4;
+}
+var VALID_PERMISSION_KINDS = /* @__PURE__ */ new Set(["allow_once", "allow_always", "reject_once", "reject_always"]);
+function parsePermissionOption(option, seenIds) {
+  if (!isRecord26(option) || typeof option.optionId !== "string" || !option.optionId || typeof option.kind !== "string" || !VALID_PERMISSION_KINDS.has(option.kind) || seenIds.has(option.optionId)) {
+    throw new Error("Invalid permission option");
+  }
+  seenIds.add(option.optionId);
+  return { kind: option.kind, optionId: option.optionId };
+}
+function permissionOptions2(params) {
+  if (!isRecord26(params) || !Array.isArray(params.options) || params.options.length === 0) {
+    throw new Error("Missing permission options");
+  }
+  const ids = /* @__PURE__ */ new Set();
+  const options = params.options.map((option) => parsePermissionOption(option, ids));
+  for (const kind of ["allow_once", "reject_once"]) {
+    if (options.filter((option) => option.kind === kind).length > 1) {
+      throw new Error("Ambiguous permission option");
+    }
+  }
+  return options;
+}
+function invalidApprovalResult() {
+  return new RpcError("INVALID_MESSAGE", "The ACP approval result is not allowed.");
+}
+function mapRequestPermissionDecision(params, pending) {
+  if (params.result !== void 0) throw invalidApprovalResult();
+  if (params.decision === "cancel") return void 0;
+  const kind = params.decision === "allow-once" ? "allow_once" : "reject_once";
+  const option = pending.options.find((item) => item.kind === kind);
+  if (!option) throw invalidApprovalResult();
+  return { outcome: { outcome: "selected", optionId: option.optionId } };
+}
+var ALLOWED_ASK_QUESTION_KEYS = /* @__PURE__ */ new Set(["outcome", "answers", "selectedOptionIds", "response"]);
+function mapAskQuestionDecision(params) {
+  if (params.result === void 0) return { outcome: { outcome: "answered" } };
+  if (!isRecord26(params.result)) throw invalidApprovalResult();
+  const outcomeRecord = isRecord26(params.result.outcome) ? params.result.outcome : params.result;
+  const outcomeKind = typeof outcomeRecord.outcome === "string" ? outcomeRecord.outcome : "answered";
+  if (outcomeKind !== "answered" && outcomeKind !== "selected") throw invalidApprovalResult();
+  if (Object.keys(outcomeRecord).some((key) => !ALLOWED_ASK_QUESTION_KEYS.has(key))) throw invalidApprovalResult();
+  return {
+    outcome: {
+      outcome: outcomeKind,
+      ...outcomeRecord.answers !== void 0 ? { answers: outcomeRecord.answers } : {},
+      ...outcomeRecord.selectedOptionIds !== void 0 ? { selectedOptionIds: outcomeRecord.selectedOptionIds } : {},
+      ...typeof outcomeRecord.response === "string" ? { response: outcomeRecord.response } : {}
+    }
+  };
+}
+function mapPlanDecision(params, pending) {
+  const outcome = pending.method === "cursor/create_plan" ? params.decision === "allow-once" ? "accepted" : params.decision === "cancel" ? "cancelled" : "rejected" : "cancelled";
+  if (params.result !== void 0) {
+    const valid = isRecord26(params.result) && Object.keys(params.result).length === 1 && isRecord26(params.result.outcome) && Object.keys(params.result.outcome).length === 1 && params.result.outcome.outcome === outcome;
+    if (!valid) throw invalidApprovalResult();
+  }
+  return { outcome: { outcome } };
+}
+function mapPermissionDecision(params, pending) {
+  if (pending.method === "session/request_permission") {
+    return mapRequestPermissionDecision(params, pending);
+  }
+  if (pending.method === "cursor/ask_question" && params.decision === "allow-once") {
+    return mapAskQuestionDecision(params);
+  }
+  return mapPlanDecision(params, pending);
+}
+function readSessionId(value) {
+  if (!isRecord26(value)) return void 0;
+  return typeof value.sessionId === "string" ? value.sessionId : void 0;
+}
+function readNestedSessionId(value) {
+  if (!isRecord26(value)) return void 0;
+  if (isRecord26(value.update) && typeof value.update.sessionId === "string") return value.update.sessionId;
+  return void 0;
+}
+var SESSION_RESULT_KEYS = /* @__PURE__ */ new Set(["sessionId", "stopReason", "mode", "currentModeId", "modes"]);
+function sanitizeSessionResult(value) {
+  if (!isRecord26(value)) return value;
+  const next = {};
+  for (const [key, entry2] of Object.entries(value)) {
+    if (SESSION_RESULT_KEYS.has(key)) next[key] = entry2;
+  }
+  return Object.keys(next).length > 0 ? next : value;
+}
+var USAGE_ALIASES = [
+  ["inputTokens", "inputTokens"],
+  ["input_tokens", "inputTokens"],
+  ["outputTokens", "outputTokens"],
+  ["output_tokens", "outputTokens"],
+  ["cacheReadTokens", "cacheReadTokens"],
+  ["cache_read_tokens", "cacheReadTokens"],
+  ["cachedReadTokens", "cacheReadTokens"],
+  ["cached_read_tokens", "cacheReadTokens"],
+  ["cacheWriteTokens", "cacheWriteTokens"],
+  ["cache_write_tokens", "cacheWriteTokens"],
+  ["cachedWriteTokens", "cacheWriteTokens"],
+  ["cached_write_tokens", "cacheWriteTokens"],
+  ["reasoningTokens", "reasoningTokens"],
+  ["reasoning_tokens", "reasoningTokens"],
+  ["thoughtTokens", "reasoningTokens"],
+  ["thought_tokens", "reasoningTokens"],
+  ["totalTokens", "totalTokens"],
+  ["total_tokens", "totalTokens"]
+];
+function sanitizeUsage(value) {
+  if (!isRecord26(value)) return void 0;
+  const normalized = {};
+  for (const [source, target3] of USAGE_ALIASES) {
+    const num = value[source];
+    if (typeof num === "number" && Number.isFinite(num) && num >= 0 && normalized[target3] === void 0) {
+      normalized[target3] = num;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : void 0;
+}
+function parsePublicSessionId(value, strictNativeId = false) {
+  const match = /^([a-z0-9][a-z0-9._-]{0,31}):(.+)$/i.exec(value);
+  if (!match) return void 0;
+  const prefix = match[1];
+  const nativeId2 = match[2];
+  if (strictNativeId && !/^[A-Za-z0-9_-]{1,240}$/.test(nativeId2)) return void 0;
+  const backend = prefix === "acp" ? "antigravity" : prefix;
+  if (backend === "codex" || backend === "harness") return void 0;
+  if (!isValidAcpBackendId(backend)) return void 0;
+  return { prefix, backend, nativeId: nativeId2 };
+}
+function buildCrumbs(path, home) {
+  const crumbs2 = [];
+  let current = path;
+  while (true) {
+    crumbs2.unshift({
+      name: current === home ? "~" : basename9(current) || current,
+      path: current,
+      hidden: false
+    });
+    const parent = resolve11(current, "..");
+    if (parent === current) break;
+    if (home !== "" && relative8(home, current) === "" && current !== home) break;
+    current = parent;
+    if (crumbs2.length >= 32) break;
+  }
+  return crumbs2;
+}
+function cursorBinaryCandidates(configured) {
+  const userHome = homedir9();
+  if (configured === "agy" || configured === "antigravity") {
+    return [join18(userHome, ".local", "bin", "agy"), "agy"];
+  }
+  if (configured === "agent" || configured === "cursor") {
+    return [join18(userHome, ".local", "bin", "agent"), "agent"];
+  }
+  if (configured === "opencode") {
+    return [
+      // Official installer location (curl -fsSL https://opencode.ai/install | bash).
+      join18(userHome, ".opencode", "bin", "opencode"),
+      join18(userHome, ".local", "bin", "opencode"),
+      "opencode"
+    ];
+  }
+  if (configured === "kimi") {
+    return [
+      join18(userHome, ".kimi-code", "bin", "kimi"),
+      join18(userHome, ".local", "bin", "kimi"),
+      "kimi"
+    ];
+  }
+  if (configured === "copilot") {
+    return [join18(userHome, ".local", "bin", "copilot"), "copilot"];
+  }
+  return [configured];
+}
+var SAFE_ACP_ERROR_MESSAGES = {
+  OPENCODE_HISTORY_TOO_LARGE: "OpenCode history exceeds the transfer limit.",
+  OPENCODE_HISTORY_BUSY: "An OpenCode history read is already in progress.",
+  OPENCODE_CLOSED: "OpenCode ACP is closed.",
+  OPENCODE_UNAVAILABLE: "OpenCode ACP is not available.",
+  OPENCODE_STARTING: "OpenCode ACP is already starting.",
+  OPENCODE_BINARY_UNAVAILABLE: "OpenCode ACP communication failed.",
+  OPENCODE_ACP_EXITED: "OpenCode ACP exited unexpectedly.",
+  OPENCODE_INITIALIZE_FAILED: "OpenCode ACP initialization failed.",
+  OPENCODE_REQUEST_TIMEOUT: "OpenCode ACP request timed out.",
+  OPENCODE_ARCHIVE_UNAVAILABLE: "The Host OpenCode native API is unavailable.",
+  OPENCODE_CLI_PROBE_FAILED: "The Host OpenCode CLI probe failed.",
+  OPENCODE_UPSTREAM_ERROR: "OpenCode ACP rejected the request.",
+  ACP_CLOSED: "The ACP backend is closed.",
+  ACP_INVALID_SESSION: "The ACP backend returned an invalid session.",
+  ACP_PROCESS_LIMIT: "Too many ACP sessions are active.",
+  ACP_HISTORY_TOO_LARGE: "The ACP session history exceeds the transfer limit.",
+  ACP_SESSION_NOT_LOADED: "Load the ACP session before continuing.",
+  ACP_SESSION_BUSY: "The ACP session is busy.",
+  ACP_SESSION_ARCHIVED: "This ACP session is archived.",
+  ACP_AUTH_REQUIRED: "Authentication is required for the ACP backend.",
+  PROMPT_IN_PROGRESS: "An ACP reply is already in progress.",
+  ANTIGRAVITY_INIT_TIMEOUT: "Antigravity initialization timed out.",
+  ANTIGRAVITY_EXITED: "Antigravity ACP exited unexpectedly.",
+  ANTIGRAVITY_TURN_FAILED: "Antigravity turn failed.",
+  SESSION_MISMATCH: "The ACP session does not match the active conversation.",
+  METHOD_NOT_SUPPORTED: "The ACP backend does not support this method.",
+  INVALID_MESSAGE: "The ACP request parameters are invalid."
+};
+var SAFE_ACP_ERROR_SUFFIXES = [
+  ["_UPSTREAM_ERROR", "The ACP backend rejected the request."],
+  ["_CLOSED", "The ACP backend is closed."],
+  ["_UNAVAILABLE", "The ACP backend is not available."],
+  ["_STARTING", "The ACP backend is already starting."],
+  ["_BINARY_UNAVAILABLE", "The ACP backend communication failed."],
+  ["_ACP_EXITED", "The ACP backend exited unexpectedly."],
+  ["_INITIALIZE_FAILED", "The ACP backend initialization failed."],
+  ["_REQUEST_TIMEOUT", "The ACP backend request timed out."],
+  ["_RESPONSE_TOO_LARGE", "The ACP backend response exceeded the limit."],
+  ["_INVALID_RESPONSE", "The ACP backend emitted an invalid response."]
+];
+function safeAcpRpcMessage(error62) {
+  if (error62 instanceof CursorAcpError && error62.authDiagnostic?.authStatus === "auth_required") {
+    return "The ACP backend authentication failed.";
+  }
+  if (error62.code === "OPENCODE_UPSTREAM_ERROR" && error62.message === "OpenCode ACP authentication failed.") {
+    return "OpenCode ACP authentication failed.";
+  }
+  const exact = SAFE_ACP_ERROR_MESSAGES[error62.code];
+  if (exact !== void 0) return exact;
+  for (const [suffix, message] of SAFE_ACP_ERROR_SUFFIXES) {
+    if (error62.code.endsWith(suffix)) return message;
+  }
+  return "The ACP backend could not complete the request.";
+}
+function mapAcpError(error62, includeUpstreamDetails = false) {
+  if (error62 instanceof RpcError) return error62;
+  if (!(error62 instanceof OpencodeAcpError || error62 instanceof CursorAcpError || error62 instanceof AntigravityAcpError)) return error62;
+  const code = /^[A-Z0-9_]{1,64}$/.test(error62.code) ? error62.code : "INTERNAL_ERROR";
+  if (code === "INTERNAL_ERROR") return new RpcError("INTERNAL_ERROR", "The Host could not complete the request.");
+  const upstream = includeUpstreamDetails && (code.endsWith("_UPSTREAM_ERROR") || code === "ACP_AUTH_REQUIRED" || code === "ANTIGRAVITY_TURN_FAILED") ? readSessionUpstreamFailure(error62) : void 0;
+  return new RpcError(code, safeAcpRpcMessage(error62), upstream !== void 0 ? { upstream } : void 0);
+}
+function errorCode3(error62) {
+  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
+  return "CURSOR_UNAVAILABLE";
+}
+var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
+var MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES = 24;
+function isOversizedAcpFrame(sessionId, frame, maxBytes2 = MAX_SECURE_MESSAGE_BYTES) {
+  const envelopeBudget = ACP_ENVELOPE_UPPER_BOUND_BYTES + (sessionId.length + frame.method.length) * 6;
+  if (!mayExceedJsonUtf8Limit(frame.params, maxBytes2 - envelopeBudget)) return false;
+  return encodeMessage(createEvent("agent.acp.frame", {
+    streamId: `session:${sessionId}`,
+    // Budget for the largest delivery envelope, including offline replay.
+    hostTurnActive: false,
+    replayed: true,
+    frame
+  })).byteLength > maxBytes2;
+}
+function readErrorMessage(value) {
+  if (value instanceof Error) return value.message;
+  if (isRecord26(value) && typeof value.message === "string") return value.message;
+  return void 0;
+}
+function readErrorCause(value) {
+  if (value instanceof Error) return value.cause;
+  if (isRecord26(value)) return value.cause;
+  return void 0;
+}
+function isResponseTooLarge(error62) {
+  const seen = /* @__PURE__ */ new Set();
+  let current = error62;
+  while (current !== void 0 && current !== null && !seen.has(current) && seen.size < 8) {
+    seen.add(current);
+    if (isRecord26(current) && typeof current.code === "string" && OVERSIZED_FRAME_ERROR_CODES.has(current.code)) {
+      return true;
+    }
+    const message = readErrorMessage(current);
+    if (message !== void 0 && /secure message exceeds the reassembly limit|exceeds the secure channel limit/i.test(message)) {
+      return true;
+    }
+    current = readErrorCause(current);
+  }
+  return false;
+}
+function shortSessionId(sessionId) {
+  return sessionId.length <= 16 ? sessionId : `${sessionId.slice(0, 8)}\u2026${sessionId.slice(-4)}`;
+}
+function takeTurnCatchUp(turnCatchUp, sessionId) {
+  const list2 = turnCatchUp.get(sessionId) ?? [];
+  turnCatchUp.delete(sessionId);
+  return list2;
+}
+function isRecord26(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function buildAcpApprovalFrameParams(rawParams, requestHandle, sessionId, method) {
+  return {
+    ...isRecord26(rawParams) ? rawParams : {},
+    requestHandle,
+    sessionId,
+    upstreamMethod: method
+  };
+}
+function acpApprovalSummary(method, params) {
+  if (isRecord26(params)) {
+    if (isRecord26(params.toolCall) && typeof params.toolCall.title === "string" && params.toolCall.title.trim().length > 0) {
+      return params.toolCall.title.trim();
+    }
+    for (const key of ["question", "title", "reason", "command", "prompt", "message"]) {
+      const candidate = params[key];
+      if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
+    }
+  }
+  return method === "cursor/ask_question" ? "Question requires input" : "Permission required";
+}
+function acpDetachedBudgetKey(backend, handle) {
+  return `acp:${backend}:${handle}`;
+}
+function normalizeSessionTitle(title, backend) {
+  if (typeof title !== "string") return void 0;
+  const trimmed = title.trim();
+  if (trimmed.length === 0 || trimmed === "Untitled Session") return void 0;
+  if (backend === "opencode" && OPENCODE_DEFAULT_TITLE2.test(trimmed)) return void 0;
+  return trimmed;
+}
+function extractPromptFallbackTitle(prompt) {
+  if (!Array.isArray(prompt)) return void 0;
+  for (const part of prompt) {
+    if (!isRecord26(part) || part.type !== "text" || typeof part.text !== "string") continue;
+    const normalized = part.text.replace(/\s+/g, " ").trim();
+    if (normalized.length > 0) {
+      return Array.from(normalized).slice(0, MAX_PROMPT_FALLBACK_TITLE_CHARS).join("");
+    }
+  }
+  return void 0;
+}
+function raceCatalogWithAbort(promise2, signal) {
+  if (signal === void 0) return promise2;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolvePromise, rejectPromise) => {
+    const onAbort = () => {
+      cleanup();
+      rejectPromise(signal.reason);
+    };
+    const cleanup = () => {
+      signal.removeEventListener("abort", onAbort);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise2.then(
+      (value) => {
+        cleanup();
+        resolvePromise(value);
+      },
+      (error62) => {
+        cleanup();
+        rejectPromise(error62);
+      }
+    );
+  });
+}
+var CandidateStartupLogger = class {
+  constructor(target3) {
+    this.target = target3;
+    const record15 = (level) => (message, fields) => {
+      if (this.settled) this.target[level](message, fields);
+      else this.buffer.push([level, message, fields]);
+    };
+    this.logger = {
+      debug: record15("debug"),
+      info: record15("info"),
+      warn: record15("warn"),
+      error: record15("error")
+    };
+  }
+  logger;
+  buffer = [];
+  settled = false;
+  /** Flush buffered entries, then forward all future logs live. */
+  release() {
+    if (this.settled) return;
+    this.settled = true;
+    const pending = this.buffer;
+    this.buffer = [];
+    for (const [level, message, fields] of pending) {
+      try {
+        this.target[level](message, fields);
+      } catch {
+      }
+    }
+  }
+  /** Drop buffered entries and forward future logs live (the failed client is closed). */
+  discard() {
+    this.settled = true;
+    this.buffer = [];
+  }
+};
+
+// packages/plugin/src/acp/gateway/catalog-history-handlers.ts
+var PAGED_HISTORY_CACHE_TTL_MS = 5 * 6e4;
+var MAX_PAGED_HISTORY_ENTRY_BYTES = 8 * 1024 * 1024;
+var MAX_PAGED_HISTORY_CACHE_BYTES = 16 * 1024 * 1024;
+var MAX_PAGED_HISTORY_CACHE_ENTRIES = 8;
+function resolveHistoryTarget(host, params) {
+  const rawSessionId = String(params.sessionId);
+  const parsedPrefix = parsePublicSessionId(rawSessionId);
+  const conversationId = parsedPrefix ? parsedPrefix.nativeId : rawSessionId;
+  const boundBackend = host.sessionBackends.get(conversationId);
+  const backend = typeof params.backend === "string" ? params.backend : parsedPrefix?.backend ?? boundBackend ?? host.defaultBackend();
+  return { rawSessionId, parsedPrefix, conversationId, boundBackend, backend };
+}
+function captureCatalogClient(host, backend) {
+  const client = host.requireAcp(backend);
+  const instance = host.backendInstances.get(backend);
+  return {
+    client,
+    assertCurrent: () => {
+      if (host.closed || host.backendInstances.get(backend) !== instance || host.requireAcp(backend) !== client) {
+        throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend changed while resolving session authority.");
+      }
+    }
+  };
+}
+async function resolveCatalogCwd(host, rawCwd, assertCurrent) {
+  for (const candidate of catalogCwdCandidates(rawCwd)) {
+    const canonical = await host.requireExistingDirectory(candidate).catch(() => void 0);
+    assertCurrent();
+    if (canonical) return canonical;
+  }
+  return void 0;
+}
+async function fetchCatalogPage(client, backend, queryCwd, cursor3, assertCurrent) {
+  try {
+    const result = await client.call("session/list", {
+      ...queryCwd ? { cwd: queryCwd } : {},
+      ...cursor3 ? { cursor: cursor3 } : {}
+    });
+    assertCurrent();
+    return { unsupported: false, result };
+  } catch (error62) {
+    if (backend === "cursor" && readSessionUpstreamFailure(error62)?.code === -32601) {
+      assertCurrent();
+      return { unsupported: true };
+    }
+    throw error62;
+  }
+}
+function validateCatalogPageEnvelope(backend, result) {
+  if (backend === "cursor" && isRecord26(result) && result.sessions === void 0 && Object.keys(result).length === 0) {
+    return { emptyCursorFallback: true };
+  }
+  if (!isRecord26(result) || !Array.isArray(result.sessions) || result.nextCursor != null && (typeof result.nextCursor !== "string" || result.nextCursor.length === 0)) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session catalog response is invalid.");
+  }
+  return {
+    emptyCursorFallback: false,
+    sessions: result.sessions,
+    nextCursor: result.nextCursor
+  };
+}
+function isConflictingSessionBinding(host, sessionId, backend, canonical) {
+  if (host.sessionBackends.has(sessionId) && host.sessionBackends.get(sessionId) !== backend) return true;
+  const trusted = host.sessionCwds.get(sessionId);
+  return trusted !== void 0 && (trusted.backend !== backend || trusted.cwd !== canonical);
+}
+async function registerCatalogSessionItem(host, backend, cwdFilter, item, assertCurrent) {
+  if (!isRecord26(item) || typeof item.sessionId !== "string" || typeof item.cwd !== "string") return void 0;
+  const canonical = await resolveCatalogCwd(host, item.cwd, assertCurrent);
+  if (!canonical || cwdFilter && canonical !== cwdFilter) return void 0;
+  if (isConflictingSessionBinding(host, item.sessionId, backend, canonical)) return void 0;
+  host.sessionCwds.set(item.sessionId, { backend, cwd: canonical });
+  host.sessionBackends.set(item.sessionId, backend);
+  if (typeof item.title === "string") host.rememberSessionTitle(item.sessionId, item.title, { backend });
+  if (backend === "opencode" && item.archived === true) return void 0;
+  return {
+    sessionId: item.sessionId,
+    cwd: canonical,
+    ...typeof item.title === "string" ? { title: item.title } : {},
+    ...typeof item.updatedAt === "string" ? { updatedAt: item.updatedAt } : {}
+  };
+}
+function shouldRetryWindowsUnfilteredCatalog(backend, queryCwd, page, sessionsLength, nextCursor) {
+  return process.platform === "win32" && backend === "antigravity" && queryCwd !== void 0 && page === 0 && sessionsLength === 0 && nextCursor == null;
+}
+async function listCatalogSessions(host, backend, cwd2) {
+  const { client, assertCurrent } = captureCatalogClient(host, backend);
+  const items = [];
+  let queryCwd = cwd2;
+  let cursor3;
+  const seen = /* @__PURE__ */ new Set();
+  for (let page = 0; page < 100; page++) {
+    const fetched = await fetchCatalogPage(client, backend, queryCwd, cursor3, assertCurrent);
+    if (fetched.unsupported) return items;
+    const validated = validateCatalogPageEnvelope(backend, fetched.result);
+    if (validated.emptyCursorFallback) return items;
+    if (shouldRetryWindowsUnfilteredCatalog(backend, queryCwd, page, validated.sessions.length, validated.nextCursor)) {
+      queryCwd = void 0;
+      page = -1;
+      continue;
+    }
+    for (const rawItem of validated.sessions) {
+      const registered = await registerCatalogSessionItem(host, backend, cwd2, rawItem, assertCurrent);
+      if (registered !== void 0) items.push(registered);
+    }
+    if (validated.nextCursor == null) return items;
+    if (seen.has(validated.nextCursor) || page === 99) {
+      throw new RpcError("INVALID_MESSAGE", "The ACP session catalog pagination did not complete.");
+    }
+    cursor3 = validated.nextCursor;
+    seen.add(cursor3);
+  }
+  return items;
+}
+async function refreshCatalogSessionsCoalesced(host, backend) {
+  const { client, assertCurrent } = captureCatalogClient(host, backend);
+  const existing = host.pendingCatalogRefresh.get(backend);
+  if (existing !== void 0 && existing.client === client) {
+    const result = await existing.promise;
+    assertCurrent();
+    return result;
+  }
+  const entry2 = {
+    client,
+    promise: listCatalogSessions(host, backend)
+  };
+  host.pendingCatalogRefresh.set(backend, entry2);
+  try {
+    const result = await entry2.promise;
+    assertCurrent();
+    return result;
+  } finally {
+    if (host.pendingCatalogRefresh.get(backend) === entry2) {
+      host.pendingCatalogRefresh.delete(backend);
+    }
+  }
+}
+async function catalogSessionCwd(host, backend, sessionId) {
+  const { assertCurrent } = captureCatalogClient(host, backend);
+  if (!host.sessionCwds.has(sessionId)) await host.refreshCatalogSessionsCoalesced(backend);
+  assertCurrent();
+  const session2 = host.sessionCwds.get(sessionId);
+  if (!session2 || session2.backend !== backend) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+  }
+  const canonical = await host.requireExistingDirectory(session2.cwd);
+  assertCurrent();
+  const current = host.sessionCwds.get(sessionId);
+  if (canonical !== session2.cwd || current?.backend !== backend || current.cwd !== canonical) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session workspace authority changed.");
+  }
+  return canonical;
+}
+function deletePagedHistoryCacheEntry(host, key) {
+  const existing = host.pagedHistoryCache.get(key);
+  if (!existing) return;
+  host.pagedHistoryCache.delete(key);
+  host.pagedHistoryCacheBytes = Math.max(0, host.pagedHistoryCacheBytes - existing.bytes);
+}
+function clearPagedHistoryCachePrefix(host, prefix) {
+  for (const key of [...host.pagedHistoryCache.keys()]) {
+    if (key.startsWith(prefix)) deletePagedHistoryCacheEntry(host, key);
+  }
+}
+function isHistoryEpochValid(host, sessionId, readEpoch) {
+  return readEpoch > host.minValidHistoryEpoch && readEpoch > (host.historyInvalidatedAt.get(sessionId) ?? 0);
+}
+function invalidateSessionHistory(host, sessionId) {
+  const invalidationEpoch = ++host.historyEpoch;
+  host.historyInvalidatedAt.delete(sessionId);
+  host.historyInvalidatedAt.set(sessionId, invalidationEpoch);
+  while (host.historyInvalidatedAt.size > 256) {
+    const oldestKey = host.historyInvalidatedAt.keys().next().value;
+    if (oldestKey === void 0) break;
+    const oldestEpoch = host.historyInvalidatedAt.get(oldestKey) ?? 0;
+    host.minValidHistoryEpoch = Math.max(host.minValidHistoryEpoch, oldestEpoch);
+    host.historyInvalidatedAt.delete(oldestKey);
+  }
+  for (const key of host.pagedHistoryCache.keys()) {
+    if (key.endsWith(`:${sessionId}`)) deletePagedHistoryCacheEntry(host, key);
+  }
+  for (const key of host.pendingHistoryReads.keys()) {
+    if (key.endsWith(`:${sessionId}`)) host.pendingHistoryReads.delete(key);
+  }
+  for (const instance of host.backendInstances.values()) {
+    instance.client.invalidateHistoryMetadata?.(sessionId);
+  }
+}
+function getPagedHistoryCache(host, key, client, conversationId, cwd2) {
+  const entry2 = host.pagedHistoryCache.get(key);
+  if (!entry2) return void 0;
+  if (entry2.client !== client || entry2.cwd !== cwd2 || !isHistoryEpochValid(host, conversationId, entry2.readEpoch) || Date.now() - entry2.cachedAt > PAGED_HISTORY_CACHE_TTL_MS) {
+    deletePagedHistoryCacheEntry(host, key);
+    return void 0;
+  }
+  host.pagedHistoryCache.delete(key);
+  host.pagedHistoryCache.set(key, entry2);
+  return entry2;
+}
+function setPagedHistoryCache(host, key, input4) {
+  const now = Date.now();
+  for (const [candidateKey, candidate] of [...host.pagedHistoryCache.entries()]) {
+    if (now - candidate.cachedAt > PAGED_HISTORY_CACHE_TTL_MS) deletePagedHistoryCacheEntry(host, candidateKey);
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(input4.events));
+  if (bytes > MAX_PAGED_HISTORY_ENTRY_BYTES) return;
+  deletePagedHistoryCacheEntry(host, key);
+  host.pagedHistoryCache.set(key, { ...input4, bytes, cachedAt: now });
+  host.pagedHistoryCacheBytes += bytes;
+  while (host.pagedHistoryCache.size > MAX_PAGED_HISTORY_CACHE_ENTRIES || host.pagedHistoryCacheBytes > MAX_PAGED_HISTORY_CACHE_BYTES) {
+    const oldestKey = host.pagedHistoryCache.keys().next().value;
+    if (oldestKey === void 0) break;
+    deletePagedHistoryCacheEntry(host, oldestKey);
+  }
+}
+function assertHasCurrentWaiter(waiters) {
+  let scopeError;
+  for (const checkScope of waiters) {
+    try {
+      checkScope();
+      return;
+    } catch (error62) {
+      scopeError = error62;
+    }
+  }
+  throw scopeError ?? new RpcError("ACP_HISTORY_CANCELLED", "The ACP history read was cancelled.");
+}
+function startCatalogHistoryRead(host, key, backend, client, history2, conversationId, cwd2, replayBefore) {
+  const readEpoch = ++host.historyEpoch;
+  const controller = new AbortController();
+  const waiters = /* @__PURE__ */ new Set();
+  const previous = host.backendHistoryChains.get(backend) ?? Promise.resolve();
+  const promise2 = previous.then(async () => {
+    controller.signal.throwIfAborted();
+    assertHasCurrentWaiter(waiters);
+    if (host.requireAcp(backend) !== client) {
+      throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend is not ready.");
+    }
+    const events = replayBefore === void 0 ? await history2(conversationId, cwd2, controller.signal) : await history2(conversationId, cwd2, controller.signal, replayBefore);
+    if (!isHistoryEpochValid(host, conversationId, readEpoch)) {
+      client.invalidateHistoryMetadata?.(conversationId);
+      return { events };
+    }
+    return { events, metadata: client.lastHistoryMetadata?.(conversationId) };
+  }).finally(() => {
+    if (host.backendHistoryChains.get(backend) === nextChain) host.backendHistoryChains.delete(backend);
+    if (host.pendingHistoryReads.get(key)?.promise === promise2) host.pendingHistoryReads.delete(key);
+  });
+  const nextChain = promise2.then(() => void 0, () => void 0);
+  host.backendHistoryChains.set(backend, nextChain);
+  const read = { client, readEpoch, controller, waiters, promise: promise2 };
+  host.pendingHistoryReads.set(key, read);
+  return read;
+}
+async function readCatalogHistory(host, backend, client, history2, conversationId, cwd2, assertCurrent, signal, replayBefore) {
+  assertCurrent();
+  const key = replayBefore === void 0 ? `${backend}:${conversationId}` : `page/${replayBefore}/${backend}:${conversationId}`;
+  let read = host.pendingHistoryReads.get(key);
+  if (read === void 0 || read.client !== client || read.controller.signal.aborted || !isHistoryEpochValid(host, conversationId, read.readEpoch)) {
+    read = startCatalogHistoryRead(host, key, backend, client, history2, conversationId, cwd2, replayBefore);
+  }
+  const { controller, waiters, promise: promise2, readEpoch } = read;
+  waiters.add(assertCurrent);
+  const onAbort = () => {
+    waiters.delete(assertCurrent);
+    if (waiters.size === 0) controller.abort(signal?.reason);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const result = await promise2;
+    assertCurrent();
+    return { ...result, readEpoch };
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    waiters.delete(assertCurrent);
+  }
+}
+async function handleSessionRename(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  const sessionId = String(ctx.call.params.sessionId);
+  const title = String(ctx.call.params.title);
+  host.requireAcp(backend);
+  let knownBackend = host.sessionBackends.get(sessionId) ?? host.sessionCwds.get(sessionId)?.backend;
+  if (knownBackend === void 0 && host.isNativeCatalogBackend(backend)) {
+    const resolved = await host.catalogSessionCwd(backend, sessionId).catch((error62) => {
+      if (error62 instanceof RpcError && error62.code === "ACP_WORKSPACE_UNAVAILABLE") return void 0;
+      throw error62;
+    });
+    ctx.assertCurrent();
+    if (resolved !== void 0) {
+      knownBackend = host.sessionBackends.get(sessionId) ?? host.sessionCwds.get(sessionId)?.backend;
+    }
+  }
+  if (knownBackend !== backend) throw new RpcError("INVALID_MESSAGE", "Unknown session for this ACP backend.");
+  await host.workspaceStore.renameSession(backend, sessionId, title);
+  ctx.assertCurrent();
+  host.rememberSessionTitle(sessionId, title, { backend, override: true });
+  return { sessionId, title };
+}
+async function handleSessionPin(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  host.requireAcp(backend);
+  const pinnedSessionIds = await host.workspaceStore.pinSession(backend, String(ctx.call.params.sessionId));
+  return { pinnedSessionIds };
+}
+async function handleSessionUnpin(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  host.requireAcp(backend);
+  const pinnedSessionIds = await host.workspaceStore.unpinSession(backend, String(ctx.call.params.sessionId));
+  return { pinnedSessionIds };
+}
+function assertOpencodeArchiveInstance(host, client, instance, message) {
+  if (host.closed || host.requireAcp("opencode") !== client || host.backendInstances.get("opencode") !== instance) {
+    throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", message);
+  }
+}
+async function handleSessionArchive(host, ctx) {
+  const sessionId = String(ctx.call.params.sessionId);
+  if (host.archivingSessions.has(sessionId) || host.opencodeOperations.has(sessionId)) {
+    throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is busy.");
+  }
+  host.archivingSessions.add(sessionId);
+  try {
+    const backend = "opencode";
+    const client = host.requireAcp(backend);
+    const instance = host.backendInstances.get(backend);
+    const cwd2 = await host.catalogSessionCwd(backend, sessionId);
+    ctx.assertCurrent();
+    assertOpencodeArchiveInstance(host, client, instance, "The OpenCode backend changed. Refresh the session list.");
+    if (host.promptsInProgress.has(sessionId) || [...host.approvals.values()].some((item) => item.sessionId === sessionId)) {
+      throw new RpcError("ACP_SESSION_BUSY", "Stop the OpenCode reply and resolve its approvals before archiving.");
+    }
+    if (!client.archiveSession) {
+      throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The Host OpenCode adapter does not support native archiving.");
+    }
+    ctx.diagnosticScope.authorized = true;
+    await client.archiveSession(sessionId, cwd2);
+    host.invalidateSessionHistory(sessionId);
+    assertOpencodeArchiveInstance(host, client, instance, "The OpenCode backend changed. Refresh the session list to confirm the archive state.");
+    const result = { backend, sessionId, archived: true };
+    host.inboundChain = host.inboundChain.then(async () => {
+      if (!host.closed && host.backendInstances.get(backend) === instance) {
+        await Promise.allSettled([...host.peers.values()].map((peer) => peer.publishArchived(result)));
+      }
+    });
+    await host.inboundChain;
+    if (host.closed || host.backendInstances.get(backend) !== instance) {
+      throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed. Refresh the session list to confirm the archive state.");
+    }
+    return result;
+  } finally {
+    host.archivingSessions.delete(sessionId);
+  }
+}
+async function listLegacyAntigravitySessions(host, ctx, path, limit, offset2) {
+  const backend = "antigravity";
+  if (path.trim() !== "" && ctx.call.params.prewarm !== false) {
+    const cwd3 = await host.requireExistingDirectory(path);
+    ctx.assertCurrent();
+    host.requireAcp("antigravity").prewarmSession?.(cwd3);
+  }
+  const paged = ctx.call.params.offset !== void 0;
+  const found = await discoverAntigravitySessions(path, offset2 + limit + (paged ? 1 : 0));
+  const items = found.slice(offset2, offset2 + limit);
+  const cwd2 = path ? await host.requireExistingDirectory(path) : void 0;
+  ctx.assertCurrent();
+  if (cwd2) {
+    for (const { conversationId } of items) {
+      const bound = host.sessionBackends.get(conversationId);
+      const known = host.sessionCwds.get(conversationId);
+      if (bound !== void 0 && bound !== backend || known && (known.backend !== backend || known.cwd !== cwd2)) {
+        throw new RpcError("ACP_SESSION_COLLISION", "The session has conflicting workspace bindings.");
+      }
+      host.sessionCwds.set(conversationId, { backend, cwd: cwd2 });
+    }
+  }
+  const titles = await host.workspaceStore.getSessionTitles(backend);
+  ctx.assertCurrent();
+  for (const item of items) {
+    const overridden = titles.get(item.conversationId);
+    if (overridden !== void 0) host.rememberSessionTitle(item.conversationId, overridden, { backend, override: true });
+    else host.rememberSessionTitle(item.conversationId, item.title, { backend });
+  }
+  host.logger.debug("ACP session list fetched", { count: items.length });
+  return {
+    ...paged ? { hasMore: found.length > offset2 + limit } : {},
+    items: items.map((item) => ({
+      ...item,
+      ...cwd2 ? { cwd: cwd2 } : {},
+      ...titles.has(item.conversationId) ? { title: titles.get(item.conversationId), titleOverridden: true } : {}
+    }))
+  };
+}
+function formatNativeCatalogSessionTitle(host, backend, item, titles) {
+  const overridden = titles.get(item.sessionId);
+  if (overridden !== void 0) return overridden;
+  if (backend === "opencode" && host.emptyOpencodeSessions.has(item.sessionId) && !normalizeSessionTitle(item.title, backend)) {
+    return "";
+  }
+  return item.title ?? "Untitled Session";
+}
+async function listNativeCatalogSessions(host, ctx, backend, path, limit, offset2) {
+  const cwd2 = path ? await host.requireExistingDirectory(path) : void 0;
+  const sessions = cwd2 === void 0 ? await host.refreshCatalogSessionsCoalesced(backend) : await listCatalogSessions(host, backend, cwd2);
+  const titles = await host.workspaceStore.getSessionTitles(backend);
+  ctx.assertCurrent();
+  for (const item of sessions) {
+    const overridden = titles.get(item.sessionId);
+    if (overridden !== void 0) host.rememberSessionTitle(item.sessionId, overridden, { backend, override: true });
+  }
+  if (ctx.call.params.prewarm !== false && sessions.length > 0) {
+    host.requireAcp(backend).prewarmHistory?.();
+  }
+  sessions.sort((a, b) => (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0) || a.sessionId.localeCompare(b.sessionId));
+  const pinnedSessionIds = await host.workspaceStore.getPinnedSessions(backend);
+  return {
+    ...ctx.call.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit },
+    items: sessions.slice(offset2, offset2 + limit).map((item) => ({
+      conversationId: item.sessionId,
+      title: formatNativeCatalogSessionTitle(host, backend, item, titles),
+      ...titles.has(item.sessionId) ? { titleOverridden: true } : {},
+      createdAt: Date.parse(item.updatedAt ?? "") || 0,
+      updatedAt: Date.parse(item.updatedAt ?? "") || 0,
+      cwd: item.cwd
+    })),
+    ...backend === "opencode" || pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}
+  };
+}
+async function handleSessionList(host, ctx) {
+  const limit = typeof ctx.call.params.limit === "number" ? ctx.call.params.limit : 30;
+  const offset2 = Number(ctx.call.params.offset ?? 0);
+  const path = String(ctx.call.params.path || "");
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.defaultBackend();
+  if (backend === "antigravity" && !host.isNativeCatalogBackend("antigravity")) {
+    return listLegacyAntigravitySessions(host, ctx, path, limit, offset2);
+  }
+  if (host.isNativeCatalogBackend(backend)) {
+    return listNativeCatalogSessions(host, ctx, backend, path, limit, offset2);
+  }
+  return { items: [], ...ctx.call.params.offset === void 0 ? {} : { hasMore: false } };
+}
+function buildHistoryMetadataFields(cachedMeta) {
+  if (!cachedMeta) return {};
+  const nonEmptyModes = cachedMeta.modes && Array.isArray(cachedMeta.modes.availableModes) && cachedMeta.modes.availableModes.length > 0 ? cachedMeta.modes : void 0;
+  return {
+    ...cachedMeta.models !== void 0 ? { models: cachedMeta.models } : {},
+    ...nonEmptyModes ? { modes: nonEmptyModes } : {},
+    ...cachedMeta.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {},
+    ...cachedMeta.contextUsage !== void 0 ? { contextUsage: cachedMeta.contextUsage } : {}
+  };
+}
+function buildNativeHistoryResponse(host, conversationId, fullEvents, cachedMeta, persistedPreset, paginated, beforeSeq, maxMessages, replayBefore) {
+  const page = paginated ? sliceAcpHistoryEvents(fullEvents, beforeSeq, maxMessages) : void 0;
+  const events = page ? page.events : fullEvents;
+  return {
+    events,
+    ...page ? {
+      hasMore: page.hasMore || replayBefore !== void 0 && (page.oldestSeq ?? 0) > 0,
+      ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {}
+    } : {},
+    running: host.hasTurnInFlight(conversationId),
+    ...persistedPreset ? { permissionPreset: persistedPreset } : {},
+    ...buildHistoryMetadataFields(cachedMeta)
+  };
+}
+async function loadOrReadNativeHistoryEvents(host, ctx, backend, client, historyFn, conversationId, cwd2, paginated, beforeSeq, replayBefore) {
+  const cacheKey = `${backend}:${conversationId}`;
+  const cached2 = paginated && beforeSeq !== void 0 ? host.getPagedHistoryCache(cacheKey, client, conversationId, cwd2) : void 0;
+  if (cached2 !== void 0 && (replayBefore === void 0 || (acpHistoryEventSeq(cached2.events[0]) ?? 0) < replayBefore)) {
+    return {
+      fullEvents: cached2.events,
+      cachedMeta: cached2.metadata ?? client.lastHistoryMetadata?.(conversationId)
+    };
+  }
+  const read = await readCatalogHistory(
+    host,
+    backend,
+    client,
+    historyFn,
+    conversationId,
+    cwd2,
+    ctx.assertCurrent,
+    ctx.historySignal,
+    replayBefore
+  );
+  if (backend === "opencode" && read.events.length) host.emptyOpencodeSessions.delete(conversationId);
+  if (!host.backendHistoryChains.has(backend)) client.prewarmHistory?.();
+  let cachedMeta;
+  if (isHistoryEpochValid(host, conversationId, read.readEpoch)) {
+    cachedMeta = read.metadata;
+    if (paginated && (replayBefore === void 0 || beforeSeq === void 0)) {
+      setPagedHistoryCache(host, cacheKey, {
+        readEpoch: read.readEpoch,
+        client,
+        cwd: cwd2,
+        events: read.events,
+        metadata: cachedMeta
+      });
+    }
+  }
+  return { fullEvents: read.events, cachedMeta };
+}
+async function handleNativeCatalogHistory(host, ctx, target3, persistedPreset, beforeSeq, maxMessages, paginated) {
+  const { backend, conversationId } = target3;
+  const cwd2 = await host.catalogSessionCwd(backend, conversationId);
+  ctx.assertCurrent();
+  ctx.diagnosticScope.authorized = true;
+  const client = host.requireAcp(backend);
+  if (!client.history) {
+    if (ctx.scoped) throw new RpcError("ACP_HISTORY_UNAVAILABLE", "This backend cannot read session history.");
+    return {
+      events: [],
+      ...paginated ? { hasMore: false } : {},
+      running: host.hasTurnInFlight(conversationId),
+      ...persistedPreset ? { permissionPreset: persistedPreset } : {}
+    };
+  }
+  const replayBefore = backend === "antigravity" && paginated ? beforeSeq ?? Number.MAX_SAFE_INTEGER : void 0;
+  const { fullEvents, cachedMeta } = await loadOrReadNativeHistoryEvents(
+    host,
+    ctx,
+    backend,
+    client,
+    client.history.bind(client),
+    conversationId,
+    cwd2,
+    paginated,
+    beforeSeq,
+    replayBefore
+  );
+  return buildNativeHistoryResponse(host, conversationId, fullEvents, cachedMeta, persistedPreset, paginated, beforeSeq, maxMessages, replayBefore);
+}
+async function handleLegacyAntigravityHistory(host, ctx, target3, persistedPreset, beforeSeq, maxMessages, paginated) {
+  const { conversationId, rawSessionId } = target3;
+  if (paginated) {
+    ctx.historySignal?.throwIfAborted();
+    const page = await loadTranscriptPage(conversationId, rawSessionId, {
+      ...beforeSeq !== void 0 ? { beforeSeq } : {},
+      ...maxMessages !== void 0 ? { maxMessages } : {},
+      signal: ctx.historySignal
+    });
+    ctx.historySignal?.throwIfAborted();
+    ctx.assertCurrent();
+    host.logger.debug("ACP session history fetched", {
+      sessionId: shortSessionId(rawSessionId),
+      eventCount: page.events.length
+    });
+    return {
+      events: page.events,
+      hasMore: page.hasMore,
+      ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {},
+      running: host.hasTurnInFlight(conversationId),
+      ...persistedPreset ? { permissionPreset: persistedPreset } : {}
+    };
+  }
+  ctx.historySignal?.throwIfAborted();
+  const events = await loadTranscriptEvents(conversationId, rawSessionId, void 0, { signal: ctx.historySignal });
+  ctx.historySignal?.throwIfAborted();
+  ctx.assertCurrent();
+  host.logger.debug("ACP session history fetched", {
+    sessionId: shortSessionId(rawSessionId),
+    eventCount: events.length
+  });
+  return {
+    events,
+    running: host.hasTurnInFlight(conversationId),
+    ...persistedPreset ? { permissionPreset: persistedPreset } : {}
+  };
+}
+async function handleSessionHistory2(host, ctx) {
+  const target3 = resolveHistoryTarget(host, ctx.call.params);
+  if (target3.boundBackend !== void 0 && target3.boundBackend !== target3.backend || target3.parsedPrefix && target3.parsedPrefix.backend !== target3.backend) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
+  }
+  const beforeSeq = typeof ctx.call.params.beforeSeq === "number" ? ctx.call.params.beforeSeq : void 0;
+  const maxMessages = typeof ctx.call.params.maxMessages === "number" ? ctx.call.params.maxMessages : void 0;
+  const paginated = beforeSeq !== void 0 || maxMessages !== void 0;
+  host.requireAcp(target3.backend);
+  const persistedPreset = host.sessionPermissions.get(target3.conversationId) ?? await host.workspaceStore.getSessionPermission(target3.conversationId);
+  if (persistedPreset) host.sessionPermissions.set(target3.conversationId, persistedPreset);
+  if (host.isNativeCatalogBackend(target3.backend)) {
+    return handleNativeCatalogHistory(host, ctx, target3, persistedPreset, beforeSeq, maxMessages, paginated);
+  }
+  if (target3.backend !== "antigravity") {
+    return {
+      events: [],
+      ...paginated ? { hasMore: false } : {},
+      running: host.hasTurnInFlight(target3.conversationId)
+    };
+  }
+  return handleLegacyAntigravityHistory(host, ctx, target3, persistedPreset, beforeSeq, maxMessages, paginated);
+}
+
+// packages/plugin/src/acp/gateway/inbound-approvals.ts
+import { randomUUID as randomUUID20 } from "node:crypto";
+var SUPPORTED_APPROVAL_METHODS = /* @__PURE__ */ new Set([
+  "session/request_permission",
+  "cursor/create_plan",
+  "cursor/ask_question"
+]);
+function deleteApproval(host, handle) {
+  const existing = host.approvals.get(handle);
+  if (existing === void 0) return false;
+  host.approvals.delete(handle);
+  host.detachedApprovalBudget.release(acpDetachedBudgetKey(existing.backend, handle));
+  return true;
+}
+function pruneExpiredApprovals(host, now = Date.now()) {
+  const expired = [];
+  for (const [handle, approval] of [...host.approvals.entries()]) {
+    if (approval.expiresAt <= now) {
+      host.deleteApproval(handle);
+      host.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
+      expired.push([handle, approval]);
+    }
+  }
+  return expired;
+}
+function scheduleApprovalExpiry(host) {
+  if (host.approvalExpiryTimer !== void 0) {
+    clearTimeout(host.approvalExpiryTimer);
+    host.approvalExpiryTimer = void 0;
+  }
+  const next = [...host.approvals.values()].reduce((min, item) => {
+    if (min === void 0 || item.expiresAt < min) return item.expiresAt;
+    return min;
+  }, void 0);
+  if (next === void 0) return;
+  host.approvalExpiryTimer = setTimeout(() => {
+    host.approvalExpiryTimer = void 0;
+    const expired = pruneExpiredApprovals(host);
+    scheduleApprovalExpiry(host);
+    for (const [, approval] of expired) {
+      void approval.client.respondError(approval.upstreamId, -32800, "Cursor approval expired.").catch(() => void 0);
+    }
+  }, Math.max(0, next - Date.now()));
+  host.approvalExpiryTimer.unref?.();
+}
+function validatePendingApprovalForRespond(host, connectionId, requestHandle, pending) {
+  if (pending.expiresAt <= Date.now()) {
+    host.deleteApproval(requestHandle);
+    host.scheduleApprovalExpiry();
+    host.attention?.onInteractionResolved(acpApprovalItemId(pending.backend, requestHandle));
+    void pending.client.respondError(pending.upstreamId, -32800, "Cursor approval expired.").catch(() => void 0);
+    throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The Cursor approval is missing, expired, or belongs to another connection.");
+  }
+  if (pending.ownerConnectionId !== null) {
+    if (pending.ownerConnectionId !== connectionId) {
+      throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The Cursor approval is missing, expired, or belongs to another connection.");
+    }
+    if (host.sessionOwners.get(pending.sessionId) !== connectionId) {
+      throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The ACP approval scope is no longer active.");
+    }
+  } else {
+    const currentOwner = host.sessionOwners.get(pending.sessionId);
+    if (currentOwner !== void 0 && currentOwner !== connectionId && host.peers.has(currentOwner)) {
+      throw new RpcError("REQUEST_CONFLICT", "Another Remote connection currently owns this ACP session.");
+    }
+  }
+  if (host.sessionBackends.get(pending.sessionId) !== pending.backend || host.requireAcp(pending.backend) !== pending.client) {
+    throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The ACP approval scope is no longer active.");
+  }
+}
+async function handleRespond(host, connectionId, input4) {
+  const params = parseRespondEnvelope(input4);
+  if (!host.peers.has(connectionId)) {
+    throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
+  }
+  const pending = host.approvals.get(params.requestHandle);
+  if (pending === void 0) {
+    throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The Cursor approval is missing, expired, or belongs to another connection.");
+  }
+  validatePendingApprovalForRespond(host, connectionId, params.requestHandle, pending);
+  const result = mapPermissionDecision(params, pending);
+  host.deleteApproval(params.requestHandle);
+  if (pending.ownerConnectionId === null) {
+    host.sessionOwners.set(pending.sessionId, connectionId);
+  }
+  host.scheduleApprovalExpiry();
+  host.attention?.onInteractionResolved(acpApprovalItemId(pending.backend, params.requestHandle));
+  if (params.decision === "cancel") {
+    await pending.client.respondError(pending.upstreamId, -32800, "Cancelled by Remote client.");
+    return { resolved: true };
+  }
+  await pending.client.respond(pending.upstreamId, result);
+  return { resolved: true };
+}
+function detachPeerApprovals(host, connectionId, disconnectReason, sessionId) {
+  for (const [handle, approval] of [...host.approvals.entries()]) {
+    if (approval.ownerConnectionId !== connectionId) continue;
+    if (sessionId !== void 0 && approval.sessionId !== sessionId) continue;
+    if (!host.closed && host.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(approval.method) && host.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(approval.backend, handle))) {
+      const detachedExpiresAt = Date.now() + host.detachedApprovalGraceMs;
+      approval.ownerConnectionId = null;
+      approval.detachedExpiresAt = detachedExpiresAt;
+      approval.expiresAt = detachedExpiresAt;
+      host.attention?.onInteractionDetached(acpApprovalItemId(approval.backend, handle), detachedExpiresAt);
+    } else {
+      host.deleteApproval(handle);
+      host.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
+      void approval.client.respondError(approval.upstreamId, -32800, disconnectReason).catch(() => void 0);
+    }
+  }
+  host.scheduleApprovalExpiry();
+}
+function isPendingApprovalStillDeliverable(host, connectionId, requestHandle, approval) {
+  return host.approvals.get(requestHandle) === approval && approval.expiresAt > Date.now() && (approval.ownerConnectionId === null || approval.ownerConnectionId === connectionId);
+}
+async function deliverPendingApprovals(host, connectionId, sessionId, isStreamCurrent = () => true) {
+  const peer = host.peers.get(connectionId);
+  if (peer === void 0) return;
+  const expired = pruneExpiredApprovals(host);
+  if (expired.length > 0) {
+    host.scheduleApprovalExpiry();
+    for (const [, approval] of expired) {
+      void approval.client.respondError(approval.upstreamId, -32800, "Cursor approval expired.").catch(() => void 0);
+    }
+  }
+  const currentOwner = host.sessionOwners.get(sessionId);
+  if (currentOwner !== void 0 && currentOwner !== connectionId && host.peers.has(currentOwner)) return;
+  const live = [...host.approvals.entries()].filter(([, approval]) => approval.sessionId === sessionId && (approval.ownerConnectionId === null || approval.ownerConnectionId === connectionId));
+  for (const [requestHandle, approval] of live) {
+    if (host.closed || host.peers.get(connectionId) !== peer || host.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return;
+    if (!isPendingApprovalStillDeliverable(host, connectionId, requestHandle, approval)) continue;
+    await peer.publishInbound(sessionId, {
+      method: approval.method,
+      params: buildAcpApprovalFrameParams(approval.params, requestHandle, sessionId, approval.method)
+    });
+  }
+}
+async function handleInboundNotification(host, backend, message) {
+  const sessionId = readSessionId(message.params) ?? readNestedSessionId(message.params);
+  if (sessionId === void 0) return;
+  if (!host.sessionBackends.has(sessionId)) {
+    host.sessionBackends.set(sessionId, backend);
+  }
+  if (message.method === "session/update" && isRecord26(message.params) && isRecord26(message.params.update)) {
+    const update = message.params.update;
+    if ((update.sessionUpdate === "session_info_update" || update.type === "session_info_update") && typeof update.title === "string") {
+      host.rememberSessionTitle(sessionId, update.title, { backend });
+    }
+  }
+  await host.publishToSession(sessionId, { method: message.method, params: message.params });
+}
+async function tryAutoAllowPermission(host, client, sessionId, message) {
+  if (message.method !== "session/request_permission") return { handled: false, options: [] };
+  let options;
+  try {
+    options = permissionOptions2(message.params);
+  } catch {
+    await client.respondError(message.id, -32602, "The ACP permission options are invalid.");
+    return { handled: true };
+  }
+  const allowOption = options.find((item) => item.kind === "allow_once");
+  if (host.sessionPermissions.get(sessionId) === "danger-full-access" && allowOption) {
+    await client.respond(message.id, { outcome: { outcome: "selected", optionId: allowOption.optionId } });
+    return { handled: true };
+  }
+  return { handled: false, options };
+}
+async function holdDetachedApproval(host, backend, client, sessionId, message, options, requestHandle, interactionStatus, summary3) {
+  if (!host.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(backend, requestHandle))) {
+    await client.respondError(message.id, -32602, "The ACP request has no active owner or supported method.");
+    return;
+  }
+  const detachedExpiresAt = Date.now() + host.detachedApprovalGraceMs;
+  host.approvals.set(requestHandle, {
+    upstreamId: message.id,
+    ownerConnectionId: null,
+    sessionId,
+    method: message.method,
+    params: message.params,
+    expiresAt: detachedExpiresAt,
+    detachedExpiresAt,
+    backend,
+    client,
+    options
+  });
+  host.scheduleApprovalExpiry();
+  host.attention?.onInteractionPending({
+    ...host.attentionSessionInfo(backend, sessionId),
+    id: acpApprovalItemId(backend, requestHandle),
+    status: interactionStatus,
+    detachedExpiresAt,
+    ...summary3 === void 0 ? {} : { summary: summary3 }
+  });
+}
+async function fallbackApprovalToDetachedOrReject(host, backend, client, owner, sessionId, message, requestHandle, error62) {
+  const current = host.approvals.get(requestHandle);
+  if (current === void 0 || current.ownerConnectionId !== owner) return;
+  if (!host.closed && !host.pendingReconfiguration.has(backend) && host.backendInstances.get(backend)?.client === client && !host.cancelledSessions.has(sessionId) && !isResponseTooLarge(error62) && host.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(message.method) && host.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(backend, requestHandle))) {
+    const detachedExpiresAt = Date.now() + host.detachedApprovalGraceMs;
+    current.ownerConnectionId = null;
+    current.detachedExpiresAt = detachedExpiresAt;
+    current.expiresAt = detachedExpiresAt;
+    host.scheduleApprovalExpiry();
+    host.attention?.onInteractionDetached(acpApprovalItemId(backend, requestHandle), detachedExpiresAt);
+    return;
+  }
+  if (host.deleteApproval(requestHandle)) {
+    host.scheduleApprovalExpiry();
+    host.attention?.onInteractionResolved(acpApprovalItemId(backend, requestHandle));
+    await client.respondError(message.id, -32800, "Remote approval delivery failed.");
+  }
+}
+async function deliverLiveApproval(host, backend, client, owner, peer, sessionId, message, options, requestHandle, interactionStatus, summary3) {
+  host.approvals.set(requestHandle, {
+    upstreamId: message.id,
+    ownerConnectionId: owner,
+    sessionId,
+    method: message.method,
+    params: message.params,
+    expiresAt: Date.now() + APPROVAL_TTL_MS2,
+    backend,
+    client,
+    options
+  });
+  host.scheduleApprovalExpiry();
+  host.attention?.onInteractionPending({
+    ...host.attentionSessionInfo(backend, sessionId),
+    id: acpApprovalItemId(backend, requestHandle),
+    status: interactionStatus,
+    ...summary3 === void 0 ? {} : { summary: summary3 }
+  });
+  try {
+    await peer.publishInbound(sessionId, {
+      method: message.method,
+      params: buildAcpApprovalFrameParams(message.params, requestHandle, sessionId, message.method)
+    });
+  } catch (error62) {
+    await fallbackApprovalToDetachedOrReject(host, backend, client, owner, sessionId, message, requestHandle, error62);
+  }
+}
+function canHoldDetachedApproval(host, owner, sessionId, method) {
+  return owner === void 0 && sessionId !== void 0 && host.promptsInProgress.has(sessionId) && !host.cancelledSessions.has(sessionId) && host.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(method) && host.detachedApprovalBudget.hasCapacity();
+}
+function resolveLiveApprovalOwner(host, sessionId) {
+  const rawOwner = sessionId === void 0 ? void 0 : host.sessionOwners.get(sessionId);
+  const peer = rawOwner === void 0 ? void 0 : host.peers.get(rawOwner);
+  if (rawOwner !== void 0 && peer === void 0 && sessionId !== void 0) {
+    host.sessionOwners.delete(sessionId);
+  }
+  return { owner: peer === void 0 ? void 0 : rawOwner, peer };
+}
+function isSupportedInboundApprovalMethod(backend, method) {
+  return SUPPORTED_APPROVAL_METHODS.has(method) && !(method.startsWith("cursor/") && backend !== "cursor");
+}
+async function handleInboundRequest(host, backend, boundBackend, sessionId, message) {
+  const { owner, peer } = resolveLiveApprovalOwner(host, sessionId);
+  const client = host.requireAcp(backend);
+  const hasLiveOwner = owner !== void 0 && peer !== void 0;
+  if (sessionId === void 0 || host.cancelledSessions.has(sessionId) || boundBackend !== backend || !isSupportedInboundApprovalMethod(backend, message.method) || !hasLiveOwner && !canHoldDetachedApproval(host, owner, sessionId, message.method)) {
+    await client.respondError(message.id, -32602, "The ACP request has no active owner or supported method.");
+    return;
+  }
+  const perm = await tryAutoAllowPermission(host, client, sessionId, message);
+  if (perm.handled) return;
+  const requestHandle = randomUUID20();
+  const interactionStatus = message.method === "cursor/ask_question" ? "waiting_question" : "waiting_approval";
+  const summary3 = acpApprovalSummary(message.method, message.params);
+  if (!hasLiveOwner) {
+    await holdDetachedApproval(host, backend, client, sessionId, message, perm.options, requestHandle, interactionStatus, summary3);
+    return;
+  }
+  await deliverLiveApproval(host, backend, client, owner, peer, sessionId, message, perm.options, requestHandle, interactionStatus, summary3);
+}
+async function handleInbound(host, backend, message) {
+  const incomingId = readSessionId(message.params) ?? readNestedSessionId(message.params);
+  const boundBackend = incomingId === void 0 ? void 0 : host.sessionBackends.get(incomingId);
+  if (boundBackend !== void 0 && boundBackend !== backend) {
+    if (message.kind === "request") {
+      await host.requireAcp(backend).respondError(message.id, -32602, "The ACP session backend does not match.");
+    }
+    return;
+  }
+  if (message.kind === "notification" || message.method === "session/update") {
+    await handleInboundNotification(host, backend, message);
+    return;
+  }
+  await handleInboundRequest(host, backend, boundBackend, incomingId, message);
+}
+function sessionMaxSecureMessageBytes(host, sessionId, peer) {
+  if (peer !== void 0) return peer.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+  const ownerId = host.sessionOwners.get(sessionId);
+  const owner = ownerId === void 0 ? void 0 : host.peers.get(ownerId);
+  return owner?.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+}
+function buildTerminalPromptFrame(host, sessionId, baseUpdate, catchUp, maxBytes2 = sessionMaxSecureMessageBytes(host, sessionId)) {
+  const build = (items) => ({
+    method: "session/update",
+    params: {
+      sessionId,
+      update: {
+        ...baseUpdate,
+        ...items.length > 0 ? { catchUp: items } : {}
+      }
+    }
+  });
+  if (catchUp.length === 0) return build([]);
+  const full = build(catchUp);
+  if (!isOversizedAcpFrame(sessionId, full, maxBytes2)) return full;
+  let low = 1;
+  let high = catchUp.length - 1;
+  let best = build([]);
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = build(catchUp.slice(catchUp.length - mid));
+    if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2)) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  host.logger.warn("Trimmed ACP turn catchUp to fit secure channel limit", {
+    sessionId: shortSessionId(sessionId),
+    originalCount: catchUp.length
+  });
+  return best;
+}
+function publishPromptTerminal(host, sessionId, task, update, catchUp) {
+  const terminal = { ...update, turnId: task.turnId };
+  const frame = buildTerminalPromptFrame(host, sessionId, terminal, catchUp);
+  const { origin } = task;
+  return host.publishToSession(sessionId, frame, origin && {
+    origin,
+    build: () => buildTerminalPromptFrame(host, sessionId, { ...terminal, clientRequestId: origin.clientRequestId }, catchUp)
+  });
+}
+function resolveReplayedFrame(host, connectionId, peer, sessionId, frame) {
+  const isOrigin = frame.origin !== void 0 && frame.origin.connectionId === connectionId && (frame.origin.peer === void 0 || frame.origin.peer === peer);
+  const params = frame.params;
+  const update = isRecord26(params) && isRecord26(params.update) ? params.update : void 0;
+  const effectiveUpdate = update === void 0 ? void 0 : isOrigin ? { ...update, clientRequestId: frame.origin.clientRequestId } : update;
+  const candidate = effectiveUpdate === void 0 ? { method: frame.method, params: frame.params } : { method: frame.method, params: { ...params, update: effectiveUpdate } };
+  const maxBytes2 = sessionMaxSecureMessageBytes(host, sessionId, peer);
+  if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2) || effectiveUpdate === void 0 || !Array.isArray(effectiveUpdate.catchUp)) {
+    return candidate;
+  }
+  const catchUp = effectiveUpdate.catchUp.filter(
+    (item) => isRecord26(item) && typeof item.method === "string"
+  );
+  const { catchUp: _ignored, ...baseUpdate } = effectiveUpdate;
+  return buildTerminalPromptFrame(host, sessionId, baseUpdate, catchUp, maxBytes2);
+}
+async function sendSingleReplayedFrame(host, connectionId, peer, sessionId, frame, maxBytes2) {
+  const pending = host.recentFrames.get(sessionId);
+  const index = pending?.indexOf(frame) ?? -1;
+  if (pending === void 0 || index === -1) return;
+  pending.splice(index, 1);
+  if (pending.length === 0) {
+    host.recentFrames.delete(sessionId);
+    host.bufferWarnState.delete(sessionId);
+  }
+  const resolved = resolveReplayedFrame(host, connectionId, peer, sessionId, frame);
+  if (isOversizedAcpFrame(sessionId, resolved, maxBytes2)) {
+    host.logger.warn("Skipped oversized buffered ACP frame during replay", {
+      sessionId: shortSessionId(sessionId),
+      method: frame.method
+    });
+    return;
+  }
+  try {
+    await peer.publishInbound(sessionId, resolved, true);
+  } catch (error62) {
+    if (isResponseTooLarge(error62)) {
+      host.logger.warn("Skipped oversized buffered ACP frame during replay", {
+        sessionId: shortSessionId(sessionId),
+        method: frame.method
+      });
+      return;
+    }
+    throw error62;
+  }
+}
+async function replayBufferedFrames(host, connectionId, sessionId, isStreamCurrent = () => true) {
+  const peer = host.peers.get(connectionId);
+  if (peer === void 0) return;
+  pruneFrameBuffer(host, sessionId);
+  const buffered = [...host.recentFrames.get(sessionId) ?? []];
+  if (buffered.length === 0) return;
+  host.logger.debug("Replaying buffered ACP frames", {
+    sessionId: shortSessionId(sessionId),
+    count: buffered.length
+  });
+  const maxBytes2 = sessionMaxSecureMessageBytes(host, sessionId, peer);
+  for (const frame of buffered) {
+    if (host.closed || host.peers.get(connectionId) !== peer || host.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return;
+    await sendSingleReplayedFrame(host, connectionId, peer, sessionId, frame, maxBytes2);
+  }
+}
+function recordTurnCatchUp(host, sessionId, frame) {
+  const list2 = host.turnCatchUp.get(sessionId);
+  if (list2 === void 0 || frame.method !== "session/update") return;
+  const params = isRecord26(frame.params) ? frame.params : void 0;
+  const update = params !== void 0 && isRecord26(params.update) ? params.update : params;
+  const kind = update !== void 0 && typeof update.sessionUpdate === "string" ? update.sessionUpdate : void 0;
+  if (kind === void 0 || !CATCH_UP_SESSION_UPDATES.has(kind)) return;
+  list2.push({ method: frame.method, params: frame.params });
+  while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
+}
+function selectOutboundFrame(ownerId, owner, frame, originFrame) {
+  if (owner !== void 0 && originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer)) {
+    return originFrame.build();
+  }
+  return frame;
+}
+function isPreparedFrameOversized(sessionId, frame, maxBytes2, prepared) {
+  if (prepared === void 0) return isOversizedAcpFrame(sessionId, frame, maxBytes2);
+  const len = prepared.encoded.bytes.byteLength;
+  return len > maxBytes2 || len + MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES > maxBytes2 && isOversizedAcpFrame(sessionId, frame, maxBytes2);
+}
+async function publishToSession(host, sessionId, frame, originFrame) {
+  const ownerId = host.sessionOwners.get(sessionId);
+  const owner = ownerId === void 0 ? void 0 : host.peers.get(ownerId);
+  const maxBytes2 = sessionMaxSecureMessageBytes(host, sessionId, owner);
+  const outbound = selectOutboundFrame(ownerId, owner, frame, originFrame);
+  const prepared = owner !== void 0 && outbound === frame && typeof owner.prepareInbound === "function" ? owner.prepareInbound(sessionId, frame) : void 0;
+  const oversized = isPreparedFrameOversized(sessionId, frame, maxBytes2, prepared);
+  if (!oversized) recordTurnCatchUp(host, sessionId, frame);
+  if (owner === void 0) {
+    if (oversized) {
+      host.logger.warn("Dropped oversized ACP frame without buffering", { sessionId: shortSessionId(sessionId), method: frame.method });
+      return;
+    }
+    bufferFrame(host, sessionId, frame, originFrame?.origin, true);
+    return;
+  }
+  try {
+    await owner.publishInbound(sessionId, outbound, false, prepared);
+  } catch (error62) {
+    if (oversized || isResponseTooLarge(error62)) {
+      const list2 = host.turnCatchUp.get(sessionId);
+      if (list2 !== void 0 && list2.at(-1)?.params === frame.params) list2.pop();
+      host.logger.warn("Dropped oversized ACP frame without buffering", { sessionId: shortSessionId(sessionId), method: frame.method });
+      return;
+    }
+    bufferFrame(host, sessionId, frame, originFrame?.origin, true);
+  }
+}
+function logBufferedFrameWarning(host, sessionId, method, bufferedCount, now) {
+  const warnState = host.bufferWarnState.get(sessionId);
+  if (warnState === void 0 || now - warnState.at >= ACP_BUFFER_WARN_INTERVAL_MS || now < warnState.at) {
+    const suppressed = warnState?.suppressed ?? 0;
+    host.bufferWarnState.set(sessionId, { at: now, suppressed: 0 });
+    host.logger.warn("Buffered ACP frame for later replay", {
+      sessionId: shortSessionId(sessionId),
+      method,
+      buffered: bufferedCount,
+      ...suppressed > 0 ? { suppressed } : {}
+    });
+  } else {
+    warnState.suppressed += 1;
+  }
+}
+function bufferFrame(host, sessionId, frame, origin, sizeChecked = false) {
+  if (!sizeChecked && isOversizedAcpFrame(sessionId, frame, sessionMaxSecureMessageBytes(host, sessionId))) {
+    host.logger.warn("Dropped oversized ACP frame without buffering", {
+      sessionId: shortSessionId(sessionId),
+      method: frame.method
+    });
+    return;
+  }
+  const now = Date.now();
+  pruneFrameBuffer(host, sessionId, now);
+  if (now - host.lastBufferGlobalPruneAt >= ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS || now < host.lastBufferGlobalPruneAt) {
+    pruneAllFrameBuffers(host, now);
+  }
+  const list2 = host.recentFrames.get(sessionId) ?? [];
+  host.recentFrames.delete(sessionId);
+  const previous = list2.at(-1);
+  let unordered = host.unorderedFrameLists.has(list2);
+  if (previous !== void 0 && now < previous.at) unordered = true;
+  list2.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
+  const bounded = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
+  if (unordered) host.unorderedFrameLists.add(bounded);
+  host.recentFrames.set(sessionId, bounded);
+  evictExcessBufferedSessions(host, now);
+  logBufferedFrameWarning(host, sessionId, frame.method, bounded.length, now);
+}
+function pruneFrameBuffer(host, sessionId, now = Date.now()) {
+  const list2 = host.recentFrames.get(sessionId);
+  if (list2 === void 0) return;
+  if (list2.length === 0) {
+    host.recentFrames.delete(sessionId);
+    host.bufferWarnState.delete(sessionId);
+    return;
+  }
+  const validAfter = now - ACP_FRAME_BUFFER_TTL_MS;
+  if (!host.unorderedFrameLists.has(list2)) {
+    if (list2[0].at >= validAfter) return;
+    if (list2[list2.length - 1].at < validAfter) {
+      host.recentFrames.delete(sessionId);
+      host.bufferWarnState.delete(sessionId);
+      return;
+    }
+    let firstValid = 1;
+    while (firstValid < list2.length && list2[firstValid].at < validAfter) firstValid += 1;
+    host.recentFrames.set(sessionId, list2.slice(firstValid));
+    return;
+  }
+  const next = list2.filter((frame) => frame.at >= validAfter);
+  if (next.length === 0) {
+    host.recentFrames.delete(sessionId);
+    host.bufferWarnState.delete(sessionId);
+  } else {
+    host.unorderedFrameLists.add(next);
+    host.recentFrames.set(sessionId, next);
+  }
+}
+function pruneAllFrameBuffers(host, now) {
+  host.lastBufferGlobalPruneAt = now;
+  for (const sessionId of [...host.recentFrames.keys()]) {
+    pruneFrameBuffer(host, sessionId, now);
+  }
+}
+function evictExcessBufferedSessions(host, now) {
+  if (host.recentFrames.size <= MAX_BUFFERED_ACP_SESSIONS) return;
+  pruneAllFrameBuffers(host, now);
+  while (host.recentFrames.size > MAX_BUFFERED_ACP_SESSIONS) {
+    const oldest = host.recentFrames.keys().next().value;
+    if (oldest === void 0) break;
+    host.recentFrames.delete(oldest);
+    host.bufferWarnState.delete(oldest);
+  }
+}
+
+// packages/plugin/src/acp/gateway/lifecycle.ts
+function resolveBackendDiagnosticState(host, backend, ready) {
+  if (!host.config.enabled || !backend.enabled) return "disabled";
+  return ready ? "ready" : "unavailable";
+}
+function buildBackendDiagnostic(host, backend) {
+  const inst = host.backendInstances.get(backend.id);
+  const ready = host.config.enabled && backend.enabled && !host.pendingReconfiguration.has(backend.id) && inst?.client.isReady() === true;
+  const state2 = resolveBackendDiagnosticState(host, backend, ready);
+  const clientDiag = inst?.client.diagnostics?.();
+  const storedDiag = host.backendDiagnostics.get(backend.id);
+  const errCode = ready ? void 0 : host.backendErrors.get(backend.id) ?? clientDiag?.errorCode ?? storedDiag?.errorCode;
+  const auth = ready ? clientDiag ?? { authStatus: "authenticated" } : storedDiag ?? clientDiag ?? { authStatus: "unknown" };
+  return {
+    state: state2,
+    ...errCode ? { errorCode: errCode } : {},
+    auth,
+    capabilities: inst?.client.capabilities?.() ?? {}
+  };
+}
+function buildGatewayDiagnostics(host) {
+  const result = {};
+  for (const backend of host.config.backends) {
+    if (backend.id === "codex") continue;
+    result[backend.id] = buildBackendDiagnostic(host, backend);
+  }
+  return result;
+}
+function tryRecoverOnDemand(host, options) {
+  if (host.closed || !host.config.enabled) return;
+  const bypassNegativeCache = options?.bypassNegativeCache === true;
+  if (!host.hasStarted && !bypassNegativeCache) return;
+  if (host.startPromise !== void 0) return;
+  const ready = new Set(host.availableBackends());
+  const recoverable = host.enabledBackends().filter(
+    (id7) => !host.pendingReconfiguration.has(id7) && !ready.has(id7) && !host.launching.has(id7) && !host.restartTimers.has(id7)
+  );
+  if (recoverable.length === 0) return;
+  const now = Date.now();
+  if (!bypassNegativeCache && now - host.lastOnDemandRecoveryAt < host.onDemandCooldownMs) return;
+  host.lastOnDemandRecoveryAt = now;
+  void recoverBackendsOnDemand(host, recoverable, bypassNegativeCache);
+}
+async function recoverBackendsOnDemand(host, backends, bypassNegativeCache) {
+  await Promise.allSettled(backends.map((id7) => launchSerialized(host, id7, { bypassNegativeCache })));
+  if (host.closed) return;
+  host.available = host.availableBackends().length > 0;
+  if (host.isAvailable()) {
+    host.state = "ready";
+    if (host.pendingReconfiguration.size === 0) host.unavailableCode = void 0;
+  } else {
+    syncIdleUnavailableState(host);
+  }
+}
+async function startOnce(host) {
+  host.hasStarted = true;
+  try {
+    host.state = "starting";
+    await launchAcp(host);
+  } catch (error62) {
+    if (host.closed) return;
+    host.available = false;
+    host.state = "unavailable";
+    host.unavailableCode = errorCode3(error62);
+    await disposeAllInstances(host);
+    if (error62 instanceof CachedBinaryUnavailableError) {
+      host.logger.debug?.("ACP Remote domain unavailable (cached)", { code: host.unavailableCode });
+    } else {
+      host.logger.warn("ACP Remote domain unavailable", { code: host.unavailableCode });
+    }
+  }
+}
+function computeChangedBackends(host, previous, nextConfig) {
+  return /* @__PURE__ */ new Set([
+    ...host.pendingReconfiguration,
+    ...previous.backends.filter((item) => {
+      const next = nextConfig.backends.find((candidate) => candidate.id === item.id);
+      return previous.enabled !== nextConfig.enabled || JSON.stringify(item) !== JSON.stringify(next);
+    }).map((item) => item.id),
+    ...nextConfig.backends.filter((item) => !previous.backends.some((prev) => prev.id === item.id)).map((item) => item.id)
+  ]);
+}
+async function drainChangedBackendSessionsAndApprovals(host, changed) {
+  const sessions = /* @__PURE__ */ new Set([
+    ...[...host.sessionBackends].filter(([, backend]) => changed.has(backend)).map(([id7]) => id7),
+    ...[...host.sessionCwds].filter(([, session2]) => changed.has(session2.backend)).map(([id7]) => id7)
+  ]);
+  if (sessions.size > 0) await Promise.all([...host.peers.values()].map((peer) => peer.failStreams("failed", sessions)));
+  for (const [id7, session2] of host.sessionCwds) if (changed.has(session2.backend)) host.sessionCwds.delete(id7);
+  const terminalError = await host.workspaceState.dispose((sessionId) => {
+    const parsed = parsePublicSessionId(sessionId);
+    return changed.has(parsed ? parsed.backend : "cursor");
+  }).then(() => void 0, () => new RpcError("TERMINAL_CLEANUP_FAILED", "Some ACP terminal processes could not be stopped. Save the backend settings again to retry."));
+  for (const id7 of sessions) {
+    host.sessionOwners.delete(id7);
+    host.promptsInProgress.delete(id7);
+    const preparation = host.preparingPrompts.get(id7);
+    if (preparation) preparation.cancelled = true;
+    host.preparingPrompts.delete(id7);
+    host.sessionBackends.delete(id7);
+    host.recentFrames.delete(id7);
+    host.bufferWarnState.delete(id7);
+    host.turnCatchUp.delete(id7);
+    host.sessionTitles.delete(id7);
+    host.sessionTitleOverrides.delete(id7);
+    host.emptyOpencodeSessions.delete(id7);
+    host.promptFallbackTitles.delete(id7);
+  }
+  const removedApprovals = [];
+  for (const [id7, approval] of [...host.approvals.entries()]) {
+    if (approval.backend !== void 0 && changed.has(approval.backend)) {
+      host.deleteApproval(id7);
+      host.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, id7));
+      removedApprovals.push([id7, approval]);
+    }
+  }
+  for (const id7 of changed) {
+    host.pendingCatalogRefresh.delete(id7);
+    host.clearPagedHistoryCachePrefix(`${id7}:`);
+    host.detachedApprovalBudget.releasePrefix(`acp:${id7}:`);
+  }
+  host.scheduleApprovalExpiry();
+  for (const id7 of changed) host.attention?.onBackendCleared("acp", id7);
+  if (removedApprovals.length > 0) {
+    await Promise.allSettled(removedApprovals.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP backend reconfigured.")));
+  }
+  return terminalError;
+}
+async function disposeChangedBackendInstances(host, changed) {
+  return Promise.allSettled([...changed].map(async (id7) => {
+    const instance = host.backendInstances.get(id7);
+    if (instance === void 0) return;
+    await disposeInstance(instance);
+    if (host.backendInstances.get(id7) === instance) host.backendInstances.delete(id7);
+  }));
+}
+function schedulePostReconfigureRestarts(host) {
+  for (const id7 of host.enabledBackends()) {
+    if (!host.availableBackends().includes(id7) && !isBinaryUnavailableCode(host.backendErrors.get(id7))) {
+      scheduleBackendRestart(host, id7);
+    }
+  }
+}
+async function stopInFlightLaunches(host, changed) {
+  for (const id7 of changed) {
+    host.pendingReconfiguration.add(id7);
+    host.backendDiagnostics.delete(id7);
+    host.backendErrors.delete(id7);
+  }
+  const stopping = await Promise.allSettled(
+    [...host.startingClients].filter(([, backend]) => changed.has(backend.id)).map(([client]) => client.close())
+  );
+  await host.startPromise?.catch(() => void 0);
+  const inFlightLaunching = [...changed].map((id7) => host.launching.get(id7)?.promise).filter((task) => task !== void 0);
+  if (inFlightLaunching.length > 0) await Promise.allSettled(inFlightLaunching);
+  return stopping;
+}
+async function reconfigureGateway(host, config2) {
+  if (host.closed) throw new RpcError("CURSOR_CLOSED", "The ACP Remote domain is closed.");
+  const previous = host.config;
+  const implemented = (value) => ({
+    enabled: value.enabled,
+    backends: value.backends.filter((item) => item.id !== "codex" && isValidAcpBackendId(item.id))
+  });
+  host.config = config2;
+  if (JSON.stringify(implemented(previous)) === JSON.stringify(implemented(config2)) && host.pendingReconfiguration.size === 0) return;
+  clearBackendRestarts(host);
+  const changed = computeChangedBackends(host, previous, config2);
+  const stopping = await stopInFlightLaunches(host, changed);
+  const terminalError = await drainChangedBackendSessionsAndApprovals(host, changed);
+  const processes = await disposeChangedBackendInstances(host, changed);
+  host.available = host.availableBackends().length > 0;
+  const cleanupFailed = terminalError !== void 0 || [...stopping, ...processes].some((result) => result.status === "rejected");
+  host.state = host.available ? "ready" : cleanupFailed && host.enabledBackends().length > 0 ? "unavailable" : "disabled";
+  host.unavailableCode = terminalError?.code ?? (cleanupFailed ? "ACP_RECONFIGURE_FAILED" : void 0);
+  if (terminalError) throw terminalError;
+  if (cleanupFailed) {
+    throw new RpcError("ACP_RECONFIGURE_FAILED", "Some ACP backend processes could not be stopped. Save the backend settings again to retry.");
+  }
+  for (const id7 of changed) host.pendingReconfiguration.delete(id7);
+  await Promise.all([...changed].map((id7) => host.probeCache?.clear(id7)));
+  if (host.closed) return;
+  await host.start();
+  if (host.closed) return;
+  schedulePostReconfigureRestarts(host);
+}
+async function closeGateway(host) {
+  if (host.closed) return;
+  host.closed = true;
+  clearBackendRestarts(host);
+  if (host.approvalExpiryTimer !== void 0) {
+    clearTimeout(host.approvalExpiryTimer);
+    host.approvalExpiryTimer = void 0;
+  }
+  const pendingOnClose = [...host.approvals.entries()];
+  host.approvals.clear();
+  host.detachedApprovalBudget.releasePrefix("acp:");
+  host.attention?.onBackendCleared("acp");
+  if (pendingOnClose.length > 0) {
+    await Promise.allSettled(pendingOnClose.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP gateway closed.")));
+  }
+  for (const peer of host.peers.values()) await peer.closeAll();
+  host.peers.clear();
+  host.sessionCwds.clear();
+  host.sessionTitles.clear();
+  host.sessionTitleOverrides.clear();
+  host.emptyOpencodeSessions.clear();
+  host.promptFallbackTitles.clear();
+  host.pendingCatalogRefresh.clear();
+  host.pagedHistoryCache.clear();
+  host.pagedHistoryCacheBytes = 0;
+  const terminals = host.workspaceState.dispose().then(
+    () => void 0,
+    () => new RpcError("TERMINAL_CLEANUP_FAILED", "Some ACP terminal processes could not be stopped.")
+  );
+  host.sessionOwners.clear();
+  host.sessionBackends.clear();
+  host.recentFrames.clear();
+  host.bufferWarnState.clear();
+  host.lastBufferGlobalPruneAt = 0;
+  host.turnCatchUp.clear();
+  host.promptsInProgress.clear();
+  for (const preparation of host.preparingPrompts.values()) preparation.cancelled = true;
+  host.preparingPrompts.clear();
+  const processes = await Promise.allSettled([...host.startingClients.keys()].map((client) => client.close()).concat(disposeAllInstances(host)));
+  const terminalError = await terminals;
+  if (!terminalError) host.terminalOwners.clear();
+  host.available = false;
+  host.state = "disabled";
+  if (terminalError) throw terminalError;
+  if (processes.some((result) => result.status === "rejected")) {
+    throw new RpcError("ACP_SHUTDOWN_FAILED", "Some ACP backend processes could not be stopped.");
+  }
+}
+async function launchAcp(host, options) {
+  const candidates = host.config.backends.filter((item) => !host.pendingReconfiguration.has(item.id) && host.enabledBackends().includes(item.id));
+  const results = await Promise.allSettled(candidates.map(async (candidate) => {
+    await launchSerialized(host, candidate.id, options);
+  }));
+  if (host.closed) return;
+  if (host.enabledBackends().length === 0) {
+    host.state = "disabled";
+    return;
+  }
+  if (host.isAvailable()) {
+    host.state = "ready";
+    if (host.pendingReconfiguration.size === 0) host.unavailableCode = void 0;
+    return;
+  }
+  const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+  const freshFailure = failures.find((reason) => !(reason instanceof CachedBinaryUnavailableError));
+  throw freshFailure ?? failures[0] ?? new CursorAcpError("CURSOR_BINARY_UNAVAILABLE", "No ACP backend is available.");
+}
+function launchSerialized(host, id7, options) {
+  const candidate = host.config.backends.find((item) => item.id === id7);
+  if (candidate === void 0 || !host.enabledBackends().includes(id7) || host.pendingReconfiguration.has(id7)) return Promise.resolve();
+  if (host.backendInstances.get(id7)?.client.isReady()) return Promise.resolve();
+  const configKey = JSON.stringify(candidate);
+  const inFlight = host.launching.get(id7);
+  if (inFlight !== void 0) {
+    if (inFlight.configKey === configKey && !options?.bypassNegativeCache) return inFlight.promise;
+    return inFlight.promise.catch(() => void 0).then(() => launchSerialized(host, id7, options));
+  }
+  let entry2;
+  const promise2 = launchCandidateBinaries(host, candidate, options).finally(() => {
+    if (host.launching.get(id7) === entry2) host.launching.delete(id7);
+  });
+  entry2 = { configKey, promise: promise2 };
+  host.launching.set(id7, entry2);
+  return promise2;
+}
+function backendCurrent(host, backend) {
+  return host.config.enabled && backend.enabled && !host.pendingReconfiguration.has(backend.id) && JSON.stringify(host.config.backends.find((item) => item.id === backend.id)) === JSON.stringify(backend);
+}
+async function checkNegativeProbeCache(host, candidate, fingerprint3) {
+  if (host.probeCache === void 0) return "proceed";
+  const cached2 = await host.probeCache.getNegative(candidate.id, fingerprint3);
+  if (host.closed || !backendCurrent(host, candidate)) return "skip";
+  if (cached2 === void 0) return "proceed";
+  const resolvable = await isAnyCommandResolvableAsync(cursorBinaryCandidates(candidate.command), { cwd: candidate.cwd });
+  if (host.closed || !backendCurrent(host, candidate)) return "skip";
+  if (!resolvable) {
+    host.backendErrors.set(candidate.id, cached2.code);
+    host.logger.debug?.("ACP backend startup skipped due to cached binary unavailability", {
+      id: candidate.id,
+      code: cached2.code
+    });
+    throw new CachedBinaryUnavailableError(cached2.code, `${candidate.id} binary unavailable (cached).`);
+  }
+  await host.probeCache.clear(candidate.id);
+  return host.closed || !backendCurrent(host, candidate) ? "skip" : "proceed";
+}
+async function launchCandidateBinaries(host, candidate, options) {
+  const fingerprint3 = computeBackendProbeFingerprint({
+    command: candidate.command,
+    args: candidate.args,
+    cwd: candidate.cwd
+  });
+  if (!options?.bypassNegativeCache) {
+    const decision = await checkNegativeProbeCache(host, candidate, fingerprint3);
+    if (decision === "skip") return;
+  }
+  let lastError;
+  for (const binary of cursorBinaryCandidates(candidate.command)) {
+    if (host.closed || !backendCurrent(host, candidate)) return;
+    try {
+      await host.launchBackendCandidate(candidate, binary);
+      await host.probeCache?.clear(candidate.id);
+      return;
+    } catch (error62) {
+      lastError = error62;
+      host.logger.debug?.("ACP candidate failed", { id: candidate.id, code: errorCode3(error62) });
+    }
+  }
+  if (!host.closed && backendCurrent(host, candidate)) {
+    try {
+      host.logger.warn("ACP backend startup failed", { id: candidate.id, code: errorCode3(lastError) });
+    } catch {
+    }
+    const code = errorCode3(lastError);
+    if (isBinaryUnavailableCode(code)) {
+      await host.probeCache?.recordNegative(candidate.id, fingerprint3, code);
+    } else {
+      await host.probeCache?.clear(candidate.id);
+    }
+  }
+  throw lastError;
+}
+async function resolveEffectiveAntigravityBackend(host, backend, binary) {
+  if (host.customCreateAcp || backend.id !== "antigravity") return backend;
+  const hasLegacyArgs = isLegacyAntigravityStreamJsonArgs(backend.args);
+  const isDefaultNativeArgs = backend.args.length === 1 && backend.args[0] === "acp";
+  if (!hasLegacyArgs && !isDefaultNativeArgs) return backend;
+  const supportsNative = await supportsAntigravityNativeAcp(binary);
+  if (host.closed || !backendCurrent(host, backend)) return void 0;
+  if (hasLegacyArgs && supportsNative) return { ...backend, args: ["acp"] };
+  if (isDefaultNativeArgs && !supportsNative) {
+    return { ...backend, args: ["--input-format", "stream-json", "--output-format", "stream-json"] };
+  }
+  return backend;
+}
+async function startAndTrackClient(host, backend, effectiveBackend, binary, startupLogger) {
+  const id7 = backend.id;
+  const acp = host.createAcp(binary, startupLogger.logger, effectiveBackend);
+  host.startingClients.set(acp, backend);
+  try {
+    await acp.start();
+    if (host.closed || !backendCurrent(host, backend)) {
+      startupLogger.discard();
+      await acp.close();
+      return void 0;
+    }
+    const diag = acp.diagnostics?.();
+    if (diag) host.backendDiagnostics.set(id7, diag);
+    else host.backendDiagnostics.delete(id7);
+    host.backendErrors.delete(id7);
+    return acp;
+  } catch (error62) {
+    startupLogger.discard();
+    if (backendCurrent(host, backend)) {
+      const diag = (error62 instanceof CursorAcpError ? error62.authDiagnostic : void 0) ?? acp.diagnostics?.();
+      if (diag) host.backendDiagnostics.set(id7, diag);
+      host.backendErrors.set(id7, errorCode3(error62));
+    }
+    await acp.close();
+    throw error62;
+  } finally {
+    host.startingClients.delete(acp);
+  }
+}
+async function attachStartedBackendInstance(host, backend, acp, startupLogger) {
+  const id7 = backend.id;
+  const unsubscribeInbound = acp.onInbound((message) => {
+    host.inboundChain = host.inboundChain.then(() => host.backendInstances.get(id7)?.client === acp ? host.handleInbound(id7, message) : void 0).catch((error62) => {
+      host.logger.warn("ACP inbound fanout failed", { id: id7, code: errorCode3(error62) });
+    });
+  });
+  const unsubscribeUnavailable = acp.onUnavailable((code) => {
+    void handleUnavailable(host, id7, code);
+  });
+  const prev = host.backendInstances.get(id7);
+  if (prev !== void 0) await disposeInstance(prev);
+  if (host.closed || !backendCurrent(host, backend)) {
+    unsubscribeInbound();
+    unsubscribeUnavailable();
+    await acp.close();
+    return;
+  }
+  host.available = true;
+  host.backendInstances.set(id7, {
+    id: id7,
+    client: acp,
+    unsubscribeInbound,
+    unsubscribeUnavailable,
+    startedAt: Date.now()
+  });
+  startupLogger.release();
+}
+async function launchBackendCandidate(host, backend, binary) {
+  const effectiveBackend = await resolveEffectiveAntigravityBackend(host, backend, binary);
+  if (effectiveBackend === void 0) return;
+  const startupLogger = new CandidateStartupLogger(host.logger);
+  const acp = await startAndTrackClient(host, backend, effectiveBackend, binary, startupLogger);
+  if (acp === void 0) return;
+  await attachStartedBackendInstance(host, backend, acp, startupLogger);
+}
+async function handleUnavailable(host, backend, code) {
+  if (host.closed) return;
+  const failedApprovals = [];
+  for (const [handle, approval] of [...host.approvals.entries()]) {
+    if (approval.backend !== backend) continue;
+    host.deleteApproval(handle);
+    host.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
+    failedApprovals.push([handle, approval]);
+  }
+  host.detachedApprovalBudget.releasePrefix(`acp:${backend}:`);
+  if (failedApprovals.length > 0) host.scheduleApprovalExpiry();
+  host.attention?.onBackendCleared("acp", backend);
+  for (const [, approval] of failedApprovals) {
+    void approval.client.respondError(approval.upstreamId, -32800, "ACP backend unavailable.").catch(() => void 0);
+  }
+  const sessions = /* @__PURE__ */ new Set();
+  for (const [sessionId, ownerBackend] of host.sessionBackends) {
+    if (ownerBackend === backend && !host.promptsInProgress.has(sessionId)) sessions.add(sessionId);
+  }
+  const failures = sessions.size === 0 ? Promise.resolve() : Promise.all([...host.peers.values()].map((peer) => peer.failStreams("failed", sessions)));
+  host.pendingCatalogRefresh.delete(backend);
+  host.clearPagedHistoryCachePrefix(`${backend}:`);
+  const instance = host.backendInstances.get(backend);
+  if (instance !== void 0) await disposeInstance(instance).catch(() => void 0);
+  if (instance !== void 0 && Date.now() - instance.startedAt >= BACKEND_STABLE_MS) {
+    host.restartAttempts.delete(backend);
+  }
+  await failures;
+  if (host.closed) return;
+  host.available = host.availableBackends().length > 0;
+  if (host.available) {
+    host.state = "ready";
+    host.logger.warn("ACP backend unavailable; other backends remain ready", { id: backend, code });
+  } else {
+    host.state = "restarting";
+    host.unavailableCode = code;
+  }
+  scheduleBackendRestart(host, backend);
+}
+function scheduleBackendRestart(host, backend) {
+  if (host.closed) return;
+  if (!host.config.enabled || !host.enabledBackends().includes(backend)) {
+    syncIdleUnavailableState(host);
+    return;
+  }
+  if (host.pendingReconfiguration.has(backend) || host.restartTimers.has(backend)) return;
+  const attempt = host.restartAttempts.get(backend) ?? 0;
+  if (attempt >= host.restartDelaysMs.length) {
+    host.logger.warn("ACP backend restart attempts exhausted", { id: backend });
+    syncIdleUnavailableState(host);
+    return;
+  }
+  host.restartAttempts.set(backend, attempt + 1);
+  const timer2 = setTimeout(() => {
+    host.restartTimers.delete(backend);
+    void restartBackend(host, backend);
+  }, host.restartDelaysMs[attempt]);
+  timer2.unref?.();
+  host.restartTimers.set(backend, timer2);
+}
+function syncIdleUnavailableState(host) {
+  if (host.closed || host.pendingReconfiguration.size > 0 || host.isAvailable()) return;
+  if (host.restartTimers.size > 0 || host.launching.size > 0) return;
+  host.state = host.config.enabled && host.enabledBackends().length > 0 ? "unavailable" : "disabled";
+}
+async function restartBackend(host, backend) {
+  if (host.closed) return;
+  let failedCode;
+  try {
+    await launchSerialized(host, backend);
+    if (!host.closed && host.pendingReconfiguration.size === 0 && host.isAvailable()) host.state = "ready";
+  } catch (error62) {
+    failedCode = errorCode3(error62);
+    host.logger.warn("ACP backend restart failed", { id: backend, code: failedCode });
+    if (!host.isAvailable()) host.unavailableCode ??= failedCode;
+  }
+  if (host.closed || host.availableBackends().includes(backend)) return;
+  if (isBinaryUnavailableCode(failedCode)) {
+    syncIdleUnavailableState(host);
+    return;
+  }
+  scheduleBackendRestart(host, backend);
+}
+function clearBackendRestarts(host) {
+  for (const timer2 of host.restartTimers.values()) clearTimeout(timer2);
+  host.restartTimers.clear();
+  host.restartAttempts.clear();
+}
+async function disposeInstance(inst) {
+  inst.unsubscribeInbound();
+  inst.unsubscribeUnavailable();
+  await inst.client.close();
+}
+async function disposeAllInstances(host) {
+  for (const inst of host.backendInstances.values()) {
+    await disposeInstance(inst);
+  }
+  host.backendInstances.clear();
+}
+
+// packages/plugin/src/acp/gateway/session-prompt-handlers.ts
+import { randomUUID as randomUUID21 } from "node:crypto";
+var PERMISSION_MODES = /* @__PURE__ */ new Set([
+  "default",
+  "accept-edits",
+  "auto",
+  "acceptEdits",
+  "bypassPermissions",
+  "dontAsk",
+  "yolo",
+  "full-auto"
+]);
+var DANGER_MODE_PRIORITY = ["auto", "bypassPermissions", "yolo", "full-auto", "accept-edits", "acceptEdits"];
+function initializeResult(host, params, backend) {
+  const requested = typeof params.protocolVersion === "number" ? params.protocolVersion : 1;
+  const actualBackend = backend ?? host.defaultBackend();
+  const inst = host.backendInstances.get(actualBackend);
+  const caps = inst?.client.capabilities?.() ?? {};
+  const authMethods = inst?.client.authMethods?.() ?? [];
+  const supportsImage = actualBackend !== "copilot" && (actualBackend === "antigravity" || actualBackend === "hermes" || actualBackend === "kimi" || caps.promptCapabilities?.image === true);
+  return {
+    protocolVersion: requested,
+    agentInfo: {
+      name: actualBackend === "antigravity" ? "antigravity" : "dsh-remote-acp",
+      version: PLUGIN_VERSION
+    },
+    backend: actualBackend,
+    availableBackends: host.availableBackends(),
+    authMethods,
+    capabilities: {
+      loadSession: caps.loadSession ?? true,
+      promptTypes: supportsImage ? ["text", "image"] : ["text"],
+      methods: [...ACP_METHOD_ALLOWLIST],
+      ...caps.sessionCapabilities ? { sessionCapabilities: caps.sessionCapabilities } : {},
+      ...caps.steering ? { steering: true } : {}
+    }
+  };
+}
+function handleInitialize(host, ctx) {
+  const requestedBackend = typeof ctx.call.params?.backend === "string" ? ctx.call.params.backend : void 0;
+  host.requireAcp(requestedBackend);
+  return initializeResult(host, ctx.call.params, requestedBackend);
+}
+function handleSessionStatus(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  const nativeId2 = String(ctx.call.params.sessionId);
+  const pending = [...host.approvals.values()].some((item) => item.backend === backend && item.sessionId === nativeId2);
+  return { status: pending ? "needs_user_input" : host.hasTurnInFlight(nativeId2) ? "running" : "idle" };
+}
+async function handleSessionNew(host, ctx) {
+  const requestedBackend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.defaultBackend();
+  const cwd2 = await host.requireAllowedWorkspaceDirectory(String(ctx.call.params.cwd), requestedBackend);
+  ctx.assertCurrent();
+  const acp = host.requireAcp(requestedBackend);
+  ctx.diagnosticScope.authorized = true;
+  const result = await acp.call("session/new", {
+    cwd: cwd2,
+    mcpServers: ctx.hostMcpServers,
+    ...typeof ctx.call.params.mode === "string" ? { mode: ctx.call.params.mode } : {}
+  });
+  ctx.assertCurrent();
+  const sessionId = readSessionId(result);
+  if (sessionId !== void 0) {
+    const bound = host.sessionBackends.get(sessionId);
+    if (host.sessionOwners.has(sessionId) || host.sessionCwds.has(sessionId) || bound !== void 0 && bound !== requestedBackend) {
+      throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned an existing session identifier.");
+    }
+    host.sessionOwners.set(sessionId, ctx.connectionId);
+    if (requestedBackend === "opencode") {
+      host.emptyOpencodeSessions.add(sessionId);
+      if (host.emptyOpencodeSessions.size > MAX_SESSION_TITLE_ENTRIES) {
+        host.emptyOpencodeSessions.delete(host.emptyOpencodeSessions.values().next().value);
+      }
+    }
+    host.sessionBackends.set(sessionId, requestedBackend);
+    host.sessionCwds.set(sessionId, { backend: requestedBackend, cwd: cwd2 });
+    if (isRecord26(result)) host.rememberSessionTitle(sessionId, result.title, { backend: requestedBackend });
+  }
+  return sanitizeSessionResult(result);
+}
+async function handleToolCall(host, ctx) {
+  const toolBackend = String(ctx.call.params.backend);
+  await host.resolveAuthorizedSessionCwd(ctx.connectionId, host.peers.get(ctx.connectionId), toolBackend, ctx.sessionId);
+  ctx.assertCurrent();
+  return host.tools(ctx.connectionId).call(
+    ctx.sessionId,
+    toolBackend,
+    String(ctx.call.params.endpoint),
+    ctx.call.params.args
+  );
+}
+function assertLoadedSessionOwnership(host, connectionId, loadedId, expectedSessionId, targetBackend) {
+  const currentOwner = host.sessionOwners.get(loadedId);
+  if (currentOwner !== void 0 && currentOwner !== connectionId) {
+    throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
+  }
+  const currentBackend = host.sessionBackends.get(loadedId);
+  if (loadedId !== expectedSessionId || currentBackend !== void 0 && currentBackend !== targetBackend) {
+    throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned a different session identifier.");
+  }
+}
+async function hydrateLoadedSessionState(host, ctx, loadedId, sessionId, targetBackend, result) {
+  assertLoadedSessionOwnership(host, ctx.connectionId, loadedId, sessionId, targetBackend);
+  let persistedPreset;
+  let persistedTitle;
+  if (!host.sessionPermissions.has(loadedId) || !host.sessionTitleOverrides.has(loadedId)) {
+    if (!host.sessionPermissions.has(loadedId)) {
+      persistedPreset = await host.workspaceStore.getSessionPermission(loadedId);
+    }
+    if (!host.sessionTitleOverrides.has(loadedId)) {
+      persistedTitle = (await host.workspaceStore.getSessionTitles(targetBackend)).get(loadedId);
+    }
+    ctx.assertCurrent();
+    assertLoadedSessionOwnership(host, ctx.connectionId, loadedId, loadedId, targetBackend);
+  }
+  host.sessionOwners.set(loadedId, ctx.connectionId);
+  host.sessionBackends.set(loadedId, targetBackend);
+  if (persistedPreset) host.sessionPermissions.set(loadedId, persistedPreset);
+  if (isRecord26(result)) host.rememberSessionTitle(loadedId, result.title, { backend: targetBackend });
+  if (persistedTitle) host.rememberSessionTitle(loadedId, persistedTitle, { backend: targetBackend, override: true });
+}
+async function ensureSessionCwdForTarget(host, targetBackend, sessionId, assertCurrent) {
+  if (host.requiresCatalogCwd(targetBackend)) {
+    await host.catalogSessionCwd(targetBackend, sessionId);
+  } else if (host.isNativeCatalogBackend(targetBackend) && !host.sessionCwds.has(sessionId)) {
+    await host.refreshCatalogSessionsCoalesced(targetBackend).catch(() => void 0);
+  }
+  assertCurrent();
+}
+async function handleSessionLoad(host, ctx) {
+  const { sessionId } = ctx;
+  const boundBackend = sessionId !== void 0 ? host.sessionBackends.get(sessionId) : void 0;
+  if (typeof ctx.call.params.backend !== "string") {
+    throw new RpcError("INVALID_MESSAGE", "Session load requires an explicit backend.");
+  }
+  const targetBackend = ctx.call.params.backend;
+  if (host.isPerSessionIsolatedBackend(targetBackend) && host.promptsInProgress.has(sessionId)) {
+    throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
+  }
+  if (boundBackend !== void 0 && targetBackend !== boundBackend) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
+  }
+  await ensureSessionCwdForTarget(host, targetBackend, sessionId, ctx.assertCurrent);
+  const existingOwner = host.sessionOwners.get(sessionId);
+  if (existingOwner !== void 0 && existingOwner !== ctx.connectionId) {
+    throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
+  }
+  const acp = host.requireAcp(targetBackend);
+  ctx.diagnosticScope.authorized = true;
+  const cwdEntry = sessionId ? host.sessionCwds.get(sessionId) : void 0;
+  const result = await acp.call(
+    ctx.call.method,
+    { ...ctx.call.params, ...cwdEntry ? { cwd: cwdEntry.cwd, mcpServers: [] } : {} },
+    ACP_HISTORY_LOAD_TIMEOUT_MS
+  );
+  ctx.assertCurrent();
+  const loadedId = readSessionId(result) ?? sessionId;
+  if (loadedId !== void 0) {
+    await hydrateLoadedSessionState(host, ctx, loadedId, sessionId, targetBackend, result);
+  }
+  return sanitizeSessionResult(result);
+}
+function tryReadCachedSessionMetadata(host, preloadBackend, sessionId, acp, metadataField) {
+  if (metadataField === void 0 || acp.isSessionLoaded?.(sessionId) !== false) return { cached: false };
+  const entry2 = host.sessionCwds.get(sessionId);
+  const paged = entry2?.backend === preloadBackend ? host.getPagedHistoryCache(`${preloadBackend}:${sessionId}`, acp, sessionId, entry2.cwd)?.metadata : void 0;
+  const cached2 = acp.lastHistoryMetadata?.(sessionId)?.[metadataField] ?? paged?.[metadataField];
+  if (metadataField === "commands") return { cached: true, value: { commands: cached2 ?? [] } };
+  if (cached2 !== void 0) return { cached: true, value: cached2 };
+  return { cached: false };
+}
+async function preloadSessionMetadataOrLoad(host, ctx, metadataField) {
+  const { sessionId } = ctx;
+  const preloadBackend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : sessionId ? host.sessionBackends.get(sessionId) : void 0;
+  if (preloadBackend === void 0 || sessionId === void 0) return { cached: false };
+  const strict = host.requiresCatalogCwd(preloadBackend);
+  if (strict && metadataField !== "commands") host.requireSessionOwner(ctx.connectionId, sessionId);
+  const cwd2 = strict && metadataField !== "commands" ? await host.catalogSessionCwd(preloadBackend, sessionId) : void 0;
+  ctx.assertCurrent();
+  const acp = host.requireAcp(preloadBackend);
+  const cachedResult = tryReadCachedSessionMetadata(host, preloadBackend, sessionId, acp, metadataField);
+  if (cachedResult.cached) return cachedResult;
+  if (cwd2 !== void 0) {
+    ctx.diagnosticScope.authorized = true;
+    await acp.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+    ctx.assertCurrent();
+  } else if (preloadBackend === "cursor" && metadataField !== "commands") {
+    await preloadCursorSession(host, ctx, sessionId, acp);
+  }
+  return { cached: false };
+}
+async function preloadCursorSession(host, ctx, sessionId, acp) {
+  if (!host.sessionCwds.has(sessionId) && host.isNativeCatalogBackend("cursor")) {
+    await host.refreshCatalogSessionsCoalesced("cursor").catch(() => void 0);
+    ctx.assertCurrent();
+  }
+  const entry2 = host.sessionCwds.get(sessionId);
+  if (entry2?.backend === "cursor") {
+    host.requireSessionOwner(ctx.connectionId, sessionId);
+    ctx.diagnosticScope.authorized = true;
+    await acp.call("session/load", { sessionId, cwd: entry2.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+    ctx.assertCurrent();
+  }
+}
+async function handleSessionModels2(host, ctx) {
+  const preloaded = await preloadSessionMetadataOrLoad(host, ctx, "models");
+  if (preloaded.cached) return preloaded.value;
+  const sessionBackend = ctx.sessionId !== void 0 ? host.sessionBackends.get(ctx.sessionId) : void 0;
+  if (ctx.sessionId !== void 0) ctx.diagnosticScope.authorized = true;
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : sessionBackend;
+  return sanitizeSessionResult(await host.requireAcp(backend).call(ctx.call.method, ctx.call.params));
+}
+async function handleSessionModes(host, ctx) {
+  const preloaded = await preloadSessionMetadataOrLoad(host, ctx, "modes");
+  if (preloaded.cached) return preloaded.value;
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.sessionBackends.get(ctx.sessionId) ?? host.defaultBackend();
+  ctx.diagnosticScope.authorized = true;
+  return host.requireAcp(backend).call(ctx.call.method, { sessionId: ctx.sessionId });
+}
+async function handleSessionCommands(host, ctx) {
+  const preloaded = await preloadSessionMetadataOrLoad(host, ctx, "commands");
+  if (preloaded.cached) return preloaded.value;
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.sessionBackends.get(ctx.sessionId) ?? host.defaultBackend();
+  ctx.diagnosticScope.authorized = true;
+  return host.requireAcp(backend).call(ctx.call.method, { sessionId: ctx.sessionId });
+}
+async function handleSelectModel(host, ctx) {
+  await preloadSessionMetadataOrLoad(host, ctx);
+  const sessionId = ctx.sessionId;
+  if (host.promptsInProgress.has(sessionId)) {
+    throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its model.");
+  }
+  const session2 = host.sessionCwds.get(sessionId);
+  if (!session2 || session2.backend !== ctx.call.params.backend) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+  }
+  ctx.diagnosticScope.authorized = true;
+  const result = await host.requireAcp(session2.backend).call(ctx.call.method, { ...ctx.call.params, cwd: session2.cwd });
+  ctx.assertCurrent();
+  host.sessionBackends.set(sessionId, session2.backend);
+  host.invalidateSessionHistory(sessionId);
+  return sanitizeSessionResult(result);
+}
+async function handleSetMode(host, ctx) {
+  await preloadSessionMetadataOrLoad(host, ctx);
+  const sessionId = ctx.sessionId;
+  if (host.promptsInProgress.has(sessionId)) {
+    throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its mode.");
+  }
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.sessionBackends.get(sessionId) ?? host.defaultBackend();
+  const acp = host.requireAcp(backend);
+  ctx.diagnosticScope.authorized = true;
+  const result = await acp.call("session/set_mode", { sessionId, modeId: ctx.call.params.modeId });
+  ctx.assertCurrent();
+  const token = acp.sessionLoadToken?.(sessionId);
+  const preset = host.sessionPermissions.get(sessionId);
+  if (token && preset) host.appliedPermissionPresets.set(token, preset);
+  host.invalidateSessionHistory(sessionId);
+  return sanitizeSessionResult(result);
+}
+function assertForkSupported(backend, acp, messageId) {
+  const caps = acp.capabilities?.();
+  if (!caps?.sessionCapabilities?.fork) {
+    throw new RpcError("METHOD_NOT_ALLOWED", `The ${backend} ACP backend does not support session fork.`);
+  }
+  if (messageId !== void 0 && (backend !== "antigravity" || !(caps.sessionCapabilities?.resume === true || caps.antigravity !== void 0))) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "Per-message session fork is not supported by this ACP backend.");
+  }
+}
+async function handleSessionFork(host, ctx) {
+  const sessionId = ctx.sessionId;
+  if (host.promptsInProgress.has(sessionId)) {
+    throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before forking the session.");
+  }
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.sessionBackends.get(sessionId) ?? host.defaultBackend();
+  const acp = host.requireAcp(backend);
+  const messageId = typeof ctx.call.params.messageId === "string" ? ctx.call.params.messageId.trim() : void 0;
+  assertForkSupported(backend, acp, messageId);
+  if (!host.sessionCwds.has(sessionId)) {
+    await ensureSessionCwdForTarget(host, backend, sessionId, ctx.assertCurrent);
+  }
+  const session2 = host.sessionCwds.get(sessionId);
+  ctx.diagnosticScope.authorized = true;
+  if (session2?.backend === backend && acp.isSessionLoaded?.(sessionId) === false) {
+    await acp.call("session/load", { sessionId, cwd: session2.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+    ctx.assertCurrent();
+  }
+  const result = await acp.call("session/fork", {
+    sessionId,
+    ...session2 ? { cwd: session2.cwd } : {},
+    ...messageId !== void 0 ? { _meta: { jetbrains: { air: { fork: { messageId } } } } } : {}
+  });
+  ctx.assertCurrent();
+  const forkedId = readSessionId(result);
+  if (forkedId !== void 0) {
+    host.sessionOwners.set(forkedId, ctx.connectionId);
+    host.sessionBackends.set(forkedId, backend);
+    if (session2) host.sessionCwds.set(forkedId, { backend, cwd: session2.cwd });
+    if (isRecord26(result)) host.rememberSessionTitle(forkedId, result.title, { backend });
+  }
+  return sanitizeSessionResult(result);
+}
+async function syncPermissionModeIfCompatible(host, backend, sessionId, preset) {
+  const client = host.backendInstances.get(backend)?.client;
+  if (!client) return;
+  const modes = await client.call("dsh/sessionModes", { sessionId }).catch(() => void 0);
+  if (!isRecord26(modes) || !Array.isArray(modes.availableModes)) return;
+  const current = typeof modes.currentModeId === "string" ? modes.currentModeId : void 0;
+  if (current && !PERMISSION_MODES.has(current)) return;
+  const ids = modes.availableModes.filter((item) => isRecord26(item) && typeof item.id === "string").map((item) => item.id);
+  const target3 = preset === "danger-full-access" ? DANGER_MODE_PRIORITY.find((id7) => ids.includes(id7)) : ids.find((id7) => id7 === "default");
+  if (target3 && target3 !== current) {
+    const result = await client.call("session/set_mode", { sessionId, modeId: target3 });
+    if (isRecord26(result) && typeof result.currentModeId === "string" && result.currentModeId !== target3) {
+      throw new RpcError("CURSOR_UPSTREAM_ERROR", "The ACP backend did not apply the requested mode.");
+    }
+  }
+}
+async function loadSessionIfNeededForPermission(host, backend, client, sessionId, assertCurrent) {
+  if (backend === void 0 || client?.isSessionLoaded?.(sessionId) !== false) return;
+  const cwd2 = await host.catalogSessionCwd(backend, sessionId);
+  assertCurrent();
+  await client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+  assertCurrent();
+}
+async function handleSelectPermission2(host, ctx) {
+  const sessionId = ctx.sessionId;
+  host.requireSessionOwner(ctx.connectionId, sessionId);
+  const preset = typeof ctx.call.params.preset === "string" ? ctx.call.params.preset : void 0;
+  if (preset !== "workspace-write" && preset !== "danger-full-access") {
+    throw new RpcError("INVALID_MESSAGE", "Unknown permission preset.");
+  }
+  const backend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.sessionBackends.get(sessionId);
+  const boundBackend = host.sessionBackends.get(sessionId);
+  if (boundBackend !== void 0 && boundBackend !== backend) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
+  }
+  const client = backend === void 0 ? void 0 : host.backendInstances.get(backend)?.client;
+  await loadSessionIfNeededForPermission(host, backend, client, sessionId, ctx.assertCurrent);
+  if (preset === "workspace-write") host.sessionPermissions.set(sessionId, preset);
+  const token = client?.sessionLoadToken?.(sessionId);
+  if (token) host.appliedPermissionPresets.delete(token);
+  try {
+    if (preset === "workspace-write") await host.workspaceStore.setSessionPermission(sessionId, preset);
+    ctx.assertCurrent();
+    if (backend) await syncPermissionModeIfCompatible(host, backend, sessionId, preset);
+    ctx.assertCurrent();
+    if (preset === "danger-full-access") await host.workspaceStore.setSessionPermission(sessionId, preset);
+    ctx.assertCurrent();
+    host.sessionPermissions.set(sessionId, preset);
+    if (token) host.appliedPermissionPresets.set(token, preset);
+  } finally {
+    host.invalidateSessionHistory(sessionId);
+  }
+  return { preset };
+}
+async function validatePromptRequest(host, ctx, sessionId) {
+  const selected = host.sessionBackends.get(sessionId);
+  const requested = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : selected ?? host.defaultBackend();
+  if (selected !== void 0 && selected !== requested) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
+  }
+  const client = host.requireAcp(requested);
+  const supportsImages = requested !== "copilot" && (requested === "antigravity" || requested === "hermes" || requested === "kimi" || client.capabilities?.()?.promptCapabilities?.image === true);
+  if (Array.isArray(ctx.call.params.prompt) && ctx.call.params.prompt.some((part) => isRecord26(part) && part.type === "image") && !supportsImages) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "This ACP backend does not accept image prompts.");
+  }
+  const disallowedCommand = findDisallowedBackendPromptCommand(requested, ctx.call.params.prompt);
+  if (disallowedCommand) {
+    throw new RpcError("METHOD_NOT_ALLOWED", `The Copilot ACP slash command /${disallowedCommand} is disabled.`);
+  }
+  if (!host.sessionPermissions.has(sessionId)) {
+    const persistedPreset = await host.workspaceStore.getSessionPermission(sessionId);
+    ctx.assertCurrent();
+    if (persistedPreset) host.sessionPermissions.set(sessionId, persistedPreset);
+  }
+  host.sessionBackends.set(sessionId, requested);
+}
+function shouldPreparePromptBeforeDispatch(host, ctx, sessionId, task, preparationBackend) {
+  if (preparationBackend === void 0) return false;
+  const supportsRetention = task.client.sessionLoadToken !== void 0;
+  return ctx.scoped || host.requiresPrePromptLoad(preparationBackend) || task.client.isSessionLoaded?.(sessionId) === false || supportsRetention && host.sessionPermissions.has(sessionId);
+}
+async function applyPersistedPermissionAfterLoad(host, backend, sessionId, task, assertCurrent) {
+  const preset = host.sessionPermissions.get(sessionId);
+  const token = task.client.sessionLoadToken?.(sessionId);
+  if (!token || preset !== "workspace-write" && preset !== "danger-full-access") return;
+  if (host.appliedPermissionPresets.get(token) === preset) return;
+  await syncPermissionModeIfCompatible(host, backend, sessionId, preset);
+  assertCurrent();
+  host.appliedPermissionPresets.set(token, preset);
+}
+async function preparePromptBeforeDispatch(host, ctx, sessionId, backend, task) {
+  const preparationBackend = host.sessionBackends.get(sessionId);
+  if (!shouldPreparePromptBeforeDispatch(host, ctx, sessionId, task, preparationBackend)) return false;
+  const waiter = preparationBackend === "opencode" ? new AbortController() : void 0;
+  const preparation = { cancelled: false, turnId: task.turnId, waiter };
+  host.preparingPrompts.set(sessionId, preparation);
+  try {
+    const cwd2 = await raceCatalogWithAbort(host.catalogSessionCwd(preparationBackend, sessionId), waiter?.signal);
+    if (preparation.cancelled) return true;
+    ctx.assertCurrent();
+    ctx.diagnosticScope.authorized = true;
+    const load = task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: ctx.hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+    await raceCatalogWithAbort(load, waiter?.signal);
+    ctx.assertCurrent();
+    if (!preparation.cancelled) {
+      await applyPersistedPermissionAfterLoad(host, backend, sessionId, task, ctx.assertCurrent);
+    }
+    if (preparation.cancelled) return true;
+    ctx.assertCurrent();
+    return false;
+  } catch (error62) {
+    if (preparation.cancelled) return true;
+    if (host.promptsInProgress.get(sessionId) === task) host.promptsInProgress.delete(sessionId);
+    throw error62;
+  } finally {
+    if (host.preparingPrompts.get(sessionId) === preparation) {
+      host.preparingPrompts.delete(sessionId);
+      if (preparation.cancelled && host.promptsInProgress.get(sessionId) === task) host.promptsInProgress.delete(sessionId);
+    }
+  }
+}
+function isPromptAbortedBeforeStart(host, sessionId, task) {
+  return host.promptsInProgress.get(sessionId) !== task || host.cancelledSessions.has(sessionId) || host.closed;
+}
+async function handleSessionPrompt(host, ctx) {
+  const sessionId = ctx.sessionId;
+  await validatePromptRequest(host, ctx, sessionId);
+  host.requireSessionOwner(ctx.connectionId, sessionId);
+  if (host.promptsInProgress.has(sessionId)) {
+    throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
+  }
+  host.invalidateSessionHistory(sessionId);
+  const backend = host.sessionBackends.get(sessionId) ?? host.defaultBackend();
+  const { _meta: promptMeta2, ...upstreamPromptParams } = ctx.call.params;
+  const clientRequestId2 = isRecord26(promptMeta2) && typeof promptMeta2["openandroidintelligence/clientRequestId"] === "string" ? promptMeta2["openandroidintelligence/clientRequestId"] : void 0;
+  const task = {
+    backend,
+    client: host.requireAcp(backend),
+    turnId: randomUUID21(),
+    ...clientRequestId2 !== void 0 ? { origin: { connectionId: ctx.connectionId, peer: host.peers.get(ctx.connectionId), clientRequestId: clientRequestId2 } } : {}
+  };
+  host.promptsInProgress.set(sessionId, task);
+  host.cancelledSessions.delete(sessionId);
+  const cancelledDuringPrep = await preparePromptBeforeDispatch(host, ctx, sessionId, backend, task);
+  if (cancelledDuringPrep) return { accepted: false, stopReason: "cancelled" };
+  const ownerPeer = host.peers.get(ctx.connectionId);
+  if (ownerPeer !== void 0 && !ownerPeer.hasStreamFor(sessionId)) {
+    host.logger?.warn("Cursor prompt started without an open ACP stream", { sessionId: shortSessionId(sessionId) });
+  }
+  return dispatchPreparedPrompt(host, ctx, sessionId, backend, upstreamPromptParams, task);
+}
+async function dispatchPreparedPrompt(host, ctx, sessionId, backend, upstreamPromptParams, task) {
+  let started = false;
+  let turnDiffStarted = false;
+  try {
+    const persistedTitle = host.sessionTitleOverrides.has(sessionId) ? void 0 : (await host.workspaceStore.getSessionTitles(backend)).get(sessionId);
+    if (isPromptAbortedBeforeStart(host, sessionId, task)) return { accepted: false, stopReason: "cancelled" };
+    ctx.assertCurrent();
+    if (persistedTitle !== void 0) {
+      host.rememberSessionTitle(sessionId, persistedTitle, { backend, override: true });
+    } else if (!host.sessionTitles.has(sessionId)) {
+      const fallbackTitle = extractPromptFallbackTitle(upstreamPromptParams.prompt);
+      if (fallbackTitle !== void 0) host.rememberSessionTitle(sessionId, fallbackTitle, { backend, fromPrompt: true });
+    }
+    turnDiffStarted = true;
+    await raceTurnStarting(host.turnDiff, `${backend}:${sessionId}`, task.turnId);
+    if (isPromptAbortedBeforeStart(host, sessionId, task)) return { accepted: false, stopReason: "cancelled" };
+    ctx.assertCurrent();
+    host.turnCatchUp.set(sessionId, []);
+    if (backend === "opencode") host.emptyOpencodeSessions.delete(sessionId);
+    host.attention?.onSessionRunning(host.attentionSessionInfo(backend, sessionId));
+    started = true;
+    void runPromptInBackground(host, sessionId, upstreamPromptParams, task);
+    return { accepted: true, stopReason: "in_progress", turnId: task.turnId };
+  } finally {
+    if (!started) {
+      if (host.promptsInProgress.get(sessionId) === task) host.promptsInProgress.delete(sessionId);
+      if (turnDiffStarted) host.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, "stopped", task.turnId);
+    }
+  }
+}
+async function handleSessionCancel(host, ctx) {
+  const sessionId = ctx.sessionId;
+  host.invalidateSessionHistory(sessionId);
+  host.cancelledSessions.add(sessionId);
+  const cancelBackend = host.sessionBackends.get(sessionId);
+  const preparation = host.preparingPrompts.get(sessionId);
+  if (preparation) {
+    preparation.cancelled = true;
+    preparation.waiter?.abort();
+    host.preparingPrompts.delete(sessionId);
+    host.promptsInProgress.delete(sessionId);
+    if (cancelBackend !== void 0) {
+      host.pendingCatalogRefresh.delete(cancelBackend);
+      host.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
+      host.turnDiff?.onTurnEnded(`${cancelBackend}:${sessionId}`, "stopped", preparation.turnId);
+    }
+    return { stopReason: "cancelled" };
+  }
+  const pending = [...host.approvals].filter(([, approval]) => approval.sessionId === sessionId && approval.backend === cancelBackend);
+  for (const [handle, approval] of pending) {
+    host.deleteApproval(handle);
+    host.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
+  }
+  if (pending.length > 0) host.scheduleApprovalExpiry();
+  if (cancelBackend !== void 0) host.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
+  try {
+    ctx.diagnosticScope.authorized = true;
+    return sanitizeSessionResult(await host.requireAcp(cancelBackend).call(ctx.call.method, { sessionId }));
+  } finally {
+    await Promise.all(pending.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP session cancelled.").catch(() => void 0)));
+  }
+}
+function extractPromptUsage(result) {
+  const primaryUsage = isRecord26(result) ? sanitizeUsage(result.usage) : void 0;
+  const turnUsage = isRecord26(result) && isRecord26(result._meta) && isRecord26(result._meta.antigravity) ? sanitizeUsage(result._meta.antigravity.turnUsage) : void 0;
+  return primaryUsage !== void 0 || turnUsage !== void 0 ? { ...turnUsage, ...primaryUsage } : void 0;
+}
+async function runPromptInBackground(host, sessionId, params, task) {
+  const accepted = () => !host.closed && host.promptsInProgress.get(sessionId) === task;
+  const current = () => accepted() && !host.pendingReconfiguration.has(task.backend) && host.backendInstances.get(task.backend)?.client === task.client;
+  const publicSessionId = `${task.backend}:${sessionId}`;
+  let turnDiffEnded = false;
+  const endTurnDiff = (outcome) => {
+    if (turnDiffEnded) return;
+    turnDiffEnded = true;
+    host.turnDiff?.onTurnEnded(publicSessionId, outcome, task.turnId);
+  };
+  try {
+    const result = await task.client.call("session/prompt", params);
+    await host.inboundChain;
+    if (!current()) {
+      endTurnDiff("stopped");
+      return;
+    }
+    const stopReason = isRecord26(result) && typeof result.stopReason === "string" ? result.stopReason : "end_turn";
+    const usage = extractPromptUsage(result);
+    const catchUp = takeTurnCatchUp(host.turnCatchUp, sessionId);
+    host.logger.debug("ACP prompt finished", { sessionId: shortSessionId(sessionId), stopReason, catchUp: catchUp.length });
+    await host.publishPromptTerminal(sessionId, task, {
+      sessionUpdate: "prompt_completed",
+      stopReason,
+      ...usage ? { usage } : {}
+    }, catchUp);
+    if (stopReason === "cancelled" || host.cancelledSessions.has(sessionId)) {
+      endTurnDiff("stopped");
+      host.attention?.onSessionCancelled("acp", publicSessionId, task.backend);
+    } else {
+      endTurnDiff("completed");
+      host.attention?.onSessionCompleted({ ...host.attentionSessionInfo(task.backend, sessionId), failed: false });
+    }
+  } catch (error62) {
+    if (!accepted()) {
+      endTurnDiff("failed");
+      return;
+    }
+    host.logger?.warn("ACP session/prompt failed", { code: errorCode3(error62) });
+    await host.inboundChain.catch(() => void 0);
+    if (!accepted()) {
+      endTurnDiff("failed");
+      return;
+    }
+    const catchUp = takeTurnCatchUp(host.turnCatchUp, sessionId);
+    const upstreamError = readSessionUpstreamFailure(error62);
+    await host.publishPromptTerminal(sessionId, task, {
+      sessionUpdate: "prompt_failed",
+      code: errorCode3(error62),
+      ...upstreamError ? { error: upstreamError } : {}
+    }, catchUp).catch(() => void 0);
+    endTurnDiff("failed");
+    host.attention?.onSessionCompleted({
+      ...host.attentionSessionInfo(task.backend, sessionId),
+      failed: true,
+      summary: errorCode3(error62)
+    });
+  } finally {
+    endTurnDiff("stopped");
+    if (host.promptsInProgress.get(sessionId) === task) {
+      host.promptsInProgress.delete(sessionId);
+      host.invalidateSessionHistory(sessionId);
+      if (!host.isSessionBackendReady(sessionId)) await host.failSessionStreams(sessionId);
+    }
+  }
+}
+
+// packages/plugin/src/acp/gateway/workspace-handlers.ts
+import { readdir as readdir7, realpath as realpath10, stat as stat11 } from "node:fs/promises";
+import { homedir as homedir10 } from "node:os";
+import { basename as basename10, isAbsolute as isAbsolute14, join as join19, resolve as resolve12 } from "node:path";
+var DEFAULT_WORKSPACE_CANDIDATES = [
+  "/var/lib/dsh/workspace/ds-harness-remote",
+  "/srv/dsh-workspace",
+  "/var/lib/dsh/local"
+];
+async function requireExistingDirectory(path) {
+  if (!isAbsolute14(path)) {
+    throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
+  }
+  try {
+    const canonical = await realpath10(path);
+    const info = await stat11(canonical);
+    if (!info.isDirectory()) {
+      throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
+    }
+    return canonical;
+  } catch (error62) {
+    if (error62 instanceof RpcError) throw error62;
+    throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
+  }
+}
+async function hasHomeWorkspace(host, backend, canonical) {
+  const { workspaces, deletedPaths } = await host.workspaceStore.listWorkspaces(backend);
+  if (deletedPaths.has(canonical)) return false;
+  if (workspaces.some((item) => item.path === canonical || item.path === homedir10())) return true;
+  if (host.isNativeCatalogBackend(backend)) {
+    return (await host.refreshCatalogSessionsCoalesced(backend)).some((item) => item.cwd === canonical);
+  }
+  return backend === "antigravity" && (await discoverAntigravityWorkspaces()).includes(canonical);
+}
+async function requireAllowedWorkspaceDirectory(host, path, sessionBackend) {
+  const canonical = await host.requireExistingDirectory(path);
+  const allowExistingUserHome = sessionBackend !== void 0 && path === canonical && canonical === await realpath10(homedir10()).catch(() => void 0) && await hasHomeWorkspace(host, sessionBackend, canonical);
+  const options = {
+    invalidCode: "CURSOR_PATH_NOT_ALLOWED",
+    deniedCode: "CURSOR_PATH_NOT_ALLOWED",
+    ...allowExistingUserHome ? { existingUserHome: canonical } : {}
+  };
+  await assertAllowedWorkspacePath(path, options);
+  if (canonical !== path) await assertAllowedWorkspacePath(canonical, options);
+  return canonical;
+}
+async function resolvePersistedOrAllowedWorkspacePath(host, rawPath, persistedPaths, assertCurrent, useRealpathOnly = false) {
+  const resolved = useRealpathOnly ? await realpath10(rawPath).catch(() => void 0) : await host.requireExistingDirectory(rawPath).catch(() => void 0);
+  assertCurrent();
+  if (resolved !== void 0 && persistedPaths.has(resolved)) return resolved;
+  if (persistedPaths.has(rawPath)) return rawPath;
+  const allowed = await host.requireAllowedWorkspaceDirectory(rawPath);
+  assertCurrent();
+  return allowed;
+}
+async function listDirectory2(host, path) {
+  const home = homedir10();
+  const trimmed = path.trim();
+  const target3 = trimmed === "~" || trimmed === "" ? home : path.startsWith("~/") ? join19(home, path.slice(2)) : path;
+  const canonical = await host.requireExistingDirectory(isAbsolute14(target3) ? target3 : resolve12(target3));
+  const names = await readdir7(canonical);
+  const entries = [];
+  let truncated = false;
+  for (const name2 of names.sort((a, b) => a.localeCompare(b))) {
+    if (entries.length >= ACP_DIRECTORY_ENTRY_LIMIT) {
+      truncated = true;
+      break;
+    }
+    const child = join19(canonical, name2);
+    try {
+      const info = await stat11(child);
+      if (!info.isDirectory()) continue;
+      entries.push({ name: name2, path: child, hidden: name2.startsWith(".") });
+    } catch {
+    }
+  }
+  return {
+    path: canonical,
+    home,
+    crumbs: buildCrumbs(canonical, home),
+    entries,
+    truncated
+  };
+}
+async function resolveSessionWorkspaceForHost(host, publicId, signal) {
+  if (host.closed || signal?.aborted) return void 0;
+  const parsed = parsePublicSessionId(publicId);
+  if (!parsed) return void 0;
+  const session2 = host.sessionCwds.get(parsed.nativeId);
+  if (session2 !== void 0) {
+    return session2.backend === parsed.backend ? session2.cwd : void 0;
+  }
+  if (!host.isNativeCatalogBackend(parsed.backend)) return void 0;
+  const boundBackend = host.sessionBackends.get(parsed.nativeId);
+  if (boundBackend !== void 0 && boundBackend !== parsed.backend) return void 0;
+  try {
+    const cwd2 = await raceCatalogWithAbort(host.catalogSessionCwd(parsed.backend, parsed.nativeId), signal);
+    if (host.closed || signal?.aborted) return void 0;
+    return cwd2;
+  } catch {
+    return void 0;
+  }
+}
+async function resolveAuthorizedSessionCwd(host, connectionId, peer, backend, sessionId, signal) {
+  signal?.throwIfAborted();
+  if (host.closed || peer === void 0 || host.peers.get(connectionId) !== peer) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+  }
+  const boundBackend = host.sessionBackends.get(sessionId);
+  if (boundBackend !== void 0 && boundBackend !== backend) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+  }
+  const existingOwner = host.sessionOwners.get(sessionId);
+  if (existingOwner !== void 0 && existingOwner !== connectionId) {
+    throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
+  }
+  const known = host.sessionCwds.get(sessionId);
+  if (known !== void 0) {
+    if (known.backend !== backend) {
+      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    }
+    host.requireAcp(backend);
+    host.requireSessionOwner(connectionId, sessionId);
+    return known.cwd;
+  }
+  if (!host.isNativeCatalogBackend(backend)) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+  }
+  const cwd2 = await raceCatalogWithAbort(host.catalogSessionCwd(backend, sessionId), signal);
+  signal?.throwIfAborted();
+  if (host.closed || host.peers.get(connectionId) !== peer) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+  }
+  host.requireAcp(backend);
+  host.requireSessionOwner(connectionId, sessionId);
+  return cwd2;
+}
+async function handleWorkspaceCreate(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  host.requireAcp(backend);
+  const canonical = await host.requireAllowedWorkspaceDirectory(String(ctx.call.params.path));
+  ctx.assertCurrent();
+  const title = typeof ctx.call.params.title === "string" ? ctx.call.params.title : void 0;
+  const entry2 = await host.workspaceStore.upsertWorkspace(backend, canonical, title);
+  return { path: entry2.path, title: entry2.title ?? (basename10(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
+}
+async function handleWorkspaceRename(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  host.requireAcp(backend);
+  const rawPath = String(ctx.call.params.path);
+  const { workspaces: persisted } = await host.workspaceStore.listWorkspaces(backend);
+  ctx.assertCurrent();
+  const persistedPaths = new Set(persisted.map((item) => item.path));
+  const targetPath = await resolvePersistedOrAllowedWorkspacePath(host, rawPath, persistedPaths, ctx.assertCurrent, false);
+  const entry2 = await host.workspaceStore.renameWorkspace(backend, targetPath, String(ctx.call.params.title));
+  return { path: entry2.path, title: entry2.title ?? (basename10(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
+}
+async function handleWorkspaceDelete(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  host.requireAcp(backend);
+  const rawPath = String(ctx.call.params.path);
+  const canonical = await realpath10(rawPath).catch(() => rawPath);
+  ctx.assertCurrent();
+  await host.workspaceStore.deleteWorkspace(backend, canonical);
+  if (canonical !== rawPath) await host.workspaceStore.deleteWorkspace(backend, rawPath);
+  return { deleted: true, path: canonical };
+}
+async function handleWorkspaceReorder(host, ctx) {
+  const backend = String(ctx.call.params.backend);
+  host.requireAcp(backend);
+  const rawPaths = Array.isArray(ctx.call.params.paths) ? ctx.call.params.paths.filter((p) => typeof p === "string") : [];
+  const { workspaces: persisted } = await host.workspaceStore.listWorkspaces(backend);
+  ctx.assertCurrent();
+  const persistedPaths = new Set(persisted.map((item) => item.path));
+  const canonicalPaths = [];
+  for (const rawPath of rawPaths) {
+    const resolved = await resolvePersistedOrAllowedWorkspacePath(host, rawPath, persistedPaths, ctx.assertCurrent, true);
+    canonicalPaths.push(resolved);
+  }
+  const paths = await host.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
+  return { paths };
+}
+function handleDirectoryList2(host, ctx) {
+  return listDirectory2(host, String(ctx.call.params.path));
+}
+async function collectDefaultWorkspaceCandidates(host, deletedPaths, assertCurrent) {
+  const candidates = /* @__PURE__ */ new Set();
+  for (const candidate of DEFAULT_WORKSPACE_CANDIDATES) {
+    const canonical = await host.requireAllowedWorkspaceDirectory(candidate).catch(() => void 0);
+    assertCurrent();
+    if (canonical && !deletedPaths.has(canonical)) candidates.add(canonical);
+  }
+  return candidates;
+}
+async function mergeCursorWorkspacePaths(host, merged, deletedPaths, assertCurrent) {
+  const paths = await host.requireAcp("cursor").listWorkspaces?.() ?? [];
+  assertCurrent();
+  for (const path of paths) {
+    const canonical = await host.requireAllowedWorkspaceDirectory(path).catch(() => void 0);
+    assertCurrent();
+    if (canonical && !deletedPaths.has(canonical) && !merged.has(canonical)) {
+      merged.set(canonical, { path: canonical, title: basename10(canonical) || "workspace" });
+    }
+  }
+}
+function mergeCatalogSessionWorkspaces(sessions, merged, activity, deletedPaths) {
+  for (const item of sessions) {
+    if (deletedPaths.has(item.cwd)) continue;
+    const updatedAt = Date.parse(item.updatedAt ?? "") || 0;
+    if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt);
+    if (!merged.has(item.cwd)) {
+      merged.set(item.cwd, { path: item.cwd, title: basename10(item.cwd) || "workspace" });
+    }
+  }
+}
+var DEFAULT_FALLBACK_BACKENDS = /* @__PURE__ */ new Set(["opencode", "cursor", "antigravity"]);
+async function listNativeCatalogWorkspaces(host, requestedBackend, merged, activity, deletedPaths, manualOrder, assertCurrent) {
+  const sessions = await host.refreshCatalogSessionsCoalesced(requestedBackend);
+  if (requestedBackend === "cursor") {
+    await mergeCursorWorkspacePaths(host, merged, deletedPaths, assertCurrent);
+  }
+  mergeCatalogSessionWorkspaces(sessions, merged, activity, deletedPaths);
+  if (merged.size === 0 && deletedPaths.size === 0 && DEFAULT_FALLBACK_BACKENDS.has(requestedBackend)) {
+    const defaults = await collectDefaultWorkspaceCandidates(host, deletedPaths, assertCurrent);
+    return [...defaults].map((path) => ({ path, title: basename10(path) || "workspace" }));
+  }
+  const items = [...merged.values()];
+  return manualOrder ? items : items.sort((a, b) => (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0));
+}
+async function listLegacyWorkspaces(host, requestedBackend, merged, activity, deletedPaths, manualOrder, assertCurrent) {
+  const candidates = merged.size === 0 && deletedPaths.size === 0 ? await collectDefaultWorkspaceCandidates(host, deletedPaths, assertCurrent) : /* @__PURE__ */ new Set();
+  if (requestedBackend === "antigravity") {
+    const agyDirs = await discoverAntigravityWorkspaces().catch(() => []);
+    for (const d of agyDirs) {
+      if (!deletedPaths.has(d)) candidates.add(d);
+    }
+  }
+  for (const candidate of candidates) {
+    if (!deletedPaths.has(candidate) && !merged.has(candidate)) {
+      merged.set(candidate, { path: candidate, title: basename10(candidate) || "workspace" });
+    }
+  }
+  const results = await Promise.all([...merged.values()].map(async (entry2) => {
+    let sessionCount = entry2.sessionCount ?? 0;
+    if (requestedBackend === "antigravity") {
+      const sessions = await discoverAntigravitySessions(entry2.path, 100).catch(() => []);
+      sessionCount = sessions.length;
+      const latest = sessions[0]?.updatedAt;
+      if (latest !== void 0 && latest > (activity.get(entry2.path) ?? 0)) activity.set(entry2.path, latest);
+    }
+    return {
+      path: entry2.path,
+      title: entry2.title,
+      ...sessionCount > 0 ? { sessionCount } : {}
+    };
+  }));
+  return manualOrder ? results : results.sort((a, b) => (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0));
+}
+async function handleWorkspaceList(host, ctx) {
+  const requestedBackend = typeof ctx.call.params.backend === "string" ? ctx.call.params.backend : host.defaultBackend();
+  const { workspaces: persisted, deletedPaths, manualOrder } = await host.workspaceStore.listWorkspaces(requestedBackend);
+  ctx.assertCurrent();
+  const activity = /* @__PURE__ */ new Map();
+  const merged = /* @__PURE__ */ new Map();
+  for (const item of persisted) {
+    const canonical = await host.requireExistingDirectory(item.path).catch(() => void 0);
+    ctx.assertCurrent();
+    if (!canonical || deletedPaths.has(canonical)) continue;
+    activity.set(canonical, Date.parse(item.updatedAt) || 0);
+    merged.set(canonical, { path: canonical, title: item.title ?? (basename10(canonical) || "workspace") });
+  }
+  if (host.isNativeCatalogBackend(requestedBackend)) {
+    return listNativeCatalogWorkspaces(host, requestedBackend, merged, activity, deletedPaths, manualOrder, ctx.assertCurrent);
+  }
+  return listLegacyWorkspaces(host, requestedBackend, merged, activity, deletedPaths, manualOrder, ctx.assertCurrent);
+}
+
+// packages/plugin/src/acp/gateway/rpc-router.ts
+var OPENCODE_ARCHIVE_PROTECTED_METHODS = /* @__PURE__ */ new Set([
+  "session/load",
+  "session/prompt",
+  "dsh/selectModel"
+]);
+var SKIP_SESSION_ACCESS_METHODS = /* @__PURE__ */ new Set([
+  "session/load",
+  "dsh/toolCall",
+  "dsh/sessionArchive"
+]);
+var GATEWAY_RPC_HANDLERS = {
+  "initialize": handleInitialize,
+  "dsh/workspaceCreate": handleWorkspaceCreate,
+  "dsh/workspaceRename": handleWorkspaceRename,
+  "dsh/workspaceDelete": handleWorkspaceDelete,
+  "dsh/workspaceReorder": handleWorkspaceReorder,
+  "dsh/directoryList": handleDirectoryList2,
+  "dsh/workspaceList": handleWorkspaceList,
+  "dsh/sessionRename": handleSessionRename,
+  "dsh/sessionPin": handleSessionPin,
+  "dsh/sessionUnpin": handleSessionUnpin,
+  "dsh/sessionArchive": handleSessionArchive,
+  "dsh/sessionList": handleSessionList,
+  "dsh/sessionHistory": handleSessionHistory2,
+  "dsh/sessionStatus": handleSessionStatus,
+  "session/new": handleSessionNew,
+  "session/load": handleSessionLoad,
+  "session/fork": handleSessionFork,
+  "dsh/toolCall": handleToolCall,
+  "dsh/sessionModels": handleSessionModels2,
+  "dsh/sessionModes": handleSessionModes,
+  "dsh/sessionCommands": handleSessionCommands,
+  "dsh/selectModel": handleSelectModel,
+  "session/set_mode": handleSetMode,
+  "dsh/selectPermission": handleSelectPermission2,
+  "session/prompt": handleSessionPrompt,
+  "session/cancel": handleSessionCancel
+};
+function validateExplicitBackendBinding(host, call2) {
+  if (typeof call2.params.backend !== "string") return;
+  const parsedPrefix = typeof call2.params.sessionId === "string" ? parsePublicSessionId(call2.params.sessionId) : void 0;
+  if (parsedPrefix && parsedPrefix.backend !== call2.params.backend) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
+  }
+  const sessionId = call2.method === "dsh/sessionHistory" && parsedPrefix ? parsedPrefix.nativeId : sessionIdFromParams(call2.method, call2.params);
+  const boundBackend = sessionId === void 0 ? void 0 : host.sessionBackends.get(sessionId);
+  if (boundBackend !== void 0 && boundBackend !== call2.params.backend) {
+    throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
+  }
+  host.requireAcp(call2.params.backend);
+}
+async function enforceScopedWorkspacePath(host, ctx) {
+  if (!ctx.scoped) return;
+  const { backend, workspacePath, sessionId } = ctx.call.params;
+  if (typeof backend !== "string") {
+    throw new RpcError("INVALID_MESSAGE", "A scoped session requires its backend.");
+  }
+  const nativeId2 = ctx.call.method === "dsh/sessionHistory" ? resolveHistoryTarget(host, ctx.call.params).conversationId : String(sessionId);
+  const trusted = await host.catalogSessionCwd(backend, nativeId2);
+  ctx.assertCurrent();
+  if (trusted !== workspacePath) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The session does not belong to this workspace.");
+  }
+  delete ctx.call.params.workspacePath;
+  if (ctx.call.method === "session/cancel" && (host.sessionBackends.get(nativeId2) !== backend || !host.hasTurnInFlight(nativeId2))) {
+    throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The session backend is unavailable.");
+  }
+}
+async function enforceOpenCodeArchiveGuard(host, ctx) {
+  if (!OPENCODE_ARCHIVE_PROTECTED_METHODS.has(ctx.call.method)) return;
+  if (typeof ctx.call.params.sessionId === "string" && host.archivingSessions.has(ctx.call.params.sessionId)) {
+    throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
+  }
+  const controlId = ctx.sessionId;
+  if (!controlId) return;
+  const targetBackend = ctx.call.params.backend ?? host.sessionBackends.get(controlId) ?? host.defaultBackend();
+  if (targetBackend !== "opencode") return;
+  const client = host.requireAcp("opencode");
+  if (!client.isSessionArchived) return;
+  const cwd2 = await host.catalogSessionCwd("opencode", controlId);
+  const archived = await client.isSessionArchived(controlId, cwd2);
+  if (host.closed || host.requireAcp("opencode") !== client) {
+    throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed.");
+  }
+  if (archived) throw new RpcError("ACP_SESSION_ARCHIVED", "This OpenCode session is archived.");
+  ctx.assertCurrent();
+}
+function enforceSessionAccessAndOwnership(host, ctx) {
+  if (ctx.sessionId === void 0 || SKIP_SESSION_ACCESS_METHODS.has(ctx.call.method)) return;
+  host.requireSessionAccess(ctx.connectionId, ctx.sessionId, ctx.call.method);
+  if (ctx.call.method !== "session/prompt" && isSessionMutation(ctx.call.method)) {
+    host.requireSessionOwner(ctx.connectionId, ctx.sessionId);
+  }
+}
+async function dispatchGatewayRpc(host, connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers = []) {
+  assertCurrent();
+  host.logger.debug("ACP call received", {
+    method: call2.method,
+    sessionId: typeof call2.params?.sessionId === "string" ? shortSessionId(call2.params.sessionId) : void 0
+  });
+  const ctx = {
+    connectionId,
+    call: call2,
+    assertCurrent,
+    diagnosticScope,
+    historySignal,
+    hostMcpServers,
+    scoped: typeof call2.params.workspacePath === "string",
+    sessionId: sessionIdFromParams(call2.method, call2.params)
+  };
+  validateExplicitBackendBinding(host, call2);
+  await enforceScopedWorkspacePath(host, ctx);
+  await enforceOpenCodeArchiveGuard(host, ctx);
+  enforceSessionAccessAndOwnership(host, ctx);
+  return GATEWAY_RPC_HANDLERS[call2.method](host, ctx);
+}
+function canExposeHistoryDiagnostic(host, connectionId, params) {
+  const target3 = resolveHistoryTarget(host, params);
+  if (target3.boundBackend !== void 0 && target3.boundBackend !== target3.backend || target3.parsedPrefix && target3.parsedPrefix.backend !== target3.backend) {
+    return false;
+  }
+  const owner = host.sessionOwners.get(target3.conversationId);
+  if (owner !== void 0 && owner !== connectionId) return false;
+  const knownBackend = host.sessionBackends.get(target3.conversationId) ?? host.sessionCwds.get(target3.conversationId)?.backend;
+  return knownBackend === target3.backend;
+}
+function canExposeSessionDiagnostic(host, connectionId, sessionId, backend) {
+  if (sessionId === void 0) return false;
+  const owner = host.sessionOwners.get(sessionId);
+  if (owner !== void 0 && owner !== connectionId) return false;
+  const knownBackend = host.sessionBackends.get(sessionId) ?? host.sessionCwds.get(sessionId)?.backend;
+  if (knownBackend !== void 0 && backend !== void 0 && knownBackend !== backend) return false;
+  return true;
+}
+function canExposeAcpUpstreamDiagnostic(host, connectionId, call2, sessionId, backend, authorized, assertCurrent) {
+  if (!authorized) return false;
+  try {
+    assertCurrent();
+  } catch {
+    return false;
+  }
+  if (call2.method === "dsh/sessionHistory") {
+    return canExposeHistoryDiagnostic(host, connectionId, call2.params);
+  }
+  if (call2.method === "session/new") {
+    const resolvedBackend = backend ?? host.defaultBackend();
+    return typeof resolvedBackend === "string" && host.isAvailable();
+  }
+  return canExposeSessionDiagnostic(host, connectionId, sessionId, backend);
+}
+
 // packages/plugin/src/acp/peer-bridge.ts
 var streamOpenSchema2 = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
@@ -130434,20 +133494,20 @@ var AcpPeerBridge = class {
     if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
   }
 };
-function isRecord26(value) {
+function isRecord27(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function safeErrorCode3(error62) {
-  if (isRecord26(error62) && typeof error62.code === "string") return error62.code;
+  if (isRecord27(error62) && typeof error62.code === "string") return error62.code;
   return "UNKNOWN";
 }
 function safeMethod2(input4) {
-  return isRecord26(input4) && typeof input4.method === "string" ? input4.method : "invalid";
+  return isRecord27(input4) && typeof input4.method === "string" ? input4.method : "invalid";
 }
 
 // packages/plugin/src/acp/workspace-store.ts
 import { mkdir as mkdir6, readFile as readFile9, rename as rename5, writeFile as writeFile5 } from "node:fs/promises";
-import { dirname as dirname10, join as join18 } from "node:path";
+import { dirname as dirname10, join as join20 } from "node:path";
 var PROTOTYPE_KEYS3 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function emptyBackends() {
   return /* @__PURE__ */ Object.create(null);
@@ -130471,7 +133531,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
   loadPromise;
   writeChain = Promise.resolve();
   static inDirectory(directory) {
-    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join18(directory, "acp-state.json")) : new _AcpWorkspaceStore();
+    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join20(directory, "acp-state.json")) : new _AcpWorkspaceStore();
   }
   async load() {
     if (this.loaded) return;
@@ -130667,12 +133727,12 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
   }
 };
 function normalizeStore2(value) {
-  if (!isRecord27(value) || value.version !== 1) return createEmptyStore();
+  if (!isRecord28(value) || value.version !== 1) return createEmptyStore();
   const backends = emptyBackends();
-  if (isRecord27(value.backends)) {
+  if (isRecord28(value.backends)) {
     for (const [key, raw] of Object.entries(value.backends)) {
-      if (PROTOTYPE_KEYS3.has(key) || !isRecord27(raw)) continue;
-      const workspaces = Array.isArray(raw.workspaces) ? raw.workspaces.flatMap((item) => isRecord27(item) && typeof item.path === "string" && item.path.length > 0 ? [{
+      if (PROTOTYPE_KEYS3.has(key) || !isRecord28(raw)) continue;
+      const workspaces = Array.isArray(raw.workspaces) ? raw.workspaces.flatMap((item) => isRecord28(item) && typeof item.path === "string" && item.path.length > 0 ? [{
         path: item.path,
         ...typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {},
         updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : (/* @__PURE__ */ new Date(0)).toISOString()
@@ -130680,7 +133740,7 @@ function normalizeStore2(value) {
       const deletedPaths = Array.isArray(raw.deletedPaths) ? raw.deletedPaths.filter((item) => typeof item === "string" && item.length > 0) : [];
       const pinnedSessionIds = Array.isArray(raw.pinnedSessionIds) ? raw.pinnedSessionIds.filter((item) => typeof item === "string" && item.length > 0) : [];
       const sessionTitles = /* @__PURE__ */ Object.create(null);
-      if (isRecord27(raw.sessionTitles)) {
+      if (isRecord28(raw.sessionTitles)) {
         for (const [id7, title] of Object.entries(raw.sessionTitles)) {
           if (typeof title === "string" && title.trim()) sessionTitles[id7] = title;
         }
@@ -130689,7 +133749,7 @@ function normalizeStore2(value) {
     }
   }
   const sessionPermissions = emptyPermissions();
-  if (isRecord27(value.sessionPermissions)) {
+  if (isRecord28(value.sessionPermissions)) {
     for (const [key, preset] of Object.entries(value.sessionPermissions)) {
       if (!PROTOTYPE_KEYS3.has(key) && (preset === "workspace-write" || preset === "danger-full-access")) {
         sessionPermissions[key] = preset;
@@ -130698,42 +133758,68 @@ function normalizeStore2(value) {
   }
   return { version: 1, backends, sessionPermissions };
 }
-function isRecord27(value) {
+function isRecord28(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// packages/plugin/src/acp/gateway.ts
-var PINNED_SESSION_METHODS = /* @__PURE__ */ new Set(["dsh/sessionModels", "dsh/sessionModes", "dsh/selectModel", "session/set_mode", "session/fork", "dsh/selectPermission"]);
-var APPROVAL_TTL_MS2 = 5 * 6e4;
-var MAX_SESSION_TITLE_ENTRIES = 256;
-var MAX_PROMPT_FALLBACK_TITLE_CHARS = 60;
-var OPENCODE_DEFAULT_TITLE2 = /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
-  "session/request_permission",
-  "cursor/ask_question"
-]);
-var BACKEND_STABLE_MS = 3e4;
-var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
-var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi", "copilot"]);
-var ACP_DIRECTORY_ENTRY_LIMIT = 500;
-var MAX_BUFFERED_ACP_FRAMES = 200;
-var MAX_BUFFERED_ACP_SESSIONS = 64;
-var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
-var ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS = 3e4;
-var ACP_BUFFER_WARN_INTERVAL_MS = 1e4;
-var ACP_ENVELOPE_UPPER_BOUND_BYTES = 512;
-var MAX_TURN_CATCH_UP_FRAMES = 120;
-var CATCH_UP_SESSION_UPDATES = /* @__PURE__ */ new Set([
-  "agent_thought_chunk",
-  "agent_thought",
-  "agent_message_chunk",
-  "agent_message",
-  "user_message_chunk",
-  "tool_call",
-  "tool_call_update"
-]);
-var CachedBinaryUnavailableError = class extends CursorAcpError {
+// packages/plugin/src/acp/workspace-tools.ts
+var AcpWorkspaceTools = class {
+  constructor(bridge, terminal) {
+    this.bridge = bridge;
+    this.terminal = terminal;
+  }
+  payload(sessionId, backend, args) {
+    const scopedId = `${backend === "antigravity" ? "acp" : backend}:${sessionId}`;
+    const ids = [args.workspaceFileScopeId, args.agentId, args.sessionId].filter((id7) => id7 !== void 0);
+    if (!ids.length || ids.some((id7) => id7 !== scopedId)) throw new RpcError("PERMISSION_DENIED", "The tool scope does not match the ACP session.");
+    return { args };
+  }
+  async call(sessionId, backend, endpoint, args) {
+    const payload = this.payload(sessionId, backend, args);
+    const reservation = endpoint.startsWith("terminal/") ? this.terminal.check(endpoint, payload) : void 0;
+    try {
+      const result = await this.bridge.call(endpoint, payload, AbortSignal.timeout(6e4));
+      if (!result) throw new RpcError("METHOD_NOT_ALLOWED", "The ACP workspace tool is unavailable.");
+      const checked = reservation ? this.terminal.result(endpoint, payload, result, reservation) : result;
+      if (!checked.ok) throw new RpcError(checked.error.code, checked.error.message, checked.error.details);
+      return checked.value;
+    } catch (error62) {
+      if (reservation) this.terminal.result(endpoint, payload, { ok: false, error: { code: error62 instanceof RpcError ? error62.code : "FAILED", message: "", details: {} } }, reservation);
+      throw error62;
+    }
+  }
+  async open(sessionId, backend, endpoint, args, signal) {
+    const payload = this.payload(sessionId, backend, args);
+    if (endpoint.startsWith("terminal/")) this.terminal.check(endpoint, payload);
+    const source = await this.bridge.open(endpoint, payload, signal);
+    if (!source) throw new RpcError("METHOD_NOT_ALLOWED", "The ACP tool stream is unavailable.");
+    return source;
+  }
+  close() {
+    return this.bridge.closeAll();
+  }
 };
+
+// packages/plugin/src/acp/gateway.ts
+function createDefaultAcpClient(host, binary, targetLogger, backend) {
+  const options = {
+    args: backend.args,
+    cwd: backend.cwd,
+    isSessionPinned: (id7) => host.promptsInProgress.get(id7)?.backend === backend.id || host.sessionOperations.has(`${backend.id}:${id7}`) || [...host.approvals.values()].some((approval) => approval.backend === backend.id && approval.sessionId === id7),
+    hasOpenStream: (id7) => [...host.peers.values()].some((peer) => peer.hasStreamFor(id7))
+  };
+  if (backend.id === "antigravity") {
+    return isLegacyAntigravityStreamJsonArgs(backend.args) ? new AntigravityAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd }) : new AntigravityNativeAcpClient(binary, targetLogger, void 0, options);
+  }
+  if (backend.id === "claude") return new ClaudeAcpClient(binary, targetLogger, void 0, options);
+  if (backend.id === "hermes") return new HermesAcpClient(binary, targetLogger, void 0, options);
+  if (backend.id === "kimi") return new KimiAcpClient(binary, targetLogger, void 0, options);
+  if (backend.id === "copilot") return new CopilotAcpClient(binary, targetLogger, void 0, options);
+  if (backend.id === "pi") return new PiAcpClient(binary, targetLogger, options);
+  if (backend.id === "opencode") return new OpencodeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
+  if (backend.id === "cursor") return new IsolatedAcpClient(binary, targetLogger, { ...options, backend: "cursor" });
+  return new ClaudeAcpClient(binary, targetLogger, void 0, options, backend.id);
+}
 var AcpRemoteGateway = class {
   constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff, probeCache) {
     this.config = config2;
@@ -130748,32 +133834,8 @@ var AcpRemoteGateway = class {
     this.probeCache = probeCache;
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1e3;
     this.customCreateAcp = createAcp !== void 0;
-    this.createAcp = createAcp ?? ((binary, targetLogger, backend) => {
-      const options = {
-        args: backend.args,
-        cwd: backend.cwd,
-        isSessionPinned: (id7) => this.promptsInProgress.get(id7)?.backend === backend.id || this.sessionOperations.has(`${backend.id}:${id7}`) || [...this.approvals.values()].some((approval) => approval.backend === backend.id && approval.sessionId === id7),
-        hasOpenStream: (id7) => [...this.peers.values()].some((peer) => peer.hasStreamFor(id7))
-      };
-      if (backend.id === "antigravity") {
-        if (isLegacyAntigravityStreamJsonArgs(backend.args)) {
-          return new AntigravityAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
-        }
-        return new AntigravityNativeAcpClient(binary, targetLogger, void 0, options);
-      }
-      if (backend.id === "claude") return new ClaudeAcpClient(binary, targetLogger, void 0, options);
-      if (backend.id === "hermes") return new HermesAcpClient(binary, targetLogger, void 0, options);
-      if (backend.id === "kimi") return new KimiAcpClient(binary, targetLogger, void 0, options);
-      if (backend.id === "copilot") return new CopilotAcpClient(binary, targetLogger, void 0, options);
-      if (backend.id === "pi") return new PiAcpClient(binary, targetLogger, options);
-      if (backend.id === "opencode") {
-        return new OpencodeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
-      }
-      if (backend.id === "cursor") {
-        return new IsolatedAcpClient(binary, targetLogger, { ...options, backend: "cursor" });
-      }
-      return new ClaudeAcpClient(binary, targetLogger, void 0, options, backend.id);
-    });
+    this.createAcp = createAcp ?? ((binary, targetLogger, backend) => createDefaultAcpClient(this.hostContext, binary, targetLogger, backend));
+    this.hostContext = this.createHostContext();
   }
   backendInstances = /* @__PURE__ */ new Map();
   sessionCwds = /* @__PURE__ */ new Map();
@@ -130836,30 +133898,183 @@ var AcpRemoteGateway = class {
   lastOnDemandRecoveryAt = 0;
   onDemandCooldownMs = 3e4;
   createAcp;
+  hostContext;
+  createHostContext() {
+    const self = this;
+    return {
+      get config() {
+        return self.config;
+      },
+      set config(v) {
+        self.config = v;
+      },
+      get available() {
+        return self.available;
+      },
+      set available(v) {
+        self.available = v;
+      },
+      get closed() {
+        return self.closed;
+      },
+      set closed(v) {
+        self.closed = v;
+      },
+      get state() {
+        return self.state;
+      },
+      set state(v) {
+        self.state = v;
+      },
+      get unavailableCode() {
+        return self.unavailableCode;
+      },
+      set unavailableCode(v) {
+        self.unavailableCode = v;
+      },
+      get inboundChain() {
+        return self.inboundChain;
+      },
+      set inboundChain(v) {
+        self.inboundChain = v;
+      },
+      get startPromise() {
+        return self.startPromise;
+      },
+      set startPromise(v) {
+        self.startPromise = v;
+      },
+      get approvalExpiryTimer() {
+        return self.approvalExpiryTimer;
+      },
+      set approvalExpiryTimer(v) {
+        self.approvalExpiryTimer = v;
+      },
+      get lastBufferGlobalPruneAt() {
+        return self.lastBufferGlobalPruneAt;
+      },
+      set lastBufferGlobalPruneAt(v) {
+        self.lastBufferGlobalPruneAt = v;
+      },
+      get historyEpoch() {
+        return self.historyEpoch;
+      },
+      set historyEpoch(v) {
+        self.historyEpoch = v;
+      },
+      get minValidHistoryEpoch() {
+        return self.minValidHistoryEpoch;
+      },
+      set minValidHistoryEpoch(v) {
+        self.minValidHistoryEpoch = v;
+      },
+      get pagedHistoryCacheBytes() {
+        return self.pagedHistoryCacheBytes;
+      },
+      set pagedHistoryCacheBytes(v) {
+        self.pagedHistoryCacheBytes = v;
+      },
+      get hasStarted() {
+        return self.hasStarted;
+      },
+      set hasStarted(v) {
+        self.hasStarted = v;
+      },
+      get lastOnDemandRecoveryAt() {
+        return self.lastOnDemandRecoveryAt;
+      },
+      set lastOnDemandRecoveryAt(v) {
+        self.lastOnDemandRecoveryAt = v;
+      },
+      logger: self.logger,
+      restartDelaysMs: self.restartDelaysMs,
+      workspaceStore: self.workspaceStore,
+      detachedApprovalGraceMs: self.detachedApprovalGraceMs,
+      customCreateAcp: self.customCreateAcp,
+      onDemandCooldownMs: self.onDemandCooldownMs,
+      attention: self.attention,
+      detachedApprovalBudget: self.detachedApprovalBudget,
+      turnDiff: self.turnDiff,
+      probeCache: self.probeCache,
+      createAcp: self.createAcp,
+      backendInstances: self.backendInstances,
+      sessionCwds: self.sessionCwds,
+      workspaceState: self.workspaceState,
+      terminalOwners: self.terminalOwners,
+      workspaceTools: self.workspaceTools,
+      peers: self.peers,
+      sessionOwners: self.sessionOwners,
+      sessionBackends: self.sessionBackends,
+      sessionPermissions: self.sessionPermissions,
+      appliedPermissionPresets: self.appliedPermissionPresets,
+      sessionOperations: self.sessionOperations,
+      approvals: self.approvals,
+      restartAttempts: self.restartAttempts,
+      restartTimers: self.restartTimers,
+      launching: self.launching,
+      recentFrames: self.recentFrames,
+      unorderedFrameLists: self.unorderedFrameLists,
+      bufferWarnState: self.bufferWarnState,
+      promptsInProgress: self.promptsInProgress,
+      cancelledSessions: self.cancelledSessions,
+      preparingPrompts: self.preparingPrompts,
+      turnCatchUp: self.turnCatchUp,
+      startingClients: self.startingClients,
+      pendingReconfiguration: self.pendingReconfiguration,
+      archivingSessions: self.archivingSessions,
+      opencodeOperations: self.opencodeOperations,
+      historyInvalidatedAt: self.historyInvalidatedAt,
+      pendingHistoryReads: self.pendingHistoryReads,
+      backendHistoryChains: self.backendHistoryChains,
+      pagedHistoryCache: self.pagedHistoryCache,
+      backendDiagnostics: self.backendDiagnostics,
+      backendErrors: self.backendErrors,
+      sessionTitles: self.sessionTitles,
+      emptyOpencodeSessions: self.emptyOpencodeSessions,
+      sessionTitleOverrides: self.sessionTitleOverrides,
+      promptFallbackTitles: self.promptFallbackTitles,
+      pendingCatalogRefresh: self.pendingCatalogRefresh,
+      enabledBackends: () => self.enabledBackends(),
+      availableBackends: () => self.availableBackends(),
+      defaultBackend: () => self.defaultBackend(),
+      isAvailable: () => self.isAvailable(),
+      requireAcp: (backend) => self.requireAcp(backend),
+      isNativeCatalogBackend: (backend) => self.isNativeCatalogBackend(backend),
+      requiresCatalogCwd: (backend) => self.requiresCatalogCwd(backend),
+      isPerSessionIsolatedBackend: (backend) => self.isPerSessionIsolatedBackend(backend),
+      requiresPrePromptLoad: (backend) => self.requiresPrePromptLoad(backend),
+      requireSessionAccess: (connId, sid, method) => self.requireSessionAccess(connId, sid, method),
+      requireSessionOwner: (connId, sid) => self.requireSessionOwner(connId, sid),
+      hasTurnInFlight: (sid) => self.hasTurnInFlight(sid),
+      isSessionBackendReady: (sid) => self.isSessionBackendReady(sid),
+      rememberSessionTitle: (sid, title, opts) => self.rememberSessionTitle(sid, title, opts),
+      attentionSessionInfo: (backend, sid) => self.attentionSessionInfo(backend, sid),
+      tools: (connId) => self.tools(connId),
+      failSessionStreams: (sid) => self.failSessionStreams(sid),
+      start: () => self.start(),
+      requireExistingDirectory: (path) => self.requireExistingDirectory(path),
+      requireAllowedWorkspaceDirectory: (path, backend) => requireAllowedWorkspaceDirectory(self.hostContext, path, backend),
+      resolveAuthorizedSessionCwd: (connId, peer, backend, sid, signal) => resolveAuthorizedSessionCwd(self.hostContext, connId, peer, backend, sid, signal),
+      catalogSessionCwd: (backend, sid) => catalogSessionCwd(self.hostContext, backend, sid),
+      refreshCatalogSessionsCoalesced: (backend) => refreshCatalogSessionsCoalesced(self.hostContext, backend),
+      invalidateSessionHistory: (sid) => self.invalidateSessionHistory(sid),
+      getPagedHistoryCache: (key, client, convId, cwd2) => getPagedHistoryCache(self.hostContext, key, client, convId, cwd2),
+      clearPagedHistoryCachePrefix: (prefix) => clearPagedHistoryCachePrefix(self.hostContext, prefix),
+      publishToSession: (sid, frame, originFrame) => self.publishToSession(sid, frame, originFrame),
+      publishPromptTerminal: (sid, task, update, catchUp) => publishPromptTerminal(self.hostContext, sid, task, update, catchUp),
+      handleInbound: (backend, message) => handleInbound(self.hostContext, backend, message),
+      deleteApproval: (handle) => deleteApproval(self.hostContext, handle),
+      scheduleApprovalExpiry: () => scheduleApprovalExpiry(self.hostContext),
+      launchBackendCandidate: (backend, binary) => self.launchBackendCandidate(backend, binary)
+    };
+  }
   /** Allow all valid enabled ACP adapters, including custom `settings.acp.add` backends. */
   enabledBackends() {
     if (!this.config.enabled) return [];
     return this.config.backends.filter((item) => item.enabled && item.id !== "codex" && isValidAcpBackendId(item.id)).map((item) => item.id);
   }
   diagnostics() {
-    const result = {};
-    for (const backend of this.config.backends) {
-      if (backend.id === "codex") continue;
-      const inst = this.backendInstances.get(backend.id);
-      const ready = this.config.enabled && backend.enabled && !this.pendingReconfiguration.has(backend.id) && inst?.client.isReady() === true;
-      const state2 = !this.config.enabled || !backend.enabled ? "disabled" : ready ? "ready" : "unavailable";
-      const clientDiag = inst?.client.diagnostics?.();
-      const storedDiag = this.backendDiagnostics.get(backend.id);
-      const errorCode5 = ready ? void 0 : this.backendErrors.get(backend.id) ?? clientDiag?.errorCode ?? storedDiag?.errorCode;
-      const auth = ready ? clientDiag ?? { authStatus: "authenticated" } : storedDiag ?? clientDiag ?? { authStatus: "unknown" };
-      result[backend.id] = {
-        state: state2,
-        ...errorCode5 ? { errorCode: errorCode5 } : {},
-        auth,
-        capabilities: inst?.client.capabilities?.() ?? {}
-      };
-    }
-    return result;
+    return buildGatewayDiagnostics(this.hostContext);
   }
   start() {
     if (this.closed) return Promise.reject(new RpcError("CURSOR_CLOSED", "The ACP Remote domain is closed."));
@@ -130867,54 +134082,13 @@ var AcpRemoteGateway = class {
       this.hasStarted = true;
       return Promise.resolve();
     }
-    this.startPromise ??= this.startOnce().finally(() => {
+    this.startPromise ??= startOnce(this.hostContext).finally(() => {
       this.startPromise = void 0;
     });
     return this.startPromise;
   }
   tryRecoverOnDemand(options) {
-    if (this.closed || !this.config.enabled) return;
-    const bypassNegativeCache = options?.bypassNegativeCache === true;
-    if (!this.hasStarted && !bypassNegativeCache) return;
-    if (this.startPromise !== void 0) return;
-    const ready = new Set(this.availableBackends());
-    const recoverable = this.enabledBackends().filter(
-      (id7) => !this.pendingReconfiguration.has(id7) && !ready.has(id7) && !this.launching.has(id7) && !this.restartTimers.has(id7)
-    );
-    if (recoverable.length === 0) return;
-    const now = Date.now();
-    if (!bypassNegativeCache && now - this.lastOnDemandRecoveryAt < this.onDemandCooldownMs) return;
-    this.lastOnDemandRecoveryAt = now;
-    void this.recoverBackendsOnDemand(recoverable, bypassNegativeCache);
-  }
-  async recoverBackendsOnDemand(backends, bypassNegativeCache) {
-    await Promise.allSettled(backends.map((id7) => this.launchSerialized(id7, { bypassNegativeCache })));
-    if (this.closed) return;
-    this.available = this.availableBackends().length > 0;
-    if (this.isAvailable()) {
-      this.state = "ready";
-      if (this.pendingReconfiguration.size === 0) this.unavailableCode = void 0;
-    } else {
-      this.syncIdleUnavailableState();
-    }
-  }
-  async startOnce() {
-    this.hasStarted = true;
-    try {
-      this.state = "starting";
-      await this.launchAcp();
-    } catch (error62) {
-      if (this.closed) return;
-      this.available = false;
-      this.state = "unavailable";
-      this.unavailableCode = errorCode3(error62);
-      await this.disposeAllInstances();
-      if (error62 instanceof CachedBinaryUnavailableError) {
-        this.logger.debug?.("ACP Remote domain unavailable (cached)", { code: this.unavailableCode });
-      } else {
-        this.logger.warn("ACP Remote domain unavailable", { code: this.unavailableCode });
-      }
-    }
+    tryRecoverOnDemand(this.hostContext, options);
   }
   isAvailable() {
     return this.config.enabled && this.available && this.availableBackends().length > 0;
@@ -130948,10 +134122,8 @@ var AcpRemoteGateway = class {
     this.peers.set(context.connectionId, bridge);
     const workspaceBridge = new WorkspaceBridge(async (rawId) => {
       const parsed = parsePublicSessionId(rawId);
-      if (!parsed) {
-        throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-      }
-      return this.resolveAuthorizedSessionCwd(context.connectionId, bridge, parsed.backend, parsed.nativeId);
+      if (!parsed) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+      return resolveAuthorizedSessionCwd(this.hostContext, context.connectionId, bridge, parsed.backend, parsed.nativeId);
     }, this.terminalEnabled, this.workspaceState, this.terminalSpawner, {
       domain: "ACP",
       canReadOutside: (rawId) => {
@@ -130961,36 +134133,47 @@ var AcpRemoteGateway = class {
       owns: (value) => typeof value === "string" && parsePublicSessionId(value) !== void 0,
       parse: (value) => typeof value === "string" && parsePublicSessionId(value, true) !== void 0 ? { sessionId: value, nativeId: value } : void 0
     });
-    this.workspaceTools.set(context.connectionId, new AcpWorkspaceTools(
-      workspaceBridge,
-      new TerminalPolicy(this.terminalEnabled, context.peerDeviceId, this.terminalOwners)
-    ));
+    this.workspaceTools.set(
+      context.connectionId,
+      new AcpWorkspaceTools(workspaceBridge, new TerminalPolicy(this.terminalEnabled, context.peerDeviceId, this.terminalOwners))
+    );
     return bridge;
+  }
+  resolveCallBackend(call2, sessionId) {
+    if (typeof call2.params.backend === "string") return call2.params.backend;
+    if (call2.method === "dsh/sessionHistory") return resolveHistoryTarget(this.hostContext, call2.params).backend;
+    if (call2.method === "session/new") return this.defaultBackend();
+    return sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : void 0;
+  }
+  acquireCallCounters(method, backend, sessionId) {
+    const reserve = backend === "opencode" && sessionId !== void 0 && (method === "session/load" || method === "session/prompt" || method === "dsh/selectModel");
+    if (reserve) {
+      if (this.archivingSessions.has(sessionId)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
+      this.opencodeOperations.set(sessionId, (this.opencodeOperations.get(sessionId) ?? 0) + 1);
+    }
+    const pin = backend !== void 0 && sessionId !== void 0 && PINNED_SESSION_METHODS.has(method) ? `${backend}:${sessionId}` : void 0;
+    if (pin) this.sessionOperations.set(pin, (this.sessionOperations.get(pin) ?? 0) + 1);
+    return { pin, opencodeSessionId: reserve ? sessionId : void 0 };
   }
   async call(connectionId, input4, historySignal, hostMcpServers = []) {
     const envelope = parseCallEnvelope2(input4);
     const call2 = parseAcpCall(envelope.method, envelope.params);
     const sessionId = sessionIdFromParams(call2.method, call2.params);
-    const backend = typeof call2.params.backend === "string" ? call2.params.backend : call2.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call2.params).backend : call2.method === "session/new" ? this.defaultBackend() : sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : void 0;
+    const backend = this.resolveCallBackend(call2, sessionId);
     const assertScope = this.captureCallScope(connectionId, typeof backend === "string" ? backend : this.defaultBackend());
     const assertCurrent = () => {
       historySignal?.throwIfAborted();
       assertScope();
     };
     const diagnosticScope = { authorized: false };
-    const reserve = backend === "opencode" && sessionId !== void 0 && ["session/load", "session/prompt", "dsh/selectModel"].includes(call2.method);
-    if (reserve) {
-      if (this.archivingSessions.has(sessionId)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
-      this.opencodeOperations.set(sessionId, (this.opencodeOperations.get(sessionId) ?? 0) + 1);
-    }
-    const pin = backend !== void 0 && sessionId !== void 0 && PINNED_SESSION_METHODS.has(call2.method) ? `${backend}:${sessionId}` : void 0;
-    if (pin) this.sessionOperations.set(pin, (this.sessionOperations.get(pin) ?? 0) + 1);
+    const { pin, opencodeSessionId } = this.acquireCallCounters(call2.method, backend, sessionId);
     try {
-      const result = await this.callInternal(connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers);
+      const result = await dispatchGatewayRpc(this.hostContext, connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers);
       assertCurrent();
       return result;
     } catch (error62) {
-      const includeUpstream = this.canExposeAcpUpstreamDiagnostic(
+      const includeUpstream = canExposeAcpUpstreamDiagnostic(
+        this.hostContext,
         connectionId,
         call2,
         sessionId,
@@ -131000,53 +134183,20 @@ var AcpRemoteGateway = class {
       );
       throw mapAcpError(error62, includeUpstream);
     } finally {
-      if (pin) {
-        const remaining = (this.sessionOperations.get(pin) ?? 1) - 1;
-        if (remaining) this.sessionOperations.set(pin, remaining);
-        else this.sessionOperations.delete(pin);
-      }
-      if (reserve) {
-        const remaining = (this.opencodeOperations.get(sessionId) ?? 1) - 1;
-        if (remaining) this.opencodeOperations.set(sessionId, remaining);
-        else this.opencodeOperations.delete(sessionId);
-      }
+      this.releaseCallCounters(pin, opencodeSessionId);
     }
   }
-  canExposeAcpUpstreamDiagnostic(connectionId, call2, sessionId, backend, authorized, assertCurrent) {
-    if (!authorized) return false;
-    try {
-      assertCurrent();
-    } catch {
-      return false;
+  releaseCallCounters(pin, opencodeSessionId) {
+    if (pin) {
+      const remaining = (this.sessionOperations.get(pin) ?? 1) - 1;
+      if (remaining) this.sessionOperations.set(pin, remaining);
+      else this.sessionOperations.delete(pin);
     }
-    if (call2.method === "dsh/sessionHistory") {
-      const target3 = this.resolveHistoryTarget(call2.params);
-      if (target3.boundBackend !== void 0 && target3.boundBackend !== target3.backend || target3.parsedPrefix && target3.parsedPrefix.backend !== target3.backend) {
-        return false;
-      }
-      const owner2 = this.sessionOwners.get(target3.conversationId);
-      if (owner2 !== void 0 && owner2 !== connectionId) return false;
-      const knownBackend2 = this.sessionBackends.get(target3.conversationId) ?? this.sessionCwds.get(target3.conversationId)?.backend;
-      return knownBackend2 === target3.backend;
+    if (opencodeSessionId !== void 0) {
+      const remaining = (this.opencodeOperations.get(opencodeSessionId) ?? 1) - 1;
+      if (remaining) this.opencodeOperations.set(opencodeSessionId, remaining);
+      else this.opencodeOperations.delete(opencodeSessionId);
     }
-    if (call2.method === "session/new") {
-      const resolvedBackend = backend ?? this.defaultBackend();
-      return typeof resolvedBackend === "string" && this.isAvailable();
-    }
-    if (sessionId === void 0) return false;
-    const owner = this.sessionOwners.get(sessionId);
-    if (owner !== void 0 && owner !== connectionId) return false;
-    const knownBackend = this.sessionBackends.get(sessionId) ?? this.sessionCwds.get(sessionId)?.backend;
-    if (knownBackend !== void 0 && backend !== void 0 && knownBackend !== backend) return false;
-    return true;
-  }
-  resolveHistoryTarget(params) {
-    const rawSessionId = String(params.sessionId);
-    const parsedPrefix = parsePublicSessionId(rawSessionId);
-    const conversationId = parsedPrefix ? parsedPrefix.nativeId : rawSessionId;
-    const boundBackend = this.sessionBackends.get(conversationId);
-    const backend = typeof params.backend === "string" ? params.backend : parsedPrefix?.backend ?? boundBackend ?? this.defaultBackend();
-    return { rawSessionId, parsedPrefix, conversationId, boundBackend, backend };
   }
   captureCallScope(connectionId, backend) {
     const peer = this.peers.get(connectionId);
@@ -131060,1127 +134210,13 @@ var AcpRemoteGateway = class {
       }
     };
   }
-  async callInternal(connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers = []) {
-    assertCurrent();
-    this.logger.debug("ACP call received", {
-      method: call2.method,
-      sessionId: typeof call2.params?.sessionId === "string" ? shortSessionId(call2.params.sessionId) : void 0
-    });
-    if (typeof call2.params.backend === "string") {
-      const parsedPrefix = typeof call2.params.sessionId === "string" ? parsePublicSessionId(call2.params.sessionId) : void 0;
-      if (parsedPrefix && parsedPrefix.backend !== call2.params.backend) {
-        throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
-      }
-      const sessionId2 = call2.method === "dsh/sessionHistory" && parsedPrefix ? parsedPrefix.nativeId : sessionIdFromParams(call2.method, call2.params);
-      const boundBackend = sessionId2 === void 0 ? void 0 : this.sessionBackends.get(sessionId2);
-      if (boundBackend !== void 0 && boundBackend !== call2.params.backend) {
-        throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
-      }
-      this.requireAcp(call2.params.backend);
-    }
-    const scoped = typeof call2.params.workspacePath === "string";
-    if (scoped) {
-      const { backend, workspacePath, sessionId: sessionId2 } = call2.params;
-      if (typeof backend !== "string") throw new RpcError("INVALID_MESSAGE", "A scoped session requires its backend.");
-      const nativeId2 = call2.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call2.params).conversationId : String(sessionId2);
-      const trusted = await this.catalogSessionCwd(backend, nativeId2);
-      assertCurrent();
-      if (trusted !== workspacePath) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The session does not belong to this workspace.");
-      delete call2.params.workspacePath;
-      if (call2.method === "dsh/sessionStatus") {
-        const pending = [...this.approvals.values()].some((item) => item.backend === backend && item.sessionId === nativeId2);
-        return { status: pending ? "needs_user_input" : this.hasTurnInFlight(nativeId2) ? "running" : "idle" };
-      }
-      if (call2.method === "session/cancel" && (this.sessionBackends.get(nativeId2) !== backend || !this.hasTurnInFlight(nativeId2))) {
-        throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The session backend is unavailable.");
-      }
-    }
-    if (call2.method === "initialize") {
-      const requestedBackend = typeof call2.params?.backend === "string" ? call2.params.backend : void 0;
-      this.requireAcp(requestedBackend);
-      return this.initializeResult(call2.params, requestedBackend);
-    }
-    if (call2.method === "dsh/workspaceCreate") {
-      const backend = String(call2.params.backend);
-      this.requireAcp(backend);
-      const canonical = await this.requireAllowedWorkspaceDirectory(String(call2.params.path));
-      assertCurrent();
-      const title = typeof call2.params.title === "string" ? call2.params.title : void 0;
-      const entry2 = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
-      return { path: entry2.path, title: entry2.title ?? (basename9(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
-    }
-    if (call2.method === "dsh/workspaceRename") {
-      const backend = String(call2.params.backend);
-      this.requireAcp(backend);
-      const rawPath = String(call2.params.path);
-      const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend);
-      assertCurrent();
-      const persistedPaths = new Set(persisted.map((item) => item.path));
-      const resolved = await this.requireExistingDirectory(rawPath).catch(() => void 0);
-      assertCurrent();
-      let targetPath;
-      if (resolved !== void 0 && persistedPaths.has(resolved)) {
-        targetPath = resolved;
-      } else if (persistedPaths.has(rawPath)) {
-        targetPath = rawPath;
-      } else {
-        targetPath = await this.requireAllowedWorkspaceDirectory(rawPath);
-        assertCurrent();
-      }
-      const entry2 = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call2.params.title));
-      return { path: entry2.path, title: entry2.title ?? (basename9(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
-    }
-    if (call2.method === "dsh/workspaceDelete") {
-      const backend = String(call2.params.backend);
-      this.requireAcp(backend);
-      const rawPath = String(call2.params.path);
-      const canonical = await realpath10(rawPath).catch(() => rawPath);
-      assertCurrent();
-      await this.workspaceStore.deleteWorkspace(backend, canonical);
-      if (canonical !== rawPath) await this.workspaceStore.deleteWorkspace(backend, rawPath);
-      return { deleted: true, path: canonical };
-    }
-    if (call2.method === "dsh/workspaceReorder") {
-      const backend = String(call2.params.backend);
-      this.requireAcp(backend);
-      const rawPaths = Array.isArray(call2.params.paths) ? call2.params.paths.filter((p) => typeof p === "string") : [];
-      const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend);
-      assertCurrent();
-      const persistedPaths = new Set(persisted.map((item) => item.path));
-      const canonicalPaths = [];
-      for (const rawPath of rawPaths) {
-        const resolved = await realpath10(rawPath).catch(() => void 0);
-        assertCurrent();
-        if (resolved !== void 0 && persistedPaths.has(resolved)) {
-          canonicalPaths.push(resolved);
-        } else if (persistedPaths.has(rawPath)) {
-          canonicalPaths.push(rawPath);
-        } else {
-          const allowed = await this.requireAllowedWorkspaceDirectory(rawPath);
-          assertCurrent();
-          canonicalPaths.push(allowed);
-        }
-      }
-      const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
-      return { paths };
-    }
-    if (call2.method === "dsh/sessionRename") {
-      const backend = String(call2.params.backend);
-      const sessionId2 = String(call2.params.sessionId);
-      const title = String(call2.params.title);
-      this.requireAcp(backend);
-      let knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
-      if (knownBackend === void 0 && this.isNativeCatalogBackend(backend)) {
-        const resolved = await this.catalogSessionCwd(backend, sessionId2).catch((error62) => {
-          if (error62 instanceof RpcError && error62.code === "ACP_WORKSPACE_UNAVAILABLE") return void 0;
-          throw error62;
-        });
-        assertCurrent();
-        if (resolved !== void 0) {
-          knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
-        }
-      }
-      if (knownBackend !== backend) throw new RpcError("INVALID_MESSAGE", "Unknown session for this ACP backend.");
-      await this.workspaceStore.renameSession(backend, sessionId2, title);
-      assertCurrent();
-      this.rememberSessionTitle(sessionId2, title, { backend, override: true });
-      return { sessionId: sessionId2, title };
-    }
-    if (call2.method === "dsh/sessionPin") {
-      const backend = String(call2.params.backend);
-      this.requireAcp(backend);
-      const pinnedSessionIds = await this.workspaceStore.pinSession(backend, String(call2.params.sessionId));
-      return { pinnedSessionIds };
-    }
-    if (call2.method === "dsh/sessionUnpin") {
-      const backend = String(call2.params.backend);
-      this.requireAcp(backend);
-      const pinnedSessionIds = await this.workspaceStore.unpinSession(backend, String(call2.params.sessionId));
-      return { pinnedSessionIds };
-    }
-    if (call2.method === "dsh/sessionArchive") {
-      const sessionId2 = String(call2.params.sessionId);
-      if (this.archivingSessions.has(sessionId2) || this.opencodeOperations.has(sessionId2)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is busy.");
-      this.archivingSessions.add(sessionId2);
-      try {
-        const backend = "opencode";
-        const client = this.requireAcp(backend);
-        const instance = this.backendInstances.get(backend);
-        const cwd2 = await this.catalogSessionCwd(backend, sessionId2);
-        assertCurrent();
-        if (this.closed || this.requireAcp(backend) !== client || this.backendInstances.get(backend) !== instance) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed. Refresh the session list.");
-        if (this.promptsInProgress.has(sessionId2) || [...this.approvals.values()].some((item) => item.sessionId === sessionId2)) throw new RpcError("ACP_SESSION_BUSY", "Stop the OpenCode reply and resolve its approvals before archiving.");
-        if (!client.archiveSession) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The Host OpenCode adapter does not support native archiving.");
-        diagnosticScope.authorized = true;
-        await client.archiveSession(sessionId2, cwd2);
-        this.invalidateSessionHistory(sessionId2);
-        if (this.closed || this.requireAcp(backend) !== client || this.backendInstances.get(backend) !== instance) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed. Refresh the session list to confirm the archive state.");
-        const result = { backend, sessionId: sessionId2, archived: true };
-        this.inboundChain = this.inboundChain.then(async () => {
-          if (!this.closed && this.backendInstances.get(backend) === instance) {
-            await Promise.allSettled([...this.peers.values()].map((peer) => peer.publishArchived(result)));
-          }
-        });
-        await this.inboundChain;
-        if (this.closed || this.backendInstances.get(backend) !== instance) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed. Refresh the session list to confirm the archive state.");
-        return result;
-      } finally {
-        this.archivingSessions.delete(sessionId2);
-      }
-    }
-    if (typeof call2.params.sessionId === "string" && this.archivingSessions.has(call2.params.sessionId) && ["session/load", "session/prompt", "dsh/selectModel"].includes(call2.method)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
-    const controlId = sessionIdFromParams(call2.method, call2.params);
-    if (controlId && (call2.params.backend ?? this.sessionBackends.get(controlId) ?? this.defaultBackend()) === "opencode" && ["session/load", "session/prompt", "dsh/selectModel"].includes(call2.method)) {
-      const client = this.requireAcp("opencode");
-      if (client.isSessionArchived) {
-        const cwd2 = await this.catalogSessionCwd("opencode", controlId);
-        const archived = await client.isSessionArchived(controlId, cwd2);
-        if (this.closed || this.requireAcp("opencode") !== client) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed.");
-        if (archived) throw new RpcError("ACP_SESSION_ARCHIVED", "This OpenCode session is archived.");
-      }
-    }
-    assertCurrent();
-    if (call2.method === "dsh/directoryList") {
-      return this.listDirectory(String(call2.params.path));
-    }
-    if (call2.method === "dsh/workspaceList") {
-      const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
-      const { workspaces: persisted, deletedPaths, manualOrder } = await this.workspaceStore.listWorkspaces(requestedBackend);
-      assertCurrent();
-      const activity = /* @__PURE__ */ new Map();
-      const byActivity = (a, b) => (activity.get(b.path) ?? 0) - (activity.get(a.path) ?? 0);
-      const merged = /* @__PURE__ */ new Map();
-      for (const item of persisted) {
-        const canonical = await this.requireExistingDirectory(item.path).catch(() => void 0);
-        assertCurrent();
-        if (!canonical || deletedPaths.has(canonical)) continue;
-        activity.set(canonical, Date.parse(item.updatedAt) || 0);
-        merged.set(canonical, { path: canonical, title: item.title ?? (basename9(canonical) || "workspace") });
-      }
-      if (this.isNativeCatalogBackend(requestedBackend)) {
-        const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend);
-        if (requestedBackend === "cursor") {
-          const paths = await this.requireAcp(requestedBackend).listWorkspaces?.() ?? [];
-          assertCurrent();
-          for (const path of paths) {
-            const canonical = await this.requireAllowedWorkspaceDirectory(path).catch(() => void 0);
-            assertCurrent();
-            if (canonical && !deletedPaths.has(canonical) && !merged.has(canonical)) {
-              merged.set(canonical, { path: canonical, title: basename9(canonical) || "workspace" });
-            }
-          }
-        }
-        for (const item of sessions) {
-          if (deletedPaths.has(item.cwd)) continue;
-          const updatedAt = Date.parse(item.updatedAt ?? "") || 0;
-          if (updatedAt > (activity.get(item.cwd) ?? 0)) activity.set(item.cwd, updatedAt);
-          if (!merged.has(item.cwd)) {
-            merged.set(item.cwd, { path: item.cwd, title: basename9(item.cwd) || "workspace" });
-          }
-        }
-        if (merged.size === 0 && deletedPaths.size === 0 && (requestedBackend === "opencode" || requestedBackend === "cursor" || requestedBackend === "antigravity")) {
-          const defaultCandidates = /* @__PURE__ */ new Set();
-          for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/srv/dsh-workspace", "/var/lib/dsh/local"]) {
-            const canonical = await this.requireAllowedWorkspaceDirectory(candidate).catch(() => void 0);
-            assertCurrent();
-            if (canonical && !deletedPaths.has(canonical)) defaultCandidates.add(canonical);
-          }
-          return [...defaultCandidates].map((path) => ({ path, title: basename9(path) || "workspace" }));
-        }
-        const items = [...merged.values()];
-        return manualOrder ? items : items.sort(byActivity);
-      }
-      const candidates = /* @__PURE__ */ new Set();
-      if (merged.size === 0 && deletedPaths.size === 0) {
-        for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/srv/dsh-workspace", "/var/lib/dsh/local"]) {
-          const canonical = await this.requireAllowedWorkspaceDirectory(candidate).catch(() => void 0);
-          assertCurrent();
-          if (canonical && !deletedPaths.has(canonical)) candidates.add(canonical);
-        }
-      }
-      if (requestedBackend === "antigravity") {
-        try {
-          const agyDirs = await discoverAntigravityWorkspaces();
-          for (const d of agyDirs) {
-            if (!deletedPaths.has(d)) candidates.add(d);
-          }
-        } catch {
-        }
-      }
-      for (const candidate of candidates) {
-        if (!deletedPaths.has(candidate) && !merged.has(candidate)) {
-          merged.set(candidate, { path: candidate, title: basename9(candidate) || "workspace" });
-        }
-      }
-      const results = await Promise.all([...merged.values()].map(async (entry2) => {
-        let sessionCount = entry2.sessionCount ?? 0;
-        if (requestedBackend === "antigravity") {
-          try {
-            const sessions = await discoverAntigravitySessions(entry2.path, 100);
-            sessionCount = sessions.length;
-            const latest = sessions[0]?.updatedAt;
-            if (latest !== void 0 && latest > (activity.get(entry2.path) ?? 0)) activity.set(entry2.path, latest);
-          } catch {
-          }
-        }
-        return {
-          path: entry2.path,
-          title: entry2.title,
-          ...sessionCount > 0 ? { sessionCount } : {}
-        };
-      }));
-      return manualOrder ? results : results.sort(byActivity);
-    }
-    if (call2.method === "dsh/sessionList") {
-      const limit = typeof call2.params.limit === "number" ? call2.params.limit : 30;
-      const offset2 = Number(call2.params.offset ?? 0);
-      const path = String(call2.params.path || "");
-      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
-      if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
-        if (path.trim() !== "" && call2.params.prewarm !== false) {
-          const cwd3 = await this.requireExistingDirectory(path);
-          assertCurrent();
-          this.requireAcp("antigravity").prewarmSession?.(cwd3);
-        }
-        const paged = call2.params.offset !== void 0;
-        const found = await discoverAntigravitySessions(path, offset2 + limit + (paged ? 1 : 0));
-        const items = found.slice(offset2, offset2 + limit);
-        const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
-        assertCurrent();
-        if (cwd2) {
-          for (const { conversationId } of items) {
-            const bound = this.sessionBackends.get(conversationId);
-            const known = this.sessionCwds.get(conversationId);
-            if (bound !== void 0 && bound !== backend || known && (known.backend !== backend || known.cwd !== cwd2)) {
-              throw new RpcError("ACP_SESSION_COLLISION", "The session has conflicting workspace bindings.");
-            }
-            this.sessionCwds.set(conversationId, { backend, cwd: cwd2 });
-          }
-        }
-        const titles = await this.workspaceStore.getSessionTitles(backend);
-        assertCurrent();
-        for (const item of items) {
-          const overridden = titles.get(item.conversationId);
-          if (overridden !== void 0) {
-            this.rememberSessionTitle(item.conversationId, overridden, { backend, override: true });
-          } else {
-            this.rememberSessionTitle(item.conversationId, item.title, { backend });
-          }
-        }
-        this.logger.debug("ACP session list fetched", { count: items.length });
-        return {
-          ...paged ? { hasMore: found.length > offset2 + limit } : {},
-          items: items.map((item) => ({
-            ...item,
-            ...cwd2 ? { cwd: cwd2 } : {},
-            ...titles.has(item.conversationId) ? { title: titles.get(item.conversationId), titleOverridden: true } : {}
-          }))
-        };
-      }
-      if (this.isNativeCatalogBackend(backend)) {
-        const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
-        const sessions = cwd2 === void 0 ? await this.refreshCatalogSessionsCoalesced(backend) : await this.listCatalogSessions(backend, cwd2);
-        const titles = await this.workspaceStore.getSessionTitles(backend);
-        assertCurrent();
-        for (const item of sessions) {
-          const overridden = titles.get(item.sessionId);
-          if (overridden !== void 0) {
-            this.rememberSessionTitle(item.sessionId, overridden, { backend, override: true });
-          }
-        }
-        if (call2.params.prewarm !== false && sessions.length > 0) {
-          this.requireAcp(backend).prewarmHistory?.();
-        }
-        sessions.sort((a, b) => (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0) || a.sessionId.localeCompare(b.sessionId));
-        const pinnedSessionIds = await this.workspaceStore.getPinnedSessions(backend);
-        return {
-          ...call2.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit },
-          items: sessions.slice(offset2, offset2 + limit).map((item) => ({
-            conversationId: item.sessionId,
-            title: titles.get(item.sessionId) ?? (backend === "opencode" && this.emptyOpencodeSessions.has(item.sessionId) && !normalizeSessionTitle(item.title, backend) ? "" : item.title ?? "Untitled Session"),
-            ...titles.has(item.sessionId) ? { titleOverridden: true } : {},
-            createdAt: Date.parse(item.updatedAt ?? "") || 0,
-            updatedAt: Date.parse(item.updatedAt ?? "") || 0,
-            cwd: item.cwd
-          })),
-          ...backend === "opencode" || pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}
-        };
-      }
-      return { items: [], ...call2.params.offset === void 0 ? {} : { hasMore: false } };
-    }
-    if (call2.method === "dsh/sessionHistory") {
-      const { rawSessionId, parsedPrefix, conversationId, boundBackend, backend } = this.resolveHistoryTarget(call2.params);
-      if (boundBackend !== void 0 && boundBackend !== backend || parsedPrefix && parsedPrefix.backend !== backend) {
-        throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
-      }
-      const beforeSeq = typeof call2.params.beforeSeq === "number" ? call2.params.beforeSeq : void 0;
-      const maxMessages = typeof call2.params.maxMessages === "number" ? call2.params.maxMessages : void 0;
-      const paginated = beforeSeq !== void 0 || maxMessages !== void 0;
-      this.requireAcp(backend);
-      const persistedPreset = this.sessionPermissions.get(conversationId) ?? await this.workspaceStore.getSessionPermission(conversationId);
-      if (persistedPreset) this.sessionPermissions.set(conversationId, persistedPreset);
-      if (this.isNativeCatalogBackend(backend)) {
-        const cwd2 = await this.catalogSessionCwd(backend, conversationId);
-        assertCurrent();
-        diagnosticScope.authorized = true;
-        const client = this.requireAcp(backend);
-        if (!client.history) {
-          if (scoped) throw new RpcError("ACP_HISTORY_UNAVAILABLE", "This backend cannot read session history.");
-          return {
-            events: [],
-            ...paginated ? { hasMore: false } : {},
-            running: this.hasTurnInFlight(conversationId),
-            ...persistedPreset ? { permissionPreset: persistedPreset } : {}
-          };
-        }
-        const cacheKey = `${backend}:${conversationId}`;
-        let fullEvents;
-        let cachedMeta;
-        const replayBefore = backend === "antigravity" && paginated ? beforeSeq ?? Number.MAX_SAFE_INTEGER : void 0;
-        const cached2 = paginated && beforeSeq !== void 0 ? this.getPagedHistoryCache(cacheKey, client, conversationId, cwd2) : void 0;
-        if (cached2 !== void 0 && (replayBefore === void 0 || (acpHistoryEventSeq(cached2.events[0]) ?? 0) < replayBefore)) {
-          fullEvents = cached2.events;
-          cachedMeta = cached2.metadata ?? client.lastHistoryMetadata?.(conversationId);
-        } else {
-          const read = await this.readCatalogHistory(
-            backend,
-            client,
-            client.history.bind(client),
-            conversationId,
-            cwd2,
-            assertCurrent,
-            historySignal,
-            replayBefore
-          );
-          fullEvents = read.events;
-          if (backend === "opencode" && fullEvents.length) this.emptyOpencodeSessions.delete(conversationId);
-          if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.();
-          if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
-            cachedMeta = read.metadata;
-            if (paginated && (replayBefore === void 0 || beforeSeq === void 0)) {
-              this.setPagedHistoryCache(cacheKey, {
-                readEpoch: read.readEpoch,
-                client,
-                cwd: cwd2,
-                events: fullEvents,
-                metadata: cachedMeta
-              });
-            }
-          }
-        }
-        const page = paginated ? sliceAcpHistoryEvents(fullEvents, beforeSeq, maxMessages) : void 0;
-        const events2 = page ? page.events : fullEvents;
-        const nonEmptyModes = cachedMeta?.modes && Array.isArray(cachedMeta.modes.availableModes) && cachedMeta.modes.availableModes.length > 0 ? cachedMeta.modes : void 0;
-        return {
-          events: events2,
-          ...page ? { hasMore: page.hasMore || replayBefore !== void 0 && (page.oldestSeq ?? 0) > 0, ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {} } : {},
-          running: this.hasTurnInFlight(conversationId),
-          ...persistedPreset ? { permissionPreset: persistedPreset } : {},
-          ...cachedMeta?.models !== void 0 ? { models: cachedMeta.models } : {},
-          ...nonEmptyModes ? { modes: nonEmptyModes } : {},
-          ...cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {},
-          ...cachedMeta?.contextUsage !== void 0 ? { contextUsage: cachedMeta.contextUsage } : {}
-        };
-      }
-      if (backend !== "antigravity") {
-        return {
-          events: [],
-          ...paginated ? { hasMore: false } : {},
-          running: this.hasTurnInFlight(conversationId)
-        };
-      }
-      if (paginated) {
-        historySignal?.throwIfAborted();
-        const page = await loadTranscriptPage(conversationId, rawSessionId, {
-          ...beforeSeq !== void 0 ? { beforeSeq } : {},
-          ...maxMessages !== void 0 ? { maxMessages } : {},
-          signal: historySignal
-        });
-        historySignal?.throwIfAborted();
-        assertCurrent();
-        this.logger.debug("ACP session history fetched", {
-          sessionId: shortSessionId(rawSessionId),
-          eventCount: page.events.length
-        });
-        return {
-          events: page.events,
-          hasMore: page.hasMore,
-          ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {},
-          running: this.hasTurnInFlight(conversationId),
-          ...persistedPreset ? { permissionPreset: persistedPreset } : {}
-        };
-      }
-      historySignal?.throwIfAborted();
-      const events = await loadTranscriptEvents(conversationId, rawSessionId, void 0, { signal: historySignal });
-      historySignal?.throwIfAborted();
-      assertCurrent();
-      this.logger.debug("ACP session history fetched", {
-        sessionId: shortSessionId(rawSessionId),
-        eventCount: events.length
-      });
-      return {
-        events,
-        running: this.hasTurnInFlight(conversationId),
-        ...persistedPreset ? { permissionPreset: persistedPreset } : {}
-      };
-    }
-    if (call2.method === "session/new") {
-      const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
-      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call2.params.cwd), requestedBackend);
-      assertCurrent();
-      const acp = this.requireAcp(requestedBackend);
-      diagnosticScope.authorized = true;
-      const result = await acp.call("session/new", {
-        cwd: cwd2,
-        mcpServers: hostMcpServers,
-        ...typeof call2.params.mode === "string" ? { mode: call2.params.mode } : {}
-      });
-      assertCurrent();
-      const sessionId2 = readSessionId(result);
-      if (sessionId2 !== void 0) {
-        const bound = this.sessionBackends.get(sessionId2);
-        if (this.sessionOwners.has(sessionId2) || this.sessionCwds.has(sessionId2) || bound !== void 0 && bound !== requestedBackend) {
-          throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned an existing session identifier.");
-        }
-        this.sessionOwners.set(sessionId2, connectionId);
-        if (requestedBackend === "opencode") {
-          this.emptyOpencodeSessions.add(sessionId2);
-          if (this.emptyOpencodeSessions.size > MAX_SESSION_TITLE_ENTRIES) {
-            this.emptyOpencodeSessions.delete(this.emptyOpencodeSessions.values().next().value);
-          }
-        }
-        this.sessionBackends.set(sessionId2, requestedBackend);
-        this.sessionCwds.set(sessionId2, { backend: requestedBackend, cwd: cwd2 });
-        if (isRecord28(result)) this.rememberSessionTitle(sessionId2, result.title, { backend: requestedBackend });
-      }
-      return sanitizeSessionResult(result);
-    }
-    const sessionId = sessionIdFromParams(call2.method, call2.params);
-    if (sessionId !== void 0 && call2.method !== "session/load" && call2.method !== "dsh/toolCall") this.requireSessionAccess(connectionId, sessionId, call2.method);
-    if (call2.method === "dsh/toolCall") {
-      const toolBackend = String(call2.params.backend);
-      await this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), toolBackend, sessionId);
-      assertCurrent();
-      return this.tools(connectionId).call(sessionId, toolBackend, String(call2.params.endpoint), call2.params.args);
-    }
-    if (call2.method === "session/prompt") {
-      const selected = this.sessionBackends.get(sessionId);
-      const requested = typeof call2.params.backend === "string" ? call2.params.backend : selected ?? this.defaultBackend();
-      if (selected !== void 0 && selected !== requested) throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
-      const client = this.requireAcp(requested);
-      const supportsImages = requested !== "copilot" && (requested === "antigravity" || requested === "hermes" || requested === "kimi" || client.capabilities?.()?.promptCapabilities?.image === true);
-      if (Array.isArray(call2.params.prompt) && call2.params.prompt.some((part) => isRecord28(part) && part.type === "image") && !supportsImages) {
-        throw new RpcError("METHOD_NOT_ALLOWED", "This ACP backend does not accept image prompts.");
-      }
-      const disallowedCommand = findDisallowedBackendPromptCommand(requested, call2.params.prompt);
-      if (disallowedCommand) {
-        throw new RpcError("METHOD_NOT_ALLOWED", `The Copilot ACP slash command /${disallowedCommand} is disabled.`);
-      }
-      if (sessionId !== void 0 && !this.sessionPermissions.has(sessionId)) {
-        const persistedPreset = await this.workspaceStore.getSessionPermission(sessionId);
-        assertCurrent();
-        if (persistedPreset) this.sessionPermissions.set(sessionId, persistedPreset);
-      }
-      this.sessionBackends.set(sessionId, requested);
-    }
-    if (call2.method === "session/load") {
-      const boundBackend = sessionId !== void 0 ? this.sessionBackends.get(sessionId) : void 0;
-      if (typeof call2.params.backend !== "string") throw new RpcError("INVALID_MESSAGE", "Session load requires an explicit backend.");
-      const targetBackend = call2.params.backend;
-      if (this.isPerSessionIsolatedBackend(targetBackend) && this.promptsInProgress.has(sessionId)) {
-        throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
-      }
-      if (boundBackend !== void 0 && targetBackend !== boundBackend) {
-        throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
-      }
-      if (this.requiresCatalogCwd(targetBackend)) await this.catalogSessionCwd(targetBackend, sessionId);
-      else if (this.isNativeCatalogBackend(targetBackend) && !this.sessionCwds.has(sessionId)) {
-        await this.refreshCatalogSessionsCoalesced(targetBackend).catch(() => void 0);
-      }
-      assertCurrent();
-      const existingOwner = this.sessionOwners.get(sessionId);
-      if (existingOwner !== void 0 && existingOwner !== connectionId) {
-        throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-      }
-      const acp = this.requireAcp(targetBackend);
-      diagnosticScope.authorized = true;
-      const result = await acp.call(call2.method, { ...call2.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      assertCurrent();
-      const loadedId = readSessionId(result) ?? sessionId;
-      if (loadedId !== void 0) {
-        const currentOwner = this.sessionOwners.get(loadedId);
-        if (currentOwner !== void 0 && currentOwner !== connectionId) {
-          throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-        }
-        const currentBackend = this.sessionBackends.get(loadedId);
-        if (loadedId !== sessionId || currentBackend !== void 0 && currentBackend !== targetBackend) {
-          throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned a different session identifier.");
-        }
-        let persistedPreset;
-        let persistedTitle;
-        if (!this.sessionPermissions.has(loadedId) || !this.sessionTitleOverrides.has(loadedId)) {
-          if (!this.sessionPermissions.has(loadedId)) {
-            persistedPreset = await this.workspaceStore.getSessionPermission(loadedId);
-          }
-          if (!this.sessionTitleOverrides.has(loadedId)) {
-            persistedTitle = (await this.workspaceStore.getSessionTitles(targetBackend)).get(loadedId);
-          }
-          assertCurrent();
-          const postOwner = this.sessionOwners.get(loadedId);
-          if (postOwner !== void 0 && postOwner !== connectionId) {
-            throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-          }
-          const postBackend = this.sessionBackends.get(loadedId);
-          if (postBackend !== void 0 && postBackend !== targetBackend) {
-            throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned a different session identifier.");
-          }
-        }
-        this.sessionOwners.set(loadedId, connectionId);
-        this.sessionBackends.set(loadedId, targetBackend);
-        if (persistedPreset) this.sessionPermissions.set(loadedId, persistedPreset);
-        if (isRecord28(result)) this.rememberSessionTitle(loadedId, result.title, { backend: targetBackend });
-        if (persistedTitle) this.rememberSessionTitle(loadedId, persistedTitle, { backend: targetBackend, override: true });
-      }
-      return sanitizeSessionResult(result);
-    }
-    if (isSessionMutation(call2.method) && sessionId !== void 0) {
-      this.requireSessionOwner(connectionId, sessionId);
-    }
-    const metadataField = call2.method === "dsh/sessionModels" ? "models" : call2.method === "dsh/sessionModes" ? "modes" : call2.method === "dsh/sessionCommands" ? "commands" : void 0;
-    if (metadataField !== void 0 || call2.method === "dsh/selectModel" || call2.method === "session/set_mode") {
-      const preloadBackend = typeof call2.params.backend === "string" ? call2.params.backend : sessionId ? this.sessionBackends.get(sessionId) : void 0;
-      if (preloadBackend !== void 0 && sessionId !== void 0) {
-        const strict = this.requiresCatalogCwd(preloadBackend);
-        if (strict && metadataField !== "commands") this.requireSessionOwner(connectionId, sessionId);
-        const cwd2 = strict && metadataField !== "commands" ? await this.catalogSessionCwd(preloadBackend, sessionId) : void 0;
-        assertCurrent();
-        const acp = this.requireAcp(preloadBackend);
-        if (metadataField !== void 0 && acp.isSessionLoaded?.(sessionId) === false) {
-          const entry2 = this.sessionCwds.get(sessionId);
-          const paged = entry2?.backend === preloadBackend ? this.getPagedHistoryCache(`${preloadBackend}:${sessionId}`, acp, sessionId, entry2.cwd)?.metadata : void 0;
-          const cached2 = acp.lastHistoryMetadata?.(sessionId)?.[metadataField] ?? paged?.[metadataField];
-          if (metadataField === "commands") return { commands: cached2 ?? [] };
-          if (cached2 !== void 0) return cached2;
-        }
-        if (cwd2 !== void 0) {
-          diagnosticScope.authorized = true;
-          await acp.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-          assertCurrent();
-        } else if (preloadBackend === "cursor" && metadataField !== "commands") {
-          if (!this.sessionCwds.has(sessionId) && this.isNativeCatalogBackend("cursor")) {
-            await this.refreshCatalogSessionsCoalesced("cursor").catch(() => void 0);
-            assertCurrent();
-          }
-          const entry2 = this.sessionCwds.get(sessionId);
-          if (entry2?.backend === "cursor") {
-            this.requireSessionOwner(connectionId, sessionId);
-            diagnosticScope.authorized = true;
-            await acp.call("session/load", { sessionId, cwd: entry2.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-            assertCurrent();
-          }
-        }
-      }
-    }
-    if (call2.method === "dsh/selectModel") {
-      if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its model.");
-      const session2 = this.sessionCwds.get(sessionId);
-      if (!session2 || session2.backend !== call2.params.backend) {
-        throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-      }
-      diagnosticScope.authorized = true;
-      const result = await this.requireAcp(session2.backend).call(call2.method, { ...call2.params, cwd: session2.cwd });
-      assertCurrent();
-      this.sessionBackends.set(sessionId, session2.backend);
-      this.invalidateSessionHistory(sessionId);
-      return sanitizeSessionResult(result);
-    }
-    if (call2.method === "session/set_mode") {
-      if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its mode.");
-      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      const acp = this.requireAcp(backend);
-      diagnosticScope.authorized = true;
-      const result = await acp.call("session/set_mode", { sessionId, modeId: call2.params.modeId });
-      assertCurrent();
-      const token = acp.sessionLoadToken?.(sessionId);
-      const preset = this.sessionPermissions.get(sessionId);
-      if (token && preset) this.appliedPermissionPresets.set(token, preset);
-      this.invalidateSessionHistory(sessionId);
-      return sanitizeSessionResult(result);
-    }
-    if (call2.method === "dsh/sessionModes" || call2.method === "dsh/sessionCommands") {
-      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      diagnosticScope.authorized = true;
-      return this.requireAcp(backend).call(call2.method, { sessionId });
-    }
-    if (call2.method === "session/fork") {
-      if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before forking the session.");
-      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      const acp = this.requireAcp(backend);
-      const caps = acp.capabilities?.();
-      if (!caps?.sessionCapabilities?.fork) {
-        throw new RpcError("METHOD_NOT_ALLOWED", `The ${backend} ACP backend does not support session fork.`);
-      }
-      const messageId = typeof call2.params.messageId === "string" ? call2.params.messageId.trim() : void 0;
-      if (messageId !== void 0 && (backend !== "antigravity" || !(caps.sessionCapabilities?.resume === true || caps.antigravity !== void 0))) {
-        throw new RpcError("METHOD_NOT_ALLOWED", "Per-message session fork is not supported by this ACP backend.");
-      }
-      if (!this.sessionCwds.has(sessionId)) {
-        if (this.requiresCatalogCwd(backend)) {
-          await this.catalogSessionCwd(backend, sessionId);
-        } else if (this.isNativeCatalogBackend(backend)) {
-          await this.refreshCatalogSessionsCoalesced(backend).catch(() => void 0);
-        }
-        assertCurrent();
-      }
-      const session2 = this.sessionCwds.get(sessionId);
-      diagnosticScope.authorized = true;
-      if (session2?.backend === backend && acp.isSessionLoaded?.(sessionId) === false) {
-        await acp.call("session/load", { sessionId, cwd: session2.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-        assertCurrent();
-      }
-      const result = await acp.call("session/fork", {
-        sessionId,
-        ...session2 ? { cwd: session2.cwd } : {},
-        ...messageId !== void 0 ? { _meta: { jetbrains: { air: { fork: { messageId } } } } } : {}
-      });
-      assertCurrent();
-      const forkedId = readSessionId(result);
-      if (forkedId !== void 0) {
-        this.sessionOwners.set(forkedId, connectionId);
-        this.sessionBackends.set(forkedId, backend);
-        if (session2) this.sessionCwds.set(forkedId, { backend, cwd: session2.cwd });
-        if (isRecord28(result)) this.rememberSessionTitle(forkedId, result.title, { backend });
-      }
-      return sanitizeSessionResult(result);
-    }
-    if (call2.method === "dsh/selectPermission") {
-      this.requireSessionOwner(connectionId, sessionId);
-      const preset = typeof call2.params.preset === "string" ? call2.params.preset : void 0;
-      if (preset !== "workspace-write" && preset !== "danger-full-access") {
-        throw new RpcError("INVALID_MESSAGE", "Unknown permission preset.");
-      }
-      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId);
-      const boundBackend = this.sessionBackends.get(sessionId);
-      if (boundBackend !== void 0 && boundBackend !== backend) throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
-      const client = backend === void 0 ? void 0 : this.backendInstances.get(backend)?.client;
-      if (backend !== void 0 && client?.isSessionLoaded?.(sessionId) === false) {
-        const cwd2 = await this.catalogSessionCwd(backend, sessionId);
-        assertCurrent();
-        await client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-        assertCurrent();
-      }
-      if (preset === "workspace-write") this.sessionPermissions.set(sessionId, preset);
-      const token = client?.sessionLoadToken?.(sessionId);
-      if (token) this.appliedPermissionPresets.delete(token);
-      try {
-        if (preset === "workspace-write") await this.workspaceStore.setSessionPermission(sessionId, preset);
-        assertCurrent();
-        if (backend) await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
-        assertCurrent();
-        if (preset === "danger-full-access") await this.workspaceStore.setSessionPermission(sessionId, preset);
-        assertCurrent();
-        this.sessionPermissions.set(sessionId, preset);
-        if (token) this.appliedPermissionPresets.set(token, preset);
-      } finally {
-        this.invalidateSessionHistory(sessionId);
-      }
-      return { preset };
-    }
-    if (call2.method === "session/prompt" && sessionId !== void 0) {
-      if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
-      this.invalidateSessionHistory(sessionId);
-      const backend = this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      const { _meta: promptMeta2, ...upstreamPromptParams } = call2.params;
-      const clientRequestId2 = isRecord28(promptMeta2) && typeof promptMeta2["openandroidintelligence/clientRequestId"] === "string" ? promptMeta2["openandroidintelligence/clientRequestId"] : void 0;
-      const task = {
-        backend,
-        client: this.requireAcp(backend),
-        turnId: randomUUID20(),
-        ...clientRequestId2 !== void 0 ? { origin: { connectionId, peer: this.peers.get(connectionId), clientRequestId: clientRequestId2 } } : {}
-      };
-      this.promptsInProgress.set(sessionId, task);
-      this.cancelledSessions.delete(sessionId);
-      const preparationBackend = this.sessionBackends.get(sessionId);
-      const supportsRetention = task.client.sessionLoadToken !== void 0;
-      if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend) || task.client.isSessionLoaded?.(sessionId) === false || supportsRetention && this.sessionPermissions.has(sessionId))) {
-        const waiter = preparationBackend === "opencode" ? new AbortController() : void 0;
-        const preparation = { cancelled: false, turnId: task.turnId, waiter };
-        this.preparingPrompts.set(sessionId, preparation);
-        try {
-          const cwd2 = await raceCatalogWithAbort(this.catalogSessionCwd(preparationBackend, sessionId), waiter?.signal);
-          if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
-          assertCurrent();
-          diagnosticScope.authorized = true;
-          const load = task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-          await raceCatalogWithAbort(load, waiter?.signal);
-          assertCurrent();
-          const preset = this.sessionPermissions.get(sessionId);
-          const token = task.client.sessionLoadToken?.(sessionId);
-          if (!preparation.cancelled && token && (preset === "workspace-write" || preset === "danger-full-access") && this.appliedPermissionPresets.get(token) !== preset) {
-            await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
-            assertCurrent();
-            this.appliedPermissionPresets.set(token, preset);
-          }
-          if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
-          assertCurrent();
-        } catch (error62) {
-          if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
-          if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId);
-          throw error62;
-        } finally {
-          if (this.preparingPrompts.get(sessionId) === preparation) {
-            this.preparingPrompts.delete(sessionId);
-            if (preparation.cancelled && this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId);
-          }
-        }
-      }
-      const ownerPeer = this.peers.get(connectionId);
-      if (ownerPeer !== void 0 && !ownerPeer.hasStreamFor(sessionId)) {
-        this.logger?.warn("Cursor prompt started without an open ACP stream", {
-          sessionId: shortSessionId(sessionId)
-        });
-      }
-      let started = false;
-      let turnDiffStarted = false;
-      try {
-        let persistedTitle;
-        if (!this.sessionTitleOverrides.has(sessionId)) {
-          persistedTitle = (await this.workspaceStore.getSessionTitles(backend)).get(sessionId);
-        }
-        if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
-          return { accepted: false, stopReason: "cancelled" };
-        }
-        assertCurrent();
-        if (persistedTitle !== void 0) {
-          this.rememberSessionTitle(sessionId, persistedTitle, { backend, override: true });
-        } else if (!this.sessionTitles.has(sessionId)) {
-          const fallbackTitle = extractPromptFallbackTitle(upstreamPromptParams.prompt);
-          if (fallbackTitle !== void 0) {
-            this.rememberSessionTitle(sessionId, fallbackTitle, { backend, fromPrompt: true });
-          }
-        }
-        turnDiffStarted = true;
-        await raceTurnStarting(this.turnDiff, `${backend}:${sessionId}`, task.turnId);
-        if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
-          return { accepted: false, stopReason: "cancelled" };
-        }
-        assertCurrent();
-        this.turnCatchUp.set(sessionId, []);
-        if (backend === "opencode") this.emptyOpencodeSessions.delete(sessionId);
-        this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
-        started = true;
-        void this.runPromptInBackground(sessionId, upstreamPromptParams, task);
-        return { accepted: true, stopReason: "in_progress", turnId: task.turnId };
-      } finally {
-        if (!started) {
-          if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId);
-          if (turnDiffStarted) this.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, "stopped", task.turnId);
-        }
-      }
-    }
-    if (call2.method === "session/cancel" && sessionId !== void 0) {
-      this.invalidateSessionHistory(sessionId);
-      this.cancelledSessions.add(sessionId);
-      const cancelBackend = this.sessionBackends.get(sessionId);
-      const preparation = this.preparingPrompts.get(sessionId);
-      if (preparation) {
-        preparation.cancelled = true;
-        preparation.waiter?.abort();
-        this.preparingPrompts.delete(sessionId);
-        this.promptsInProgress.delete(sessionId);
-        if (cancelBackend !== void 0) {
-          this.pendingCatalogRefresh.delete(cancelBackend);
-          this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
-          this.turnDiff?.onTurnEnded(`${cancelBackend}:${sessionId}`, "stopped", preparation.turnId);
-        }
-        return { stopReason: "cancelled" };
-      }
-      const pending = [...this.approvals].filter(([, approval]) => approval.sessionId === sessionId && approval.backend === cancelBackend);
-      for (const [handle, approval] of pending) {
-        this.deleteApproval(handle);
-        this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
-      }
-      if (pending.length > 0) this.scheduleApprovalExpiry();
-      if (cancelBackend !== void 0) this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
-      try {
-        diagnosticScope.authorized = true;
-        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call2.method, { sessionId }));
-      } finally {
-        await Promise.all(pending.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP session cancelled.").catch(() => void 0)));
-      }
-    }
-    const sessionBackend = sessionId !== void 0 ? this.sessionBackends.get(sessionId) : void 0;
-    if (sessionId !== void 0) diagnosticScope.authorized = true;
-    return sanitizeSessionResult(await this.requireAcp(typeof call2.params.backend === "string" ? call2.params.backend : sessionBackend).call(call2.method, call2.params));
-  }
-  async runPromptInBackground(sessionId, params, task) {
-    const accepted = () => !this.closed && this.promptsInProgress.get(sessionId) === task;
-    const current = () => accepted() && !this.pendingReconfiguration.has(task.backend) && this.backendInstances.get(task.backend)?.client === task.client;
-    const publicSessionId = `${task.backend}:${sessionId}`;
-    let turnDiffEnded = false;
-    const endTurnDiff = (outcome) => {
-      if (turnDiffEnded) return;
-      turnDiffEnded = true;
-      this.turnDiff?.onTurnEnded(publicSessionId, outcome, task.turnId);
-    };
-    try {
-      const result = await task.client.call("session/prompt", params);
-      await this.inboundChain;
-      if (!current()) {
-        endTurnDiff("stopped");
-        return;
-      }
-      const stopReason = isRecord28(result) && typeof result.stopReason === "string" ? result.stopReason : "end_turn";
-      const primaryUsage = isRecord28(result) ? sanitizeUsage(result.usage) : void 0;
-      const turnUsage = isRecord28(result) && isRecord28(result._meta) && isRecord28(result._meta.antigravity) ? sanitizeUsage(result._meta.antigravity.turnUsage) : void 0;
-      const usage = primaryUsage !== void 0 || turnUsage !== void 0 ? { ...turnUsage, ...primaryUsage } : void 0;
-      const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
-      this.logger.debug("ACP prompt finished", {
-        sessionId: shortSessionId(sessionId),
-        stopReason,
-        catchUp: catchUp.length
-      });
-      await this.publishPromptTerminal(sessionId, task, {
-        sessionUpdate: "prompt_completed",
-        stopReason,
-        ...usage ? { usage } : {}
-      }, catchUp);
-      if (stopReason === "cancelled" || this.cancelledSessions.has(sessionId)) {
-        endTurnDiff("stopped");
-        this.attention?.onSessionCancelled("acp", `${task.backend}:${sessionId}`, task.backend);
-      } else {
-        endTurnDiff("completed");
-        this.attention?.onSessionCompleted({
-          ...this.attentionSessionInfo(task.backend, sessionId),
-          failed: false
-        });
-      }
-    } catch (error62) {
-      if (!accepted()) {
-        endTurnDiff("failed");
-        return;
-      }
-      this.logger?.warn("ACP session/prompt failed", { code: errorCode3(error62) });
-      await this.inboundChain.catch(() => void 0);
-      if (!accepted()) {
-        endTurnDiff("failed");
-        return;
-      }
-      const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
-      const upstreamError = readSessionUpstreamFailure(error62);
-      await this.publishPromptTerminal(sessionId, task, {
-        sessionUpdate: "prompt_failed",
-        code: errorCode3(error62),
-        ...upstreamError ? { error: upstreamError } : {}
-      }, catchUp).catch(() => void 0);
-      endTurnDiff("failed");
-      this.attention?.onSessionCompleted({
-        ...this.attentionSessionInfo(task.backend, sessionId),
-        failed: true,
-        summary: errorCode3(error62)
-      });
-    } finally {
-      endTurnDiff("stopped");
-      if (this.promptsInProgress.get(sessionId) === task) {
-        this.promptsInProgress.delete(sessionId);
-        this.invalidateSessionHistory(sessionId);
-        if (!this.isSessionBackendReady(sessionId)) await this.failSessionStreams(sessionId);
-      }
-    }
-  }
-  invalidateSessionHistory(sessionId) {
-    const invalidationEpoch = ++this.historyEpoch;
-    this.historyInvalidatedAt.delete(sessionId);
-    this.historyInvalidatedAt.set(sessionId, invalidationEpoch);
-    while (this.historyInvalidatedAt.size > 256) {
-      const oldestKey = this.historyInvalidatedAt.keys().next().value;
-      if (oldestKey === void 0) break;
-      const oldestEpoch = this.historyInvalidatedAt.get(oldestKey) ?? 0;
-      this.minValidHistoryEpoch = Math.max(this.minValidHistoryEpoch, oldestEpoch);
-      this.historyInvalidatedAt.delete(oldestKey);
-    }
-    for (const key of this.pagedHistoryCache.keys()) {
-      if (key.endsWith(`:${sessionId}`)) this.deletePagedHistoryCacheEntry(key);
-    }
-    for (const key of this.pendingHistoryReads.keys()) {
-      if (key.endsWith(`:${sessionId}`)) {
-        this.pendingHistoryReads.delete(key);
-      }
-    }
-    for (const instance of this.backendInstances.values()) {
-      instance.client.invalidateHistoryMetadata?.(sessionId);
-    }
-  }
-  deletePagedHistoryCacheEntry(key) {
-    const existing = this.pagedHistoryCache.get(key);
-    if (!existing) return;
-    this.pagedHistoryCache.delete(key);
-    this.pagedHistoryCacheBytes = Math.max(0, this.pagedHistoryCacheBytes - existing.bytes);
-  }
-  clearPagedHistoryCachePrefix(prefix) {
-    for (const key of [...this.pagedHistoryCache.keys()]) {
-      if (key.startsWith(prefix)) this.deletePagedHistoryCacheEntry(key);
-    }
-  }
-  getPagedHistoryCache(key, client, conversationId, cwd2) {
-    const entry2 = this.pagedHistoryCache.get(key);
-    if (!entry2) return void 0;
-    if (entry2.client !== client || entry2.cwd !== cwd2 || !this.isHistoryEpochValid(conversationId, entry2.readEpoch) || Date.now() - entry2.cachedAt > 5 * 6e4) {
-      this.deletePagedHistoryCacheEntry(key);
-      return void 0;
-    }
-    this.pagedHistoryCache.delete(key);
-    this.pagedHistoryCache.set(key, entry2);
-    return entry2;
-  }
-  setPagedHistoryCache(key, input4) {
-    const now = Date.now();
-    for (const [candidateKey, candidate] of [...this.pagedHistoryCache.entries()]) {
-      if (now - candidate.cachedAt > 5 * 6e4) this.deletePagedHistoryCacheEntry(candidateKey);
-    }
-    const bytes = Buffer.byteLength(JSON.stringify(input4.events));
-    if (bytes > 8 * 1024 * 1024) return;
-    this.deletePagedHistoryCacheEntry(key);
-    this.pagedHistoryCache.set(key, { ...input4, bytes, cachedAt: now });
-    this.pagedHistoryCacheBytes += bytes;
-    while (this.pagedHistoryCache.size > 8 || this.pagedHistoryCacheBytes > 16 * 1024 * 1024) {
-      const oldestKey = this.pagedHistoryCache.keys().next().value;
-      if (oldestKey === void 0) break;
-      this.deletePagedHistoryCacheEntry(oldestKey);
-    }
-  }
-  isHistoryEpochValid(sessionId, readEpoch) {
-    return readEpoch > this.minValidHistoryEpoch && readEpoch > (this.historyInvalidatedAt.get(sessionId) ?? 0);
-  }
-  async readCatalogHistory(backend, client, history2, conversationId, cwd2, assertCurrent, signal, replayBefore) {
-    assertCurrent();
-    const key = replayBefore === void 0 ? `${backend}:${conversationId}` : `page/${replayBefore}/${backend}:${conversationId}`;
-    let read = this.pendingHistoryReads.get(key);
-    if (read === void 0 || read.client !== client || read.controller.signal.aborted || !this.isHistoryEpochValid(conversationId, read.readEpoch)) {
-      const readEpoch2 = ++this.historyEpoch;
-      const controller2 = new AbortController();
-      const waiters2 = /* @__PURE__ */ new Set();
-      const previous = this.backendHistoryChains.get(backend) ?? Promise.resolve();
-      const promise3 = previous.then(async () => {
-        controller2.signal.throwIfAborted();
-        let scopeError;
-        const hasCurrentWaiter = [...waiters2].some((checkScope) => {
-          try {
-            checkScope();
-            return true;
-          } catch (error62) {
-            scopeError = error62;
-            return false;
-          }
-        });
-        if (!hasCurrentWaiter) throw scopeError ?? new RpcError("ACP_HISTORY_CANCELLED", "The ACP history read was cancelled.");
-        if (this.requireAcp(backend) !== client) {
-          throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend is not ready.");
-        }
-        const events = replayBefore === void 0 ? await history2(conversationId, cwd2, controller2.signal) : await history2(conversationId, cwd2, controller2.signal, replayBefore);
-        if (!this.isHistoryEpochValid(conversationId, readEpoch2)) {
-          client.invalidateHistoryMetadata?.(conversationId);
-          return { events };
-        }
-        return { events, metadata: client.lastHistoryMetadata?.(conversationId) };
-      }).finally(() => {
-        if (this.backendHistoryChains.get(backend) === nextChain) this.backendHistoryChains.delete(backend);
-        if (this.pendingHistoryReads.get(key)?.promise === promise3) this.pendingHistoryReads.delete(key);
-      });
-      const nextChain = promise3.then(() => void 0, () => void 0);
-      this.backendHistoryChains.set(backend, nextChain);
-      read = { client, readEpoch: readEpoch2, controller: controller2, waiters: waiters2, promise: promise3 };
-      this.pendingHistoryReads.set(key, read);
-    }
-    const { controller, waiters, promise: promise2, readEpoch } = read;
-    waiters.add(assertCurrent);
-    const onAbort = () => {
-      waiters.delete(assertCurrent);
-      if (waiters.size === 0) controller.abort(signal?.reason);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      const result = await promise2;
-      assertCurrent();
-      return { ...result, readEpoch };
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      waiters.delete(assertCurrent);
-    }
-  }
-  async failSessionStreams(sessionId) {
-    const sessions = /* @__PURE__ */ new Set([sessionId]);
-    await Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed", sessions).catch(() => void 0)));
-  }
-  async respond(connectionId, input4) {
-    const params = parseRespondEnvelope(input4);
-    if (!this.peers.has(connectionId)) {
-      throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
-    }
-    const pending = this.approvals.get(params.requestHandle);
-    if (pending === void 0) {
-      throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The Cursor approval is missing, expired, or belongs to another connection.");
-    }
-    if (pending.expiresAt <= Date.now()) {
-      this.deleteApproval(params.requestHandle);
-      this.scheduleApprovalExpiry();
-      this.attention?.onInteractionResolved(acpApprovalItemId(pending.backend, params.requestHandle));
-      void pending.client.respondError(pending.upstreamId, -32800, "Cursor approval expired.").catch(() => void 0);
-      throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The Cursor approval is missing, expired, or belongs to another connection.");
-    }
-    if (pending.ownerConnectionId !== null) {
-      if (pending.ownerConnectionId !== connectionId) {
-        throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The Cursor approval is missing, expired, or belongs to another connection.");
-      }
-      if (this.sessionOwners.get(pending.sessionId) !== connectionId) {
-        throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The ACP approval scope is no longer active.");
-      }
-    } else {
-      const currentOwner = this.sessionOwners.get(pending.sessionId);
-      if (currentOwner !== void 0 && currentOwner !== connectionId && this.peers.has(currentOwner)) {
-        throw new RpcError("REQUEST_CONFLICT", "Another Remote connection currently owns this ACP session.");
-      }
-    }
-    if (this.sessionBackends.get(pending.sessionId) !== pending.backend || this.requireAcp(pending.backend) !== pending.client) {
-      throw new RpcError("CURSOR_APPROVAL_NOT_FOUND", "The ACP approval scope is no longer active.");
-    }
-    const result = mapPermissionDecision(params, pending);
-    this.deleteApproval(params.requestHandle);
-    if (pending.ownerConnectionId === null) {
-      this.sessionOwners.set(pending.sessionId, connectionId);
-    }
-    this.scheduleApprovalExpiry();
-    this.attention?.onInteractionResolved(acpApprovalItemId(pending.backend, params.requestHandle));
-    const acp = pending.client;
-    if (params.decision === "cancel") {
-      await acp.respondError(pending.upstreamId, -32800, "Cancelled by Remote client.");
-      return { resolved: true };
-    }
-    await acp.respond(pending.upstreamId, result);
-    return { resolved: true };
-  }
-  detachPeerApprovals(connectionId, disconnectReason, sessionId) {
-    for (const [handle, approval] of [...this.approvals.entries()]) {
-      if (approval.ownerConnectionId !== connectionId) continue;
-      if (sessionId !== void 0 && approval.sessionId !== sessionId) continue;
-      if (!this.closed && this.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(approval.method) && this.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(approval.backend, handle))) {
-        const detachedExpiresAt = Date.now() + this.detachedApprovalGraceMs;
-        approval.ownerConnectionId = null;
-        approval.detachedExpiresAt = detachedExpiresAt;
-        approval.expiresAt = detachedExpiresAt;
-        this.attention?.onInteractionDetached(acpApprovalItemId(approval.backend, handle), detachedExpiresAt);
-      } else {
-        this.deleteApproval(handle);
-        this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
-        void approval.client.respondError(approval.upstreamId, -32800, disconnectReason).catch(() => void 0);
-      }
-    }
-    this.scheduleApprovalExpiry();
+  respond(connectionId, input4) {
+    return handleRespond(this.hostContext, connectionId, input4);
   }
   releaseSession(connectionId, sessionId) {
     if (this.sessionOwners.get(sessionId) !== connectionId) return;
     this.sessionOwners.delete(sessionId);
-    this.detachPeerApprovals(connectionId, "Remote peer released session.", sessionId);
+    detachPeerApprovals(this.hostContext, connectionId, "Remote peer released session.", sessionId);
   }
   dropPeer(connectionId) {
     this.peers.delete(connectionId);
@@ -132189,109 +134225,25 @@ var AcpRemoteGateway = class {
     for (const [sessionId, owner] of this.sessionOwners) {
       if (owner === connectionId) this.sessionOwners.delete(sessionId);
     }
-    this.detachPeerApprovals(connectionId, "Remote peer disconnected.");
+    detachPeerApprovals(this.hostContext, connectionId, "Remote peer disconnected.");
   }
   /** Synthesize live pending approvals on stream re-open without polluting `recentFrames`. */
-  async deliverPendingApprovals(connectionId, sessionId, isStreamCurrent = () => true) {
-    const peer = this.peers.get(connectionId);
-    if (peer === void 0) return;
-    const now = Date.now();
-    const expired = [];
-    for (const [handle, approval] of [...this.approvals.entries()]) {
-      if (approval.expiresAt <= now) {
-        this.deleteApproval(handle);
-        this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
-        expired.push([handle, approval]);
-      }
-    }
-    if (expired.length > 0) {
-      this.scheduleApprovalExpiry();
-      for (const [, approval] of expired) {
-        void approval.client.respondError(approval.upstreamId, -32800, "Cursor approval expired.").catch(() => void 0);
-      }
-    }
-    const currentOwner = this.sessionOwners.get(sessionId);
-    if (currentOwner !== void 0 && currentOwner !== connectionId && this.peers.has(currentOwner)) return;
-    const live = [...this.approvals.entries()].filter(([, approval]) => approval.sessionId === sessionId && (approval.ownerConnectionId === null || approval.ownerConnectionId === connectionId));
-    for (const [requestHandle, approval] of live) {
-      if (this.closed || this.peers.get(connectionId) !== peer || this.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return;
-      if (this.approvals.get(requestHandle) !== approval || approval.expiresAt <= Date.now() || approval.ownerConnectionId !== null && approval.ownerConnectionId !== connectionId) continue;
-      await peer.publishInbound(sessionId, {
-        method: approval.method,
-        params: buildAcpApprovalFrameParams(approval.params, requestHandle, sessionId, approval.method)
-      });
-    }
-  }
-  tools(connectionId) {
-    const tools = this.workspaceTools.get(connectionId);
-    if (!tools) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP workspace connection is closed.");
-    return tools;
+  deliverPendingApprovals(connectionId, sessionId, isStreamCurrent) {
+    return deliverPendingApprovals(this.hostContext, connectionId, sessionId, isStreamCurrent);
   }
   /** Trusted, connection-scoped authority for the dedicated workspace uploader and Git host. */
   async resolveUploadWorkspace(connectionId, publicId, signal) {
     const parsed = parsePublicSessionId(publicId);
-    if (!parsed) {
-      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-    }
-    return this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), parsed.backend, parsed.nativeId, signal);
+    if (!parsed) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    return resolveAuthorizedSessionCwd(this.hostContext, connectionId, this.peers.get(connectionId), parsed.backend, parsed.nativeId, signal);
   }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
-  async resolveSessionWorkspaceForHost(publicId, signal) {
-    if (this.closed || signal?.aborted) return void 0;
-    const parsed = parsePublicSessionId(publicId);
-    if (!parsed) return void 0;
-    const session2 = this.sessionCwds.get(parsed.nativeId);
-    if (session2 !== void 0) {
-      return session2.backend === parsed.backend ? session2.cwd : void 0;
-    }
-    if (!this.isNativeCatalogBackend(parsed.backend)) return void 0;
-    const boundBackend = this.sessionBackends.get(parsed.nativeId);
-    if (boundBackend !== void 0 && boundBackend !== parsed.backend) return void 0;
-    try {
-      const cwd2 = await raceCatalogWithAbort(this.catalogSessionCwd(parsed.backend, parsed.nativeId), signal);
-      if (this.closed || signal?.aborted) return void 0;
-      return cwd2;
-    } catch {
-      return void 0;
-    }
+  resolveSessionWorkspaceForHost(publicId, signal) {
+    return resolveSessionWorkspaceForHost(this.hostContext, publicId, signal);
   }
   async openToolStream(connectionId, sessionId, backend, endpoint, args, signal) {
-    await this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), backend, sessionId, signal);
+    await resolveAuthorizedSessionCwd(this.hostContext, connectionId, this.peers.get(connectionId), backend, sessionId, signal);
     return this.tools(connectionId).open(sessionId, backend, endpoint, args, signal);
-  }
-  async resolveAuthorizedSessionCwd(connectionId, peer, backend, sessionId, signal) {
-    signal?.throwIfAborted();
-    if (this.closed || peer === void 0 || this.peers.get(connectionId) !== peer) {
-      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-    }
-    const boundBackend = this.sessionBackends.get(sessionId);
-    if (boundBackend !== void 0 && boundBackend !== backend) {
-      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-    }
-    const existingOwner = this.sessionOwners.get(sessionId);
-    if (existingOwner !== void 0 && existingOwner !== connectionId) {
-      throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-    }
-    const known = this.sessionCwds.get(sessionId);
-    if (known !== void 0) {
-      if (known.backend !== backend) {
-        throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-      }
-      this.requireAcp(backend);
-      this.requireSessionOwner(connectionId, sessionId);
-      return known.cwd;
-    }
-    if (!this.isNativeCatalogBackend(backend)) {
-      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-    }
-    const cwd2 = await raceCatalogWithAbort(this.catalogSessionCwd(backend, sessionId), signal);
-    signal?.throwIfAborted();
-    if (this.closed || this.peers.get(connectionId) !== peer) {
-      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-    }
-    this.requireAcp(backend);
-    this.requireSessionOwner(connectionId, sessionId);
-    return cwd2;
   }
   /** Used by peer stream open to prove this connection may observe the session. */
   assertStreamable(connectionId, sessionId) {
@@ -132309,6 +134261,41 @@ var AcpRemoteGateway = class {
     const instance = this.backendInstances.get(backend);
     return instance !== void 0 && instance.client.isReady() && !this.pendingReconfiguration.has(backend);
   }
+  /** Replay frames buffered while no healthy peer could receive them. */
+  replayBufferedFrames(connectionId, sessionId, isStreamCurrent) {
+    return replayBufferedFrames(this.hostContext, connectionId, sessionId, isStreamCurrent);
+  }
+  reconfigure(config2) {
+    return reconfigureGateway(this.hostContext, config2);
+  }
+  close() {
+    return closeGateway(this.hostContext);
+  }
+  // Preserved whitebox-probed private delegates.
+  invalidateSessionHistory(sessionId) {
+    invalidateSessionHistory(this.hostContext, sessionId);
+  }
+  publishToSession(sessionId, frame, originFrame) {
+    return publishToSession(this.hostContext, sessionId, frame, originFrame);
+  }
+  requireExistingDirectory(path) {
+    return requireExistingDirectory(path);
+  }
+  pruneFrameBuffer(sessionId, now) {
+    pruneFrameBuffer(this.hostContext, sessionId, now);
+  }
+  launchBackendCandidate(backend, binary) {
+    return launchBackendCandidate(this.hostContext, backend, binary);
+  }
+  tools(connectionId) {
+    const tools = this.workspaceTools.get(connectionId);
+    if (!tools) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP workspace connection is closed.");
+    return tools;
+  }
+  async failSessionStreams(sessionId) {
+    const sessions = /* @__PURE__ */ new Set([sessionId]);
+    await Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed", sessions).catch(() => void 0)));
+  }
   /**
    * After a Client reconnect, session ownership may have been cleared with the
    * old peer. Reclaim the in-memory ACP session for the new connection so
@@ -132323,795 +134310,6 @@ var AcpRemoteGateway = class {
     if (owner !== connectionId) {
       throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
     }
-  }
-  /** Replay frames buffered while no healthy peer could receive them. */
-  async replayBufferedFrames(connectionId, sessionId, isStreamCurrent = () => true) {
-    const peer = this.peers.get(connectionId);
-    if (peer === void 0) return;
-    this.pruneFrameBuffer(sessionId);
-    const buffered = [...this.recentFrames.get(sessionId) ?? []];
-    if (buffered.length === 0) return;
-    this.logger.debug("Replaying buffered ACP frames", {
-      sessionId: shortSessionId(sessionId),
-      count: buffered.length
-    });
-    const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, peer);
-    for (const frame of buffered) {
-      if (this.closed || this.peers.get(connectionId) !== peer || this.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return;
-      const pending = this.recentFrames.get(sessionId);
-      const index = pending?.indexOf(frame) ?? -1;
-      if (pending === void 0 || index === -1) continue;
-      pending.splice(index, 1);
-      if (pending.length === 0) {
-        this.recentFrames.delete(sessionId);
-        this.bufferWarnState.delete(sessionId);
-      }
-      const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame);
-      if (isOversizedAcpFrame(sessionId, resolved, maxBytes2)) {
-        this.logger.warn("Skipped oversized buffered ACP frame during replay", {
-          sessionId: shortSessionId(sessionId),
-          method: frame.method
-        });
-        continue;
-      }
-      try {
-        await peer.publishInbound(sessionId, resolved, true);
-      } catch (error62) {
-        if (isResponseTooLarge(error62)) {
-          this.logger.warn("Skipped oversized buffered ACP frame during replay", {
-            sessionId: shortSessionId(sessionId),
-            method: frame.method
-          });
-          continue;
-        }
-        throw error62;
-      }
-    }
-  }
-  async reconfigure(config2) {
-    if (this.closed) throw new RpcError("CURSOR_CLOSED", "The ACP Remote domain is closed.");
-    const previous = this.config;
-    const implemented = (value) => ({
-      enabled: value.enabled,
-      backends: value.backends.filter((item) => item.id !== "codex" && isValidAcpBackendId(item.id))
-    });
-    this.config = config2;
-    if (JSON.stringify(implemented(previous)) === JSON.stringify(implemented(config2)) && this.pendingReconfiguration.size === 0) return;
-    this.clearBackendRestarts();
-    const changed = /* @__PURE__ */ new Set([
-      ...this.pendingReconfiguration,
-      ...previous.backends.filter((item) => {
-        const next = config2.backends.find((candidate) => candidate.id === item.id);
-        return previous.enabled !== config2.enabled || JSON.stringify(item) !== JSON.stringify(next);
-      }).map((item) => item.id),
-      ...config2.backends.filter((item) => !previous.backends.some((prev) => prev.id === item.id)).map((item) => item.id)
-    ]);
-    for (const id7 of changed) {
-      this.pendingReconfiguration.add(id7);
-      this.backendDiagnostics.delete(id7);
-      this.backendErrors.delete(id7);
-    }
-    const stopping = await Promise.allSettled([...this.startingClients].filter(([, backend]) => changed.has(backend.id)).map(([client]) => client.close()));
-    await this.startPromise?.catch(() => void 0);
-    const inFlightLaunching = [...changed].map((id7) => this.launching.get(id7)?.promise).filter((task) => task !== void 0);
-    if (inFlightLaunching.length > 0) await Promise.allSettled(inFlightLaunching);
-    const sessions = /* @__PURE__ */ new Set([
-      ...[...this.sessionBackends].filter(([, backend]) => changed.has(backend)).map(([id7]) => id7),
-      ...[...this.sessionCwds].filter(([, session2]) => changed.has(session2.backend)).map(([id7]) => id7)
-    ]);
-    if (sessions.size > 0) await Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed", sessions)));
-    for (const [id7, session2] of this.sessionCwds) if (changed.has(session2.backend)) this.sessionCwds.delete(id7);
-    const terminalError = await this.workspaceState.dispose((sessionId) => {
-      const parsed = parsePublicSessionId(sessionId);
-      return changed.has(parsed ? parsed.backend : "cursor");
-    }).then(() => void 0, () => new RpcError("TERMINAL_CLEANUP_FAILED", "Some ACP terminal processes could not be stopped. Save the backend settings again to retry."));
-    for (const id7 of sessions) {
-      this.sessionOwners.delete(id7);
-      this.promptsInProgress.delete(id7);
-      const preparation = this.preparingPrompts.get(id7);
-      if (preparation) preparation.cancelled = true;
-      this.preparingPrompts.delete(id7);
-      this.sessionBackends.delete(id7);
-      this.recentFrames.delete(id7);
-      this.bufferWarnState.delete(id7);
-      this.turnCatchUp.delete(id7);
-      this.sessionTitles.delete(id7);
-      this.sessionTitleOverrides.delete(id7);
-      this.emptyOpencodeSessions.delete(id7);
-      this.promptFallbackTitles.delete(id7);
-    }
-    const removedApprovals = [];
-    for (const [id7, approval] of [...this.approvals.entries()]) {
-      if (approval.backend !== void 0 && changed.has(approval.backend)) {
-        this.deleteApproval(id7);
-        this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, id7));
-        removedApprovals.push([id7, approval]);
-      }
-    }
-    for (const id7 of changed) {
-      this.pendingCatalogRefresh.delete(id7);
-      this.clearPagedHistoryCachePrefix(`${id7}:`);
-      this.detachedApprovalBudget.releasePrefix(`acp:${id7}:`);
-    }
-    this.scheduleApprovalExpiry();
-    for (const id7 of changed) this.attention?.onBackendCleared("acp", id7);
-    if (removedApprovals.length > 0) {
-      await Promise.allSettled(removedApprovals.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP backend reconfigured.")));
-    }
-    const processes = await Promise.allSettled([...changed].map(async (id7) => {
-      const instance = this.backendInstances.get(id7);
-      if (instance === void 0) return;
-      await this.disposeInstance(instance);
-      if (this.backendInstances.get(id7) === instance) this.backendInstances.delete(id7);
-    }));
-    this.available = this.availableBackends().length > 0;
-    const cleanupFailed = terminalError !== void 0 || [...stopping, ...processes].some((result) => result.status === "rejected");
-    this.state = this.available ? "ready" : cleanupFailed && this.enabledBackends().length > 0 ? "unavailable" : "disabled";
-    this.unavailableCode = terminalError?.code ?? (cleanupFailed ? "ACP_RECONFIGURE_FAILED" : void 0);
-    if (terminalError) throw terminalError;
-    if (cleanupFailed) throw new RpcError("ACP_RECONFIGURE_FAILED", "Some ACP backend processes could not be stopped. Save the backend settings again to retry.");
-    for (const id7 of changed) this.pendingReconfiguration.delete(id7);
-    await Promise.all([...changed].map((id7) => this.probeCache?.clear(id7)));
-    if (this.closed) return;
-    await this.start();
-    if (this.closed) return;
-    for (const id7 of this.enabledBackends()) {
-      if (!this.availableBackends().includes(id7) && !isBinaryUnavailableCode(this.backendErrors.get(id7))) {
-        this.scheduleBackendRestart(id7);
-      }
-    }
-  }
-  async close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.clearBackendRestarts();
-    if (this.approvalExpiryTimer !== void 0) {
-      clearTimeout(this.approvalExpiryTimer);
-      this.approvalExpiryTimer = void 0;
-    }
-    const pendingOnClose = [...this.approvals.entries()];
-    this.approvals.clear();
-    this.detachedApprovalBudget.releasePrefix("acp:");
-    this.attention?.onBackendCleared("acp");
-    if (pendingOnClose.length > 0) {
-      await Promise.allSettled(pendingOnClose.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP gateway closed.")));
-    }
-    for (const peer of this.peers.values()) await peer.closeAll();
-    this.peers.clear();
-    this.sessionCwds.clear();
-    this.sessionTitles.clear();
-    this.sessionTitleOverrides.clear();
-    this.emptyOpencodeSessions.clear();
-    this.promptFallbackTitles.clear();
-    this.pendingCatalogRefresh.clear();
-    this.pagedHistoryCache.clear();
-    this.pagedHistoryCacheBytes = 0;
-    const terminals = this.workspaceState.dispose().then(() => void 0, () => new RpcError("TERMINAL_CLEANUP_FAILED", "Some ACP terminal processes could not be stopped."));
-    this.sessionOwners.clear();
-    this.sessionBackends.clear();
-    this.recentFrames.clear();
-    this.bufferWarnState.clear();
-    this.lastBufferGlobalPruneAt = 0;
-    this.turnCatchUp.clear();
-    this.promptsInProgress.clear();
-    for (const preparation of this.preparingPrompts.values()) preparation.cancelled = true;
-    this.preparingPrompts.clear();
-    const processes = await Promise.allSettled([...this.startingClients.keys()].map((client) => client.close()).concat(this.disposeAllInstances()));
-    const terminalError = await terminals;
-    if (!terminalError) this.terminalOwners.clear();
-    this.available = false;
-    this.state = "disabled";
-    if (terminalError) throw terminalError;
-    if (processes.some((result) => result.status === "rejected")) throw new RpcError("ACP_SHUTDOWN_FAILED", "Some ACP backend processes could not be stopped.");
-  }
-  async launchAcp(options) {
-    const candidates = this.config.backends.filter((item) => !this.pendingReconfiguration.has(item.id) && this.enabledBackends().includes(item.id));
-    const results = await Promise.allSettled(candidates.map(async (candidate) => {
-      await this.launchSerialized(candidate.id, options);
-    }));
-    if (this.closed) return;
-    if (this.enabledBackends().length === 0) {
-      this.state = "disabled";
-      return;
-    }
-    if (this.isAvailable()) {
-      this.state = "ready";
-      if (this.pendingReconfiguration.size === 0) this.unavailableCode = void 0;
-      return;
-    }
-    const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
-    const freshFailure = failures.find((reason) => !(reason instanceof CachedBinaryUnavailableError));
-    throw freshFailure ?? failures[0] ?? new CursorAcpError("CURSOR_BINARY_UNAVAILABLE", "No ACP backend is available.");
-  }
-  /**
-   * Launch one backend at most once at a time. A retry and a `start()` (from a
-   * reconfigure or a later failure) can target the same missing backend; without
-   * this both would capture the same previous instance and leak a replacement.
-   */
-  launchSerialized(id7, options) {
-    const candidate = this.config.backends.find((item) => item.id === id7);
-    if (candidate === void 0 || !this.enabledBackends().includes(id7) || this.pendingReconfiguration.has(id7)) return Promise.resolve();
-    if (this.backendInstances.get(id7)?.client.isReady()) return Promise.resolve();
-    const configKey = JSON.stringify(candidate);
-    const inFlight = this.launching.get(id7);
-    if (inFlight !== void 0) {
-      if (inFlight.configKey === configKey && !options?.bypassNegativeCache) return inFlight.promise;
-      return inFlight.promise.catch(() => void 0).then(() => this.launchSerialized(id7, options));
-    }
-    let entry2;
-    const promise2 = this.launchCandidateBinaries(candidate, options).finally(() => {
-      if (this.launching.get(id7) === entry2) this.launching.delete(id7);
-    });
-    entry2 = { configKey, promise: promise2 };
-    this.launching.set(id7, entry2);
-    return promise2;
-  }
-  async launchCandidateBinaries(candidate, options) {
-    const fingerprint3 = computeBackendProbeFingerprint({
-      command: candidate.command,
-      args: candidate.args,
-      cwd: candidate.cwd
-    });
-    if (!options?.bypassNegativeCache && this.probeCache !== void 0) {
-      const cached2 = await this.probeCache.getNegative(candidate.id, fingerprint3);
-      if (this.closed || !this.backendCurrent(candidate)) return;
-      if (cached2 !== void 0) {
-        const resolvable = await isAnyCommandResolvableAsync(cursorBinaryCandidates(candidate.command), { cwd: candidate.cwd });
-        if (this.closed || !this.backendCurrent(candidate)) return;
-        if (!resolvable) {
-          this.backendErrors.set(candidate.id, cached2.code);
-          this.logger.debug?.("ACP backend startup skipped due to cached binary unavailability", {
-            id: candidate.id,
-            code: cached2.code
-          });
-          throw new CachedBinaryUnavailableError(cached2.code, `${candidate.id} binary unavailable (cached).`);
-        }
-        await this.probeCache.clear(candidate.id);
-        if (this.closed || !this.backendCurrent(candidate)) return;
-      }
-    }
-    let lastError;
-    for (const binary of cursorBinaryCandidates(candidate.command)) {
-      if (this.closed || !this.backendCurrent(candidate)) return;
-      try {
-        await this.launchBackendCandidate(candidate, binary);
-        await this.probeCache?.clear(candidate.id);
-        return;
-      } catch (error62) {
-        lastError = error62;
-        this.logger.debug?.("ACP candidate failed", { id: candidate.id, code: errorCode3(error62) });
-      }
-    }
-    if (!this.closed && this.backendCurrent(candidate)) {
-      try {
-        this.logger.warn("ACP backend startup failed", { id: candidate.id, code: errorCode3(lastError) });
-      } catch {
-      }
-    }
-    if (!this.closed && this.backendCurrent(candidate)) {
-      const code = errorCode3(lastError);
-      if (isBinaryUnavailableCode(code)) {
-        await this.probeCache?.recordNegative(candidate.id, fingerprint3, code);
-      } else {
-        await this.probeCache?.clear(candidate.id);
-      }
-    }
-    throw lastError;
-  }
-  backendCurrent(backend) {
-    return this.config.enabled && backend.enabled && !this.pendingReconfiguration.has(backend.id) && JSON.stringify(this.config.backends.find((item) => item.id === backend.id)) === JSON.stringify(backend);
-  }
-  async launchBackendCandidate(backend, binary) {
-    const id7 = backend.id;
-    let effectiveBackend = backend;
-    if (!this.customCreateAcp && id7 === "antigravity") {
-      const hasLegacyArgs = isLegacyAntigravityStreamJsonArgs(backend.args);
-      const isDefaultNativeArgs = backend.args.length === 1 && backend.args[0] === "acp";
-      if (hasLegacyArgs || isDefaultNativeArgs) {
-        const supportsNative = await supportsAntigravityNativeAcp(binary);
-        if (this.closed || !this.backendCurrent(backend)) return;
-        if (hasLegacyArgs && supportsNative) {
-          effectiveBackend = { ...backend, args: ["acp"] };
-        } else if (isDefaultNativeArgs && !supportsNative) {
-          effectiveBackend = { ...backend, args: ["--input-format", "stream-json", "--output-format", "stream-json"] };
-        }
-      }
-    }
-    const startupLogger = new CandidateStartupLogger(this.logger);
-    const acp = this.createAcp(binary, startupLogger.logger, effectiveBackend);
-    this.startingClients.set(acp, backend);
-    try {
-      await acp.start();
-      if (this.closed || !this.backendCurrent(backend)) {
-        startupLogger.discard();
-        await acp.close();
-        return;
-      }
-      const diag = acp.diagnostics?.();
-      if (diag) this.backendDiagnostics.set(id7, diag);
-      else this.backendDiagnostics.delete(id7);
-      this.backendErrors.delete(id7);
-    } catch (error62) {
-      startupLogger.discard();
-      if (this.backendCurrent(backend)) {
-        const diag = (error62 instanceof CursorAcpError ? error62.authDiagnostic : void 0) ?? acp.diagnostics?.();
-        if (diag) this.backendDiagnostics.set(id7, diag);
-        this.backendErrors.set(id7, errorCode3(error62));
-      }
-      await acp.close();
-      throw error62;
-    } finally {
-      this.startingClients.delete(acp);
-    }
-    const unsubscribeInbound = acp.onInbound((message) => {
-      this.inboundChain = this.inboundChain.then(() => this.backendInstances.get(id7)?.client === acp ? this.handleInbound(id7, message) : void 0).catch((error62) => {
-        this.logger.warn("ACP inbound fanout failed", { id: id7, code: errorCode3(error62) });
-      });
-    });
-    const unsubscribeUnavailable = acp.onUnavailable((code) => {
-      void this.handleUnavailable(id7, code);
-    });
-    const prev = this.backendInstances.get(id7);
-    if (prev !== void 0) {
-      await this.disposeInstance(prev);
-    }
-    if (this.closed || !this.backendCurrent(backend)) {
-      unsubscribeInbound();
-      unsubscribeUnavailable();
-      await acp.close();
-      return;
-    }
-    this.available = true;
-    this.backendInstances.set(id7, {
-      id: id7,
-      client: acp,
-      unsubscribeInbound,
-      unsubscribeUnavailable,
-      startedAt: Date.now()
-    });
-    startupLogger.release();
-  }
-  async handleInbound(backend, message) {
-    const incomingId = readSessionId(message.params) ?? readNestedSessionId(message.params);
-    const boundBackend = incomingId === void 0 ? void 0 : this.sessionBackends.get(incomingId);
-    if (boundBackend !== void 0 && boundBackend !== backend) {
-      if (message.kind === "request") await this.requireAcp(backend).respondError(message.id, -32602, "The ACP session backend does not match.");
-      return;
-    }
-    if (message.kind === "notification" || message.method === "session/update") {
-      const sessionId2 = readSessionId(message.params) ?? readNestedSessionId(message.params);
-      if (sessionId2 === void 0) return;
-      if (!this.sessionBackends.has(sessionId2)) {
-        this.sessionBackends.set(sessionId2, backend);
-      }
-      if (message.method === "session/update" && isRecord28(message.params) && isRecord28(message.params.update)) {
-        const update = message.params.update;
-        if ((update.sessionUpdate === "session_info_update" || update.type === "session_info_update") && typeof update.title === "string") {
-          this.rememberSessionTitle(sessionId2, update.title, { backend });
-        }
-      }
-      await this.publishToSession(sessionId2, { method: message.method, params: message.params });
-      return;
-    }
-    const sessionId = incomingId;
-    const rawOwner = sessionId === void 0 ? void 0 : this.sessionOwners.get(sessionId);
-    const peer = rawOwner === void 0 ? void 0 : this.peers.get(rawOwner);
-    if (rawOwner !== void 0 && peer === void 0 && sessionId !== void 0) {
-      this.sessionOwners.delete(sessionId);
-    }
-    const owner = peer === void 0 ? void 0 : rawOwner;
-    const client = this.requireAcp(backend);
-    const supportedMethod = ["session/request_permission", "cursor/create_plan", "cursor/ask_question"].includes(message.method) && !(message.method.startsWith("cursor/") && backend !== "cursor");
-    const hasLiveOwner = owner !== void 0 && peer !== void 0;
-    const canHoldDetached = owner === void 0 && sessionId !== void 0 && this.promptsInProgress.has(sessionId) && !this.cancelledSessions.has(sessionId) && this.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(message.method) && this.detachedApprovalBudget.hasCapacity();
-    if (sessionId === void 0 || this.cancelledSessions.has(sessionId) || boundBackend !== backend || !supportedMethod || !hasLiveOwner && !canHoldDetached) {
-      await client.respondError(message.id, -32602, "The ACP request has no active owner or supported method.");
-      return;
-    }
-    let options = [];
-    try {
-      if (message.method === "session/request_permission") {
-        options = permissionOptions2(message.params);
-        const allowOption = options.find((item) => item.kind === "allow_once");
-        if (this.sessionPermissions.get(sessionId) === "danger-full-access" && allowOption) {
-          await client.respond(message.id, { outcome: { outcome: "selected", optionId: allowOption.optionId } });
-          return;
-        }
-      }
-    } catch {
-      await client.respondError(message.id, -32602, "The ACP permission options are invalid.");
-      return;
-    }
-    const requestHandle = randomUUID20();
-    const interactionStatus = message.method === "cursor/ask_question" ? "waiting_question" : "waiting_approval";
-    const summary3 = acpApprovalSummary(message.method, message.params);
-    if (!hasLiveOwner) {
-      if (!this.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(backend, requestHandle))) {
-        await client.respondError(message.id, -32602, "The ACP request has no active owner or supported method.");
-        return;
-      }
-      const detachedExpiresAt = Date.now() + this.detachedApprovalGraceMs;
-      this.approvals.set(requestHandle, {
-        upstreamId: message.id,
-        ownerConnectionId: null,
-        sessionId,
-        method: message.method,
-        params: message.params,
-        expiresAt: detachedExpiresAt,
-        detachedExpiresAt,
-        backend,
-        client,
-        options
-      });
-      this.scheduleApprovalExpiry();
-      this.attention?.onInteractionPending({
-        ...this.attentionSessionInfo(backend, sessionId),
-        id: acpApprovalItemId(backend, requestHandle),
-        status: interactionStatus,
-        detachedExpiresAt,
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-      return;
-    }
-    this.approvals.set(requestHandle, {
-      upstreamId: message.id,
-      ownerConnectionId: owner,
-      sessionId,
-      method: message.method,
-      params: message.params,
-      expiresAt: Date.now() + APPROVAL_TTL_MS2,
-      backend,
-      client,
-      options
-    });
-    this.scheduleApprovalExpiry();
-    this.attention?.onInteractionPending({
-      ...this.attentionSessionInfo(backend, sessionId),
-      id: acpApprovalItemId(backend, requestHandle),
-      status: interactionStatus,
-      ...summary3 === void 0 ? {} : { summary: summary3 }
-    });
-    try {
-      await peer.publishInbound(sessionId, {
-        method: message.method,
-        params: buildAcpApprovalFrameParams(message.params, requestHandle, sessionId, message.method)
-      });
-    } catch (error62) {
-      const current = this.approvals.get(requestHandle);
-      if (current === void 0 || current.ownerConnectionId !== owner) return;
-      if (!this.closed && !this.pendingReconfiguration.has(backend) && this.backendInstances.get(backend)?.client === client && !this.cancelledSessions.has(sessionId) && !isResponseTooLarge(error62) && this.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(message.method) && this.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(backend, requestHandle))) {
-        const detachedExpiresAt = Date.now() + this.detachedApprovalGraceMs;
-        current.ownerConnectionId = null;
-        current.detachedExpiresAt = detachedExpiresAt;
-        current.expiresAt = detachedExpiresAt;
-        this.scheduleApprovalExpiry();
-        this.attention?.onInteractionDetached(acpApprovalItemId(backend, requestHandle), detachedExpiresAt);
-        return;
-      }
-      if (this.deleteApproval(requestHandle)) {
-        this.scheduleApprovalExpiry();
-        this.attention?.onInteractionResolved(acpApprovalItemId(backend, requestHandle));
-        await client.respondError(message.id, -32800, "Remote approval delivery failed.");
-      }
-    }
-  }
-  publishPromptTerminal(sessionId, task, update, catchUp) {
-    const terminal = { ...update, turnId: task.turnId };
-    const frame = this.buildTerminalPromptFrame(sessionId, terminal, catchUp);
-    const { origin } = task;
-    return this.publishToSession(sessionId, frame, origin && {
-      origin,
-      build: () => this.buildTerminalPromptFrame(sessionId, { ...terminal, clientRequestId: origin.clientRequestId }, catchUp)
-    });
-  }
-  resolveReplayedFrame(connectionId, peer, sessionId, frame) {
-    const isOrigin = frame.origin !== void 0 && frame.origin.connectionId === connectionId && (frame.origin.peer === void 0 || frame.origin.peer === peer);
-    const params = frame.params;
-    const update = isRecord28(params) && isRecord28(params.update) ? params.update : void 0;
-    const effectiveUpdate = update === void 0 ? void 0 : isOrigin ? { ...update, clientRequestId: frame.origin.clientRequestId } : update;
-    const candidate = effectiveUpdate === void 0 ? { method: frame.method, params: frame.params } : { method: frame.method, params: { ...params, update: effectiveUpdate } };
-    const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, peer);
-    if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2) || effectiveUpdate === void 0 || !Array.isArray(effectiveUpdate.catchUp)) {
-      return candidate;
-    }
-    const catchUp = effectiveUpdate.catchUp.filter(
-      (item) => isRecord28(item) && typeof item.method === "string"
-    );
-    const { catchUp: _ignored, ...baseUpdate } = effectiveUpdate;
-    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, maxBytes2);
-  }
-  async publishToSession(sessionId, frame, originFrame) {
-    const ownerId = this.sessionOwners.get(sessionId);
-    const owner = ownerId === void 0 ? void 0 : this.peers.get(ownerId);
-    const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, owner);
-    const outbound = owner !== void 0 && originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer) ? originFrame.build() : frame;
-    const prepared = owner !== void 0 && outbound === frame && typeof owner.prepareInbound === "function" ? owner.prepareInbound(sessionId, frame) : void 0;
-    const oversized = prepared !== void 0 ? prepared.encoded.bytes.byteLength > maxBytes2 || prepared.encoded.bytes.byteLength + MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES > maxBytes2 && isOversizedAcpFrame(sessionId, frame, maxBytes2) : isOversizedAcpFrame(sessionId, frame, maxBytes2);
-    if (!oversized) this.recordTurnCatchUp(sessionId, frame);
-    if (owner === void 0) {
-      if (oversized) {
-        this.logger.warn("Dropped oversized ACP frame without buffering", {
-          sessionId: shortSessionId(sessionId),
-          method: frame.method
-        });
-        return;
-      }
-      this.bufferFrame(sessionId, frame, originFrame?.origin, true);
-      return;
-    }
-    try {
-      await owner.publishInbound(sessionId, outbound, false, prepared);
-    } catch (error62) {
-      if (oversized || isResponseTooLarge(error62)) {
-        const list2 = this.turnCatchUp.get(sessionId);
-        if (list2 !== void 0 && list2.at(-1)?.params === frame.params) list2.pop();
-        this.logger.warn("Dropped oversized ACP frame without buffering", {
-          sessionId: shortSessionId(sessionId),
-          method: frame.method
-        });
-        return;
-      }
-      this.bufferFrame(sessionId, frame, originFrame?.origin, true);
-    }
-  }
-  sessionMaxSecureMessageBytes(sessionId, peer) {
-    if (peer !== void 0) return peer.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
-    const ownerId = this.sessionOwners.get(sessionId);
-    const owner = ownerId === void 0 ? void 0 : this.peers.get(ownerId);
-    return owner?.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
-  }
-  buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId)) {
-    const build = (items) => ({
-      method: "session/update",
-      params: {
-        sessionId,
-        update: {
-          ...baseUpdate,
-          ...items.length > 0 ? { catchUp: items } : {}
-        }
-      }
-    });
-    if (catchUp.length === 0) return build([]);
-    const full = build(catchUp);
-    if (!isOversizedAcpFrame(sessionId, full, maxBytes2)) return full;
-    let low = 1;
-    let high = catchUp.length - 1;
-    let best = build([]);
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      const candidate = build(catchUp.slice(catchUp.length - mid));
-      if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2)) {
-        best = candidate;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-    this.logger.warn("Trimmed ACP turn catchUp to fit secure channel limit", {
-      sessionId: shortSessionId(sessionId),
-      originalCount: catchUp.length
-    });
-    return best;
-  }
-  recordTurnCatchUp(sessionId, frame) {
-    const list2 = this.turnCatchUp.get(sessionId);
-    if (list2 === void 0 || frame.method !== "session/update") return;
-    const params = isRecord28(frame.params) ? frame.params : void 0;
-    const update = params !== void 0 && isRecord28(params.update) ? params.update : params;
-    const kind = update !== void 0 && typeof update.sessionUpdate === "string" ? update.sessionUpdate : void 0;
-    if (kind === void 0 || !CATCH_UP_SESSION_UPDATES.has(kind)) return;
-    list2.push({ method: frame.method, params: frame.params });
-    while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
-  }
-  bufferFrame(sessionId, frame, origin, sizeChecked = false) {
-    if (!sizeChecked && isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
-      this.logger.warn("Dropped oversized ACP frame without buffering", {
-        sessionId: shortSessionId(sessionId),
-        method: frame.method
-      });
-      return;
-    }
-    const now = Date.now();
-    this.pruneFrameBuffer(sessionId, now);
-    if (now - this.lastBufferGlobalPruneAt >= ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS || now < this.lastBufferGlobalPruneAt) {
-      this.pruneAllFrameBuffers(now);
-    }
-    const list2 = this.recentFrames.get(sessionId) ?? [];
-    this.recentFrames.delete(sessionId);
-    const previous = list2.at(-1);
-    let unordered = this.unorderedFrameLists.has(list2);
-    if (previous !== void 0 && now < previous.at) unordered = true;
-    list2.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
-    const bounded = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
-    if (unordered) this.unorderedFrameLists.add(bounded);
-    this.recentFrames.set(sessionId, bounded);
-    this.evictExcessBufferedSessions(now);
-    const warnState = this.bufferWarnState.get(sessionId);
-    if (warnState === void 0 || now - warnState.at >= ACP_BUFFER_WARN_INTERVAL_MS || now < warnState.at) {
-      const suppressed = warnState?.suppressed ?? 0;
-      this.bufferWarnState.set(sessionId, { at: now, suppressed: 0 });
-      this.logger.warn("Buffered ACP frame for later replay", {
-        sessionId: shortSessionId(sessionId),
-        method: frame.method,
-        buffered: bounded.length,
-        ...suppressed > 0 ? { suppressed } : {}
-      });
-    } else {
-      warnState.suppressed += 1;
-    }
-  }
-  pruneFrameBuffer(sessionId, now = Date.now()) {
-    const list2 = this.recentFrames.get(sessionId);
-    if (list2 === void 0) return;
-    if (list2.length === 0) {
-      this.recentFrames.delete(sessionId);
-      this.bufferWarnState.delete(sessionId);
-      return;
-    }
-    const validAfter = now - ACP_FRAME_BUFFER_TTL_MS;
-    if (!this.unorderedFrameLists.has(list2)) {
-      if (list2[0].at >= validAfter) return;
-      if (list2[list2.length - 1].at < validAfter) {
-        this.recentFrames.delete(sessionId);
-        this.bufferWarnState.delete(sessionId);
-        return;
-      }
-      let firstValid = 1;
-      while (firstValid < list2.length && list2[firstValid].at < validAfter) firstValid += 1;
-      this.recentFrames.set(sessionId, list2.slice(firstValid));
-      return;
-    }
-    const next = list2.filter((frame) => frame.at >= validAfter);
-    if (next.length === 0) {
-      this.recentFrames.delete(sessionId);
-      this.bufferWarnState.delete(sessionId);
-    } else {
-      this.unorderedFrameLists.add(next);
-      this.recentFrames.set(sessionId, next);
-    }
-  }
-  pruneAllFrameBuffers(now) {
-    this.lastBufferGlobalPruneAt = now;
-    for (const sessionId of [...this.recentFrames.keys()]) {
-      this.pruneFrameBuffer(sessionId, now);
-    }
-  }
-  evictExcessBufferedSessions(now) {
-    if (this.recentFrames.size <= MAX_BUFFERED_ACP_SESSIONS) return;
-    this.pruneAllFrameBuffers(now);
-    while (this.recentFrames.size > MAX_BUFFERED_ACP_SESSIONS) {
-      const oldest = this.recentFrames.keys().next().value;
-      if (oldest === void 0) break;
-      this.recentFrames.delete(oldest);
-      this.bufferWarnState.delete(oldest);
-    }
-  }
-  async handleUnavailable(backend, code) {
-    if (this.closed) return;
-    const failedApprovals = [];
-    for (const [handle, approval] of [...this.approvals.entries()]) {
-      if (approval.backend !== backend) continue;
-      this.deleteApproval(handle);
-      this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
-      failedApprovals.push([handle, approval]);
-    }
-    this.detachedApprovalBudget.releasePrefix(`acp:${backend}:`);
-    if (failedApprovals.length > 0) this.scheduleApprovalExpiry();
-    this.attention?.onBackendCleared("acp", backend);
-    for (const [, approval] of failedApprovals) {
-      void approval.client.respondError(approval.upstreamId, -32800, "ACP backend unavailable.").catch(() => void 0);
-    }
-    const sessions = /* @__PURE__ */ new Set();
-    for (const [sessionId, ownerBackend] of this.sessionBackends) {
-      if (ownerBackend === backend && !this.promptsInProgress.has(sessionId)) sessions.add(sessionId);
-    }
-    const failures = sessions.size === 0 ? Promise.resolve() : Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed", sessions)));
-    this.pendingCatalogRefresh.delete(backend);
-    this.clearPagedHistoryCachePrefix(`${backend}:`);
-    const instance = this.backendInstances.get(backend);
-    if (instance !== void 0) await this.disposeInstance(instance).catch(() => void 0);
-    if (instance !== void 0 && Date.now() - instance.startedAt >= BACKEND_STABLE_MS) {
-      this.restartAttempts.delete(backend);
-    }
-    await failures;
-    if (this.closed) return;
-    this.available = this.availableBackends().length > 0;
-    if (this.available) {
-      this.state = "ready";
-      this.logger.warn("ACP backend unavailable; other backends remain ready", { id: backend, code });
-    } else {
-      this.state = "restarting";
-      this.unavailableCode = code;
-    }
-    this.scheduleBackendRestart(backend);
-  }
-  // Retries are tracked per backend so one failing adapter cannot consume, or be
-  // reset by, another adapter's attempts.
-  scheduleBackendRestart(backend) {
-    if (this.closed) return;
-    if (!this.config.enabled || !this.enabledBackends().includes(backend)) {
-      this.syncIdleUnavailableState();
-      return;
-    }
-    if (this.pendingReconfiguration.has(backend)) return;
-    if (this.restartTimers.has(backend)) return;
-    const attempt = this.restartAttempts.get(backend) ?? 0;
-    if (attempt >= this.restartDelaysMs.length) {
-      this.logger.warn("ACP backend restart attempts exhausted", { id: backend });
-      this.syncIdleUnavailableState();
-      return;
-    }
-    this.restartAttempts.set(backend, attempt + 1);
-    const timer2 = setTimeout(() => {
-      this.restartTimers.delete(backend);
-      void this.restartBackend(backend);
-    }, this.restartDelaysMs[attempt]);
-    timer2.unref?.();
-    this.restartTimers.set(backend, timer2);
-  }
-  syncIdleUnavailableState() {
-    if (this.closed || this.pendingReconfiguration.size > 0 || this.isAvailable()) return;
-    if (this.restartTimers.size > 0 || this.launching.size > 0) return;
-    this.state = this.config.enabled && this.enabledBackends().length > 0 ? "unavailable" : "disabled";
-  }
-  async restartBackend(backend) {
-    if (this.closed) return;
-    let failedCode;
-    try {
-      await this.launchSerialized(backend);
-      if (!this.closed && this.pendingReconfiguration.size === 0 && this.isAvailable()) this.state = "ready";
-    } catch (error62) {
-      failedCode = errorCode3(error62);
-      this.logger.warn("ACP backend restart failed", { id: backend, code: failedCode });
-      if (!this.isAvailable()) this.unavailableCode ??= failedCode;
-    }
-    if (this.closed) return;
-    if (this.availableBackends().includes(backend)) return;
-    if (isBinaryUnavailableCode(failedCode)) {
-      this.syncIdleUnavailableState();
-      return;
-    }
-    this.scheduleBackendRestart(backend);
-  }
-  clearBackendRestarts() {
-    for (const timer2 of this.restartTimers.values()) clearTimeout(timer2);
-    this.restartTimers.clear();
-    this.restartAttempts.clear();
-  }
-  scheduleApprovalExpiry() {
-    if (this.approvalExpiryTimer !== void 0) {
-      clearTimeout(this.approvalExpiryTimer);
-      this.approvalExpiryTimer = void 0;
-    }
-    const next = [...this.approvals.values()].reduce((min, item) => {
-      if (min === void 0 || item.expiresAt < min) return item.expiresAt;
-      return min;
-    }, void 0);
-    if (next === void 0) return;
-    this.approvalExpiryTimer = setTimeout(() => {
-      this.approvalExpiryTimer = void 0;
-      const now = Date.now();
-      const expired = [];
-      for (const [handle, approval] of [...this.approvals.entries()]) {
-        if (approval.expiresAt <= now) {
-          this.deleteApproval(handle);
-          this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
-          expired.push([handle, approval]);
-        }
-      }
-      this.scheduleApprovalExpiry();
-      for (const [, approval] of expired) {
-        void approval.client.respondError(approval.upstreamId, -32800, "Cursor approval expired.").catch(() => void 0);
-      }
-    }, Math.max(0, next - Date.now()));
-    this.approvalExpiryTimer.unref?.();
-  }
-  deleteApproval(handle) {
-    const existing = this.approvals.get(handle);
-    if (existing === void 0) return false;
-    this.approvals.delete(handle);
-    this.detachedApprovalBudget.release(acpDetachedBudgetKey(existing.backend, handle));
-    return true;
   }
   rememberSessionTitle(sessionId, title, options = {}) {
     const normalized = options.override === true ? typeof title === "string" && title.trim().length > 0 ? title.trim() : void 0 : normalizeSessionTitle(title, options.backend);
@@ -133140,7 +134338,7 @@ var AcpRemoteGateway = class {
   attentionSessionInfo(backend, sessionId) {
     const cwd2 = this.sessionCwds.get(sessionId)?.cwd;
     const title = this.sessionTitles.get(sessionId);
-    const workspaceLabel = cwd2 === void 0 ? void 0 : basename9(cwd2) || cwd2;
+    const workspaceLabel = cwd2 === void 0 ? void 0 : basename11(cwd2) || cwd2;
     return {
       backend: "acp",
       acpAdapter: backend,
@@ -133191,51 +134389,6 @@ var AcpRemoteGateway = class {
     if (backend === "antigravity") return this.isNativeCatalogBackend("antigravity");
     return backend !== "cursor" && backend !== "opencode" && isValidAcpBackendId(backend);
   }
-  async syncPermissionModeIfCompatible(backend, sessionId, preset) {
-    const client = this.backendInstances.get(backend)?.client;
-    if (!client) return;
-    const modes = await client.call("dsh/sessionModes", { sessionId }).catch(() => void 0);
-    if (!isRecord28(modes) || !Array.isArray(modes.availableModes)) return;
-    const current = typeof modes.currentModeId === "string" ? modes.currentModeId : void 0;
-    const permissionModes = /* @__PURE__ */ new Set(["default", "accept-edits", "auto", "acceptEdits", "bypassPermissions", "dontAsk", "yolo", "full-auto"]);
-    if (current && !permissionModes.has(current)) return;
-    const ids = modes.availableModes.filter((item) => isRecord28(item) && typeof item.id === "string").map((item) => item.id);
-    const target3 = preset === "danger-full-access" ? ["auto", "bypassPermissions", "yolo", "full-auto", "accept-edits", "acceptEdits"].find((id7) => ids.includes(id7)) : ids.find((id7) => id7 === "default");
-    if (target3 && target3 !== current) {
-      const result = await client.call("session/set_mode", { sessionId, modeId: target3 });
-      if (isRecord28(result) && typeof result.currentModeId === "string" && result.currentModeId !== target3) {
-        throw new RpcError("CURSOR_UPSTREAM_ERROR", "The ACP backend did not apply the requested mode.");
-      }
-    }
-  }
-  initializeResult(params, backend) {
-    const requested = typeof params.protocolVersion === "number" ? params.protocolVersion : 1;
-    const actualBackend = backend ?? this.defaultBackend();
-    const inst = this.backendInstances.get(actualBackend);
-    const caps = inst?.client.capabilities?.() ?? {};
-    const authMethods = inst?.client.authMethods?.() ?? [];
-    const supportsImage = actualBackend !== "copilot" && (actualBackend === "antigravity" || actualBackend === "hermes" || actualBackend === "kimi" || caps.promptCapabilities?.image === true);
-    return {
-      protocolVersion: requested,
-      agentInfo: {
-        name: actualBackend === "antigravity" ? "antigravity" : "dsh-remote-acp",
-        version: PLUGIN_VERSION
-      },
-      backend: actualBackend,
-      availableBackends: this.availableBackends(),
-      authMethods,
-      capabilities: {
-        loadSession: caps.loadSession ?? true,
-        promptTypes: supportsImage ? ["text", "image"] : ["text"],
-        methods: [...ACP_METHOD_ALLOWLIST],
-        ...caps.sessionCapabilities ? { sessionCapabilities: caps.sessionCapabilities } : {},
-        ...caps.steering ? { steering: true } : {}
-      }
-    };
-  }
-  callUpstream(method, params) {
-    return this.requireAcp().call(method, params);
-  }
   requireSessionAccess(connectionId, sessionId, method) {
     if (method === "session/load") {
       this.requireSessionOwner(connectionId, sessionId);
@@ -133252,576 +134405,6 @@ var AcpRemoteGateway = class {
   }
   requireSessionOwner(connectionId, sessionId) {
     this.claimSession(connectionId, sessionId);
-  }
-  captureCatalogClient(backend) {
-    const client = this.requireAcp(backend);
-    const instance = this.backendInstances.get(backend);
-    return { client, assertCurrent: () => {
-      if (this.closed || this.backendInstances.get(backend) !== instance || this.requireAcp(backend) !== client) {
-        throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend changed while resolving session authority.");
-      }
-    } };
-  }
-  async resolveCatalogCwd(rawCwd, assertCurrent) {
-    for (const candidate of catalogCwdCandidates(rawCwd)) {
-      const canonical = await this.requireExistingDirectory(candidate).catch(() => void 0);
-      assertCurrent();
-      if (canonical) return canonical;
-    }
-    return void 0;
-  }
-  async listCatalogSessions(backend, cwd2) {
-    const { client, assertCurrent } = this.captureCatalogClient(backend);
-    const items = [];
-    let queryCwd = cwd2;
-    let cursor3;
-    const seen = /* @__PURE__ */ new Set();
-    for (let page = 0; page < 100; page++) {
-      let result;
-      try {
-        result = await client.call("session/list", { ...queryCwd ? { cwd: queryCwd } : {}, ...cursor3 ? { cursor: cursor3 } : {} });
-      } catch (error62) {
-        if (backend === "cursor" && readSessionUpstreamFailure(error62)?.code === -32601) {
-          assertCurrent();
-          return items;
-        }
-        throw error62;
-      }
-      assertCurrent();
-      if (backend === "cursor" && isRecord28(result) && result.sessions === void 0 && Object.keys(result).length === 0) {
-        return items;
-      }
-      if (!isRecord28(result) || !Array.isArray(result.sessions) || result.nextCursor != null && (typeof result.nextCursor !== "string" || result.nextCursor.length === 0)) {
-        throw new RpcError("INVALID_MESSAGE", "The ACP session catalog response is invalid.");
-      }
-      if (process.platform === "win32" && backend === "antigravity" && queryCwd !== void 0 && page === 0 && result.sessions.length === 0 && result.nextCursor == null) {
-        queryCwd = void 0;
-        page = -1;
-        continue;
-      }
-      for (const item of result.sessions) {
-        if (!isRecord28(item) || typeof item.sessionId !== "string" || typeof item.cwd !== "string") continue;
-        const canonical = await this.resolveCatalogCwd(item.cwd, assertCurrent);
-        if (!canonical || cwd2 && canonical !== cwd2) continue;
-        if (this.sessionBackends.has(item.sessionId) && this.sessionBackends.get(item.sessionId) !== backend) continue;
-        const trusted = this.sessionCwds.get(item.sessionId);
-        if (trusted && (trusted.backend !== backend || trusted.cwd !== canonical)) continue;
-        this.sessionCwds.set(item.sessionId, { backend, cwd: canonical });
-        this.sessionBackends.set(item.sessionId, backend);
-        if (typeof item.title === "string") this.rememberSessionTitle(item.sessionId, item.title, { backend });
-        if (backend === "opencode" && item.archived === true) continue;
-        items.push({
-          sessionId: item.sessionId,
-          cwd: canonical,
-          ...typeof item.title === "string" ? { title: item.title } : {},
-          ...typeof item.updatedAt === "string" ? { updatedAt: item.updatedAt } : {}
-        });
-      }
-      if (result.nextCursor == null) return items;
-      if (seen.has(result.nextCursor) || page === 99) {
-        throw new RpcError("INVALID_MESSAGE", "The ACP session catalog pagination did not complete.");
-      }
-      cursor3 = result.nextCursor;
-      seen.add(cursor3);
-    }
-    return items;
-  }
-  async refreshCatalogSessionsCoalesced(backend) {
-    const { client, assertCurrent } = this.captureCatalogClient(backend);
-    const existing = this.pendingCatalogRefresh.get(backend);
-    if (existing !== void 0 && existing.client === client) {
-      const result = await existing.promise;
-      assertCurrent();
-      return result;
-    }
-    const entry2 = {
-      client,
-      promise: this.listCatalogSessions(backend)
-    };
-    this.pendingCatalogRefresh.set(backend, entry2);
-    try {
-      const result = await entry2.promise;
-      assertCurrent();
-      return result;
-    } finally {
-      if (this.pendingCatalogRefresh.get(backend) === entry2) {
-        this.pendingCatalogRefresh.delete(backend);
-      }
-    }
-  }
-  async catalogSessionCwd(backend, sessionId) {
-    const { assertCurrent } = this.captureCatalogClient(backend);
-    if (!this.sessionCwds.has(sessionId)) await this.refreshCatalogSessionsCoalesced(backend);
-    assertCurrent();
-    const session2 = this.sessionCwds.get(sessionId);
-    if (!session2 || session2.backend !== backend) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
-    const canonical = await this.requireExistingDirectory(session2.cwd);
-    assertCurrent();
-    const current = this.sessionCwds.get(sessionId);
-    if (canonical !== session2.cwd || current?.backend !== backend || current.cwd !== canonical) {
-      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session workspace authority changed.");
-    }
-    return canonical;
-  }
-  async requireExistingDirectory(path) {
-    if (!isAbsolute14(path)) {
-      throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
-    }
-    try {
-      const canonical = await realpath10(path);
-      const info = await stat11(canonical);
-      if (!info.isDirectory()) {
-        throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
-      }
-      return canonical;
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
-    }
-  }
-  async hasHomeWorkspace(backend, canonical) {
-    const { workspaces, deletedPaths } = await this.workspaceStore.listWorkspaces(backend);
-    if (deletedPaths.has(canonical)) return false;
-    if (workspaces.some((item) => item.path === canonical || item.path === homedir9())) return true;
-    if (this.isNativeCatalogBackend(backend)) {
-      return (await this.refreshCatalogSessionsCoalesced(backend)).some((item) => item.cwd === canonical);
-    }
-    return backend === "antigravity" && (await discoverAntigravityWorkspaces()).includes(canonical);
-  }
-  async requireAllowedWorkspaceDirectory(path, sessionBackend) {
-    const canonical = await this.requireExistingDirectory(path);
-    const allowExistingUserHome = sessionBackend !== void 0 && path === canonical && canonical === await realpath10(homedir9()).catch(() => void 0) && await this.hasHomeWorkspace(sessionBackend, canonical);
-    const options = {
-      invalidCode: "CURSOR_PATH_NOT_ALLOWED",
-      deniedCode: "CURSOR_PATH_NOT_ALLOWED",
-      ...allowExistingUserHome ? { existingUserHome: canonical } : {}
-    };
-    await assertAllowedWorkspacePath(path, options);
-    if (canonical !== path) await assertAllowedWorkspacePath(canonical, options);
-    return canonical;
-  }
-  async listDirectory(path) {
-    const home = homedir9();
-    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join19(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute14(target3) ? target3 : resolve11(target3));
-    const names = await readdir7(canonical);
-    const entries = [];
-    let truncated = false;
-    for (const name2 of names.sort((a, b) => a.localeCompare(b))) {
-      if (entries.length >= ACP_DIRECTORY_ENTRY_LIMIT) {
-        truncated = true;
-        break;
-      }
-      const child = join19(canonical, name2);
-      try {
-        const info = await stat11(child);
-        if (!info.isDirectory()) continue;
-        entries.push({ name: name2, path: child, hidden: name2.startsWith(".") });
-      } catch {
-      }
-    }
-    return {
-      path: canonical,
-      home,
-      crumbs: buildCrumbs(canonical, home),
-      entries,
-      truncated
-    };
-  }
-  async disposeInstance(inst) {
-    inst.unsubscribeInbound();
-    inst.unsubscribeUnavailable();
-    await inst.client.close();
-  }
-  async disposeAllInstances() {
-    for (const inst of this.backendInstances.values()) {
-      await this.disposeInstance(inst);
-    }
-    this.backendInstances.clear();
-  }
-};
-function parseCallEnvelope2(input4) {
-  if (!isRecord28(input4) || typeof input4.method !== "string") {
-    throw new RpcError("INVALID_MESSAGE", "The Cursor call envelope is invalid.");
-  }
-  return { method: input4.method, params: input4.params ?? {} };
-}
-function parseRespondEnvelope(input4) {
-  if (!isRecord28(input4) || typeof input4.requestHandle !== "string" || input4.requestHandle.length === 0 || Object.keys(input4).some((key) => !["requestHandle", "decision", "result"].includes(key)) || typeof input4.decision !== "string" || !["allow-once", "reject-once", "cancel"].includes(input4.decision)) {
-    throw new RpcError("INVALID_MESSAGE", "The ACP respond envelope is invalid.");
-  }
-  return input4;
-}
-function permissionOptions2(params) {
-  if (!isRecord28(params) || !Array.isArray(params.options) || params.options.length === 0) {
-    throw new Error("Missing permission options");
-  }
-  const ids = /* @__PURE__ */ new Set();
-  const options = params.options.map((option) => {
-    if (!isRecord28(option) || typeof option.optionId !== "string" || !option.optionId || typeof option.kind !== "string" || !["allow_once", "allow_always", "reject_once", "reject_always"].includes(option.kind) || ids.has(option.optionId)) throw new Error("Invalid permission option");
-    ids.add(option.optionId);
-    return { kind: option.kind, optionId: option.optionId };
-  });
-  for (const kind of ["allow_once", "reject_once"]) {
-    if (options.filter((option) => option.kind === kind).length > 1) throw new Error("Ambiguous permission option");
-  }
-  return options;
-}
-function mapPermissionDecision(params, pending) {
-  const invalid2 = () => new RpcError("INVALID_MESSAGE", "The ACP approval result is not allowed.");
-  if (pending.method === "session/request_permission") {
-    if (params.result !== void 0) throw invalid2();
-    if (params.decision === "cancel") return void 0;
-    const kind = params.decision === "allow-once" ? "allow_once" : "reject_once";
-    const option = pending.options.find((item) => item.kind === kind);
-    if (!option) throw invalid2();
-    return { outcome: { outcome: "selected", optionId: option.optionId } };
-  }
-  if (pending.method === "cursor/ask_question" && params.decision === "allow-once") {
-    if (params.result === void 0) return { outcome: { outcome: "answered" } };
-    if (!isRecord28(params.result)) throw invalid2();
-    const outcomeRecord = isRecord28(params.result.outcome) ? params.result.outcome : params.result;
-    const outcomeKind = typeof outcomeRecord.outcome === "string" ? outcomeRecord.outcome : "answered";
-    if (outcomeKind !== "answered" && outcomeKind !== "selected") throw invalid2();
-    const allowedKeys = /* @__PURE__ */ new Set(["outcome", "answers", "selectedOptionIds", "response"]);
-    if (Object.keys(outcomeRecord).some((key) => !allowedKeys.has(key))) throw invalid2();
-    return {
-      outcome: {
-        outcome: outcomeKind,
-        ...outcomeRecord.answers !== void 0 ? { answers: outcomeRecord.answers } : {},
-        ...outcomeRecord.selectedOptionIds !== void 0 ? { selectedOptionIds: outcomeRecord.selectedOptionIds } : {},
-        ...typeof outcomeRecord.response === "string" ? { response: outcomeRecord.response } : {}
-      }
-    };
-  }
-  const outcome = pending.method === "cursor/create_plan" ? params.decision === "allow-once" ? "accepted" : params.decision === "cancel" ? "cancelled" : "rejected" : "cancelled";
-  if (params.result !== void 0) {
-    if (!isRecord28(params.result) || Object.keys(params.result).length !== 1 || !isRecord28(params.result.outcome) || Object.keys(params.result.outcome).length !== 1 || params.result.outcome.outcome !== outcome) throw invalid2();
-  }
-  return { outcome: { outcome } };
-}
-function readSessionId(value) {
-  if (!isRecord28(value)) return void 0;
-  return typeof value.sessionId === "string" ? value.sessionId : void 0;
-}
-function readNestedSessionId(value) {
-  if (!isRecord28(value)) return void 0;
-  if (isRecord28(value.update) && typeof value.update.sessionId === "string") return value.update.sessionId;
-  return void 0;
-}
-function sanitizeSessionResult(value) {
-  if (!isRecord28(value)) return value;
-  const next = {};
-  for (const [key, entry2] of Object.entries(value)) {
-    if (key === "sessionId" || key === "stopReason" || key === "mode" || key === "currentModeId" || key === "modes") {
-      next[key] = entry2;
-    }
-  }
-  return Object.keys(next).length > 0 ? next : value;
-}
-function sanitizeUsage(value) {
-  if (!isRecord28(value)) return void 0;
-  const aliases = [
-    ["inputTokens", "inputTokens"],
-    ["input_tokens", "inputTokens"],
-    ["outputTokens", "outputTokens"],
-    ["output_tokens", "outputTokens"],
-    ["cacheReadTokens", "cacheReadTokens"],
-    ["cache_read_tokens", "cacheReadTokens"],
-    ["cachedReadTokens", "cacheReadTokens"],
-    ["cached_read_tokens", "cacheReadTokens"],
-    ["cacheWriteTokens", "cacheWriteTokens"],
-    ["cache_write_tokens", "cacheWriteTokens"],
-    ["cachedWriteTokens", "cacheWriteTokens"],
-    ["cached_write_tokens", "cacheWriteTokens"],
-    ["reasoningTokens", "reasoningTokens"],
-    ["reasoning_tokens", "reasoningTokens"],
-    ["thoughtTokens", "reasoningTokens"],
-    ["thought_tokens", "reasoningTokens"],
-    ["totalTokens", "totalTokens"],
-    ["total_tokens", "totalTokens"]
-  ];
-  const normalized = {};
-  for (const [source, target3] of aliases) {
-    const num = value[source];
-    if (typeof num === "number" && Number.isFinite(num) && num >= 0 && normalized[target3] === void 0) {
-      normalized[target3] = num;
-    }
-  }
-  return Object.keys(normalized).length > 0 ? normalized : void 0;
-}
-function parsePublicSessionId(value, strictNativeId = false) {
-  const match = /^([a-z0-9][a-z0-9._-]{0,31}):(.+)$/i.exec(value);
-  if (!match) return void 0;
-  const prefix = match[1];
-  const nativeId2 = match[2];
-  if (strictNativeId && !/^[A-Za-z0-9_-]{1,240}$/.test(nativeId2)) return void 0;
-  const backend = prefix === "acp" ? "antigravity" : prefix;
-  if (backend === "codex" || backend === "harness") return void 0;
-  if (!isValidAcpBackendId(backend)) return void 0;
-  return { prefix, backend, nativeId: nativeId2 };
-}
-function buildCrumbs(path, home) {
-  const crumbs2 = [];
-  let current = path;
-  while (true) {
-    crumbs2.unshift({
-      name: current === home ? "~" : basename9(current) || current,
-      path: current,
-      hidden: false
-    });
-    const parent = resolve11(current, "..");
-    if (parent === current) break;
-    if (home !== "" && relative8(home, current) === "" && current !== home) break;
-    current = parent;
-    if (crumbs2.length >= 32) break;
-  }
-  return crumbs2;
-}
-function cursorBinaryCandidates(configured) {
-  const userHome = homedir9();
-  if (configured === "agy" || configured === "antigravity") {
-    return [
-      join19(userHome, ".local", "bin", "agy"),
-      "agy"
-    ];
-  }
-  if (configured === "agent" || configured === "cursor") {
-    return [
-      join19(userHome, ".local", "bin", "agent"),
-      "agent"
-    ];
-  }
-  if (configured === "opencode") {
-    return [
-      // Official installer location (curl -fsSL https://opencode.ai/install | bash).
-      join19(userHome, ".opencode", "bin", "opencode"),
-      join19(userHome, ".local", "bin", "opencode"),
-      "opencode"
-    ];
-  }
-  if (configured === "kimi") {
-    return [
-      join19(userHome, ".kimi-code", "bin", "kimi"),
-      join19(userHome, ".local", "bin", "kimi"),
-      "kimi"
-    ];
-  }
-  if (configured === "copilot") {
-    return [
-      join19(userHome, ".local", "bin", "copilot"),
-      "copilot"
-    ];
-  }
-  return [configured];
-}
-var SAFE_ACP_ERROR_MESSAGES = {
-  OPENCODE_HISTORY_TOO_LARGE: "OpenCode history exceeds the transfer limit.",
-  OPENCODE_HISTORY_BUSY: "An OpenCode history read is already in progress.",
-  OPENCODE_CLOSED: "OpenCode ACP is closed.",
-  OPENCODE_UNAVAILABLE: "OpenCode ACP is not available.",
-  OPENCODE_STARTING: "OpenCode ACP is already starting.",
-  OPENCODE_BINARY_UNAVAILABLE: "OpenCode ACP communication failed.",
-  OPENCODE_ACP_EXITED: "OpenCode ACP exited unexpectedly.",
-  OPENCODE_INITIALIZE_FAILED: "OpenCode ACP initialization failed.",
-  OPENCODE_REQUEST_TIMEOUT: "OpenCode ACP request timed out.",
-  OPENCODE_ARCHIVE_UNAVAILABLE: "The Host OpenCode native API is unavailable.",
-  OPENCODE_CLI_PROBE_FAILED: "The Host OpenCode CLI probe failed.",
-  OPENCODE_UPSTREAM_ERROR: "OpenCode ACP rejected the request.",
-  ACP_CLOSED: "The ACP backend is closed.",
-  ACP_INVALID_SESSION: "The ACP backend returned an invalid session.",
-  ACP_PROCESS_LIMIT: "Too many ACP sessions are active.",
-  ACP_HISTORY_TOO_LARGE: "The ACP session history exceeds the transfer limit.",
-  ACP_SESSION_NOT_LOADED: "Load the ACP session before continuing.",
-  ACP_SESSION_BUSY: "The ACP session is busy.",
-  ACP_SESSION_ARCHIVED: "This ACP session is archived.",
-  ACP_AUTH_REQUIRED: "Authentication is required for the ACP backend.",
-  PROMPT_IN_PROGRESS: "An ACP reply is already in progress.",
-  ANTIGRAVITY_INIT_TIMEOUT: "Antigravity initialization timed out.",
-  ANTIGRAVITY_EXITED: "Antigravity ACP exited unexpectedly.",
-  ANTIGRAVITY_TURN_FAILED: "Antigravity turn failed.",
-  SESSION_MISMATCH: "The ACP session does not match the active conversation.",
-  METHOD_NOT_SUPPORTED: "The ACP backend does not support this method.",
-  INVALID_MESSAGE: "The ACP request parameters are invalid."
-};
-var SAFE_ACP_ERROR_SUFFIXES = [
-  ["_UPSTREAM_ERROR", "The ACP backend rejected the request."],
-  ["_CLOSED", "The ACP backend is closed."],
-  ["_UNAVAILABLE", "The ACP backend is not available."],
-  ["_STARTING", "The ACP backend is already starting."],
-  ["_BINARY_UNAVAILABLE", "The ACP backend communication failed."],
-  ["_ACP_EXITED", "The ACP backend exited unexpectedly."],
-  ["_INITIALIZE_FAILED", "The ACP backend initialization failed."],
-  ["_REQUEST_TIMEOUT", "The ACP backend request timed out."],
-  ["_RESPONSE_TOO_LARGE", "The ACP backend response exceeded the limit."],
-  ["_INVALID_RESPONSE", "The ACP backend emitted an invalid response."]
-];
-function safeAcpRpcMessage(error62) {
-  if (error62 instanceof CursorAcpError && error62.authDiagnostic?.authStatus === "auth_required") {
-    return "The ACP backend authentication failed.";
-  }
-  if (error62.code === "OPENCODE_UPSTREAM_ERROR" && error62.message === "OpenCode ACP authentication failed.") {
-    return "OpenCode ACP authentication failed.";
-  }
-  const exact = SAFE_ACP_ERROR_MESSAGES[error62.code];
-  if (exact !== void 0) return exact;
-  for (const [suffix, message] of SAFE_ACP_ERROR_SUFFIXES) {
-    if (error62.code.endsWith(suffix)) return message;
-  }
-  return "The ACP backend could not complete the request.";
-}
-function mapAcpError(error62, includeUpstreamDetails = false) {
-  if (error62 instanceof RpcError) return error62;
-  if (!(error62 instanceof OpencodeAcpError || error62 instanceof CursorAcpError || error62 instanceof AntigravityAcpError)) return error62;
-  const code = /^[A-Z0-9_]{1,64}$/.test(error62.code) ? error62.code : "INTERNAL_ERROR";
-  if (code === "INTERNAL_ERROR") return new RpcError("INTERNAL_ERROR", "The Host could not complete the request.");
-  const upstream = includeUpstreamDetails && (code.endsWith("_UPSTREAM_ERROR") || code === "ACP_AUTH_REQUIRED" || code === "ANTIGRAVITY_TURN_FAILED") ? readSessionUpstreamFailure(error62) : void 0;
-  return new RpcError(code, safeAcpRpcMessage(error62), upstream !== void 0 ? { upstream } : void 0);
-}
-function errorCode3(error62) {
-  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
-  return "CURSOR_UNAVAILABLE";
-}
-var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
-var MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES = 24;
-function isOversizedAcpFrame(sessionId, frame, maxBytes2 = MAX_SECURE_MESSAGE_BYTES) {
-  const envelopeBudget = ACP_ENVELOPE_UPPER_BOUND_BYTES + (sessionId.length + frame.method.length) * 6;
-  if (!mayExceedJsonUtf8Limit(frame.params, maxBytes2 - envelopeBudget)) return false;
-  return encodeMessage(createEvent("agent.acp.frame", {
-    streamId: `session:${sessionId}`,
-    // Budget for the largest delivery envelope, including offline replay.
-    hostTurnActive: false,
-    replayed: true,
-    frame
-  })).byteLength > maxBytes2;
-}
-function isResponseTooLarge(error62) {
-  const seen = /* @__PURE__ */ new Set();
-  let current = error62;
-  while (current !== void 0 && current !== null && !seen.has(current) && seen.size < 8) {
-    seen.add(current);
-    if (isRecord28(current) && typeof current.code === "string" && OVERSIZED_FRAME_ERROR_CODES.has(current.code)) {
-      return true;
-    }
-    const message = current instanceof Error ? current.message : isRecord28(current) && typeof current.message === "string" ? current.message : void 0;
-    if (message !== void 0 && /secure message exceeds the reassembly limit|exceeds the secure channel limit/i.test(message)) {
-      return true;
-    }
-    current = current instanceof Error ? current.cause : isRecord28(current) ? current.cause : void 0;
-  }
-  return false;
-}
-function shortSessionId(sessionId) {
-  return sessionId.length <= 16 ? sessionId : `${sessionId.slice(0, 8)}\u2026${sessionId.slice(-4)}`;
-}
-function takeTurnCatchUp(turnCatchUp, sessionId) {
-  const list2 = turnCatchUp.get(sessionId) ?? [];
-  turnCatchUp.delete(sessionId);
-  return list2;
-}
-function isRecord28(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function buildAcpApprovalFrameParams(rawParams, requestHandle, sessionId, method) {
-  return {
-    ...isRecord28(rawParams) ? rawParams : {},
-    requestHandle,
-    sessionId,
-    upstreamMethod: method
-  };
-}
-function acpApprovalSummary(method, params) {
-  if (isRecord28(params)) {
-    if (isRecord28(params.toolCall)) {
-      const title = typeof params.toolCall.title === "string" && params.toolCall.title.trim().length > 0 ? params.toolCall.title.trim() : void 0;
-      if (title !== void 0) return title;
-    }
-    for (const key of ["question", "title", "reason", "command", "prompt", "message"]) {
-      const candidate = params[key];
-      if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
-    }
-  }
-  return method === "cursor/ask_question" ? "Question requires input" : "Permission required";
-}
-function acpDetachedBudgetKey(backend, handle) {
-  return `acp:${backend}:${handle}`;
-}
-function normalizeSessionTitle(title, backend) {
-  if (typeof title !== "string") return void 0;
-  const trimmed = title.trim();
-  if (trimmed.length === 0 || trimmed === "Untitled Session") return void 0;
-  if (backend === "opencode" && OPENCODE_DEFAULT_TITLE2.test(trimmed)) return void 0;
-  return trimmed;
-}
-function extractPromptFallbackTitle(prompt) {
-  if (!Array.isArray(prompt)) return void 0;
-  for (const part of prompt) {
-    if (!isRecord28(part) || part.type !== "text" || typeof part.text !== "string") continue;
-    const normalized = part.text.replace(/\s+/g, " ").trim();
-    if (normalized.length > 0) {
-      return Array.from(normalized).slice(0, MAX_PROMPT_FALLBACK_TITLE_CHARS).join("");
-    }
-  }
-  return void 0;
-}
-function raceCatalogWithAbort(promise2, signal) {
-  if (signal === void 0) return promise2;
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolvePromise, rejectPromise) => {
-    const onAbort = () => {
-      cleanup();
-      rejectPromise(signal.reason);
-    };
-    const cleanup = () => {
-      signal.removeEventListener("abort", onAbort);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise2.then(
-      (value) => {
-        cleanup();
-        resolvePromise(value);
-      },
-      (error62) => {
-        cleanup();
-        rejectPromise(error62);
-      }
-    );
-  });
-}
-var CandidateStartupLogger = class {
-  constructor(target3) {
-    this.target = target3;
-    const record15 = (level) => (message, fields) => {
-      if (this.settled) this.target[level](message, fields);
-      else this.buffer.push([level, message, fields]);
-    };
-    this.logger = {
-      debug: record15("debug"),
-      info: record15("info"),
-      warn: record15("warn"),
-      error: record15("error")
-    };
-  }
-  logger;
-  buffer = [];
-  settled = false;
-  /** Flush buffered entries, then forward all future logs live. */
-  release() {
-    if (this.settled) return;
-    this.settled = true;
-    const pending = this.buffer;
-    this.buffer = [];
-    for (const [level, message, fields] of pending) {
-      try {
-        this.target[level](message, fields);
-      } catch {
-      }
-    }
-  }
-  /** Drop buffered entries and forward future logs live (the failed client is closed). */
-  discard() {
-    this.settled = true;
-    this.buffer = [];
   }
 };
 
@@ -135097,12 +135680,12 @@ function fail4(error62) {
 }
 
 // packages/plugin/src/index.ts
-import { basename as basename11, dirname as dirname14 } from "node:path";
+import { basename as basename13, dirname as dirname14 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir7, open as open8, readFile as readFile10, rename as rename6, rm as rm5, stat as stat12, writeFile as writeFile6 } from "node:fs/promises";
-import { homedir as homedir10 } from "node:os";
-import { dirname as dirname11, join as join20 } from "node:path";
+import { homedir as homedir11 } from "node:os";
+import { dirname as dirname11, join as join21 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_MAX_BACKUPS = 2;
@@ -135110,10 +135693,10 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join20(options.homeDirectory ?? homedir10(), ".dsh");
+  const home = env.DSH_HOME || join21(options.homeDirectory ?? homedir11(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
-  return join20(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
+  return join21(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
 }
 var HostLogStore = class {
   filePath;
@@ -135369,7 +135952,7 @@ function isEnoent(error62) {
 }
 function safeFsErrorMessage(error62) {
   if (error62 instanceof Error && error62.message.trim().length > 0) {
-    const home = homedir10();
+    const home = homedir11();
     const normalized = home.length > 0 ? error62.message.split(home).join("~") : error62.message;
     return normalized.replace(/[\r\n]+/g, " ").trim();
   }
@@ -135474,7 +136057,7 @@ function agentShareRouter(lease, peer) {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes15, randomUUID as randomUUID21 } from "node:crypto";
+import { randomBytes as randomBytes15, randomUUID as randomUUID23 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -135519,7 +136102,7 @@ var DshWebLanPeer = class {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params);
     if (!this.available()) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN Web is unavailable.");
     this.lease?.abort.abort();
-    const lease = { id: randomUUID21(), abort: new AbortController() };
+    const lease = { id: randomUUID23(), abort: new AbortController() };
     this.lease = lease;
     const signal = lease.abort.signal;
     try {
@@ -135710,7 +136293,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve14, reject) => {
+      await new Promise((resolve15, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -135718,7 +136301,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve14();
+          resolve15();
         });
       });
       const bound = server.address();
@@ -135742,7 +136325,7 @@ var DshWebLanPeer = class {
 };
 
 // packages/plugin/src/session-transfer.ts
-import { createHash as createHash9, randomUUID as randomUUID23 } from "node:crypto";
+import { createHash as createHash9, randomUUID as randomUUID24 } from "node:crypto";
 import { stat as stat13 } from "node:fs/promises";
 import { promisify as promisify7 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
@@ -135891,7 +136474,7 @@ var SessionTransferPeer = class {
           }
           sessions.set(sessionId, { throughSeq, inheritedEventCount: snapshot2.inheritedEventCount });
         }
-        const handle = randomUUID23();
+        const handle = randomUUID24();
         this.outgoing = { handle, sessions };
         return { handle, sessions: [...sessions].map(([sessionId, { throughSeq }]) => ({ sessionId, throughSeq })), chunkBytes };
       }
@@ -135942,7 +136525,7 @@ var SessionTransferPeer = class {
         if (!this.capabilities().includes("session.transfer.import.v1")) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
         if (this.incoming) fail5("RATE_LIMITED", "An import is already open.");
         this.workspace(input4.workspaceId);
-        const handle = randomUUID23();
+        const handle = randomUUID24();
         this.incoming = { ...input4, handle, received: 0, chunks: [] };
         return { handle, chunkBytes, maxBytes };
       }
@@ -136032,7 +136615,7 @@ var SessionTransferPeer = class {
     }
     const { cwd: cwd2 } = this.importTarget(workspaceId);
     await this.checkedWorkspace(workspaceId, cwd2);
-    const sessionId = `session-${randomUUID23()}`;
+    const sessionId = `session-${randomUUID24()}`;
     const { inheritedEventCount } = source;
     const events = source.events.map((item) => {
       if (item.type === "working-directory/change") return { ...item, data: { cwd: cwd2 } };
@@ -136128,7 +136711,7 @@ var LanUploadHost = class {
     const entry2 = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry2);
     try {
-      await new Promise((resolve14, reject) => {
+      await new Promise((resolve15, reject) => {
         entry2.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -136137,7 +136720,7 @@ var LanUploadHost = class {
           if (entry2.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve14();
+          } else resolve15();
         });
       });
       if (!this.live() || entry2.disposed) throw unavailable2();
@@ -136212,7 +136795,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry2.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve14, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve14()));
+        await new Promise((resolve15, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve15()));
       }
     };
     const touch = () => {
@@ -136294,7 +136877,7 @@ function unavailable2() {
 
 // packages/plugin/src/host-pairing.ts
 import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes17, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 import { rm as rm6 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
 var active = /* @__PURE__ */ new Set(["created", "claimed", "approved"]);
@@ -136327,7 +136910,7 @@ var HostPairing = class {
     this.fetcher = fetcher;
     this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
     this.store = new ServerCredentialStore(directory);
-    this.path = join21(directory, "host-pairing.json");
+    this.path = join22(directory, "host-pairing.json");
   }
   path;
   store;
@@ -136541,10 +137124,10 @@ var HostPairing = class {
 };
 
 // packages/plugin/src/workspace-upload.ts
-import { randomUUID as randomUUID24 } from "node:crypto";
+import { randomUUID as randomUUID25 } from "node:crypto";
 import { constants as constants9 } from "node:fs";
 import { link as link2, lstat as lstat8, open as open9, realpath as realpath11, stat as stat14, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute15, join as join22 } from "node:path";
+import { extname, isAbsolute as isAbsolute15, join as join23 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -136694,7 +137277,7 @@ var WorkspaceUploadHost = class {
     const directory = await stat14(root2);
     if (!directory.isDirectory()) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join22(root2, `.dsh-upload-${randomUUID24()}.part`);
+    const temp = join23(root2, `.dsh-upload-${randomUUID25()}.part`);
     let handle;
     try {
       handle = await open9(temp, constants9.O_CREAT | constants9.O_EXCL | constants9.O_RDWR | (constants9.O_NOFOLLOW ?? 0), 384);
@@ -136764,7 +137347,7 @@ var WorkspaceUploadHost = class {
       await this.validateRoot(upload);
       const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension3}`;
       try {
-        await link2(upload.temp, join22(upload.root, name2));
+        await link2(upload.temp, join23(upload.root, name2));
       } catch (error62) {
         if (error62.code === "EEXIST") continue;
         throw error62;
@@ -137433,8 +138016,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve14, reject) => {
-      answerResolve = resolve14;
+    const answerReady = new Promise((resolve15, reject) => {
+      answerResolve = resolve15;
       answerReject = reject;
     });
     const rtc = new DshRtcDataChannelTransport({
@@ -137558,7 +138141,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve14) => setTimeout(resolve14, 40));
+        if (i < 4) await new Promise((resolve15) => setTimeout(resolve15, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -138199,7 +138782,7 @@ var HostServerConnection = class {
     let socketError;
     let lastSocketErrorReason;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve14, reject) => {
+    await new Promise((resolve15, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -138244,7 +138827,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && isGatewayHandshakeFailure(error62) ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve14() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve15() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -138267,9 +138850,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve15) => {
-                forceDrainWake = resolve15;
-                drainTimer = setTimeout(resolve15, 50);
+              new Promise((resolve16) => {
+                forceDrainWake = resolve16;
+                drainTimer = setTimeout(resolve16, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -139414,7 +139997,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve14, reject) => {
+    const opening = new Promise((resolve15, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -139424,7 +140007,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve14();
+          resolve15();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -139614,7 +140197,7 @@ var HostServerConnection = class {
     }
     this.awaitingCredentialRenewal = true;
     try {
-      return await new Promise((resolve14) => {
+      return await new Promise((resolve15) => {
         let settled = false;
         let timer2;
         const finish = (renewed) => {
@@ -139625,7 +140208,7 @@ var HostServerConnection = class {
             timer2 = void 0;
           }
           if (this.retryWake === wake) this.retryWake = void 0;
-          resolve14(renewed);
+          resolve15(renewed);
         };
         const check2 = async () => {
           if (settled) return;
@@ -139683,13 +140266,13 @@ var HostServerConnection = class {
     this.awaitingStartupDelay = true;
     this.logger.debug("server control startup connect delayed", { delayMs });
     try {
-      await new Promise((resolve14) => {
+      await new Promise((resolve15) => {
         let settled = false;
         const finish = () => {
           if (settled) return;
           settled = true;
           if (this.retryWake === wake) this.retryWake = void 0;
-          resolve14();
+          resolve15();
         };
         const timer2 = setTimeout(finish, delayMs);
         timer2.unref?.();
@@ -139707,14 +140290,14 @@ var HostServerConnection = class {
     const delay2 = reconnectDelay(this.config.reconnect, this.retryAttempt);
     this.retryAttempt = Math.min(this.retryAttempt + 1, 30);
     this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
-    return new Promise((resolve14) => {
+    return new Promise((resolve15) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve14();
+        resolve15();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve14();
+        resolve15();
       };
     });
   }
@@ -140229,15 +140812,15 @@ var NotLive = class extends Error {
 };
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
-import { homedir as homedir12 } from "node:os";
+import { randomUUID as randomUUID26 } from "node:crypto";
+import { homedir as homedir13 } from "node:os";
 import { lstat as lstat9, realpath as realpath13, stat as stat16 } from "node:fs/promises";
-import { dirname as dirname13, isAbsolute as isAbsolute17, join as join24, parse as parse6, relative as relative9, resolve as resolve13, sep as sep5 } from "node:path";
+import { dirname as dirname13, isAbsolute as isAbsolute17, join as join25, parse as parse6, relative as relative9, resolve as resolve14, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath12, readdir as readdir8, stat as stat15 } from "node:fs/promises";
-import { homedir as homedir11, platform as platform2 } from "node:os";
-import { basename as basename10, dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse5, resolve as resolve12 } from "node:path";
+import { homedir as homedir12, platform as platform2 } from "node:os";
+import { basename as basename12, dirname as dirname12, isAbsolute as isAbsolute16, join as join24, parse as parse5, resolve as resolve13 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
@@ -140248,7 +140831,7 @@ async function createHostChildDirectory(parent, name2) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join23(await realpath12(parent), name2);
+    const target3 = join24(await realpath12(parent), name2);
     await mkdir8(target3);
     return target3;
   } catch (error62) {
@@ -140258,14 +140841,14 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve12(homedir11());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve12(path);
+  const home = resolve13(homedir12());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve13(path);
   if (!isAbsolute16(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir8(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const child = resolve12(target3, row.name);
+    const child = resolve13(target3, row.name);
     let directory = row.isDirectory();
     if (!directory && row.isSymbolicLink()) directory = await stat15(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
@@ -140286,11 +140869,11 @@ function crumbs(path) {
   const segments = [];
   let current = path;
   while (current !== root2) {
-    segments.unshift(basename10(current));
+    segments.unshift(basename12(current));
     current = dirname12(current);
   }
   for (const segment of segments) {
-    current = resolve12(current, segment);
+    current = resolve13(current, segment);
     result.push({ name: segment, path: current, hidden: false });
   }
   return result;
@@ -141118,7 +141701,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve14, reject) => {
+  return new Promise((resolve15, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -141131,7 +141714,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve14(value);
+        resolve15(value);
       },
       (error62) => {
         if (settled) return;
@@ -141651,7 +142234,7 @@ var HarnessRemoteBridge = class {
         if (!located && directory !== ".") {
           throw new RpcError("FEATURE_NOT_SUPPORTED", "Directory-scoped search requires WorkspaceLocation.");
         }
-        nativePayload = { args: located ? { ...args, path: resolve13(workspace2.root, directory) } : args };
+        nativePayload = { args: located ? { ...args, path: resolve14(workspace2.root, directory) } : args };
       } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(typertArgsEnvelope(record14(nativePayload)).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
       } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list")) {
@@ -141914,7 +142497,7 @@ var HarnessRemoteBridge = class {
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
     }
-    return { ...this.transfers.storeResponse(randomUUID25(), bytes, true, validate2), metadata };
+    return { ...this.transfers.storeResponse(randomUUID26(), bytes, true, validate2), metadata };
   }
   readBinaryWorkspaceChunk(input4) {
     return { kind: "workspace.binary.chunk", ...this.transfers.readBytes(transferReadSchema3.parse(input4), true) };
@@ -142012,13 +142595,13 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir12() } };
-      await new Promise((resolve14) => {
+      yield { type: "ready", clientId: randomUUID26(), host: { home: homedir13() } };
+      await new Promise((resolve15) => {
         if (signal.aborted) {
-          resolve14();
+          resolve15();
           return;
         }
-        signal.addEventListener("abort", () => resolve14(), { once: true });
+        signal.addEventListener("abort", () => resolve15(), { once: true });
       });
       return;
     }
@@ -142277,11 +142860,11 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId2 = randomUUID25();
+    const transferId2 = randomUUID26();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve14, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve14() : reject(error62);
+    const completed = new Promise((resolve15, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve15() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId2, bytes, totalChunks, finish);
@@ -142400,12 +142983,12 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const safeBaseRel = await verify(external?.path ?? rawBaseFile);
-      const baseCandidate = resolve13(root2, safeBaseRel);
+      const baseCandidate = resolve14(root2, safeBaseRel);
       const baseDir = dirname13(baseCandidate);
       if (external && relative10.split("/").includes("..")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
-      const targetCandidate = resolve13(baseDir, path);
+      const targetCandidate = resolve14(baseDir, path);
       safeRel = await verify(targetCandidate, completeByteRead);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
@@ -142416,7 +142999,7 @@ var HarnessRemoteBridge = class {
       safeRel = await verify(external?.path ?? path, completeByteRead);
     }
     signal.throwIfAborted();
-    const verifiedPath = external || hasWorkspaceLocation(this.harnessVersion) ? resolve13(root2, safeRel) : safeRel;
+    const verifiedPath = external || hasWorkspaceLocation(this.harnessVersion) ? resolve14(root2, safeRel) : safeRel;
     let finalArgs = isRecord32(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
     if (isRecord32(finalArgs.options)) {
       const { baseFile: _baseFile, ...restOptions } = finalArgs.options;
@@ -142476,9 +143059,9 @@ var HarnessRemoteBridge = class {
     if (process.platform === "win32") {
       path = wslWorkspacePathAlias(path, root2) ?? wslWorkspacePathAlias(path, cwd2) ?? path;
     }
-    const supplied = isAbsolute17(path) ? resolve13(path) : resolve13(root2, path);
-    const cwdRelative = relative9(resolve13(cwd2), supplied);
-    const candidate = isAbsolute17(path) && !isPathOutside3(cwdRelative) ? resolve13(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute17(path) ? resolve14(path) : resolve14(root2, path);
+    const cwdRelative = relative9(resolve14(cwd2), supplied);
+    const candidate = isAbsolute17(path) && !isPathOutside3(cwdRelative) ? resolve14(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
       const rootDrive = parse6(root2).root.toLowerCase();
       const candDrive = parse6(candidate).root.toLowerCase();
@@ -142505,7 +143088,7 @@ var HarnessRemoteBridge = class {
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join24(currentPath, parts[i]);
+        currentPath = join25(currentPath, parts[i]);
         if (isPathOutside3(relative9(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -142545,7 +143128,7 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve13(root2, safeRel);
+      const dispatchedCandidate = resolve14(root2, safeRel);
       const dispatchedCanonical = await realpath13(dispatchedCandidate);
       const dispatchedRel = relative9(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
@@ -142867,7 +143450,7 @@ async function canonicalRelativeInRoot(root2, target3) {
 async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
   const canonicalRel = await canonicalRelativeInRoot(root2, candidate);
   const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-  await canonicalRelativeInRoot(root2, resolve13(root2, safeRel));
+  await canonicalRelativeInRoot(root2, resolve14(root2, safeRel));
   return safeRel;
 }
 function isPlainRecord4(value) {
@@ -142930,7 +143513,7 @@ function locatedFilePayload(payload) {
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID26 } from "node:crypto";
+import { randomUUID as randomUUID27 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -143034,11 +143617,11 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve14) => {
-      resolveCommandSettled = resolve14;
+    const commandSettled = new Promise((resolve15) => {
+      resolveCommandSettled = resolve15;
     });
     return {
-      operationId: randomUUID26(),
+      operationId: randomUUID27(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -143369,14 +143952,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve14) => {
+  return new Promise((resolve15) => {
     const timer2 = setTimeout(() => {
-      resolve14();
+      resolve15();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve14();
+      resolve15();
     });
   });
 }
@@ -143466,7 +144049,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
 
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes18 } from "node:crypto";
@@ -143742,10 +144325,10 @@ var HiveFeeds = class {
           return;
         }
         if (!first2 && sent === feed.head && !reader.dirty) {
-          await new Promise((resolve14) => {
+          await new Promise((resolve15) => {
             reader.wake = () => {
               reader.wake = void 0;
-              resolve14();
+              resolve15();
             };
           });
           continue;
@@ -143939,13 +144522,13 @@ var HiveFeeds = class {
           break;
         }
         if (frames.length) yield { frames };
-        else await new Promise((resolve14) => {
+        else await new Promise((resolve15) => {
           const timer2 = Number.isFinite(deadline) ? setTimeout(() => link3.wake?.(), deadline - now) : void 0;
           timer2?.unref?.();
           link3.wake = () => {
             clearTimeout(timer2);
             link3.wake = void 0;
-            resolve14();
+            resolve15();
           };
         });
       }
@@ -143957,7 +144540,7 @@ var HiveFeeds = class {
 };
 
 // packages/plugin/src/hive/dsh.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 var ChooseWorkspace = class extends Error {
 };
 async function call(carrier, endpoint, request2) {
@@ -144032,7 +144615,7 @@ var DshSession = class {
   async submit(text) {
     this.stop.signal.throwIfAborted();
     if (this.pending || this.current !== void 0) throw new Error("busy");
-    const pending = { requestId: randomUUID27() };
+    const pending = { requestId: randomUUID28() };
     this.pending = pending;
     try {
       const result = await call(this.carrier, "session/prompt", {
@@ -144057,13 +144640,13 @@ var DshSession = class {
     if (this.answered.has(eventId)) return true;
     const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId2 && ask.toolName === toolName);
     if (!match() && !signal.aborted && !this.stop.signal.aborted) {
-      await new Promise((resolve14) => {
+      await new Promise((resolve15) => {
         const done = () => {
           clearTimeout(timer2);
           this.waiting.delete(check2);
           signal.removeEventListener("abort", done);
           this.stop.signal.removeEventListener("abort", done);
-          resolve14();
+          resolve15();
         };
         const check2 = () => {
           if (this.pending !== pending || match()) done();
@@ -145285,7 +145868,7 @@ var Session2 = class {
     this.agent = agent;
     this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
     this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
-    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID28());
+    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID29());
   }
   key;
   instanceId;
@@ -145294,7 +145877,7 @@ var Session2 = class {
   replay;
   title;
   answer = "";
-  streamId = randomUUID28();
+  streamId = randomUUID29();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
@@ -145545,7 +146128,7 @@ var HiveHost = class {
       session2 = created;
     }
     if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID29() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -145676,13 +146259,13 @@ var HiveHost = class {
     if (hiveOnly) return this.watch(payload, signal);
     logger2?.info("Go chat channel negotiated");
     return (async function* () {
-      await new Promise((resolve14) => setImmediate(resolve14));
+      await new Promise((resolve15) => setImmediate(resolve15));
       if (!signal.aborted) yield { v: 0 };
     })();
   }
   async *ownerWatch(key, signal, logger2, mode2, transferFrames = false) {
     const started = Date.now();
-    await new Promise((resolve14) => setImmediate(resolve14));
+    await new Promise((resolve15) => setImmediate(resolve15));
     if (signal.aborted || !this.directGo) return;
     const view2 = record5(await this.dispatch({ op: "attach", key, feed: true }));
     const initial = this.sessions.get(key);
@@ -146278,7 +146861,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -147480,16 +148063,16 @@ async function waitForStartupGrace(startTask, graceMs) {
   let timer2;
   let immediate;
   try {
-    return await new Promise((resolve14, reject) => {
+    return await new Promise((resolve15, reject) => {
       timer2 = setTimeout(() => {
         settledByTimer = true;
-        resolve14(true);
+        resolve15(true);
       }, graceMs);
       timer2.unref?.();
       immediate = setImmediate(() => {
         Promise.resolve().then(startTask).then(
           () => {
-            if (!settledByTimer) resolve14(false);
+            if (!settledByTimer) resolve15(false);
           },
           (error62) => {
             if (settledByTimer) return;
@@ -147525,7 +148108,7 @@ var workspaceSchema = object5(
   { backend: string7, workspaceId: string7, path: string7, title: string7 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve14, onHostsFound) {
+function remoteDiscoveryTools(resolve15, onHostsFound) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -147533,12 +148116,12 @@ function remoteDiscoveryTools(resolve14, onHostsFound) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve14();
+    const client = resolve15();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve14() !== client) throw new Error("Remote runtime changed.");
+      if (resolve15() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -147591,7 +148174,7 @@ function remoteDiscoveryTools(resolve14, onHostsFound) {
     }
   ];
 }
-function remoteSessionTools(resolve14) {
+function remoteSessionTools(resolve15) {
   const target3 = {
     hostId: string7,
     backend: { type: "string", enum: ["harness"] },
@@ -147689,11 +148272,11 @@ function remoteSessionTools(resolve14) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve14();
+      const client = resolve15();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve14() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve15() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -147702,12 +148285,12 @@ function remoteSessionTools(resolve14) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve14) {
+function installRemoteDiscoveryTools(ctx, resolve15) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
     const active2 = /* @__PURE__ */ new WeakSet();
-    const [discovery, ...catalog] = remoteDiscoveryTools(resolve14, (agent) => active2.add(agent));
-    const remaining = [...catalog, ...remoteSessionTools(resolve14)];
+    const [discovery, ...catalog] = remoteDiscoveryTools(resolve15, (agent) => active2.add(agent));
+    const remaining = [...catalog, ...remoteSessionTools(resolve15)];
     toolContext.effect(() => tools.register(discovery));
     if (typeof tools.include === "function") {
       const visible2 = (scope3) => scope3 === void 0 || active2.has(scope3);
@@ -147736,15 +148319,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve14) => {
-    wake = resolve14;
+  let sleeping = new Promise((resolve15) => {
+    wake = resolve15;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve14) => {
-          wake = resolve14;
+        sleeping = new Promise((resolve15) => {
+          wake = resolve15;
         });
       }
       const job = queue.shift();
@@ -147758,8 +148341,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve14, reject) => {
-        queue.push({ run: run2, resolve: resolve14, reject });
+      return new Promise((resolve15, reject) => {
+        queue.push({ run: run2, resolve: resolve15, reject });
         wake();
       });
     }
@@ -147835,18 +148418,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve14) => {
+    return new Promise((resolve15) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve14(latest);
+          resolve15(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve14(void 0);
+        if (pending === 0) resolve15(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -147877,7 +148460,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -147923,7 +148506,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -147991,10 +148574,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve14) => {
+    const started = new Promise((resolve15) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve14({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve15({ status: "started" });
       });
     });
     try {
@@ -148051,7 +148634,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -148114,7 +148697,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID30();
+  const id7 = randomUUID31();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
@@ -148164,7 +148747,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat17 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -148427,9 +149010,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join25(directory, "device.json")),
-    exists3(join25(directory, "device.key")),
-    exists3(join25(directory, "server-credentials.json"))
+    exists3(join26(directory, "device.json")),
+    exists3(join26(directory, "device.key")),
+    exists3(join26(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -148548,7 +149131,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve14) => setTimeout(resolve14, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve15) => setTimeout(resolve15, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     prompt: input4.prompt ?? defaultPrompt,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
@@ -148592,7 +149175,7 @@ async function readSecretFromTty(question, input4, output2) {
     }
     throw error62;
   }
-  return await new Promise((resolve14, reject) => {
+  return await new Promise((resolve15, reject) => {
     const characters = [];
     let escape;
     let settled = false;
@@ -148622,7 +149205,7 @@ async function readSecretFromTty(question, input4, output2) {
       cleanup();
       restore();
       output2.write("\n");
-      if (error62 === void 0) resolve14(characters.join(""));
+      if (error62 === void 0) resolve15(characters.join(""));
       else reject(error62);
     };
     const onData = (chunk) => {
@@ -149498,8 +150081,8 @@ function extractProfileFromDirectoryPath(candidate) {
   if (typeof candidate !== "string") return void 0;
   const trimmed = candidate.trim().replace(/[\\/]+$/, "");
   if (trimmed.length === 0) return void 0;
-  if (basename11(dirname14(trimmed)) === "profiles") {
-    const segment = basename11(trimmed);
+  if (basename13(dirname14(trimmed)) === "profiles") {
+    const segment = basename13(trimmed);
     if (segment.length > 0) return segment;
   }
   return void 0;
