@@ -1,7 +1,10 @@
 import type { Messages } from './types'
 
 const enUS = {
-  modules: 'Modules',
+  grindUnavailable: 'Cannot reach DSH Grind. Enable DSH Grind and a compatible Remote plugin on the host.',
+  grindDescription: 'An interactive tutor for DeepSeek Harness. Plan a learning path, ask questions during whiteboard lessons and practice with quizzes.',
+  grindLicenses: 'Licenses and notices',
+  modules: 'App Center',
   bots: {
     btw: "Side question",
     btwEmpty: "Write a question after /btw.",

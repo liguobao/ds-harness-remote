@@ -1,7 +1,10 @@
 import type { Messages } from './types'
 
 const deDE = {
-  modules: 'Module',
+  grindUnavailable: 'DSH Grind ist nicht erreichbar. Aktiviere DSH Grind und ein kompatibles Remote-Plugin auf dem Host.',
+  grindDescription: 'Interaktiver Tutor für DeepSeek Harness. Plane deinen Lernweg, stelle Fragen beim Tafelunterricht und übe mit Quizfragen.',
+  grindLicenses: 'Lizenzen und Hinweise',
+  modules: 'App-Center',
   bots: {
     btw: "Zwischenfrage",
     btwEmpty: "Gib nach /btw eine Frage ein.",

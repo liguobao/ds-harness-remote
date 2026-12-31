@@ -34,6 +34,7 @@ export interface DrawerBrandHeaderProps {
   styles: DrawerStyles
   onLayoutHeight: (height: number) => void
   onDismissMembership: () => void
+  onGrind?: () => void
   onSwitchMode: (nextMode: 'agent' | 'bot') => void
   onOpenAppMenu: () => void
 }
@@ -48,6 +49,7 @@ export function DrawerBrandHeader({
   onLayoutHeight,
   onDismissMembership,
   onSwitchMode,
+  onGrind,
   onOpenAppMenu,
 }: DrawerBrandHeaderProps) {
   const brandName = inline ? 'DSH Remote' : 'DS Harness Remote'
@@ -87,6 +89,7 @@ export function DrawerBrandHeader({
       </View>
       <View style={styles.brandActions}>
         <ModeSwitchButton
+          onGrind={onGrind}
           round
           target={drawerMode === 'bot' ? 'agent' : 'bot'}
           onPress={() => { Keyboard.dismiss(); onSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot') }}

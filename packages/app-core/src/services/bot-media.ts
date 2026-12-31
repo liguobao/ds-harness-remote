@@ -223,21 +223,27 @@ export async function fetchBotImagePreview(
   return `data:${mime};base64,${data}`
 }
 
-export async function saveBotDownloadedFile(file: BotDownloadedFile): Promise<boolean> {
+export async function saveBotDownloadedFile(file: BotDownloadedFile, signal?: AbortSignal): Promise<boolean> {
   const [{ Platform, Share }, { File: LocalFile, FileMode, Paths }, { StorageAccessFramework }] = await Promise.all([
     import('react-native'),
     import('expo-file-system'),
     import('expo-file-system/legacy'),
   ])
+  if (signal?.aborted) return false
   const safeName = sanitizeBotFileName(file.name, 'download')
   if (Platform.OS === 'android') {
     const directory = await StorageAccessFramework.requestDirectoryPermissionsAsync()
-    if (!directory.granted) return false
+    if (!directory.granted || signal?.aborted) return false
     const uri = await StorageAccessFramework.createFileAsync(
       directory.directoryUri,
       safeName,
       file.mime || 'application/octet-stream',
     )
+    if (signal?.aborted) {
+      // The picker created a new document while its originating screen closed.
+      await StorageAccessFramework.deleteAsync(uri, { idempotent: true }).catch(() => {})
+      return false
+    }
     const handle = new LocalFile(uri).open(FileMode.Truncate)
     try {
       handle.writeBytes(file.bytes)

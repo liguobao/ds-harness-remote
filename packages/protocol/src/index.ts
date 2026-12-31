@@ -912,7 +912,9 @@ export const pluginHttpCallSchema = z.object({
 export type PluginHttpCall = z.infer<typeof pluginHttpCallSchema>
 
 /** Local plugin web route call tunneled inside the authenticated business channel. */
+export { GRIND_UPLOAD_LIMIT, grindRequestSchema, type GrindRequest } from './grind.js'
 export type PluginRouteCallParams =
+  | { route: 'grind'; body: import('./grind.js').GrindRequest }
   | PluginHttpCall
   | { route: 'api/bot' | 'api/session/uploadFileBinary'; body: { endpoint: string; payload?: Record<string, unknown> | null } }
   | { route: 'plugin/git-worktree/worktree'; body: {

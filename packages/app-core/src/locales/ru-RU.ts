@@ -9,7 +9,10 @@ const plural = (n: number, one: string, few: string, many: string): string => {
 }
 
 const ruRU = {
-  modules: 'Модули',
+  grindUnavailable: 'DSH Grind недоступен. Включите DSH Grind и совместимый плагин Remote на хосте.',
+  grindDescription: 'Интерактивный преподаватель для DeepSeek Harness. Составляйте план обучения, задавайте вопросы во время уроков у доски и проходите тесты.',
+  grindLicenses: 'Лицензии и уведомления',
+  modules: 'Центр приложений',
   bots: {
     btw: "Побочный вопрос",
     btwEmpty: "Напишите вопрос после /btw.",
