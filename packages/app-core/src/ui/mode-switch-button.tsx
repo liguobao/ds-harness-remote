@@ -5,44 +5,18 @@ import { GrindIcon } from './grind-icon'
 import { SheetModal } from './sheet'
 import { radius, spacing, type } from './theme'
 import { useTheme } from './theme-context'
-import Svg, { Path } from 'react-native-svg'
 import { strings } from '../locales/i18n'
 import { BotAvatar } from '../screens/bot/avatar'
 import { IconButton } from './components'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from './fish-logo'
-
-/** Same prop shape lucide icons get from `IconButton`, so both glyphs share one container. */
-interface ModeIconProps {
-  size?: number
-  color?: string
-  fill?: string
-  strokeWidth?: number
-}
 
 const DS_BOT_BRAND = { id: '', avatar: { shape: 'whale' }, color: 'deepseek' }
 
-function DeepSeekWhaleModeIcon({ size = 20, color = 'currentColor' }: ModeIconProps) {
-  const width = size + 4
-  return (
-    <Svg
-      width={width}
-      height={(width * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-      viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-      accessible={false}
-    >
-      <Path d={FISH_LOGO_PATH} fill={color} />
-    </Svg>
-  )
-}
-
 export function ModeSwitchButton({
-  target,
   onPress,
   round = false,
   onGrind,
   onOpenUsageQuota,
 }: {
-  target: 'bot' | 'agent'
   onPress: () => void
   onGrind?: () => void
   onOpenUsageQuota?: () => void
@@ -52,10 +26,6 @@ export function ModeSwitchButton({
   const pending = useRef<(() => void) | undefined>(undefined)
   const [visible, setVisible] = useState(false)
   const { colors } = useTheme()
-  if (target === 'agent') {
-    return <IconButton dense round={round} label={strings.bots.agent} icon={DeepSeekWhaleModeIcon} onPress={onPress} />
-  }
-
   const modules = [
     { name: 'DS Bot', icon: <BotAvatar bot={DS_BOT_BRAND} size={44} />, open: onPress },
     ...(onGrind ? [{ name: 'DSH Grind', icon: <GrindIcon size={34} color={colors.primary} />, open: onGrind }] : []),
