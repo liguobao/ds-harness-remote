@@ -22,11 +22,11 @@ export function relayConfig(env = process.env): RelayConfig | undefined {
   return { endpoint: url.href, secret }
 }
 
-export async function reserveRelay(config: RelayConfig, connectionId: string, host: string, client: string) {
+export async function reserveRelay(config: RelayConfig, connectionId: string, host: string, client: string, probe = false) {
   const issued = Date.now()
   const url = new URL('/reserve', config.endpoint)
   url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
-  const body = JSON.stringify({ connectionId, host, client, nodeId: url.host, issued })
+  const body = JSON.stringify({ connectionId, host, client, nodeId: url.host, issued, ...(probe && { probe: true }) })
   const signature = createHmac('sha256', config.secret).update('reserve:' + body).digest('base64url')
   const response = await fetch(url, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(1500),

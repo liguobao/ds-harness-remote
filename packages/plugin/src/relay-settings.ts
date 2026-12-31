@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { relayConfig, type RelayConfig } from './independent-relay.js'
+import { randomUUID } from 'node:crypto'
+import { relayConfig, reserveRelay, type RelayConfig } from './independent-relay.js'
 import { atomicWritePrivate } from './server-credentials.js'
 
 const update = z.union([
@@ -24,6 +25,16 @@ export class HostRelaySettings {
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === 'ENOENT' ? relayConfig() : undefined
     }
+  }
+
+  async test(input: unknown): Promise<boolean> {
+    const parsed = update.safeParse(input)
+    if (!parsed.success || !parsed.data.enabled) return false
+    const { endpoint, secret } = parsed.data
+    const saved = secret ? undefined : await this.current()
+    const config = relayConfig({ DSH_RELAY_ENDPOINT: endpoint, DSH_RELAY_SECRET: secret || saved?.secret })
+    if (!config || (saved && saved.endpoint !== config.endpoint)) return false
+    return !!await reserveRelay(config, randomUUID(), randomUUID(), randomUUID(), true)
   }
 
   async settings(input?: unknown): Promise<{ endpoint: string | null }> {

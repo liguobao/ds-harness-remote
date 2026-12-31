@@ -187,6 +187,11 @@ export class HostServerConnection {
     this.relaySettings = new HostRelaySettings(identities.directory, config.serverUrl ?? '', identity.deviceId)
   }
 
+  privateRelayCount(): number {
+    return [...this.tunnels.values()].filter(tunnel =>
+      tunnel.privateRelay && tunnel.dataReady && tunnel.channel?.mode === 'Relay' && tunnel.dataSocket?.readyState === 1).length
+  }
+
   async configureRelay(input?: unknown): Promise<{ endpoint: string | null }> {
     const view = await this.relaySettings.settings(input)
     if (input !== undefined) this.relayRetryAfter.clear()

@@ -1016,7 +1016,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       ? [remoteToolsEnabled, taskNotifications]
       : [hostStatus?.authorized === true, terminalEnabled, remoteToolsEnabled, taskNotifications]
     const relaySetting = hostDeviceId && hostStatus?.configured && React.createElement(RelaySettings, {
-      key: hostDeviceId, deviceId: hostDeviceId, control: props.control, disabled: busy || !writable || serverDirty, t,
+      key: hostDeviceId, deviceId: hostDeviceId, summary: settingsSummary, count: hostStatus.privateRelayCount,
+      control: props.control, disabled: busy || !writable || serverDirty, t,
     })
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
@@ -1658,8 +1659,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
               startupErrorBanner,
-              relaySetting,
               developmentSetting,
+              relaySetting,
               sidebarEntrySetting,
               hiveSetting,
               acpSetting,
@@ -1722,8 +1723,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 React.createElement('div', null,
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
-              relaySetting,
               developmentSetting,
+              relaySetting,
               sidebarEntrySetting,
               hiveSetting,
               acpSetting,

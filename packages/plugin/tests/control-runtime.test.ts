@@ -70,6 +70,11 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await write(next, 'previous-host')).toMatchObject({ ok: false })
     expect(await write(next)).toEqual(view)
     expect(await handler('settings.relay.get', { deviceId }, signal())).toEqual(view)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected connection'))
+    try {
+      expect(await store.test({ ...next, endpoint: '1.1.1.1:8787', secret: '' })).toBe(false)
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally { fetchSpy.mockRestore() }
     expect(settings.get()).toEqual({ serverUrl: origin })
     const file = join(directory, 'host-relay.json')
     if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600)

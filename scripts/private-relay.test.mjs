@@ -23,6 +23,10 @@ await test('Host reservation and client-first attach carry Noise in both directi
   await once(node, 'listening')
   const connectionId = randomUUID()
   const endpoint = 'ws://127.0.0.1:' + node.address().port + '/ws'
+  const probe = await reserveRelay({ secret, endpoint }, connectionId, 'host', 'client', true)
+  assert.ok(probe)
+  assert.equal(await reserveRelay({ secret: randomUUID(), endpoint }, connectionId, 'host', 'client', true), undefined)
+  // A probe must not occupy a room or prevent a real connection using the same ID.
   const pair = await reserveRelay({ secret, endpoint }, connectionId, 'host', 'client')
   assert.ok(pair)
   async function attach(deviceId, peerDeviceId, ticket) {

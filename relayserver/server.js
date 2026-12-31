@@ -26,7 +26,7 @@ export function createRelay(secret) {
       }
       const signature = createHmac('sha256', secret).update('reserve:' + body).digest('base64url')
       if (!timingSafeEqual(token, Buffer.from('HMAC ' + signature))) return reject(403)
-      const { connectionId, host, client, nodeId, issued } = JSON.parse(body)
+      const { connectionId, host, client, nodeId, issued, probe } = JSON.parse(body)
       if (![connectionId, host, client, nodeId].every(validId) || host === client ||
           !Number.isSafeInteger(issued) || Math.abs(Date.now() - issued) > 45000) return reject(400)
       if (rooms.size >= 512 || rooms.has(connectionId)) return reject(409)
@@ -36,7 +36,7 @@ export function createRelay(secret) {
         id: connectionId, nodeId, epoch, expires: Date.now() + 45000,
         sides: new Map([[host, { peer: client }], [client, { peer: host }]]),
       }
-      rooms.set(connectionId, room)
+      if (probe !== true) rooms.set(connectionId, room)
       const proof = createHmac('sha256', secret).update('ready:' + epoch + ':' + body).digest('base64url')
       res.writeHead(204, { 'x-relay-epoch': epoch, 'x-relay-proof': proof }).end()
     } catch { reject(400) }

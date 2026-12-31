@@ -132975,11 +132975,15 @@ var PluginControlRuntime = class {
         }
         return ok3(host.listHiveRooms());
       }
-      if (endpoint === "settings.relay.get" || endpoint === "settings.relay.set") {
+      if (endpoint === "settings.relay.get" || endpoint === "settings.relay.set" || endpoint === "settings.relay.test") {
         return ok3(await this.changeProfile(async () => {
           const request2 = payload;
           if (!this.host?.configureRelay || !request2?.deviceId || request2.deviceId !== this.host.hostStatus().deviceId) {
             throw new ClientModeError("METHOD_NOT_ALLOWED", "Host unavailable.");
+          }
+          if (endpoint === "settings.relay.test") {
+            if (!this.settings || !this.host.testRelay) return { reachable: false };
+            return { reachable: await this.host.testRelay(request2.settings).catch(() => false) };
           }
           const write3 = endpoint === "settings.relay.set";
           if (write3 && (request2.settings === void 0 || this.settings === void 0)) {
@@ -136932,6 +136936,7 @@ function errorResponse2(requestId2, error62) {
 // packages/plugin/src/relay-settings.ts
 import { readFile as readFile11 } from "node:fs/promises";
 import { join as join22 } from "node:path";
+import { randomUUID as randomUUID25 } from "node:crypto";
 
 // packages/plugin/src/independent-relay.ts
 import { createHmac as createHmac7, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
@@ -136947,11 +136952,11 @@ function relayConfig(env = process.env) {
   url2.pathname = "/ws";
   return { endpoint: url2.href, secret };
 }
-async function reserveRelay(config2, connectionId, host, client) {
+async function reserveRelay(config2, connectionId, host, client, probe = false) {
   const issued = Date.now();
   const url2 = new URL("/reserve", config2.endpoint);
   url2.protocol = url2.protocol === "wss:" ? "https:" : "http:";
-  const body = JSON.stringify({ connectionId, host, client, nodeId: url2.host, issued });
+  const body = JSON.stringify({ connectionId, host, client, nodeId: url2.host, issued, ...probe && { probe: true } });
   const signature = createHmac7("sha256", config2.secret).update("reserve:" + body).digest("base64url");
   const response = await fetch(url2, {
     method: "POST",
@@ -136996,6 +137001,15 @@ var HostRelaySettings = class {
     } catch (error62) {
       return error62.code === "ENOENT" ? relayConfig() : void 0;
     }
+  }
+  async test(input4) {
+    const parsed = update.safeParse(input4);
+    if (!parsed.success || !parsed.data.enabled) return false;
+    const { endpoint, secret } = parsed.data;
+    const saved = secret ? void 0 : await this.current();
+    const config2 = relayConfig({ DSH_RELAY_ENDPOINT: endpoint, DSH_RELAY_SECRET: secret || saved?.secret });
+    if (!config2 || saved && saved.endpoint !== config2.endpoint) return false;
+    return !!await reserveRelay(config2, randomUUID25(), randomUUID25(), randomUUID25(), true);
   }
   async settings(input4) {
     if (input4 === void 0) return { endpoint: (await this.current())?.endpoint ?? null };
@@ -137107,6 +137121,9 @@ var HostServerConnection = class {
   gatewayBaseUrl;
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
   webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
+  privateRelayCount() {
+    return [...this.tunnels.values()].filter((tunnel) => tunnel.privateRelay && tunnel.dataReady && tunnel.channel?.mode === "Relay" && tunnel.dataSocket?.readyState === 1).length;
+  }
   async configureRelay(input4) {
     const view = await this.relaySettings.settings(input4);
     if (input4 !== void 0) this.relayRetryAfter.clear();
@@ -139299,7 +139316,7 @@ function closeCode(code) {
 }
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
+import { randomUUID as randomUUID26 } from "node:crypto";
 import { homedir as homedir11 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
 import { dirname as dirname12, isAbsolute as isAbsolute16, join as join24, parse as parse6, relative as relative8, resolve as resolve12, sep as sep5 } from "node:path";
@@ -140809,7 +140826,7 @@ var HarnessRemoteBridge = class {
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
     }
-    return { ...this.transfers.storeResponse(randomUUID25(), bytes, true, validate2), metadata };
+    return { ...this.transfers.storeResponse(randomUUID26(), bytes, true, validate2), metadata };
   }
   readBinaryWorkspaceChunk(input4) {
     return { kind: "workspace.binary.chunk", ...this.transfers.readBytes(transferReadSchema3.parse(input4), true) };
@@ -140900,7 +140917,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir11() } };
+      yield { type: "ready", clientId: randomUUID26(), host: { home: homedir11() } };
       await new Promise((resolve13) => {
         if (signal.aborted) {
           resolve13();
@@ -141144,7 +141161,7 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId2 = randomUUID25();
+    const transferId2 = randomUUID26();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
     const completed = new Promise((resolve13, reject) => {
@@ -141797,7 +141814,7 @@ function locatedFilePayload(payload) {
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID26 } from "node:crypto";
+import { randomUUID as randomUUID27 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -141905,7 +141922,7 @@ var RemoteCompactionOperations = class {
       resolveCommandSettled = resolve13;
     });
     return {
-      operationId: randomUUID26(),
+      operationId: randomUUID27(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -142333,7 +142350,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
 
 // packages/plugin/src/hive/history.ts
 function goCodexHistory(page, threadId, cwd2) {
@@ -142730,7 +142747,7 @@ var HiveFeeds = class {
 };
 
 // packages/plugin/src/hive/dsh.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 async function call(carrier, endpoint, request2) {
   const result = await carrier.bridge.call({ endpoint, payload: { args: { request: request2 } } });
   if (!result.ok) throw new Error("dsh-refused");
@@ -142803,7 +142820,7 @@ var DshSession = class {
   async submit(text) {
     this.stop.signal.throwIfAborted();
     if (this.pending || this.current !== void 0) throw new Error("busy");
-    const pending = { requestId: randomUUID27() };
+    const pending = { requestId: randomUUID28() };
     this.pending = pending;
     try {
       const result = await call(this.carrier, "session/prompt", {
@@ -143606,12 +143623,12 @@ var Session2 = class {
     this.agent = agent;
     this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
     this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
-    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID28());
+    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID29());
   }
   key;
   instanceId;
   answer = "";
-  streamId = randomUUID28();
+  streamId = randomUUID29();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
@@ -143840,7 +143857,7 @@ var HiveHost = class {
       session2 = created;
     }
     if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID29() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -144356,7 +144373,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -144906,6 +144923,9 @@ var HostPluginRuntime = class {
     this.config.hive = { enabled };
     for (const toggle of this.hivePeers.keys()) toggle(enabled);
   }
+  async testRelay(input4) {
+    return await this.serverConnection?.relaySettings.test(input4) ?? false;
+  }
   async configureRelay(input4) {
     if (!this.serverConnection) throw new Error("Host is unavailable");
     return this.serverConnection.configureRelay(input4);
@@ -145050,6 +145070,7 @@ var HostPluginRuntime = class {
       authorized: authorization !== void 0,
       pairingHostOnly: this.serverApi?.pairingHostOnly() ?? false,
       accountRequired: error62 === "ACCOUNT_AUTH_REQUIRED" || error62 === "AUTH_REQUIRED" || error62 === "AUTH_INVALID" || error62 === "TOKEN_EXPIRED" || error62 === "DEVICE_REVOKED" || error62 === "DEVICE_OWNERSHIP_REQUIRED",
+      privateRelayCount: this.serverConnection?.privateRelayCount() ?? 0,
       connectedClients: this.listConnectedClients()
     };
   }
@@ -145868,7 +145889,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -145914,7 +145935,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -146042,7 +146063,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -146105,7 +146126,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID30();
+  const id7 = randomUUID31();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {

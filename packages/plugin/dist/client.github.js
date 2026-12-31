@@ -1796,6 +1796,14 @@ Minimum version required to store current data is: ` + bestVersion + `.
     downloadRemoteOriginalFailed: "Could not download the remote original.",
     uploadTooLarge: "The file exceeds the current upload limit of {size}.",
     relayUploadTooLarge: "The file exceeds the current upload limit of {size}. Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.",
+    networkTitle: "Network and connections",
+    networkHint: "Choose a relay for new connections.",
+    relayLive: "Active connections using your Relay: {count}",
+    relayTest: "Test connection",
+    relayTesting: "Testing\u2026",
+    relaySuccess: "Host reached the node and verified the key.",
+    relayFailed: "Test failed. Check the address, port, key and system clock.",
+    relayKeep: "Leave blank to test the saved key",
     relayTitle: "Private Relay",
     relayAutomatic: "Default routing",
     relayHint: "Use your own Relay when direct connections are unavailable. The key stays on this Host and your node. Enter it again to replace the settings.",
@@ -2325,6 +2333,14 @@ If a code was sent, recover the original submission without changing it.`,
     downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
     uploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002",
     relayUploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002Relay \u548C TURN \u4E0A\u4F20\u65F6\uFF0C\u666E\u901A\u7528\u6237\u6BCF\u4E2A\u6587\u4EF6\u6700\u591A 20 MiB\uFF0C\u652F\u6301\u4F1A\u5458\u989D\u5EA6\u7684\u8FDE\u63A5\u6700\u591A 100 MiB\u3002",
+    networkTitle: "\u7F51\u7EDC\u4E0E\u8FDE\u63A5",
+    networkHint: "\u9009\u62E9\u65B0\u8FDE\u63A5\u9700\u8981\u4E2D\u7EE7\u65F6\u4F7F\u7528\u7684\u7EBF\u8DEF\u3002",
+    relayLive: "\u5F53\u524D\u901A\u8FC7\u81EA\u5EFA Relay \u7684\u8FDE\u63A5\u6570\uFF1A{count}",
+    relayTest: "\u6D4B\u8BD5\u8FDE\u63A5",
+    relayTesting: "\u6D4B\u8BD5\u4E2D\u2026",
+    relaySuccess: "Host \u5DF2\u8FDE\u901A\u8282\u70B9\uFF0C\u5BC6\u94A5\u9A8C\u8BC1\u901A\u8FC7\u3002",
+    relayFailed: "\u6D4B\u8BD5\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5730\u5740\u3001\u7AEF\u53E3\u3001\u5BC6\u94A5\u548C\u7CFB\u7EDF\u65F6\u95F4\u3002",
+    relayKeep: "\u7559\u7A7A\u53EF\u6D4B\u8BD5\u5DF2\u4FDD\u5B58\u7684\u5BC6\u94A5",
     relayTitle: "\u81EA\u5EFA Relay",
     relayAutomatic: "\u9ED8\u8BA4\u7EBF\u8DEF",
     relayHint: "\u9700\u8981\u4E2D\u7EE7\u65F6\u4F18\u5148\u4F7F\u7528\u81EA\u5DF1\u7684\u8282\u70B9\u3002\u5BC6\u94A5\u4EC5\u4FDD\u5B58\u5728\u672C\u673A\u548C\u8282\u70B9\uFF0C\u4FEE\u6539\u914D\u7F6E\u65F6\u9700\u91CD\u65B0\u8F93\u5165\u3002",
@@ -2854,6 +2870,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0438 TURN \u043B\u0438\u043C\u0438\u0442 \u0441\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 20 \u041C\u0438\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0438\u043B\u0438 100 \u041C\u0438\u0411, \u0435\u0441\u043B\u0438 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0438.",
+    networkTitle: "\u0421\u0435\u0442\u044C \u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F",
+    networkHint: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043C\u0430\u0440\u0448\u0440\u0443\u0442 \u0434\u043B\u044F \u043D\u043E\u0432\u044B\u0445 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0439.",
+    relayLive: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0439 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043E\u0439 Relay: {count}",
+    relayTest: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C",
+    relayTesting: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430\u2026",
+    relaySuccess: "\u0423\u0437\u0435\u043B \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D, \u043A\u043B\u044E\u0447 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D.",
+    relayFailed: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441, \u043F\u043E\u0440\u0442, \u043A\u043B\u044E\u0447 \u0438 \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u043E\u0435 \u0432\u0440\u0435\u043C\u044F.",
+    relayKeep: "\u041E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043F\u0443\u0441\u0442\u044B\u043C \u0434\u043B\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430",
     relayTitle: "\u0421\u0432\u043E\u0439 Relay",
     relayAutomatic: "\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
     relayHint: "\u0415\u0441\u043B\u0438 \u0442\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u0440\u0435\u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0442\u043E\u0440, \u043F\u0440\u0435\u0434\u043F\u043E\u0447\u0442\u0435\u043D\u0438\u0435 \u043E\u0442\u0434\u0430\u0451\u0442\u0441\u044F \u0432\u0430\u0448\u0435\u043C\u0443 \u0443\u0437\u043B\u0443. \u041A\u043B\u044E\u0447 \u0445\u0440\u0430\u043D\u0438\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u0438 \u0443\u0437\u043B\u0435. \u041F\u0440\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0438 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u0435\u0433\u043E \u0437\u0430\u043D\u043E\u0432\u043E.",
@@ -3383,6 +3407,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0456 TURN \u043B\u0456\u043C\u0456\u0442 \u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C 20 \u041C\u0456\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0430\u0431\u043E 100 \u041C\u0456\u0411, \u044F\u043A\u0449\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 \u043F\u0435\u0440\u0435\u0434\u043F\u043B\u0430\u0442\u0438.",
+    networkTitle: "\u041C\u0435\u0440\u0435\u0436\u0430 \u0442\u0430 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F",
+    networkHint: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0430\u0440\u0448\u0440\u0443\u0442 \u0434\u043B\u044F \u043D\u043E\u0432\u0438\u0445 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u044C.",
+    relayLive: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u044C \u0447\u0435\u0440\u0435\u0437 \u0432\u043B\u0430\u0441\u043D\u0438\u0439 Relay: {count}",
+    relayTest: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438",
+    relayTesting: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430\u2026",
+    relaySuccess: "\u0412\u0443\u0437\u043E\u043B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439, \u043A\u043B\u044E\u0447 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E.",
+    relayFailed: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0430\u0434\u0440\u0435\u0441\u0443, \u043F\u043E\u0440\u0442, \u043A\u043B\u044E\u0447 \u0456 \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u0438\u0439 \u0447\u0430\u0441.",
+    relayKeep: "\u0417\u0430\u043B\u0438\u0448\u0442\u0435 \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u043C \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0438 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430",
     relayTitle: "\u0412\u043B\u0430\u0441\u043D\u0438\u0439 Relay",
     relayAutomatic: "\u0422\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442",
     relayHint: "\u042F\u043A\u0449\u043E \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0440\u0435\u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0442\u043E\u0440, \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443 \u043C\u0430\u0454 \u0432\u0430\u0448 \u0432\u0443\u0437\u043E\u043B. \u041A\u043B\u044E\u0447 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0445\u043E\u0441\u0442\u0456 \u0439 \u0432\u0443\u0437\u043B\u0456. \u0414\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u0432\u0432\u0435\u0434\u0456\u0442\u044C \u0439\u043E\u0433\u043E \u0437\u043D\u043E\u0432\u0443.",
@@ -4715,9 +4747,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   init_page_globals();
   function createRelaySettings(React) {
     let h = React.createElement;
-    return function({ control, deviceId, disabled, t }) {
-      let [saved, setSaved] = React.useState(null), [address, setAddress] = React.useState(""), [secret, setSecret] = React.useState(""), [busy, setBusy] = React.useState(!0), [result, setResult] = React.useState(void 0), apply = ({ endpoint }) => {
-        setSaved(endpoint), setAddress(endpoint?.replace(/^ws:\/\//, "").replace(/\/ws$/, "") ?? ""), setSecret("");
+    return function({ control, deviceId, disabled, summary, count, t }) {
+      let [saved, setSaved] = React.useState(null), [address, setAddress] = React.useState(""), [secret, setSecret] = React.useState(""), [custom, setCustom] = React.useState(!1), [testing, setTesting] = React.useState(!1), [busy, setBusy] = React.useState(!0), [result, setResult] = React.useState(void 0), apply = ({ endpoint }) => {
+        setSaved(endpoint), setCustom(!!endpoint), setAddress(endpoint?.replace(/^ws:\/\//, "").replace(/\/ws$/, "") ?? ""), setSecret("");
       };
       React.useEffect(() => {
         let active = !0;
@@ -4744,51 +4776,90 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
         }
       }
+      let locked = busy || disabled || testing, same = !!saved && address.trim() === saved.replace(/^ws:\/\//, "").replace(/\/ws$/, ""), changed = custom !== !!saved || custom && (!same || !!secret);
+      async function test() {
+        if (!locked) {
+          setTesting(!0), setResult(void 0);
+          try {
+            let { reachable } = await control("settings.relay.test", {
+              deviceId,
+              settings: { enabled: !0, endpoint: address.trim(), secret }
+            });
+            setResult(reachable ? "relaySuccess" : "relayFailed");
+          } catch {
+            setResult("relayFailed");
+          } finally {
+            setTesting(!1);
+          }
+        }
+      }
       return h(
         "details",
-        { className: "dshRemoteRelay", onToggle: (e) => {
-          e.currentTarget.open || setSecret("");
-        } },
-        h("summary", null, h("strong", null, t("relayTitle")), h("span", null, saved ?? t("relayAutomatic"))),
+        {
+          className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteRelay",
+          onToggle: (e) => {
+            e.currentTarget.open || (setSecret(""), setResult(void 0));
+          }
+        },
+        summary(t("networkTitle"), t("networkHint"), t(changed ? "unsaved" : saved ? "relayTitle" : "relayAutomatic")),
         h(
           "form",
           { autoComplete: "off", onSubmit: (e) => {
-            e.preventDefault(), save(!0);
+            e.preventDefault(), !locked && (custom ? secret && address.trim() : saved) && save(custom);
           } },
-          h("p", null, t("relayHint")),
-          h("label", null, t("relayAddress"), h("input", {
+          h("div", { className: "dshRemoteRelayChoices" }, ...[!1, !0].map((value) => h(
+            "label",
+            { key: String(value) },
+            h("input", {
+              type: "radio",
+              checked: custom === value,
+              name: "routing",
+              disabled: locked,
+              onChange: () => {
+                setCustom(value), setSecret(""), setResult(void 0);
+              }
+            }),
+            t(value ? "relayTitle" : "relayAutomatic")
+          ))),
+          custom && h("label", null, t("relayAddress"), h("input", {
             type: "text",
             value: address,
             placeholder: "IPv4:8787",
             required: !0,
             maxLength: 128,
-            disabled: busy || disabled,
+            disabled: locked,
             spellCheck: !1,
             autoCapitalize: "none",
             onChange: (e) => {
               setAddress(e.target.value), setResult(void 0);
             }
           })),
-          h("label", null, t("relaySecret"), h("input", {
+          custom && h("label", null, t("relaySecret"), h("input", {
             type: "password",
             value: secret,
             required: !0,
             autoComplete: "new-password",
             minLength: 32,
             maxLength: 128,
-            disabled: busy || disabled,
-            placeholder: t("relaySecretHint"),
+            disabled: locked,
+            placeholder: t(same ? "relayKeep" : "relaySecretHint"),
             onChange: (e) => {
               setSecret(e.target.value), setResult(void 0);
             }
           })),
-          h(
+          custom && h("p", null, t("relayHint")),
+          (custom || saved) && h(
             "div",
             { className: "dshRemoteRelayActions" },
-            h("button", { type: "submit", disabled: busy || disabled || !address.trim() || !secret }, t("save")),
-            saved && h("button", { type: "button", disabled: busy || disabled, onClick: () => void save(!1) }, t("relayDisable"))
+            custom && h("button", {
+              type: "button",
+              disabled: locked || !address.trim() || !secret && !same,
+              onClick: () => void test()
+            }, t(testing ? "relayTesting" : "relayTest")),
+            h("button", { type: "submit", disabled: locked || custom && (!address.trim() || !secret) }, t(custom ? "save" : "relayDisable"))
           ),
-          result && h("p", { role: result === "relayError" ? "alert" : "status" }, t(result))
+          result && h("p", { role: result === "relayError" || result === "relayFailed" ? "alert" : "status" }, t(result)),
+          count !== void 0 && h("p", { className: "dshRemoteRelayLive" }, t("relayLive", { count }))
         )
       );
     };
@@ -6455,6 +6526,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ), visibleSwitches = association === void 0 ? [remoteToolsEnabled, taskNotifications] : [hostStatus?.authorized === !0, terminalEnabled, remoteToolsEnabled, taskNotifications], relaySetting = hostDeviceId && hostStatus?.configured && React.createElement(RelaySettings, {
         key: hostDeviceId,
         deviceId: hostDeviceId,
+        summary: settingsSummary,
+        count: hostStatus.privateRelayCount,
         control: props.control,
         disabled: busy || !writable || serverDirty,
         t
@@ -7253,8 +7326,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               )
             ),
             startupErrorBanner,
-            relaySetting,
             developmentSetting,
+            relaySetting,
             sidebarEntrySetting,
             hiveSetting,
             acpSetting,
@@ -7336,8 +7409,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 React.createElement("code", null, hostDeviceId || "\u2014")
               )
             ),
-            relaySetting,
             developmentSetting,
+            relaySetting,
             sidebarEntrySetting,
             hiveSetting,
             acpSetting,
@@ -8173,18 +8246,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteLoginTabs>button:focus-visible { outline-offset:-2px; }
       .dshRemoteClientLogin { width:100%; display:flex; flex-direction:column; gap:12px; font-size:14px; }
       .dshRemoteClientLogin input::placeholder { color:var(--dsw-alias-label-secondary); opacity:1; }
-      .dshRemoteRelay { border-block-start:1px solid var(--dsw-alias-border-l2); padding-block:10px; }
-      .dshRemoteRelay summary { cursor:pointer; line-height:1.6; overflow-wrap:anywhere; }
-      .dshRemoteRelay summary span { margin-inline-start:10px; font-size:12px; color:var(--dsw-alias-label-secondary); }
-      .dshRemoteRelay form { display:grid; gap:12px; padding-block:10px 4px; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); }
-      .dshRemoteRelay label { display:grid; gap:6px; font-size:13px; min-width:0; }
+      .dshRemoteRelayChoices { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:10px 24px; }
+      .dshRemoteRelayChoices label { display:flex; align-items:center; gap:7px; cursor:pointer; font-size:13px; }
+      .dshRemoteRelayChoices input { margin:0; width:15px; height:15px; accent-color:var(--dsw-alias-brand-primary); }
+      .dshRemoteRelayLive { border-top:1px solid var(--dsw-alias-border-l2); padding-top:10px; }
+      .dshRemoteRelayActions button[type=submit]:enabled { background:var(--dsw-alias-label-primary); color:var(--dsw-alias-bg-layer-1); }
+      .dshRemoteRelay form { display:grid; gap:12px; padding-block:10px 4px; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(220px,45%)),1fr)); }
+      .dshRemoteRelay form>label { display:grid; gap:6px; font-size:13px; min-width:0; }
       .dshRemoteRelay p,.dshRemoteRelayActions { grid-column:1/-1; }
       .dshRemoteRelay p { margin:0; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.6; }
       .dshRemoteRelay p[role=alert] { color:var(--dsw-alias-state-error,#cc4444); }
       .dshRemoteRelayActions { display:flex; flex-wrap:wrap; gap:8px; }
       .dshRemoteRelayActions button { padding:6px 12px; background:var(--dsw-alias-bg-layer-3); border-radius:8px; color:inherit; cursor:pointer; }
       .dshRemoteRelayActions button:disabled { opacity:.5; cursor:default; }
-      .dshRemoteRelay input,.dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
+      .dshRemoteRelay form>label input,.dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
         box-sizing:border-box; min-width:0; width:100%; min-height:40px; padding:0 12px; font:inherit; border-radius:8px;
         border:1px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-3);
       }

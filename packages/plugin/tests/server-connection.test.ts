@@ -780,6 +780,7 @@ describe('HostServerConnection', () => {
           vi.stubGlobal('fetch', reserve)
           const { server, control, data } = await openAssignedRelay(true, outcome)
           try {
+            expect(server.privateRelayCount()).toBe(outcome === 'ready' ? 1 : 0)
             expect(reserve).toHaveBeenCalledTimes(outcome === 'web' ? 0 : 1)
             expect(control.sent.join('')).not.toContain(secret)
             const offer = JSON.parse(control.sent[1]!).payload.privateRelay

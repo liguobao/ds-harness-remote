@@ -321,11 +321,15 @@ export class PluginControlRuntime {
         }
         return ok(host.listHiveRooms())
       }
-      if (endpoint === 'settings.relay.get' || endpoint === 'settings.relay.set') {
+      if (endpoint === 'settings.relay.get' || endpoint === 'settings.relay.set' || endpoint === 'settings.relay.test') {
         return ok(await this.changeProfile(async () => {
           const request = payload as { deviceId?: string; settings?: unknown } | undefined
           if (!this.host?.configureRelay || !request?.deviceId || request.deviceId !== this.host.hostStatus().deviceId) {
             throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host unavailable.')
+          }
+          if (endpoint === 'settings.relay.test') {
+            if (!this.settings || !this.host.testRelay) return { reachable: false }
+            return { reachable: await this.host.testRelay(request.settings).catch(() => false) }
           }
           const write = endpoint === 'settings.relay.set'
           if (write && (request.settings === undefined || this.settings === undefined)) {
