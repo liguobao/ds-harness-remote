@@ -79,10 +79,47 @@ async function upload(operation, search, blob, signal) {
   }
 }
 
+// Adapt the published tutor's picker while keeping its model choices and preference handlers.
+function MobileEffort(props) {
+  const group = React.useId()
+  const [heading, select] = React.Children.toArray(props.children)
+  if (select?.type !== 'select' || !heading?.props) return jsx.jsxs('label', props)
+  const { value, disabled, onFocus, onChange, children } = select.props
+  const options = React.Children.toArray(children)
+  if (!options.length || options.some(option => option.type !== 'option')) return jsx.jsxs('label', props)
+  const zh = /推理/.test(heading.props.children)
+  const names = new Map(Object.entries({ minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' }))
+  const localize = name => zh ? names.get(name.toLowerCase()) ?? name : name
+  const current = String(options[0].props.children).match(/[（(](.+)[）)]$/)?.[1]
+  return <div className="dt2-mobile-effort" role="radiogroup" aria-label={heading.props.children}>
+    <div>{heading}<small>{zh ? '仅影响课堂提问' : 'Questions only'}</small></div>
+    <div className="dt2-effort-options">
+      {options.map(({ props: option }) => {
+        const follow = zh ? '跟随' : 'Auto'
+        const label = option.value ? localize(String(option.children))
+          : current ? follow + (zh ? '（' + localize(current) + '）' : ' (' + current + ')') : follow
+        return <label key={option.value}>
+          <input type="radio" name={group} value={option.value} checked={option.value === value}
+            aria-label={option.value ? label : option.children} disabled={disabled} onFocus={onFocus} onChange={onChange} />
+          <span>{label}</span>
+        </label>
+      })}
+    </div>
+  </div>
+}
+
+const mobileJsx = {
+  ...jsx,
+  jsxs(type, props, key) {
+    return type === 'label' && props.className === 'dt2-wb-effort'
+      ? jsx.jsx(MobileEffort, props, key) : jsx.jsxs(type, props, key)
+  },
+}
+
 // Provide the Cordis panel slots used by the published Grind client. The
 // session is retained only for the lifetime of this isolated document.
 window.__ModuleLoader__ = { load({ factory }) {
-  const plugin = factory(name => ({ react: React, 'react-dom': dom, 'react/jsx-runtime': jsx })[name])
+  const plugin = factory(name => ({ react: React, 'react-dom': dom, 'react/jsx-runtime': mobileJsx })[name])
   window.startGrind = (workspaceId, language) => {
     const panels = new Map()
     const noop = () => {}
