@@ -1227,7 +1227,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       }
       const binary = isBinaryBuffer(read.data)
       const sha256 = createHash('sha256').update(read.data).digest('hex')
-      if (read.exceededLimit) {
+      if (read.exceededLimit || read.data.length > this.maxSnapshotFileBytes) {
         return {
           kind: 'too-large', sha256, bytes: read.size, isBinary: binary,
           ...(read.mtimeMs === undefined ? {} : { mtimeMs: read.mtimeMs }),

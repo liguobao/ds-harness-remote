@@ -18,6 +18,7 @@ import {
   type WorkspaceGitTurnsResult,
 } from '@ds-harness-remote/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, open, realpath, stat } from 'node:fs/promises'
 import { dirname, join, posix, win32, type PlatformPath } from 'node:path'
@@ -1421,6 +1422,9 @@ export class WorkspaceGitHost {
     const spawnArgs = options.filterOverrides !== undefined
       ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args]
       : [...SAFE_GIT_ARGS, ...args]
+    // Blob content is raw bytes; env.exec only returns UTF-8 text, so ask the
+    // runner to base64-encode stdout on the execution host.
+    const binaryStdout = args.includes('cat-file') && args.includes('blob')
     const timeout = new AbortController()
     const timer = setTimeout(() => {
       timeout.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
@@ -1432,13 +1436,9 @@ export class WorkspaceGitHost {
       timeout.signal,
     ])
     try {
-      const result = await client.git(fs.hostId, ['git', ...spawnArgs], options.cwd, signal)
-      let stdoutText = result.stdout
-      let truncated = result.stdoutTruncated
-      if (Buffer.byteLength(stdoutText, 'utf8') > options.maxStdoutBytes) {
-        stdoutText = Buffer.from(stdoutText, 'utf8').subarray(0, options.maxStdoutBytes).toString('utf8')
-        truncated = true
-      }
+      const result = await client.git(fs.hostId, ['git', ...spawnArgs], options.cwd, signal, binaryStdout
+        ? { encoding: 'base64', rcMarker: `dsh-remote-rc-${randomUUID()}` }
+        : undefined)
       const stderr = result.stderr.length > MAX_STDERR_BYTES
         ? result.stderr.slice(0, MAX_STDERR_BYTES)
         : result.stderr
@@ -1451,12 +1451,32 @@ export class WorkspaceGitHost {
       if (isMissingGitOutput(result.exitCode, stderr)) {
         throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
       }
+      let stdout: Buffer
+      let truncated = result.stdoutTruncated
+      if (result.encoding === 'base64') {
+        if (result.stdoutTruncated) {
+          stdout = Buffer.alloc(0)
+        } else {
+          stdout = Buffer.from(result.stdout, 'base64')
+          if (stdout.length > options.maxStdoutBytes) {
+            stdout = stdout.subarray(0, options.maxStdoutBytes)
+            truncated = true
+          }
+        }
+      } else {
+        let stdoutText = result.stdout
+        if (Buffer.byteLength(stdoutText, 'utf8') > options.maxStdoutBytes) {
+          stdoutText = Buffer.from(stdoutText, 'utf8').subarray(0, options.maxStdoutBytes).toString('utf8')
+          truncated = true
+        }
+        stdout = Buffer.from(stdoutText, 'utf8')
+      }
       if (truncated && !options.allowTruncate) {
-        return { exitCode: 1, stdout: Buffer.from(stdoutText, 'utf8'), stderr, stdoutTruncated: true }
+        return { exitCode: 1, stdout, stderr, stdoutTruncated: true }
       }
       return {
         exitCode: result.exitCode ?? 1,
-        stdout: Buffer.from(stdoutText, 'utf8'),
+        stdout,
         stderr,
         stdoutTruncated: truncated,
       }

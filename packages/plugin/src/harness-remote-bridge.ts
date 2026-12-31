@@ -61,6 +61,7 @@ import {
 } from './session-list-cache.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 import { publishWithEncoded } from './encoded-message.js'
+import { hostPathSyntax, isAbsoluteHostPath, type HostPathSyntax } from './host-path.js'
 
 export { filterSessionListProjections } from './session-list-cache.js'
 
@@ -661,6 +662,9 @@ export class HarnessRemoteBridge {
     try {
       let nativePayload = normalizeWorkspaceRequestPayload(params.endpoint, params.payload, this.harnessVersion)
       nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal)
+      if (params.endpoint === 'workspaceFiles/changes') {
+        nativePayload = normalizeWorkspaceChangesPayload(params.endpoint, nativePayload, this.harnessVersion)
+      }
       if (params.endpoint === 'workspaceFiles/search') {
         const search = workspaceSearchPayloadSchema.parse(nativePayload)
         const searchHostId = search.args.location?.hostId
@@ -686,10 +690,16 @@ export class HarnessRemoteBridge {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal)
       } else if (this.hasWorkspaceFileAuthority
         && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)
-          || params.endpoint === 'workspaceFiles/list')) {
+          || params.endpoint === 'workspaceFiles/list' || params.endpoint === 'workspaceFiles/changes')) {
         const verified = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal, clientHostId)
         nativePayload = verified.payload
         workspaceHostId = verified.hostId
+      }
+      // A client-claimed execution host is usable only after a branch above
+      // matched it against the Session scope. Never drop or forward an
+      // unverified claim.
+      if (clientHostId !== undefined && workspaceHostId === undefined) {
+        throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested execution host is not authorized for this session.', 'outside-root')
       }
       if (params.endpoint === 'session/prompt') {
         promptSessionId = extractSessionIdFromGatewayPayload(nativePayload)
@@ -1073,11 +1083,16 @@ export class HarnessRemoteBridge {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
       const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal)
+      let validatedHostId = false
       if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
         && this.hasWorkspaceFileAuthority) {
         const verified = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal, locatedPayload.hostId)
         payload = verified.payload
         workspaceHostId = verified.hostId
+        validatedHostId = true
+      }
+      if (locatedPayload.hostId !== undefined && !messageFileWatch && !validatedHostId) {
+        throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested execution host is not authorized for this session.', 'outside-root')
       }
       signal.throwIfAborted()
       if (!virtualSource && params.endpoint === 'workspaceFiles/changes' && hasWorkspaceLocation(this.harnessVersion)) {
@@ -1871,18 +1886,8 @@ export class HarnessRemoteBridge {
 
 }
 
-type HostPathSyntax = 'posix' | 'win32'
-
-function hostPathSyntax(root: string): HostPathSyntax {
-  return root.startsWith('/') ? 'posix' : 'win32'
-}
-
 function hostPathApi(syntax: HostPathSyntax): typeof posix {
   return syntax === 'posix' ? posix : win32
-}
-
-function isAbsoluteHostPath(path: string): boolean {
-  return path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[/\\]/u.test(path)
 }
 
 function stripHostTrailingSeparators(path: string, syntax: HostPathSyntax): string {

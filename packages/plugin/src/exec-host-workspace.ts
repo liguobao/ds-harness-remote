@@ -74,6 +74,8 @@ export interface ExecHostGitResult {
   readonly stderr: string
   readonly stdoutTruncated: boolean
   readonly stderrTruncated: boolean
+  /** When set, `stdout` is base64 of the raw stdout bytes from the execution host. */
+  readonly encoding?: 'base64'
 }
 
 export type ExecHostUploadRequest =
@@ -175,6 +177,7 @@ const gitResultSchema = z.object({
   stderr: z.string(),
   stdoutTruncated: z.boolean(),
   stderrTruncated: z.boolean(),
+  encoding: z.literal('base64').optional(),
 })
 
 const platformResultSchema = z.object({ platform: z.string() })
@@ -269,7 +272,9 @@ async function execHostReadFileRunner(
     }
     handle = await env.fs.open(request.path, oReadonly | oNofollow)
     const info = await handle.stat()
-    if (!info.isFile()) return { ok: false, code: 'EINVAL' }
+    if (!info.isFile() || info.dev !== entry.dev || info.ino !== entry.ino) {
+      return { ok: false, code: 'EINVAL' }
+    }
     const chunks: Uint8Array[] = []
     let total = 0
     let exceeded = false
@@ -304,9 +309,38 @@ async function execHostReadFileRunner(
 
 /** Run one git argv on the execution host without a shell. Self-contained: sent as source. */
 async function execHostGitRunner(
-  request: { readonly argv: readonly string[]; readonly cwd: string },
+  request: {
+    readonly argv: readonly string[]
+    readonly cwd: string
+    readonly encoding?: 'base64'
+    readonly rcMarker?: string
+  },
   env: ExecHostRunnerEnv,
 ): Promise<z.infer<typeof gitResultSchema>> {
+  const quoteWinArg = (value: string): string => {
+    if (value.length === 0) return '""'
+    if (!/[\s"]/u.test(value)) return value
+    let quoted = '"'
+    let backslashes = 0
+    for (const char of value) {
+      if (char === '\\') {
+        backslashes += 1
+        continue
+      }
+      if (char === '"') {
+        quoted += '\\'.repeat(backslashes * 2 + 1) + '"'
+        backslashes = 0
+        continue
+      }
+      if (backslashes > 0) {
+        quoted += '\\'.repeat(backslashes)
+        backslashes = 0
+      }
+      quoted += char
+    }
+    if (backslashes > 0) quoted += '\\'.repeat(backslashes * 2)
+    return quoted + '"'
+  }
   let argv: readonly string[]
   if (env.platform === 'win32') {
     const payload = Buffer.from(JSON.stringify(request.argv), 'utf8').toString('base64')
@@ -322,34 +356,93 @@ async function execHostGitRunner(
       "$env:GIT_PAGER='cat'",
       `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
       "if (-not (Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine($a[0] + ': command not found'); exit 127 }",
-      '& $a[0] @($a[1..($a.Length-1)])',
-      'exit $LASTEXITCODE',
-    ].join('; ')
-    const encoded = Buffer.from(script, 'utf16le').toString('base64')
+    ]
+    if (request.encoding === 'base64') {
+      // Native stdout must not enter PowerShell's text pipeline: copy the
+      // child's raw stdout stream and emit base64 so non-UTF-8 bytes survive.
+      const commandLine = Buffer.from(request.argv.slice(1).map(quoteWinArg).join(' '), 'utf8').toString('base64')
+      script.push(
+        `$gitCmd = Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $psi = New-Object System.Diagnostics.ProcessStartInfo; $psi.FileName = [string]$gitCmd.Source; $psi.Arguments = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${commandLine}')); $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8`,
+        '$p = [System.Diagnostics.Process]::Start($psi)',
+        '$errTask = $p.StandardError.ReadToEndAsync()',
+        '$ms = New-Object System.IO.MemoryStream',
+        '$p.StandardOutput.BaseStream.CopyTo($ms)',
+        '[Console]::Error.Write($errTask.Result)',
+        '$p.WaitForExit()',
+        '[Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))',
+        'exit $p.ExitCode',
+      )
+    } else {
+      script.push('& $a[0] @($a[1..($a.Length-1)])', 'exit $LASTEXITCODE')
+    }
+    const encoded = Buffer.from(script.join('; '), 'utf16le').toString('base64')
     argv = ['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]
   } else {
     const cleanEnv = [
-      'unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES',
-      'unset GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CONFIG_COUNT',
-      'unset GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_EXTERNAL_DIFF GIT_DIFF_OPTS GIT_PAGER',
-      'unset GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_CEILING_DIRECTORIES',
-      'unset GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE GIT_PREFIX GIT_COMMON_DIR',
-      'unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS',
-      'unset GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_ALLOW_PROTOCOL GIT_NO_LAZY_FETCH PAGER SSH_ASKPASS',
-      'i=0; while [ $i -lt 256 ]; do unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i" 2>/dev/null; i=$((i+1)); done',
+      'for v in $(env | sed "s/=.*//"); do case "$v" in GIT_*|PAGER|SSH_ASKPASS) unset "$v" 2>/dev/null;; esac; done',
       'export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_PAGER=cat',
-      'exec git "$@"',
+      request.encoding === 'base64'
+        ? `{ git "$@"; printf '%s%s' '${request.rcMarker ?? ''}' "$?"; } | base64`
+        : 'exec git "$@"',
     ].join('; ')
     argv = ['/bin/sh', '-c', cleanEnv, 'sh', ...request.argv.slice(1)]
   }
   const result = await env.exec(argv, { cwd: request.cwd })
+  if (request.encoding !== 'base64') {
+    return {
+      exitCode: result.exitCode,
+      signal: result.signal,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      stdoutTruncated: result.stdoutTruncated,
+      stderrTruncated: result.stderrTruncated,
+    }
+  }
+  if (env.platform === 'win32') {
+    return {
+      exitCode: result.exitCode,
+      signal: result.signal,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      stdoutTruncated: result.stdoutTruncated,
+      stderrTruncated: result.stderrTruncated,
+      encoding: 'base64',
+    }
+  }
+  if (result.stdoutTruncated) {
+    return {
+      exitCode: result.exitCode ?? 1,
+      signal: result.signal,
+      stdout: '',
+      stderr: result.stderr,
+      stdoutTruncated: true,
+      stderrTruncated: result.stderrTruncated,
+      encoding: 'base64',
+    }
+  }
+  const decoded = Buffer.from(result.stdout, 'base64')
+  const marker = request.rcMarker ?? ''
+  const markerIndex = marker.length === 0 ? -1 : decoded.lastIndexOf(marker)
+  const digits = markerIndex < 0 ? '' : decoded.subarray(markerIndex + marker.length).toString('latin1')
+  if (markerIndex < 0 || !/^\d+$/u.test(digits)) {
+    return {
+      exitCode: 1,
+      signal: result.signal,
+      stdout: '',
+      stderr: `${result.stderr}\nexec-host git failed to frame its binary output.`,
+      stdoutTruncated: false,
+      stderrTruncated: result.stderrTruncated,
+      encoding: 'base64',
+    }
+  }
   return {
-    exitCode: result.exitCode,
+    exitCode: Number(digits),
     signal: result.signal,
-    stdout: result.stdout,
+    stdout: decoded.subarray(0, markerIndex).toString('base64'),
     stderr: result.stderr,
-    stdoutTruncated: result.stdoutTruncated,
+    stdoutTruncated: false,
     stderrTruncated: result.stderrTruncated,
+    encoding: 'base64',
   }
 }
 
@@ -379,7 +472,7 @@ async function execHostUploadRunner(
   }
   const constants = env.fs.constants ?? {}
   const readWriteFlags = (constants.O_RDWR ?? 2) | (constants.O_NOFOLLOW ?? 0)
-  let createdTemp: string | undefined
+  let createdTemp: { path: string; dev: number; ino: number } | undefined
   try {
     if (request.op === 'begin') {
       const root = await env.fs.realpath(request.root)
@@ -391,13 +484,13 @@ async function execHostUploadRunner(
         (constants.O_CREAT ?? 0) | (constants.O_EXCL ?? 0) | readWriteFlags,
         0o600,
       )
-      createdTemp = temp
       let tempInfo
       try {
         tempInfo = await handle.stat()
       } finally {
         await handle.close().catch(() => undefined)
       }
+      createdTemp = { path: temp, dev: tempInfo.dev, ino: tempInfo.ino }
       return {
         ok: true,
         op: 'begin',
@@ -438,6 +531,10 @@ async function execHostUploadRunner(
       const handle = await env.fs.open(request.temp, readWriteFlags)
       let written = 0
       try {
+        const openedInfo = await handle.stat()
+        if (!openedInfo.isFile() || openedInfo.dev !== request.tempDev || openedInfo.ino !== request.tempIno) {
+          return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
+        }
         while (written < request.data.byteLength) {
           const result = await handle.write(
             request.data,
@@ -465,35 +562,62 @@ async function execHostUploadRunner(
         return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
       }
       const handle = await env.fs.open(request.temp, readWriteFlags)
-      let info
       try {
+        const openedInfo = await handle.stat()
+        if (!openedInfo.isFile() || openedInfo.dev !== request.tempDev || openedInfo.ino !== request.tempIno) {
+          return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
+        }
         await handle.sync()
-        info = await handle.stat()
+        const info = await handle.stat()
+        if (!info.isFile() || info.size !== request.totalBytes || info.dev !== request.tempDev || info.ino !== request.tempIno) {
+          return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
+        }
+        const extension = env.path.extname(request.name)
+        const stem = request.name.slice(0, request.name.length - extension.length)
+        for (let suffix = 0; suffix < 10_000; suffix++) {
+          const current = await env.fs.realpath(request.root)
+          const currentDirectory = await env.fs.stat(current)
+          if (!currentDirectory.isDirectory() || currentDirectory.dev !== request.rootDev || currentDirectory.ino !== request.rootIno) {
+            return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
+          }
+          const currentTemp = await env.fs.lstat(request.temp)
+          const currentHandle = await handle.stat()
+          if (!currentTemp.isFile() || currentTemp.dev !== request.tempDev || currentTemp.ino !== request.tempIno
+            || !currentHandle.isFile() || currentHandle.dev !== request.tempDev || currentHandle.ino !== request.tempIno) {
+            return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
+          }
+          const name = suffix === 0 ? request.name : `${stem} (${suffix})${extension}`
+          const destination = env.path.join(current, name)
+          try {
+            await env.fs.link(request.temp, destination)
+          } catch (error) {
+            if (codeOf(error) === 'EEXIST') continue
+            return { ok: false, code: codeOf(error) ?? 'UPLOAD_FAILED' }
+          }
+          const published = await env.fs.lstat(destination)
+          if (!published.isFile() || published.dev !== request.tempDev || published.ino !== request.tempIno) {
+            // The link may name a substitute that replaced the temp path between
+            // the check and link; remove only a link still pointing at that substitute.
+            try {
+              const afterTemp = await env.fs.lstat(request.temp)
+              if (afterTemp.isFile() && afterTemp.dev === published.dev && afterTemp.ino === published.ino) {
+                await env.fs.unlink(destination).catch(() => undefined)
+              }
+            } catch { /* The substituted path is left untouched. */ }
+            return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
+          }
+          try {
+            const cleanupInfo = await env.fs.lstat(request.temp)
+            if (cleanupInfo.isFile() && cleanupInfo.dev === request.tempDev && cleanupInfo.ino === request.tempIno) {
+              await env.fs.unlink(request.temp).catch(() => undefined)
+            }
+          } catch { /* A replaced temp entry is never removed. */ }
+          return { ok: true, op: 'commit', name, bytes: request.totalBytes }
+        }
+        return { ok: false, code: 'UPLOAD_NAME_CONFLICT' }
       } finally {
         await handle.close().catch(() => undefined)
       }
-      if (!info.isFile() || info.size !== request.totalBytes || info.dev !== request.tempDev || info.ino !== request.tempIno) {
-        return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
-      }
-      const extension = env.path.extname(request.name)
-      const stem = request.name.slice(0, request.name.length - extension.length)
-      for (let suffix = 0; suffix < 10_000; suffix++) {
-        const current = await env.fs.realpath(request.root)
-        const currentDirectory = await env.fs.stat(current)
-        if (!currentDirectory.isDirectory() || currentDirectory.dev !== request.rootDev || currentDirectory.ino !== request.rootIno) {
-          return { ok: false, code: 'UPLOAD_WORKSPACE_CHANGED' }
-        }
-        const name = suffix === 0 ? request.name : `${stem} (${suffix})${extension}`
-        try {
-          await env.fs.link(request.temp, env.path.join(current, name))
-        } catch (error) {
-          if (codeOf(error) === 'EEXIST') continue
-          return { ok: false, code: codeOf(error) ?? 'UPLOAD_FAILED' }
-        }
-        await env.fs.unlink(request.temp).catch(() => undefined)
-        return { ok: true, op: 'commit', name, bytes: request.totalBytes }
-      }
-      return { ok: false, code: 'UPLOAD_NAME_CONFLICT' }
     }
 
     // discard
@@ -509,13 +633,20 @@ async function execHostUploadRunner(
     }
     return { ok: true, op: 'discard' }
   } catch (error) {
-    if (createdTemp !== undefined) await env.fs.unlink(createdTemp).catch(() => undefined)
+    if (createdTemp !== undefined) {
+      try {
+        const current = await env.fs.lstat(createdTemp.path)
+        if (current.isFile() && current.dev === createdTemp.dev && current.ino === createdTemp.ino) {
+          await env.fs.unlink(createdTemp.path)
+        }
+      } catch { /* A replaced temp entry is never removed. */ }
+    }
     return { ok: false, code: codeOf(error) }
   }
 }
 
 interface ExecHostRunners {
-  readonly git: (handle: string, args: { argv: readonly string[]; cwd: string }, call: ExecHostRunnerCall) => Promise<ExecHostGitResult>
+  readonly git: (handle: string, args: { argv: readonly string[]; cwd: string; encoding?: 'base64'; rcMarker?: string }, call: ExecHostRunnerCall) => Promise<ExecHostGitResult>
   readonly platform: (handle: string, args: Record<string, never>, call: ExecHostRunnerCall) => Promise<z.infer<typeof platformResultSchema>>
   readonly stat: (handle: string, args: { path: string; follow: boolean }, call: ExecHostRunnerCall) => Promise<z.infer<typeof statResultSchema>>
   readonly realpath: (handle: string, args: { path: string }, call: ExecHostRunnerCall) => Promise<z.infer<typeof realpathResultSchema>>
@@ -546,8 +677,19 @@ export class ExecHostWorkspaceClient {
     return created
   }
 
-  async git(handle: string, argv: readonly string[], cwd: string, signal: AbortSignal): Promise<ExecHostGitResult> {
-    return this.requireRunners().git(handle, { argv, cwd }, { signal, awaitStop: true })
+  async git(
+    handle: string,
+    argv: readonly string[],
+    cwd: string,
+    signal: AbortSignal,
+    options: { readonly encoding?: 'base64'; readonly rcMarker?: string } = {},
+  ): Promise<ExecHostGitResult> {
+    return this.requireRunners().git(handle, {
+      argv,
+      cwd,
+      ...(options.encoding === 'base64' ? { encoding: 'base64' as const } : {}),
+      ...(options.rcMarker === undefined ? {} : { rcMarker: options.rcMarker }),
+    }, { signal, awaitStop: true })
   }
 
   async platform(handle: string, signal: AbortSignal): Promise<string> {

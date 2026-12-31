@@ -118131,12 +118131,13 @@ function safeMethod(input4) {
 }
 
 // packages/plugin/src/workspace-turn-diff.ts
-import { createHash as createHash7, randomUUID as randomUUID18 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants5 } from "node:fs";
 import { open as open5 } from "node:fs/promises";
 
 // packages/plugin/src/workspace-git.ts
 import { spawn as spawn3 } from "node:child_process";
+import { randomUUID as randomUUID18 } from "node:crypto";
 import { constants as constants4 } from "node:fs";
 import { access as access3, lstat as lstat5, open as open4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
 import { dirname as dirname8, join as join11, posix as posix5, win32 as win326 } from "node:path";
@@ -119243,6 +119244,7 @@ var WorkspaceGitHost = class {
       throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
     }
     const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
+    const binaryStdout = args.includes("cat-file") && args.includes("blob");
     const timeout = new AbortController();
     const timer2 = setTimeout(() => {
       timeout.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
@@ -119254,13 +119256,7 @@ var WorkspaceGitHost = class {
       timeout.signal
     ]);
     try {
-      const result = await client.git(fs4.hostId, ["git", ...spawnArgs], options.cwd, signal);
-      let stdoutText = result.stdout;
-      let truncated = result.stdoutTruncated;
-      if (Buffer.byteLength(stdoutText, "utf8") > options.maxStdoutBytes) {
-        stdoutText = Buffer.from(stdoutText, "utf8").subarray(0, options.maxStdoutBytes).toString("utf8");
-        truncated = true;
-      }
+      const result = await client.git(fs4.hostId, ["git", ...spawnArgs], options.cwd, signal, binaryStdout ? { encoding: "base64", rcMarker: `dsh-remote-rc-${randomUUID18()}` } : void 0);
       const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
       if (result.exitCode !== 0 && isDubiousOwnershipStderr(stderr)) {
         throw new RpcError(
@@ -119271,12 +119267,32 @@ var WorkspaceGitHost = class {
       if (isMissingGitOutput(result.exitCode, stderr)) {
         throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
       }
+      let stdout;
+      let truncated = result.stdoutTruncated;
+      if (result.encoding === "base64") {
+        if (result.stdoutTruncated) {
+          stdout = Buffer.alloc(0);
+        } else {
+          stdout = Buffer.from(result.stdout, "base64");
+          if (stdout.length > options.maxStdoutBytes) {
+            stdout = stdout.subarray(0, options.maxStdoutBytes);
+            truncated = true;
+          }
+        }
+      } else {
+        let stdoutText = result.stdout;
+        if (Buffer.byteLength(stdoutText, "utf8") > options.maxStdoutBytes) {
+          stdoutText = Buffer.from(stdoutText, "utf8").subarray(0, options.maxStdoutBytes).toString("utf8");
+          truncated = true;
+        }
+        stdout = Buffer.from(stdoutText, "utf8");
+      }
       if (truncated && !options.allowTruncate) {
-        return { exitCode: 1, stdout: Buffer.from(stdoutText, "utf8"), stderr, stdoutTruncated: true };
+        return { exitCode: 1, stdout, stderr, stdoutTruncated: true };
       }
       return {
         exitCode: result.exitCode ?? 1,
-        stdout: Buffer.from(stdoutText, "utf8"),
+        stdout,
         stderr,
         stdoutTruncated: truncated
       };
@@ -120598,7 +120614,7 @@ var WorkspaceTurnDiffStore = class {
     if (activeTurn.baselineIncomplete) {
       session2.lastEndSnapshots = void 0;
       this.insertTurnRecord(sessionId, session2, {
-        turnId: randomUUID18(),
+        turnId: randomUUID19(),
         baselineIncomplete: true,
         ...resolvedNativeTurnId === void 0 ? {} : { nativeTurnId: resolvedNativeTurnId },
         turnIndex: session2.nextTurnIndex++,
@@ -120718,7 +120734,7 @@ var WorkspaceTurnDiffStore = class {
         tooLarge
       });
     }
-    const turnId = randomUUID18();
+    const turnId = randomUUID19();
     const record15 = {
       turnId,
       ...resolvedNativeTurnId === void 0 ? {} : { nativeTurnId: resolvedNativeTurnId },
@@ -120955,7 +120971,7 @@ var WorkspaceTurnDiffStore = class {
       }
       const binary = isBinaryBuffer(read.data);
       const sha2562 = createHash7("sha256").update(read.data).digest("hex");
-      if (read.exceededLimit) {
+      if (read.exceededLimit || read.data.length > this.maxSnapshotFileBytes) {
         return {
           kind: "too-large",
           sha256: sha2562,
@@ -126752,7 +126768,7 @@ var AcpWorkspaceTools = class {
 };
 
 // packages/plugin/src/acp/gateway.ts
-import { randomUUID as randomUUID20 } from "node:crypto";
+import { randomUUID as randomUUID21 } from "node:crypto";
 import { readdir as readdir7, realpath as realpath10, stat as stat11 } from "node:fs/promises";
 import { homedir as homedir9 } from "node:os";
 import { basename as basename8, isAbsolute as isAbsolute13, join as join19, relative as relative7, resolve as resolve10 } from "node:path";
@@ -127639,7 +127655,7 @@ function agySelectionArgs(catalog, modelId, effort) {
 import { promises as fs, realpathSync as realpathSync2, constants as constants8 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join15, basename as basename7 } from "node:path";
-import { createHash as createHash8, randomUUID as randomUUID19 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID20 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
 var TTL = 24 * 60 * 60 * 1e3;
@@ -127684,7 +127700,7 @@ async function stageImages(sessionId, images, root2) {
   const paths = [];
   try {
     for (const image of parsed) {
-      const path = join15(directory, `${randomUUID19()}.${EXTENSIONS[image.mimeType]}`);
+      const path = join15(directory, `${randomUUID20()}.${EXTENSIONS[image.mimeType]}`);
       await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
       paths.push(path);
     }
@@ -132045,7 +132061,7 @@ var AcpRemoteGateway = class {
       const task = {
         backend,
         client: this.requireAcp(backend),
-        turnId: randomUUID20(),
+        turnId: randomUUID21(),
         ...clientRequestId2 !== void 0 ? { origin: { connectionId, peer: this.peers.get(connectionId), clientRequestId: clientRequestId2 } } : {}
       };
       this.promptsInProgress.set(sessionId, task);
@@ -132972,7 +132988,7 @@ var AcpRemoteGateway = class {
       await client.respondError(message.id, -32602, "The ACP permission options are invalid.");
       return;
     }
-    const requestHandle = randomUUID20();
+    const requestHandle = randomUUID21();
     const interactionStatus = message.method === "cursor/ask_question" ? "waiting_question" : "waiting_approval";
     const summary3 = acpApprovalSummary(message.method, message.params);
     if (!hasLiveOwner) {
@@ -135724,7 +135740,7 @@ function agentShareRouter(lease, peer) {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes15, randomUUID as randomUUID21 } from "node:crypto";
+import { randomBytes as randomBytes15, randomUUID as randomUUID23 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -135769,7 +135785,7 @@ var DshWebLanPeer = class {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params);
     if (!this.available()) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN Web is unavailable.");
     this.lease?.abort.abort();
-    const lease = { id: randomUUID21(), abort: new AbortController() };
+    const lease = { id: randomUUID23(), abort: new AbortController() };
     this.lease = lease;
     const signal = lease.abort.signal;
     try {
@@ -135992,7 +136008,7 @@ var DshWebLanPeer = class {
 };
 
 // packages/plugin/src/session-transfer.ts
-import { createHash as createHash9, randomUUID as randomUUID23 } from "node:crypto";
+import { createHash as createHash9, randomUUID as randomUUID24 } from "node:crypto";
 import { stat as stat13 } from "node:fs/promises";
 import { promisify as promisify7 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
@@ -136141,7 +136157,7 @@ var SessionTransferPeer = class {
           }
           sessions.set(sessionId, { throughSeq, inheritedEventCount: snapshot2.inheritedEventCount });
         }
-        const handle = randomUUID23();
+        const handle = randomUUID24();
         this.outgoing = { handle, sessions };
         return { handle, sessions: [...sessions].map(([sessionId, { throughSeq }]) => ({ sessionId, throughSeq })), chunkBytes };
       }
@@ -136192,7 +136208,7 @@ var SessionTransferPeer = class {
         if (!this.capabilities().includes("session.transfer.import.v1")) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
         if (this.incoming) fail5("RATE_LIMITED", "An import is already open.");
         this.workspace(input4.workspaceId);
-        const handle = randomUUID23();
+        const handle = randomUUID24();
         this.incoming = { ...input4, handle, received: 0, chunks: [] };
         return { handle, chunkBytes, maxBytes };
       }
@@ -136282,7 +136298,7 @@ var SessionTransferPeer = class {
     }
     const { cwd: cwd2 } = this.importTarget(workspaceId);
     await this.checkedWorkspace(workspaceId, cwd2);
-    const sessionId = `session-${randomUUID23()}`;
+    const sessionId = `session-${randomUUID24()}`;
     const { inheritedEventCount } = source;
     const events = source.events.map((item) => {
       if (item.type === "working-directory/change") return { ...item, data: { cwd: cwd2 } };
@@ -136791,10 +136807,18 @@ var HostPairing = class {
 };
 
 // packages/plugin/src/workspace-upload.ts
-import { randomUUID as randomUUID24 } from "node:crypto";
+import { randomUUID as randomUUID25 } from "node:crypto";
 import { constants as constants9 } from "node:fs";
 import { link as link2, lstat as lstat8, open as open9, realpath as realpath11, stat as stat14, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute14, join as join22 } from "node:path";
+import { extname, join as join22 } from "node:path";
+
+// packages/plugin/src/host-path.ts
+function hostPathSyntax(root2) {
+  return root2.startsWith("/") ? "posix" : "win32";
+}
+function isAbsoluteHostPath(path) {
+  return path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[/\\]/u.test(path);
+}
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -136817,26 +136841,26 @@ var WorkspaceUploadBudget = class {
   }
   active = /* @__PURE__ */ new Set();
   queue = Promise.resolve();
-  reserve(root2, dev, sessionId, bytes, freeBytes = this.freeBytes) {
+  reserve(root2, dev, sessionId, bytes, freeBytes = this.freeBytes, hostId) {
     const next = this.queue.then(async () => {
       const free = await freeBytes(root2);
       const active2 = [...this.active];
       const reserved = active2.reduce((sum, entry3) => sum + entry3.total, 0);
-      const onDisk = active2.filter((entry3) => entry3.dev === dev).reduce((sum, entry3) => sum + entry3.remaining, 0);
+      const onDisk = active2.filter((entry3) => entry3.dev === dev && entry3.hostId === hostId).reduce((sum, entry3) => sum + entry3.remaining, 0);
       const session2 = active2.filter((entry3) => entry3.sessionId === sessionId).reduce((sum, entry3) => sum + entry3.total, 0);
       if (active2.length >= this.limits.active || reserved + bytes > this.limits.reservedBytes || session2 + bytes > this.limits.sessionBytes || !Number.isFinite(free) || free - onDisk - bytes < this.limits.diskFreeBytes) throw new RpcError("UPLOAD_LIMIT", "The workspace upload could not be completed.");
-      const entry2 = { sessionId, dev, remaining: bytes, total: bytes };
+      const entry2 = { sessionId, dev, hostId, remaining: bytes, total: bytes };
       this.active.add(entry2);
       let done = false;
       return {
         checkDisk: async () => {
           const current = await freeBytes(root2);
-          const other = [...this.active].filter((item) => item.dev === dev).reduce((sum, item) => sum + item.remaining, 0);
+          const other = [...this.active].filter((item) => item.dev === dev && item.hostId === hostId).reduce((sum, item) => sum + item.remaining, 0);
           if (!Number.isFinite(current) || current - other < this.limits.diskFreeBytes)
             throw new RpcError("UPLOAD_LIMIT", "The workspace upload could not be completed.");
         },
         checkDiskFree: (current) => {
-          const other = [...this.active].filter((item) => item.dev === dev).reduce((sum, item) => sum + item.remaining, 0);
+          const other = [...this.active].filter((item) => item.dev === dev && item.hostId === hostId).reduce((sum, item) => sum + item.remaining, 0);
           if (!Number.isFinite(current) || current - other < this.limits.diskFreeBytes)
             throw new RpcError("UPLOAD_LIMIT", "The workspace upload could not be completed.");
         },
@@ -136945,14 +136969,14 @@ var WorkspaceUploadHost = class {
     if (this.uploads.size >= 2) throw failure4("UPLOAD_LIMIT");
     const target3 = await this.sessionTarget(p.sessionId);
     this.assertLive();
-    if (!target3 || !isAbsolute14(target3.root)) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!target3 || !isAbsoluteHostPath(target3.root)) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     if (target3.hostId !== void 0) return this.beginExec(p, { ...target3, hostId: target3.hostId });
     const sourceRoot = target3.root;
     const root2 = await realpath11(sourceRoot);
     const directory = await stat14(root2);
     if (!directory.isDirectory()) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join22(root2, `.dsh-upload-${randomUUID24()}.part`);
+    const temp = join22(root2, `.dsh-upload-${randomUUID25()}.part`);
     let handle;
     try {
       handle = await open9(temp, constants9.O_CREAT | constants9.O_EXCL | constants9.O_RDWR | (constants9.O_NOFOLLOW ?? 0), 384);
@@ -136987,7 +137011,7 @@ var WorkspaceUploadHost = class {
     const begin = await client.upload(target3.hostId, {
       op: "begin",
       root: target3.root,
-      tempName: `.dsh-upload-${randomUUID24()}.part`
+      tempName: `.dsh-upload-${randomUUID25()}.part`
     }, this.operationSignal());
     if (!begin.ok || begin.root === void 0 || begin.temp === void 0 || begin.dev === void 0 || begin.ino === void 0 || begin.tempDev === void 0 || begin.tempIno === void 0) {
       throw failure4(execUploadFailure(begin.code));
@@ -136999,7 +137023,7 @@ var WorkspaceUploadHost = class {
         const current = await client.upload(target3.hostId, { op: "validate", root: root2 }, this.operationSignal());
         if (!current.ok || current.freeBytes === void 0) throw failure4("UPLOAD_LIMIT");
         return current.freeBytes;
-      });
+      }, target3.hostId);
     } catch (error62) {
       await client.upload(target3.hostId, {
         op: "discard",
@@ -137009,7 +137033,7 @@ var WorkspaceUploadHost = class {
         rootIno: begin.ino,
         tempDev: begin.tempDev,
         tempIno: begin.tempIno
-      }, this.operationSignal()).catch(() => void 0);
+      }, AbortSignal.timeout(15e3)).catch(() => void 0);
       throw error62;
     }
     const upload = {
@@ -137359,7 +137383,8 @@ var gitResultSchema = external_exports.object({
   stdout: external_exports.string(),
   stderr: external_exports.string(),
   stdoutTruncated: external_exports.boolean(),
-  stderrTruncated: external_exports.boolean()
+  stderrTruncated: external_exports.boolean(),
+  encoding: external_exports.literal("base64").optional()
 });
 var platformResultSchema = external_exports.object({ platform: external_exports.string() });
 var uploadResultSchema = external_exports.union([
@@ -137437,7 +137462,9 @@ async function execHostReadFileRunner(request2, env) {
     }
     handle = await env.fs.open(request2.path, oReadonly | oNofollow);
     const info = await handle.stat();
-    if (!info.isFile()) return { ok: false, code: "EINVAL" };
+    if (!info.isFile() || info.dev !== entry2.dev || info.ino !== entry2.ino) {
+      return { ok: false, code: "EINVAL" };
+    }
     const chunks = [];
     let total = 0;
     let exceeded = false;
@@ -137469,6 +137496,30 @@ async function execHostReadFileRunner(request2, env) {
   }
 }
 async function execHostGitRunner(request2, env) {
+  const quoteWinArg = (value) => {
+    if (value.length === 0) return '""';
+    if (!/[\s"]/u.test(value)) return value;
+    let quoted2 = '"';
+    let backslashes = 0;
+    for (const char of value) {
+      if (char === "\\") {
+        backslashes += 1;
+        continue;
+      }
+      if (char === '"') {
+        quoted2 += "\\".repeat(backslashes * 2 + 1) + '"';
+        backslashes = 0;
+        continue;
+      }
+      if (backslashes > 0) {
+        quoted2 += "\\".repeat(backslashes);
+        backslashes = 0;
+      }
+      quoted2 += char;
+    }
+    if (backslashes > 0) quoted2 += "\\".repeat(backslashes * 2);
+    return quoted2 + '"';
+  };
   let argv;
   if (env.platform === "win32") {
     const payload = Buffer.from(JSON.stringify(request2.argv), "utf8").toString("base64");
@@ -137483,35 +137534,91 @@ async function execHostGitRunner(request2, env) {
       "$env:GIT_ALLOW_PROTOCOL=''",
       "$env:GIT_PAGER='cat'",
       `$a = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
-      "if (-not (Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine($a[0] + ': command not found'); exit 127 }",
-      "& $a[0] @($a[1..($a.Length-1)])",
-      "exit $LASTEXITCODE"
-    ].join("; ");
-    const encoded = Buffer.from(script, "utf16le").toString("base64");
+      "if (-not (Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine($a[0] + ': command not found'); exit 127 }"
+    ];
+    if (request2.encoding === "base64") {
+      const commandLine = Buffer.from(request2.argv.slice(1).map(quoteWinArg).join(" "), "utf8").toString("base64");
+      script.push(
+        `$gitCmd = Get-Command -Name $a[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $psi = New-Object System.Diagnostics.ProcessStartInfo; $psi.FileName = [string]$gitCmd.Source; $psi.Arguments = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${commandLine}')); $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8`,
+        "$p = [System.Diagnostics.Process]::Start($psi)",
+        "$errTask = $p.StandardError.ReadToEndAsync()",
+        "$ms = New-Object System.IO.MemoryStream",
+        "$p.StandardOutput.BaseStream.CopyTo($ms)",
+        "[Console]::Error.Write($errTask.Result)",
+        "$p.WaitForExit()",
+        "[Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))",
+        "exit $p.ExitCode"
+      );
+    } else {
+      script.push("& $a[0] @($a[1..($a.Length-1)])", "exit $LASTEXITCODE");
+    }
+    const encoded = Buffer.from(script.join("; "), "utf16le").toString("base64");
     argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
   } else {
     const cleanEnv = [
-      "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES",
-      "unset GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CONFIG_COUNT",
-      "unset GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_EXTERNAL_DIFF GIT_DIFF_OPTS GIT_PAGER",
-      "unset GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_CEILING_DIRECTORIES",
-      "unset GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE GIT_PREFIX GIT_COMMON_DIR",
-      "unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS",
-      "unset GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_ALLOW_PROTOCOL GIT_NO_LAZY_FETCH PAGER SSH_ASKPASS",
-      'i=0; while [ $i -lt 256 ]; do unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i" 2>/dev/null; i=$((i+1)); done',
+      'for v in $(env | sed "s/=.*//"); do case "$v" in GIT_*|PAGER|SSH_ASKPASS) unset "$v" 2>/dev/null;; esac; done',
       "export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_PAGER=cat",
-      'exec git "$@"'
+      request2.encoding === "base64" ? `{ git "$@"; printf '%s%s' '${request2.rcMarker ?? ""}' "$?"; } | base64` : 'exec git "$@"'
     ].join("; ");
     argv = ["/bin/sh", "-c", cleanEnv, "sh", ...request2.argv.slice(1)];
   }
   const result = await env.exec(argv, { cwd: request2.cwd });
+  if (request2.encoding !== "base64") {
+    return {
+      exitCode: result.exitCode,
+      signal: result.signal,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      stdoutTruncated: result.stdoutTruncated,
+      stderrTruncated: result.stderrTruncated
+    };
+  }
+  if (env.platform === "win32") {
+    return {
+      exitCode: result.exitCode,
+      signal: result.signal,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      stdoutTruncated: result.stdoutTruncated,
+      stderrTruncated: result.stderrTruncated,
+      encoding: "base64"
+    };
+  }
+  if (result.stdoutTruncated) {
+    return {
+      exitCode: result.exitCode ?? 1,
+      signal: result.signal,
+      stdout: "",
+      stderr: result.stderr,
+      stdoutTruncated: true,
+      stderrTruncated: result.stderrTruncated,
+      encoding: "base64"
+    };
+  }
+  const decoded = Buffer.from(result.stdout, "base64");
+  const marker = request2.rcMarker ?? "";
+  const markerIndex = marker.length === 0 ? -1 : decoded.lastIndexOf(marker);
+  const digits = markerIndex < 0 ? "" : decoded.subarray(markerIndex + marker.length).toString("latin1");
+  if (markerIndex < 0 || !/^\d+$/u.test(digits)) {
+    return {
+      exitCode: 1,
+      signal: result.signal,
+      stdout: "",
+      stderr: `${result.stderr}
+exec-host git failed to frame its binary output.`,
+      stdoutTruncated: false,
+      stderrTruncated: result.stderrTruncated,
+      encoding: "base64"
+    };
+  }
   return {
-    exitCode: result.exitCode,
+    exitCode: Number(digits),
     signal: result.signal,
-    stdout: result.stdout,
+    stdout: decoded.subarray(0, markerIndex).toString("base64"),
     stderr: result.stderr,
-    stdoutTruncated: result.stdoutTruncated,
-    stderrTruncated: result.stderrTruncated
+    stdoutTruncated: false,
+    stderrTruncated: result.stderrTruncated,
+    encoding: "base64"
   };
 }
 async function execHostPlatformRunner(_request, env) {
@@ -137543,13 +137650,13 @@ async function execHostUploadRunner(request2, env) {
         (constants10.O_CREAT ?? 0) | (constants10.O_EXCL ?? 0) | readWriteFlags,
         384
       );
-      createdTemp = temp;
       let tempInfo;
       try {
         tempInfo = await handle.stat();
       } finally {
         await handle.close().catch(() => void 0);
       }
+      createdTemp = { path: temp, dev: tempInfo.dev, ino: tempInfo.ino };
       return {
         ok: true,
         op: "begin",
@@ -137588,6 +137695,10 @@ async function execHostUploadRunner(request2, env) {
       const handle = await env.fs.open(request2.temp, readWriteFlags);
       let written = 0;
       try {
+        const openedInfo = await handle.stat();
+        if (!openedInfo.isFile() || openedInfo.dev !== request2.tempDev || openedInfo.ino !== request2.tempIno) {
+          return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+        }
         while (written < request2.data.byteLength) {
           const result = await handle.write(
             request2.data,
@@ -137614,35 +137725,61 @@ async function execHostUploadRunner(request2, env) {
         return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
       }
       const handle = await env.fs.open(request2.temp, readWriteFlags);
-      let info;
       try {
+        const openedInfo = await handle.stat();
+        if (!openedInfo.isFile() || openedInfo.dev !== request2.tempDev || openedInfo.ino !== request2.tempIno) {
+          return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+        }
         await handle.sync();
-        info = await handle.stat();
+        const info = await handle.stat();
+        if (!info.isFile() || info.size !== request2.totalBytes || info.dev !== request2.tempDev || info.ino !== request2.tempIno) {
+          return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+        }
+        const extension3 = env.path.extname(request2.name);
+        const stem = request2.name.slice(0, request2.name.length - extension3.length);
+        for (let suffix = 0; suffix < 1e4; suffix++) {
+          const current = await env.fs.realpath(request2.root);
+          const currentDirectory = await env.fs.stat(current);
+          if (!currentDirectory.isDirectory() || currentDirectory.dev !== request2.rootDev || currentDirectory.ino !== request2.rootIno) {
+            return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+          }
+          const currentTemp = await env.fs.lstat(request2.temp);
+          const currentHandle = await handle.stat();
+          if (!currentTemp.isFile() || currentTemp.dev !== request2.tempDev || currentTemp.ino !== request2.tempIno || !currentHandle.isFile() || currentHandle.dev !== request2.tempDev || currentHandle.ino !== request2.tempIno) {
+            return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+          }
+          const name2 = suffix === 0 ? request2.name : `${stem} (${suffix})${extension3}`;
+          const destination = env.path.join(current, name2);
+          try {
+            await env.fs.link(request2.temp, destination);
+          } catch (error62) {
+            if (codeOf(error62) === "EEXIST") continue;
+            return { ok: false, code: codeOf(error62) ?? "UPLOAD_FAILED" };
+          }
+          const published = await env.fs.lstat(destination);
+          if (!published.isFile() || published.dev !== request2.tempDev || published.ino !== request2.tempIno) {
+            try {
+              const afterTemp = await env.fs.lstat(request2.temp);
+              if (afterTemp.isFile() && afterTemp.dev === published.dev && afterTemp.ino === published.ino) {
+                await env.fs.unlink(destination).catch(() => void 0);
+              }
+            } catch {
+            }
+            return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
+          }
+          try {
+            const cleanupInfo = await env.fs.lstat(request2.temp);
+            if (cleanupInfo.isFile() && cleanupInfo.dev === request2.tempDev && cleanupInfo.ino === request2.tempIno) {
+              await env.fs.unlink(request2.temp).catch(() => void 0);
+            }
+          } catch {
+          }
+          return { ok: true, op: "commit", name: name2, bytes: request2.totalBytes };
+        }
+        return { ok: false, code: "UPLOAD_NAME_CONFLICT" };
       } finally {
         await handle.close().catch(() => void 0);
       }
-      if (!info.isFile() || info.size !== request2.totalBytes || info.dev !== request2.tempDev || info.ino !== request2.tempIno) {
-        return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
-      }
-      const extension3 = env.path.extname(request2.name);
-      const stem = request2.name.slice(0, request2.name.length - extension3.length);
-      for (let suffix = 0; suffix < 1e4; suffix++) {
-        const current = await env.fs.realpath(request2.root);
-        const currentDirectory = await env.fs.stat(current);
-        if (!currentDirectory.isDirectory() || currentDirectory.dev !== request2.rootDev || currentDirectory.ino !== request2.rootIno) {
-          return { ok: false, code: "UPLOAD_WORKSPACE_CHANGED" };
-        }
-        const name2 = suffix === 0 ? request2.name : `${stem} (${suffix})${extension3}`;
-        try {
-          await env.fs.link(request2.temp, env.path.join(current, name2));
-        } catch (error62) {
-          if (codeOf(error62) === "EEXIST") continue;
-          return { ok: false, code: codeOf(error62) ?? "UPLOAD_FAILED" };
-        }
-        await env.fs.unlink(request2.temp).catch(() => void 0);
-        return { ok: true, op: "commit", name: name2, bytes: request2.totalBytes };
-      }
-      return { ok: false, code: "UPLOAD_NAME_CONFLICT" };
     }
     try {
       const directory = await env.fs.stat(request2.root);
@@ -137654,7 +137791,15 @@ async function execHostUploadRunner(request2, env) {
     }
     return { ok: true, op: "discard" };
   } catch (error62) {
-    if (createdTemp !== void 0) await env.fs.unlink(createdTemp).catch(() => void 0);
+    if (createdTemp !== void 0) {
+      try {
+        const current = await env.fs.lstat(createdTemp.path);
+        if (current.isFile() && current.dev === createdTemp.dev && current.ino === createdTemp.ino) {
+          await env.fs.unlink(createdTemp.path);
+        }
+      } catch {
+      }
+    }
     return { ok: false, code: codeOf(error62) };
   }
 }
@@ -137679,8 +137824,13 @@ var ExecHostWorkspaceClient = class {
     this.runners.set(registry2, created);
     return created;
   }
-  async git(handle, argv, cwd2, signal) {
-    return this.requireRunners().git(handle, { argv, cwd: cwd2 }, { signal, awaitStop: true });
+  async git(handle, argv, cwd2, signal, options = {}) {
+    return this.requireRunners().git(handle, {
+      argv,
+      cwd: cwd2,
+      ...options.encoding === "base64" ? { encoding: "base64" } : {},
+      ...options.rcMarker === void 0 ? {} : { rcMarker: options.rcMarker }
+    }, { signal, awaitStop: true });
   }
   async platform(handle, signal) {
     return (await this.requireRunners().platform(handle, {}, { signal, awaitStop: true })).platform;
@@ -141059,22 +141209,22 @@ var NotLive = class extends Error {
 };
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
+import { randomUUID as randomUUID26 } from "node:crypto";
 import { homedir as homedir12 } from "node:os";
 import { lstat as lstat9, realpath as realpath13, stat as stat16 } from "node:fs/promises";
-import { dirname as dirname13, isAbsolute as isAbsolute16, join as join24, parse as parse5, posix as posix7, relative as relative8, resolve as resolve12, sep as sep4, win32 as win328 } from "node:path";
+import { dirname as dirname13, isAbsolute as isAbsolute15, join as join24, parse as parse5, posix as posix7, relative as relative8, resolve as resolve12, sep as sep4, win32 as win328 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath12, readdir as readdir8, stat as stat15 } from "node:fs/promises";
 import { homedir as homedir11, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname12, isAbsolute as isAbsolute15, join as join23, parse as parse4, resolve as resolve11 } from "node:path";
+import { basename as basename9, dirname as dirname12, isAbsolute as isAbsolute14, join as join23, parse as parse4, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
   await mkdir8(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute15(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute14(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
@@ -141090,7 +141240,7 @@ async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
   const home = resolve11(homedir11());
   const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
-  if (!isAbsolute15(target3)) throw new Error("The remote directory path must be absolute.");
+  if (!isAbsolute14(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir8(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
@@ -142467,6 +142617,9 @@ var HarnessRemoteBridge = class {
     try {
       let nativePayload = normalizeWorkspaceRequestPayload(params.endpoint, params.payload, this.harnessVersion);
       nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal);
+      if (params.endpoint === "workspaceFiles/changes") {
+        nativePayload = normalizeWorkspaceChangesPayload(params.endpoint, nativePayload, this.harnessVersion);
+      }
       if (params.endpoint === "workspaceFiles/search") {
         const search = workspaceSearchPayloadSchema.parse(nativePayload);
         const searchHostId = search.args.location?.hostId;
@@ -142493,10 +142646,13 @@ var HarnessRemoteBridge = class {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
         }
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
-      } else if (this.hasWorkspaceFileAuthority && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list")) {
+      } else if (this.hasWorkspaceFileAuthority && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list" || params.endpoint === "workspaceFiles/changes")) {
         const verified = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal, clientHostId);
         nativePayload = verified.payload;
         workspaceHostId = verified.hostId;
+      }
+      if (clientHostId !== void 0 && workspaceHostId === void 0) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
       }
       if (params.endpoint === "session/prompt") {
         promptSessionId = extractSessionIdFromGatewayPayload(nativePayload);
@@ -142763,7 +142919,7 @@ var HarnessRemoteBridge = class {
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
     }
-    return { ...this.transfers.storeResponse(randomUUID25(), bytes, true, validate2), metadata };
+    return { ...this.transfers.storeResponse(randomUUID26(), bytes, true, validate2), metadata };
   }
   readBinaryWorkspaceChunk(input4) {
     return { kind: "workspace.binary.chunk", ...this.transfers.readBytes(transferReadSchema3.parse(input4), true) };
@@ -142823,10 +142979,15 @@ var HarnessRemoteBridge = class {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
       const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal);
+      let validatedHostId = false;
       if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.hasWorkspaceFileAuthority) {
         const verified = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal, locatedPayload.hostId);
         payload = verified.payload;
         workspaceHostId = verified.hostId;
+        validatedHostId = true;
+      }
+      if (locatedPayload.hostId !== void 0 && !messageFileWatch && !validatedHostId) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
       }
       signal.throwIfAborted();
       if (!virtualSource && params.endpoint === "workspaceFiles/changes" && hasWorkspaceLocation(this.harnessVersion)) {
@@ -142869,7 +143030,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir12() } };
+      yield { type: "ready", clientId: randomUUID26(), host: { home: homedir12() } };
       await new Promise((resolve13) => {
         if (signal.aborted) {
           resolve13();
@@ -143134,7 +143295,7 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId2 = randomUUID25();
+    const transferId2 = randomUUID26();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
     const completed = new Promise((resolve13, reject) => {
@@ -143173,7 +143334,7 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute16(path)) {
+      if (path !== void 0 && isAbsolute15(path)) {
         const info = await lstat9(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
           path = await realpath13(path);
@@ -143184,7 +143345,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute16(path)) throw deny();
+    if (path === void 0 || !isAbsolute15(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -143396,9 +143557,9 @@ var HarnessRemoteBridge = class {
     if (process.platform === "win32") {
       path = wslWorkspacePathAlias(path, root2) ?? wslWorkspacePathAlias(path, cwd2) ?? path;
     }
-    const supplied = isAbsolute16(path) ? resolve12(path) : resolve12(root2, path);
+    const supplied = isAbsolute15(path) ? resolve12(path) : resolve12(root2, path);
     const cwdRelative = relative8(resolve12(cwd2), supplied);
-    const candidate = isAbsolute16(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
+    const candidate = isAbsolute15(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
       const rootDrive = parse5(root2).root.toLowerCase();
       const candDrive = parse5(candidate).root.toLowerCase();
@@ -143479,14 +143640,8 @@ var HarnessRemoteBridge = class {
     }
   }
 };
-function hostPathSyntax(root2) {
-  return root2.startsWith("/") ? "posix" : "win32";
-}
 function hostPathApi(syntax) {
   return syntax === "posix" ? posix7 : win328;
-}
-function isAbsoluteHostPath(path) {
-  return path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[/\\]/u.test(path);
 }
 function stripHostTrailingSeparators(path, syntax) {
   const root2 = hostPathApi(syntax).parse(path).root;
@@ -143540,7 +143695,7 @@ function journalSessionId(payload) {
   return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute16(rel)) return true;
+  if (rel === ".." || isAbsolute15(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -143900,7 +144055,7 @@ function locatedFilePayload(payload, hostId) {
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID26 } from "node:crypto";
+import { randomUUID as randomUUID27 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -144008,7 +144163,7 @@ var RemoteCompactionOperations = class {
       resolveCommandSettled = resolve13;
     });
     return {
-      operationId: randomUUID26(),
+      operationId: randomUUID27(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -144436,7 +144591,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
 
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes18 } from "node:crypto";
@@ -144927,7 +145082,7 @@ var HiveFeeds = class {
 };
 
 // packages/plugin/src/hive/dsh.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 var ChooseWorkspace = class extends Error {
 };
 async function call(carrier, endpoint, request2) {
@@ -145002,7 +145157,7 @@ var DshSession = class {
   async submit(text) {
     this.stop.signal.throwIfAborted();
     if (this.pending || this.current !== void 0) throw new Error("busy");
-    const pending = { requestId: randomUUID27() };
+    const pending = { requestId: randomUUID28() };
     this.pending = pending;
     try {
       const result = await call(this.carrier, "session/prompt", {
@@ -146255,7 +146410,7 @@ var Session2 = class {
     this.agent = agent;
     this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
     this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
-    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID28());
+    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID29());
   }
   key;
   instanceId;
@@ -146264,7 +146419,7 @@ var Session2 = class {
   replay;
   title;
   answer = "";
-  streamId = randomUUID28();
+  streamId = randomUUID29();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
@@ -146515,7 +146670,7 @@ var HiveHost = class {
       session2 = created;
     }
     if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID29() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -147248,7 +147403,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -148867,7 +149022,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -148913,7 +149068,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -149041,7 +149196,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -149104,7 +149259,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID30();
+  const id7 = randomUUID31();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {

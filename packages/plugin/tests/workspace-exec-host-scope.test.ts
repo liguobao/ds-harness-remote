@@ -32,6 +32,7 @@ function bridgeWithScope(options: {
   resolveWorkspaceRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>
   attachmentHostPath?: (ref: { attachmentId: string; name: string; bytes: number }) => string | undefined
   workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean; maxUploadBytes?: () => number | undefined }
+  noScopeService?: boolean
 } = {}) {
   const dispatch = options.dispatch ?? vi.fn(async () => ({ ok: true as const, value: {} }))
   const open = options.open ?? vi.fn(async () => (async function* () { return })())
@@ -61,7 +62,7 @@ function bridgeWithScope(options: {
     undefined,
     undefined,
     undefined,
-    () => ({ scopeOf }),
+    options.noScopeService === true ? undefined : () => ({ scopeOf }),
   )
   return { bridge, dispatch, open, scopeOf }
 }
@@ -460,5 +461,70 @@ describe('HarnessRemoteBridge exec-host workspace files', () => {
       expect.any(AbortSignal),
     )
     expect(result).toEqual({ ok: false, error })
+  })
+
+  it('validates client hostIds on unary workspaceFiles/changes calls', async () => {
+    const { bridge, dispatch } = bridgeWithScope()
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/changes',
+      payload: {
+        args: {
+          workspaceFileScopeId: 's1',
+          location: { hostId: 'other-host', path: `${HOST_ROOT}/docs/note.txt` },
+        },
+      },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(dispatch).not.toHaveBeenCalled()
+
+    await bridge.call({
+      endpoint: 'workspaceFiles/changes',
+      payload: {
+        args: {
+          workspaceFileScopeId: 's1',
+          location: { hostId: EXEC_HOST, path: `${HOST_ROOT}/docs/note.txt` },
+        },
+      },
+    })
+    expect(dispatch).toHaveBeenLastCalledWith(
+      'workspaceFiles/changes',
+      {
+        args: {
+          workspaceFileScopeId: 's1',
+          location: { hostId: EXEC_HOST, path: `${HOST_ROOT}/docs/note.txt` },
+        },
+      },
+      expect.any(AbortSignal),
+    )
+    await bridge.closeAll()
+  })
+
+  it('rejects client hostIds when the Host has no workspace file authority', async () => {
+    const { bridge, dispatch, open } = bridgeWithScope({
+      scopeFound: false,
+      noScopeService: true,
+      resolveWorkspaceRoot: undefined,
+    })
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/stat',
+      payload: {
+        args: {
+          workspaceFileScopeId: 's1',
+          location: { hostId: EXEC_HOST, path: `${HOST_ROOT}/docs/note.txt` },
+        },
+      },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(dispatch).not.toHaveBeenCalled()
+    await expect(bridge.openStream({
+      streamId: 'no-authority-changes',
+      endpoint: 'workspaceFiles/changes',
+      payload: {
+        args: {
+          workspaceFileScopeId: 's1',
+          location: { hostId: EXEC_HOST, path: `${HOST_ROOT}/docs/note.txt` },
+        },
+      },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(open).not.toHaveBeenCalled()
+    await bridge.closeAll()
   })
 })

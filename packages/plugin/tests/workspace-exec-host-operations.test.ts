@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { constants as fsConstants } from 'node:fs'
+import { constants as fsConstants, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, statfs, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -599,5 +599,359 @@ describe('exec-host workspace operations', () => {
     expect(gitArgvOfExec(argv)).toEqual(gitArgs)
     expect(gitArgvOfExec(['/bin/sh', '-c', 'exec git "$@"', 'sh', '--literal-pathspecs', 'status', '--porcelain=v1']))
       .toEqual(['--literal-pathspecs', 'status', '--porcelain=v1'])
+  })
+
+  it('clears inherited GIT_CONFIG_PARAMETERS on a POSIX execution host', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-git-config-params-'))
+    const previous = process.env.GIT_CONFIG_PARAMETERS
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      await writeFile(join(root, 'a.txt'), 'one\n')
+      git('add', 'a.txt')
+      git('commit', '-m', 'initial')
+      await writeFile(join(root, 'new.txt'), 'visible\n')
+      const excludeFile = join(root, 'exclude-file')
+      await writeFile(excludeFile, 'new.txt\n')
+      process.env.GIT_CONFIG_PARAMETERS = `'core.excludesFile=${excludeFile}'`
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        const status = await host.status({ sessionId: 's1', scope: 'all' })
+        expect(status.files.find(file => file.path === 'new.txt')).toMatchObject({ status: 'untracked' })
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      if (previous === undefined) delete process.env.GIT_CONFIG_PARAMETERS
+      else process.env.GIT_CONFIG_PARAMETERS = previous
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a file swapped between lstat and open on an execution host', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-read-swap-'))
+    try {
+      const target = join(root, 'target.bin')
+      const replacement = join(root, 'replacement.bin')
+      await writeFile(target, 'original')
+      await writeFile(replacement, 'swapped-content')
+      let swappedOnce = false
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        onOpen: (path) => {
+          if (swappedOnce || path !== target) return
+          swappedOnce = true
+          unlinkSync(target)
+          renameSync(replacement, target)
+        },
+      }))
+      await expect(client.readFile(HOST_ID, target, 1024, new AbortController().signal))
+        .rejects.toMatchObject({ code: 'EINVAL' })
+      expect(swappedOnce).toBe(true)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not write a chunk into a temp file swapped after lstat', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-upload-swap-'))
+    try {
+      let swapped = false
+      let tempPath = ''
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        onOpen: (path, flags) => {
+          if (swapped || path !== tempPath || (flags & (fsConstants.O_CREAT ?? 0)) !== 0) return
+          swapped = true
+          unlinkSync(tempPath)
+          writeFileSync(tempPath, 'replacement')
+        },
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      try {
+        const uploadId = randomUUID()
+        await host.call('workspace.upload.open', {
+          sessionId: 's1', uploadId, name: 'x.txt', totalBytes: 5,
+        })
+        const tempName = (await readdir(root)).find(name => name.startsWith('.dsh-upload-'))
+        expect(tempName).toBeDefined()
+        tempPath = join(root, tempName!)
+        await expect(host.call('workspace.upload.chunk', {
+          sessionId: 's1', uploadId, offset: 0, data: Buffer.from('hello').toString('base64'),
+        })).rejects.toMatchObject({ code: 'UPLOAD_WORKSPACE_CHANGED' })
+        expect(swapped).toBe(true)
+        expect(await readFile(tempPath, 'utf8')).toBe('replacement')
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not publish a temp file swapped before the commit hard link', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-commit-swap-'))
+    try {
+      let swapped = false
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        onLink: (existingPath, targetPath) => {
+          if (swapped || !targetPath.endsWith('final.txt')) return
+          swapped = true
+          unlinkSync(existingPath)
+          writeFileSync(existingPath, 'swapped-content')
+        },
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      try {
+        const data = Buffer.from('hello world')
+        const uploadId = randomUUID()
+        await host.call('workspace.upload.open', {
+          sessionId: 's1', uploadId, name: 'final.txt', totalBytes: data.length,
+        })
+        await host.call('workspace.upload.chunk', {
+          sessionId: 's1', uploadId, offset: 0, data: data.toString('base64'),
+        })
+        await expect(host.call('workspace.upload.commit', { sessionId: 's1', uploadId }))
+          .rejects.toMatchObject({ code: 'UPLOAD_WORKSPACE_CHANGED' })
+        expect(swapped).toBe(true)
+        await expect(lstat(join(root, 'final.txt'))).rejects.toBeDefined()
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not delete a temp path replaced after upload begin fails', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-begin-replaced-'))
+    try {
+      let replaced = false
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry(process.platform, {
+        statfs: async (path: string) => {
+          if (!replaced) {
+            replaced = true
+            const tempName = readdirSync(root).find(name => name.startsWith('.dsh-upload-'))
+            if (tempName !== undefined) {
+              const tempPath = join(root, tempName)
+              unlinkSync(tempPath)
+              writeFileSync(tempPath, 'other-owner')
+            }
+            throw Object.assign(new Error('statfs failed'), { code: 'EIO' })
+          }
+          return statfs(path)
+        },
+      }))
+      const host = new WorkspaceUploadHost(
+        async () => ({ root, hostId: HOST_ID }),
+        120_000,
+        () => 'LAN',
+        Date.now,
+        new WorkspaceUploadBudget(),
+        () => false,
+        () => undefined,
+        client,
+      )
+      try {
+        await expect(host.call('workspace.upload.open', {
+          sessionId: 's1', uploadId: randomUUID(), name: 'x.txt', totalBytes: 1,
+        })).rejects.toMatchObject({ code: 'UPLOAD_FAILED' })
+        const remaining = (await readdir(root)).filter(name => name.startsWith('.dsh-upload-'))
+        expect(remaining).toHaveLength(1)
+        expect(await readFile(join(root, remaining[0]!), 'utf8')).toBe('other-owner')
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('scopes upload disk reservations by execution host when dev numbers collide', async () => {
+    const MiB = 1024 * 1024
+    const budget = new WorkspaceUploadBudget(
+      { active: 4, reservedBytes: 256 * MiB, sessionBytes: 256 * MiB, diskFreeBytes: 32 * MiB },
+      async () => 60 * MiB,
+    )
+    const a = await budget.reserve('/a', 2080, 'session-a', 20 * MiB, async () => 60 * MiB, 'host-a')
+    try {
+      const b = await budget.reserve('/b', 2080, 'session-b', 20 * MiB, async () => 60 * MiB, 'host-b')
+      b.release()
+      await expect(budget.reserve('/c', 2080, 'session-c', 20 * MiB, async () => 60 * MiB, 'host-a'))
+        .rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+    } finally {
+      a.release()
+    }
+  })
+
+  it('begins an upload for a Windows execution-host root on a POSIX Host', async () => {
+    const root = 'C:\\work\\project'
+    const temp = 'C:\\work\\project\\.dsh-upload-test.part'
+    const beginRoots: string[] = []
+    const fake = {
+      upload: async (_handle: string, request: { op?: string; root?: string }) => {
+        if (request.op === 'begin') {
+          beginRoots.push(request.root ?? '')
+          return { ok: true, op: 'begin', root, temp, dev: 7, ino: 8, tempDev: 9, tempIno: 10, freeBytes: 128 * 1024 * 1024 }
+        }
+        if (request.op === 'validate') {
+          return { ok: true, op: 'validate', root, dev: 7, ino: 8, isDirectory: true, freeBytes: 128 * 1024 * 1024 }
+        }
+        if (request.op === 'discard') return { ok: true, op: 'discard' }
+        return { ok: false, code: 'UPLOAD_FAILED' }
+      },
+    } as unknown as ExecHostWorkspaceClient
+    const host = new WorkspaceUploadHost(
+      async () => ({ root, hostId: HOST_ID }),
+      120_000,
+      () => 'LAN',
+      Date.now,
+      new WorkspaceUploadBudget(),
+      () => false,
+      () => undefined,
+      fake,
+    )
+    try {
+      const uploadId = randomUUID()
+      await expect(host.call('workspace.upload.open', {
+        sessionId: 's1', uploadId, name: 'x.txt', totalBytes: 1,
+      })).resolves.toMatchObject({ uploadId })
+      expect(beginRoots).toEqual([root])
+    } finally {
+      await host.closeAll()
+    }
+  })
+
+  it('discards the execution-host temp file when the connection closes during open', async () => {
+    const root = '/remote/project'
+    const temp = '/remote/project/.dsh-upload-open.part'
+    let markValidateStarted: () => void = () => {}
+    const validateStarted = new Promise<void>(resolve => { markValidateStarted = resolve })
+    let releaseValidate: () => void = () => {}
+    const gate = new Promise<void>(resolve => { releaseValidate = resolve })
+    const discarded: string[] = []
+    let validateCalls = 0
+    const fake = {
+      upload: async (_handle: string, request: { op?: string; temp?: string }, signal: AbortSignal) => {
+        if (request.op === 'begin') {
+          return { ok: true, op: 'begin', root, temp, dev: 1, ino: 2, tempDev: 3, tempIno: 4, freeBytes: 128 * 1024 * 1024 }
+        }
+        if (request.op === 'validate') {
+          validateCalls += 1
+          if (validateCalls === 1) {
+            markValidateStarted()
+            await gate
+          }
+          if (signal.aborted) throw new Error('aborted')
+          return { ok: true, op: 'validate', root, dev: 1, ino: 2, isDirectory: true, freeBytes: 128 * 1024 * 1024 }
+        }
+        if (request.op === 'discard') {
+          if (signal.aborted) throw new Error('aborted')
+          discarded.push(request.temp ?? '')
+          return { ok: true, op: 'discard' }
+        }
+        return { ok: false, code: 'UPLOAD_FAILED' }
+      },
+    } as unknown as ExecHostWorkspaceClient
+    const host = new WorkspaceUploadHost(
+      async () => ({ root, hostId: HOST_ID }),
+      120_000,
+      () => 'LAN',
+      Date.now,
+      new WorkspaceUploadBudget(),
+      () => false,
+      () => undefined,
+      fake,
+    )
+    const opening = host.call('workspace.upload.open', {
+      sessionId: 's1', uploadId: randomUUID(), name: 'x.txt', totalBytes: 1,
+    })
+    const rejection = expect(opening).rejects.toMatchObject({ code: 'UPLOAD_FAILED' })
+    await validateStarted
+    const closing = host.closeAll()
+    releaseValidate()
+    await rejection
+    await closing
+    expect(discarded).toEqual([temp])
+  })
+
+  it('marks an execution-host snapshot of exactly max+1 bytes as too large', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-snapshot-size-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      await writeFile(join(root, 'seed.txt'), 'seed\n')
+      git('add', 'seed.txt')
+      git('commit', '-m', 'initial')
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      const store = new WorkspaceTurnDiffStore((sessionId, signal) => host.inspectSessionRepo(sessionId, signal))
+      try {
+        await store.onTurnStarting('s1', 'turn-size')
+        await writeFile(join(root, 'exact.txt'), Buffer.alloc(256 * 1024 + 1, 'a'))
+        store.onTurnEnded('s1', 'completed', 'turn-size')
+        const turns = await store.listTurns('s1')
+        expect(turns.turns).toHaveLength(1)
+        const diff = await store.getTurnDiff('s1', turns.turns[0]!.turnId, 'exact.txt', 'all', 3)
+        expect(diff).toMatchObject({ truncated: true, truncatedReason: 'max-bytes', diff: '' })
+      } finally {
+        store.close()
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves non-UTF-8 git blob bytes for execution-host snapshots', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-exec-binary-blob-'))
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'test@example.invalid')
+      git('config', 'user.name', 'Test')
+      const original = Buffer.alloc(96 * 1024, 0xff)
+      await writeFile(join(root, 'raw.txt'), original)
+      git('add', 'raw.txt')
+      git('commit', '-m', 'initial')
+      const client = new ExecHostWorkspaceClient(() => createFakeExecHostRegistry())
+      const host = new WorkspaceGitHost(async () => ({ root, hostId: HOST_ID }), { execHostWorkspace: client })
+      try {
+        const repo = await host.inspectSessionRepo('s1')
+        expect(repo).toBeDefined()
+        const blob = await repo!.runGit(['cat-file', 'blob', 'HEAD:raw.txt'], {
+          cwd: repo!.canonicalRoot,
+          allowTruncate: true,
+          maxStdoutBytes: 512 * 1024,
+        })
+        expect(blob.exitCode).toBe(0)
+        expect(blob.stdout.equals(original)).toBe(true)
+      } finally {
+        await host.closeAll()
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

@@ -71,6 +71,7 @@ export function createFakeExecHostRegistry(
     readonly onCall?: (runner: string, args: Record<string, unknown>) => void
     readonly exec?: ExecHostRunnerEnv['exec']
     readonly transformHandle?: (handle: ExecHostRunnerHandle, path: string) => ExecHostRunnerHandle
+    readonly onLink?: (existingPath: string, newPath: string) => void | Promise<void>
     /**
      * Exposes a local directory only under an execution-host path. The Remote
      * host's own fs cannot see `virtual`, so any local fallback stays blind.
@@ -118,6 +119,11 @@ export function createFakeExecHostRegistry(
     return { ...result, stdout }
   }
 
+  const linkWithHook = async (existingPath: string, newPath: string) => {
+    await hooks.onLink?.(toReal(existingPath), toReal(newPath))
+    return fsp.link(toReal(existingPath), toReal(newPath))
+  }
+
   return {
     define(fn, options) {
       const source = fn.toString()
@@ -148,12 +154,12 @@ export function createFakeExecHostRegistry(
             lstat: (path: string) => fsp.lstat(toReal(path)),
             realpath: async (path: string) => toVirtual(await fsp.realpath(toReal(path))),
             open,
-            link: (existingPath: string, newPath: string) => fsp.link(toReal(existingPath), toReal(newPath)),
+            link: linkWithHook,
             unlink: (path: string) => fsp.unlink(toReal(path)),
             statfs: (path: string) => fsp.statfs(toReal(path)),
           })
-        } else if (record !== undefined || transform !== undefined) {
-          Object.assign(fs, { open })
+        } else if (record !== undefined || transform !== undefined || hooks.onLink !== undefined) {
+          Object.assign(fs, { open, ...(hooks.onLink === undefined ? {} : { link: linkWithHook }) })
         }
         if (hooks.statfs !== undefined) {
           Object.assign(fs, { statfs: hooks.statfs })

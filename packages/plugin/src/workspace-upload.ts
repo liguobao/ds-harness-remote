@@ -3,9 +3,10 @@ import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, open, realpath, stat, unlink, type FileHandle } from 'node:fs/promises'
-import { extname, isAbsolute, join } from 'node:path'
+import { extname, join } from 'node:path'
 import { z } from 'zod'
 import { RpcError } from './safe-error.js'
+import { isAbsoluteHostPath } from './host-path.js'
 import { WorkspaceUploadBudget, type UploadReservation } from './workspace-upload-budget.js'
 import type { ExecHostWorkspaceClient } from './exec-host-workspace.js'
 import type { ResolvedWorkspaceTarget, WorkspaceTargetResolver } from './workspace-upload-authority.js'
@@ -107,7 +108,7 @@ export class WorkspaceUploadHost {
     if (this.uploads.size >= 2) throw failure('UPLOAD_LIMIT')
     const target = await this.sessionTarget(p.sessionId)
     this.assertLive()
-    if (!target || !isAbsolute(target.root)) throw failure('UPLOAD_WORKSPACE_UNAVAILABLE')
+    if (!target || !isAbsoluteHostPath(target.root)) throw failure('UPLOAD_WORKSPACE_UNAVAILABLE')
     if (target.hostId !== undefined) return this.beginExec(p, { ...target, hostId: target.hostId })
     const sourceRoot = target.root
     const root = await realpath(sourceRoot)
@@ -159,8 +160,10 @@ export class WorkspaceUploadHost {
         const current = await client.upload(target.hostId, { op: 'validate', root }, this.operationSignal())
         if (!current.ok || current.freeBytes === undefined) throw failure('UPLOAD_LIMIT')
         return current.freeBytes
-      })
+      }, target.hostId)
     } catch (error) {
+      // Cleanup must not inherit the aborted connection lifetime: the temp
+      // file already exists on the execution host and must still be removed.
       await client.upload(target.hostId, {
         op: 'discard',
         root,
@@ -169,7 +172,7 @@ export class WorkspaceUploadHost {
         rootIno: begin.ino,
         tempDev: begin.tempDev,
         tempIno: begin.tempIno,
-      }, this.operationSignal()).catch(() => undefined)
+      }, AbortSignal.timeout(15_000)).catch(() => undefined)
       throw error
     }
     const upload: Upload = {
