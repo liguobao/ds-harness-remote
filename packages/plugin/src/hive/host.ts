@@ -367,7 +367,7 @@ class Session {
 export class HiveHost {
   private readonly feeds: HiveFeeds
   private readonly guests: GuestRooms
-  private readonly observers: CodexObservers
+  private observers: CodexObservers
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -385,6 +385,7 @@ export class HiveHost {
     private readonly codexRoots: () => Promise<string[]> = async () => [],
     private readonly submissions = new CodexSubmissions(),
     private readonly peerDeviceId = 'local',
+    private goOwnerWatch = false,
   ) {
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
@@ -399,7 +400,12 @@ export class HiveHost {
       host => this.guests.disconnected(host),
     )
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text))
-    this.observers = new CodexObservers(this.feeds,
+    this.feeds.setGoOwnerWatch(goOwnerWatch)
+    this.observers = this.createObservers()
+  }
+
+  private createObservers(): CodexObservers {
+    return new CodexObservers(this.feeds,
       (id, cwd, check) => this.codexHistory(id, cwd, undefined, false, false, check),
       threadId => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }),
       this.peer.probeHiveDesktop?.bind(this.peer))
@@ -552,12 +558,25 @@ export class HiveHost {
     })()
   }
 
-  private readonly ownerLifetime = new AbortController()
+  private ownerLifetime = new AbortController()
+
+  setGoOwnerWatch(enabled: boolean) {
+    if (this.closed || enabled === this.goOwnerWatch) return
+    this.goOwnerWatch = enabled
+    this.feeds.setGoOwnerWatch(enabled)
+    if (!enabled) {
+      this.ownerLifetime.abort()
+      this.observers.close()
+    } else if (this.feeds.directRole() !== 'restricted') {
+      this.ownerLifetime = new AbortController()
+      this.observers = this.createObservers()
+    }
+  }
 
   private get directGo() {
     // A reconnect can restore watch({key}) without repeating the protocol
     // probe. The permission comes from the paired RPC, never a node id.
-    return process.env.DSH_GO_OWNER_WATCH === '1' && !!this.peerDeviceId
+    return this.goOwnerWatch && !!this.peerDeviceId
       && this.peerDeviceId !== 'local' && !this.ownerLifetime.signal.aborted && this.feeds.directRole() !== 'restricted'
   }
 

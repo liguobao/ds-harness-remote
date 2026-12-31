@@ -14,13 +14,12 @@ const dispose: (() => void)[] = []
 afterEach(() => {
   for (const close of dispose.splice(0)) close()
   vi.useRealTimers()
-  vi.unstubAllEnvs()
 })
 
 async function fixture(...text: string[]) {
-  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   vi.useFakeTimers()
   const feeds = new HiveFeeds()
+  feeds.setGoOwnerWatch(true)
   const read = vi.fn(async () => history(...text))
   const revision = vi.fn(async () => ({ thread: { id: 'chat', cwd: '/work', updatedAt: 2 } }))
   const observers = new CodexObservers(feeds, read, revision)

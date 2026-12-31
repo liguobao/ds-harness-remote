@@ -14,7 +14,7 @@ describe('plugin config', () => {
       role: 'host',
       hostControl: { enabled: true },
       terminal: { enabled: true },
-      hive: { enabled: false },
+      hive: { enabled: false, goOwnerWatch: false },
       remoteTools: { enabled: true },
       sidebar: { entry: 'compact' },
       forceRelay: false,

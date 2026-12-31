@@ -2193,6 +2193,8 @@ If a code was sent, recover the original submission without changing it.`,
     acpUnavailable: "ACP unavailable",
     hiveTitle: "Hive mode support",
     hiveHint: "Connect DSH Go Hive agents to local DSH, Codex and ACP. Reopen Hive after enabling. Turning this off disbands local rooms. Submitted tasks may continue.",
+    goOwnerWatch: "DSH Go chat history and read-only updates",
+    goOwnerWatchHint: "Restore Codex direct chat text and follow updates. Some Go versions may hide the room list. Reconnect DSH Go after changing this setting.",
     hiveList: "Current Hive rooms",
     hiveMembers: "Members ({count})",
     hiveRemote: "Remote member",
@@ -2713,6 +2715,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
     hiveTitle: "\u8702\u7A9D\u6A21\u5F0F",
     hiveHint: "\u5F00\u542F\u540E\u8BF7\u5728 DSH Go \u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    goOwnerWatch: "DSH Go \u5355\u804A\u5386\u53F2\u4E0E\u53EA\u8BFB\u8DDF\u968F",
+    goOwnerWatchHint: "\u6062\u590D Codex \u5355\u804A\u6587\u5B57\u5386\u53F2\u5E76\u53EA\u8BFB\u8DDF\u968F\u66F4\u65B0\u3002\u5F00\u542F\u540E\u90E8\u5206 Go \u7248\u672C\u53EF\u80FD\u4E0D\u663E\u793A\u7FA4\u804A\u5217\u8868\u3002\u5207\u6362\u540E\u8BF7\u91CD\u65B0\u8FDE\u63A5 DSH Go\u3002",
     hiveList: "\u5F53\u524D\u8702\u7A9D\u5217\u8868",
     hiveMembers: "{count} \u4F4D\u6210\u5458",
     hiveRemote: "\u8FDC\u7AEF\u6210\u5458",
@@ -3233,6 +3237,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
     hiveTitle: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0430 Hive",
     hiveHint: "\u0410\u0433\u0435\u043D\u0442\u044B DSH Go Hive \u043C\u043E\u0433\u0443\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 DSH, Codex \u0438 ACP. \u041F\u043E\u0441\u043B\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u043D\u043E\u0432\u043E \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Hive. \u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0440\u0430\u0441\u043F\u0443\u0441\u0442\u0438\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0433\u0440\u0443\u043F\u043F\u044B. \u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
+    goOwnerWatch: "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043B\u0438\u0447\u043D\u044B\u0445 \u0447\u0430\u0442\u043E\u0432 DSH Go \u0438 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F",
+    goOwnerWatchHint: "\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0435\u0442 \u0442\u0435\u043A\u0441\u0442 \u043B\u0438\u0447\u043D\u044B\u0445 \u0447\u0430\u0442\u043E\u0432 Codex \u0438 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F. \u0412 \u043D\u0435\u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u0432\u0435\u0440\u0441\u0438\u044F\u0445 Go \u0441\u043F\u0438\u0441\u043E\u043A \u0433\u0440\u0443\u043F\u043F \u043C\u043E\u0436\u0435\u0442 \u0438\u0441\u0447\u0435\u0437\u043D\u0443\u0442\u044C. \u041F\u043E\u0441\u043B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 DSH Go.",
     hiveList: "\u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u0433\u0440\u0443\u043F\u043F\u044B Hive",
     hiveMembers: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 ({count})",
     hiveRemote: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A",
@@ -3753,6 +3759,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
     hiveTitle: "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0443 Hive",
     hiveHint: "\u0410\u0433\u0435\u043D\u0442\u0438 DSH Go Hive \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 DSH, Codex \u0456 ACP. \u041F\u0456\u0441\u043B\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Hive. \u0412\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0440\u043E\u0437\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u0433\u0440\u0443\u043F\u0438. \u041D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
+    goOwnerWatch: "\u0406\u0441\u0442\u043E\u0440\u0456\u044F \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u0438\u0445 \u0447\u0430\u0442\u0456\u0432 DSH Go \u0439 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0447\u0438\u0442\u0430\u043D\u043D\u044F",
+    goOwnerWatchHint: "\u0412\u0456\u0434\u043D\u043E\u0432\u043B\u044E\u0454 \u0442\u0435\u043A\u0441\u0442 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u0438\u0445 \u0447\u0430\u0442\u0456\u0432 Codex \u0456 \u043F\u043E\u043A\u0430\u0437\u0443\u0454 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F. \u0423 \u0434\u0435\u044F\u043A\u0438\u0445 \u0432\u0435\u0440\u0441\u0456\u044F\u0445 Go \u0441\u043F\u0438\u0441\u043E\u043A \u0433\u0440\u0443\u043F \u043C\u043E\u0436\u0435 \u0437\u043D\u0438\u043A\u043D\u0443\u0442\u0438. \u041F\u0456\u0441\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0456\u0442\u044C DSH Go \u0437\u043D\u043E\u0432\u0443.",
     hiveList: "\u041F\u043E\u0442\u043E\u0447\u043D\u0456 \u0433\u0440\u0443\u043F\u0438 Hive",
     hiveMembers: "\u0423\u0447\u0430\u0441\u043D\u0438\u043A\u0438 ({count})",
     hiveRemote: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0443\u0447\u0430\u0441\u043D\u0438\u043A",
@@ -6642,11 +6650,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           disabled: sidebarEntryBusy || !writable,
           onClick: () => void setSidebarEntryStyle(choice.value)
         }, t(choice.label))))
-      ), saveHive = async (enabled) => {
+      ), saveHive = async (key, enabled) => {
         if (!(busy || hiveBusy || !writable)) {
           setHiveBusy(!0), setError(void 0), setNotice(void 0);
           try {
-            applyView(await props.control("settings.development.set", { hiveEnabled: enabled }));
+            applyView(await props.control("settings.development.set", { [key]: enabled }));
           } catch (reason) {
             reportError(reason);
           } finally {
@@ -6672,9 +6680,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             checked: hiveEnabled,
             disabled: busy || hiveBusy || !writable,
             "aria-label": t("hiveTitle"),
-            onChange: (event) => void saveHive(event.target.checked)
+            onChange: (event) => void saveHive("hiveEnabled", event.target.checked)
           })
         ),
+        hiveOpen && hiveEnabled ? React.createElement(
+          "div",
+          { className: "dshRemoteAgentList dshRemoteSwitchCard" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAuthorizationSetting" },
+            React.createElement(
+              "div",
+              null,
+              React.createElement("strong", null, t("goOwnerWatch")),
+              React.createElement("p", null, t("goOwnerWatchHint"))
+            ),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              className: "dshRemoteSwitch",
+              checked: settingsView?.config.hive?.goOwnerWatch === !0,
+              disabled: busy || hiveBusy || !writable,
+              "aria-label": t("goOwnerWatch"),
+              onChange: (event) => void saveHive("goOwnerWatch", event.target.checked)
+            })
+          )
+        ) : null,
         hiveOpen ? hiveEnabled ? React.createElement(HiveRoomList, {
           key: savedServerUrl,
           control: props.control,
