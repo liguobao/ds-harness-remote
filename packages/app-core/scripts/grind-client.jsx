@@ -4,6 +4,21 @@ import * as jsx from 'react/jsx-runtime'
 import { createRoot } from 'react-dom/client'
 
 const send = message => window.ReactNativeWebView.postMessage(JSON.stringify(message))
+// Only the board settings may cross the document boundary. Never persist
+// course content, drafts, history, or arbitrary keys from the packaged client.
+const boardKey = 'dsh-diagnostic-tutor:board'
+let boardSettings = null
+window.grindStorage = {
+  getItem: key => key === boardKey ? boardSettings : null,
+  setItem(key, value) {
+    if (key !== boardKey || typeof value !== 'string' || value.length > 2048) return
+    boardSettings = value
+    send({ preferences: JSON.parse(value) })
+  },
+  removeItem(key) {
+    if (key === boardKey) { boardSettings = null; send({ preferences: null }) }
+  },
+}
 const pending = new Map()
 let sequence = 0
 window.grindReply = (id, status, json) => pending.get(id)?.(new Response(JSON.stringify(json), {
@@ -176,7 +191,8 @@ const mobileJsx = {
 // session is retained only for the lifetime of this isolated document.
 window.__ModuleLoader__ = { load({ factory }) {
   const plugin = factory(name => ({ react: React, 'react-dom': dom, 'react/jsx-runtime': mobileJsx })[name])
-  window.startGrind = (workspaceId, language) => {
+  window.startGrind = (workspaceId, language, preferences) => {
+    boardSettings = preferences ? JSON.stringify(preferences) : null
     const panels = new Map()
     const noop = () => {}
     let sessionId

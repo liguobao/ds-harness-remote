@@ -6,9 +6,11 @@ import { ExternalLink, FileText, Info, MessageSquare, Share, UserRound } from 'l
 import { grindRequestSchema, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { grindHtml, grindInfo, grindNotices } from '../generated/grind-html'
 import { getActiveLanguage, strings } from '../locales/i18n'
-import { getConnectionGeneration, requireConnectionRpc, requireProxy } from '../state/store'
+import { getConnectionGeneration, requireConnectionRpc, requireProxy, useAppStore } from '../state/store'
 import type { RemoteSession } from '../types'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
+import { browseScope } from '../services/browse-memory'
+import { loadGrindPreferences, saveGrindPreferences } from '../services/storage'
 import { iosSpeech, saveGrindFile, type GrindSpeech } from '../services/grind-native'
 import { openSettingsUrl } from '../services/membership'
 import { GrindIcon } from '../ui/grind-icon'
@@ -32,11 +34,16 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
   const [attempt, setAttempt] = useState(0)
   const [rpc] = useState(() => requireConnectionRpc())
   const [generation] = useState(getConnectionGeneration)
+  const [scope] = useState(() => browseScope(useAppStore.getState()))
+  const [initialPrefs, setInitialPrefs] = useState<Awaited<ReturnType<typeof loadGrindPreferences>>>()
   const abort = useRef(new AbortController())
   useEffect(() => {
     if (failed) return
     const controller = new AbortController()
     abort.current = controller
+    void loadGrindPreferences(scope).catch(() => null).then(value => {
+      if (!controller.signal.aborted) setInitialPrefs(value)
+    })
     const subscription = speech && (iosSpeech ?? DeviceEventEmitter).addListener('grindSpeech', event => {
       web.current?.injectJavaScript(`window.grindSpeechEvent?.(${JSON.stringify(event)});true;`)
     })
@@ -45,14 +52,18 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       subscription?.remove()
       speech?.close()
     }
-  }, [attempt, failed])
-  const start = useMemo(() => `window.startGrind(${JSON.stringify(workspaceId)},${JSON.stringify(getActiveLanguage())});true;`, [workspaceId])
+  }, [attempt, failed, scope])
+  const start = useMemo(() => `window.startGrind(${JSON.stringify(workspaceId)},${JSON.stringify(getActiveLanguage())},${JSON.stringify(initialPrefs)});true;`, [workspaceId, initialPrefs])
   const last = useRef(0)
   const receive = async (data: string) => {
     const controller = abort.current
     if (data.length > MAX_SECURE_MESSAGE_BYTES || controller.signal.aborted || generation !== getConnectionGeneration()) return
     let message
     try { message = JSON.parse(data) } catch { return }
+    if (message?.preferences !== undefined) {
+      saveGrindPreferences(scope, message.preferences)
+      return
+    }
     if (message?.navigation === null) { setNavigation(null); return }
     const nav = message?.navigation
     if (nav && [nav.title, nav.back, nav.share, nav.chat].every(value => typeof value === 'string' && value.length <= 512)) {
@@ -172,11 +183,12 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
           )}
           {page === 'licenses' && <ScrollView contentContainerStyle={{ padding: spacing.lg }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
           {failed ? page === 'class' && <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
+            setInitialPrefs(undefined)
             setNavigation(null)
             last.current = 0
             setAttempt(n => n + 1)
             setFailed(false)
-          }} /> : <WebView key={attempt} ref={web} source={source} injectedJavaScript={Platform.OS === 'ios' ? undefined : start}
+          }} /> : initialPrefs !== undefined && <WebView key={attempt} ref={web} source={source} injectedJavaScript={Platform.OS === 'ios' ? undefined : start}
             automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
             {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const, allowsLinkPreview: false } : {})}
             containerStyle={page !== 'class' ? { display: 'none' } : undefined}

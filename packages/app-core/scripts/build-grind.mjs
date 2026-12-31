@@ -23,12 +23,15 @@ const client = (await read('lib/client.js'))
   .replaceAll('Your files stay on this computer.', 'Files are sent to the connected computer.')
   .replaceAll('拍的照片，文件夹也行，可以直接拖进来', '照片\\n单份最多 32\u00a0MiB')
   .replaceAll('photos or a whole folder. You can also drop them here', 'photos.\\nUp to 32\u00a0MiB per upload')
-// Bridge the packaged system voice to Grind's existing Voice.prepare lookahead.
-// Limit the patch to the unique system-voice factory and fail visibly on upstream drift.
+// Reuse the very same pronunciation transform as speak(), even when the
+// upstream minifier renames it. Reject ambiguous or changed factory shapes.
 const voiceFactory = 'return{silent:!1,speak('
-if (client.split(voiceFactory).length !== 2 || !client.includes('let d=i?xye(e.slice(o)):e.slice(o)')) throw new Error('Check Grind system voice adapter')
-const adapted = client.replace(voiceFactory, 'return{silent:!1,prepare:lines=>globalThis.speechSynthesis?.grindPrepare?.(i?lines.map(xye):lines),speak(')
-const script = outputFiles[0].text + '\n' + adapted
+const transforms = [...client.matchAll(/return\{silent:!1,speak\((\w+),\{rate:\w+,from:(\w+)=0,[^}]+\}\)\{let \w+=(\w+)\?(\w+)\(\1\.slice\(\2\)\):\1\.slice\(\2\)/g)]
+if (client.split(voiceFactory).length !== 2 || transforms.length !== 1) throw new Error('Check Grind system voice adapter')
+const [, , , normalize, pronounce] = transforms[0]
+const adapted = client.replace(voiceFactory, `return{silent:!1,prepare:lines=>globalThis.speechSynthesis?.grindPrepare?.(${normalize}?lines.map(line=>${pronounce}(line)):lines),speak(`)
+// Scope the storage facade to the published client, never enable WebView DOM storage.
+const script = outputFiles[0].text + '\n;((localStorage)=>{\n' + adapted + '\n})(window.grindStorage)'
 const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
 <style>html,body,#root{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-serif}*{box-sizing:border-box}
@@ -170,6 +173,14 @@ header[data-native-bar] .dt2-give > .dt2-menu{position:fixed;right:14px;top:6px;
   .dt2-wb-bar:has(.dt2-wb-round) > .dt2-wb-main{grid-column:3;gap:var(--transport-gap)}
   .dt2-wb-bar:has(.dt2-wb-round) [data-dt2-wb-act="interrupt"]{grid-column:4;justify-self:end}
   .dt2-wb-bar:has(.dt2-wb-round) .dt2-wb-tune{grid-column:5}
+  /* Review prompts occupy their own row above the five transport columns. */
+  .dt2-wb-dock .dt2-wb-bar:has(.dt2-wb-quick):has(.dt2-wb-round){
+    grid-template-columns:var(--hit) 1fr auto 1fr var(--hit);row-gap:6px}
+  .dt2-wb-bar:has(.dt2-wb-quick):has(.dt2-wb-round) > .dt2-wb-main,
+  .dt2-wb-bar:has(.dt2-wb-quick):has(.dt2-wb-round) > .dt2-wb-side > *{grid-row:2}
+  .dt2-wb-bar:has(.dt2-wb-quick) .dt2-wb-note-open{grid-area:2 / 1}
+  .dt2-wb-bar .dt2-wb-quick{flex-basis:100%;justify-content:center}
+  .dt2-wb-bar .dt2-wb-quick > .dt2-chip{min-height:36px}
   /* Without transport controls, spread the available tools across a single row. */
   .dt2-wb-dock .dt2-wb-bar:not(:has(.dt2-wb-round)){
     display:flex;flex-wrap:wrap;justify-content:space-around;align-items:center;row-gap:6px}
