@@ -41,13 +41,16 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 /* Mobile hides the adjacent remove control, so the file is a standalone button. */
 .dt2-papers-kept .dt2-kept{max-width:100%;min-width:0;box-shadow:none}
 .dt2-papers-kept .dt2-kept > button[data-dt2-kept]{
-  display:flex;align-items:center;gap:6px;min-width:0;min-height:36px;padding:6px 11px;
-  border-radius:10px;background:var(--dt2-tint);color:var(--dt2-accent-ink);
-  font-size:13px;line-height:1.4;font-weight:500;overflow-wrap:anywhere;text-align:left}
+  display:flex;align-items:center;gap:5px;min-width:0;min-height:36px;padding:5px 9px;
+  position:relative;isolation:isolate;color:var(--dt2-accent-ink);
+  font-size:12px;line-height:1.4;font-weight:500;overflow-wrap:anywhere;text-align:left}
+/* Inset only the fill, keeping the full 36px touch target. */
+.dt2-kept > button[data-dt2-kept]::after{
+  content:"";position:absolute;inset:4px 0;z-index:-1;border-radius:8px;background:var(--dt2-tint)}
 .dt2-kept > button[data-dt2-kept]::before{
-  content:"";flex:none;width:16px;height:16px;background:currentColor;
+  content:"";flex:none;width:14px;height:14px;background:currentColor;
   -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5'/%3E%3C/svg%3E") center/contain no-repeat}
-.dt2-papers-kept .dt2-kept > button[data-dt2-kept]:active{background:var(--dt2-tint-2)}
+.dt2-papers-kept .dt2-kept > button[data-dt2-kept]:active::after{background:var(--dt2-tint-2)}
 /* Native navigation replaces only the title row. Keep the lesson tabs and share popup. */
 header.dt2-bar[data-native-bar]{display:block;min-height:0;padding:0;border:0}
 header[data-native-bar] > .dt2-bar-left,header[data-native-bar] > .dt2-bar-right > button,
