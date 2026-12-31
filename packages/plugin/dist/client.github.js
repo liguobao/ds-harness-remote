@@ -6375,7 +6375,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           } else
             applyView(await props.control("settings.updates.set", { channel, autoUpgrade: enabled }));
         } catch (reason) {
-          reportError(reason);
+          enabled === void 0 ? setCheckResult(t("updateCheckFailed")) : reportError(reason);
         } finally {
           setUpdatesBusy(!1);
         }
@@ -6386,10 +6386,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         React.createElement("span", { className: "dshRemoteUpdateShort" }, short)
       ), checkLabel = t("updateCheck"), updateSetting = React.createElement(
         "section",
-        { className: "dshRemoteDevelopmentSettings" },
+        { className: "dshRemoteUpdateSettings", "aria-label": checkLabel },
         React.createElement(
           "div",
-          { className: "dshRemoteAuthorizationSetting dshRemoteUpdateRow" },
+          { className: "dshRemoteUpdateRow" },
           React.createElement("strong", { title: version }, responsiveText(version, t("updateVersionShort", installed))),
           React.createElement(
             "label",
@@ -8441,20 +8441,26 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteAuthorizationSetting:has(> .dshRemoteEntryStyleChoices) > div:first-child { flex-basis: 120px; }
     .dshRemoteDevelopmentSettings { container-type: inline-size; }
-    .dshRemoteAuthorizationSetting.dshRemoteUpdateRow {
-      gap: clamp(6px, 3cqi, 24px); padding: 10px 0; white-space: nowrap;
+    .dshRemoteUpdateSettings {
+      container-type: inline-size; width: 100%; border-bottom: 1px solid var(--dsw-alias-border-l2);
+    }
+    .dshRemoteUpdateRow {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+      gap: clamp(4px, 2cqi, 20px); padding: 12px 0; white-space: nowrap;
       color: var(--dsw-alias-label-primary); font-size: 13px;
     }
+    .dshRemoteUpdateRow strong { font-weight: 500; line-height: 1.45; }
     .dshRemoteUpdateRow label { display: flex; align-items: center; min-width: 38px; gap: 8px; }
     .dshRemoteUpdateRow strong, .dshRemoteUpdateRow span { overflow: hidden; text-overflow: ellipsis; }
-    .dshRemoteUpdateRow button { min-width: 0; padding-inline: 4px; }
+    .dshRemoteUpdateRow button {
+      justify-self: end; justify-content: flex-end; width: min(100%, 156px); min-width: 0; padding-inline: 0;
+    }
     .dshRemoteUpdateShort { display: none; }
-    @container (max-width: 420px) {
+    @container (max-width: 460px) {
       .dshRemoteUpdateFull { display: none; }
       .dshRemoteUpdateShort { display: block; }
-      .dshRemoteAuthorizationSetting.dshRemoteUpdateRow, .dshRemoteUpdateRow strong { font-size: 12px; }
+      .dshRemoteUpdateRow { font-size: 12px; gap: 4px; }
       .dshRemoteUpdateRow label { gap: 4px; }
-      .dshRemoteUpdateRow button { padding-inline: 0; }
     }
     .dshRemoteSwitchCard {
       display: grid;

@@ -1012,20 +1012,26 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteAuthorizationSetting:has(> .dshRemoteEntryStyleChoices) > div:first-child { flex-basis: 120px; }
     .dshRemoteDevelopmentSettings { container-type: inline-size; }
-    .dshRemoteAuthorizationSetting.dshRemoteUpdateRow {
-      gap: clamp(6px, 3cqi, 24px); padding: 10px 0; white-space: nowrap;
+    .dshRemoteUpdateSettings {
+      container-type: inline-size; width: 100%; border-bottom: 1px solid var(--dsw-alias-border-l2);
+    }
+    .dshRemoteUpdateRow {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+      gap: clamp(4px, 2cqi, 20px); padding: 12px 0; white-space: nowrap;
       color: var(--dsw-alias-label-primary); font-size: 13px;
     }
+    .dshRemoteUpdateRow strong { font-weight: 500; line-height: 1.45; }
     .dshRemoteUpdateRow label { display: flex; align-items: center; min-width: 38px; gap: 8px; }
     .dshRemoteUpdateRow strong, .dshRemoteUpdateRow span { overflow: hidden; text-overflow: ellipsis; }
-    .dshRemoteUpdateRow button { min-width: 0; padding-inline: 4px; }
+    .dshRemoteUpdateRow button {
+      justify-self: end; justify-content: flex-end; width: min(100%, 156px); min-width: 0; padding-inline: 0;
+    }
     .dshRemoteUpdateShort { display: none; }
-    @container (max-width: 420px) {
+    @container (max-width: 460px) {
       .dshRemoteUpdateFull { display: none; }
       .dshRemoteUpdateShort { display: block; }
-      .dshRemoteAuthorizationSetting.dshRemoteUpdateRow, .dshRemoteUpdateRow strong { font-size: 12px; }
+      .dshRemoteUpdateRow { font-size: 12px; gap: 4px; }
       .dshRemoteUpdateRow label { gap: 4px; }
-      .dshRemoteUpdateRow button { padding-inline: 0; }
     }
     .dshRemoteSwitchCard {
       display: grid;

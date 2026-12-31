@@ -1023,7 +1023,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           applyView(await props.control<PluginSettingsView>('settings.updates.set', { channel, autoUpgrade: enabled }))
         }
       } catch (reason) {
-        reportError(reason)
+        if (enabled === undefined) setCheckResult(t('updateCheckFailed'))
+        else reportError(reason)
       } finally {
         setUpdatesBusy(false)
       }
@@ -1034,8 +1035,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       React.createElement('span', { className: 'dshRemoteUpdateFull' }, full),
       React.createElement('span', { className: 'dshRemoteUpdateShort' }, short))
     const checkLabel = t('updateCheck')
-    const updateSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
-      React.createElement('div', { className: 'dshRemoteAuthorizationSetting dshRemoteUpdateRow' },
+    const updateSetting = React.createElement('section', { className: 'dshRemoteUpdateSettings', 'aria-label': checkLabel },
+      React.createElement('div', { className: 'dshRemoteUpdateRow' },
         React.createElement('strong', { title: version }, responsiveText(version, t('updateVersionShort', installed))),
         React.createElement('label', {
           title: t(settingsView?.supportsAutoUpgrade ? 'updateIdleHint' : 'updateIdleBlocked'),
