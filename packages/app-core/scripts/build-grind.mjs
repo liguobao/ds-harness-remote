@@ -38,7 +38,11 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 [data-dt2-book-choice="3"],[data-dt2-book-choice="4"]{display:none!important}
 /* Touch WebViews draw a rectangular tap flash and may retain desktop :hover after release. */
 @media (hover:none), (pointer:coarse) {
-  .dt2-wb-dock button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  .dt2-wb-dock button,button.dt2-choice{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  button.dt2-choice:enabled:active:not([aria-pressed=true]){
+    background:var(--dt2-tint-2);box-shadow:inset 0 0 0 1px var(--dt2-accent);transform:none;transition-duration:60ms}
+  button.dt2-choice:enabled:active:not([aria-pressed=true]) .dt2-choice-key{
+    color:var(--dt2-accent-ink);box-shadow:none}
   .dt2-wb-dock .dt2-wb-bar .dt2-wb-main > .dt2-wb-round:not(:disabled):not([data-synthesizing]){
     background:var(--dt2-accent);color:white;box-shadow:none}
   .dt2-wb-dock .dt2-wb-bar .dt2-wb-main > .dt2-wb-round:active:not(:disabled):not([data-synthesizing]){
