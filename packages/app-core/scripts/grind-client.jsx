@@ -161,17 +161,20 @@ window.__ModuleLoader__ = { load({ factory }) {
   }
 } }
 
-// Adapt Grind's system-voice interface on Android. Speech never goes over RPC.
-window.grindVoices = voices => {
-  if (!voices.length || window.speechSynthesis) return
+// Install before Grind reads voices. WKWebView exposes a read-only speechSynthesis
+// without the lesson lookahead hook, so shadow it on this isolated document.
+window.grindVoices = (voices, force = false) => {
+  if (!force && (!voices.length || window.speechSynthesis)) return
+  // Mobile Safari enables :active on touch when the document observes touchstart.
+  if (force) document.addEventListener('touchstart', () => {}, { passive: true })
   let current
   let serial = 0
-  window.SpeechSynthesisUtterance = class {
+  class Utterance {
     constructor(text) { this.text = text; this.volume = 1; this.rate = 1 }
   }
   const synth = new EventTarget()
   const installed = voices.map(voice => ({ ...voice, localService: true, voiceURI: voice.name }))
-  window.speechSynthesis = Object.assign(synth, {
+  Object.assign(synth, {
     getVoices: () => installed, speaking: false, pending: false,
     cancel() {
       current = undefined
@@ -188,12 +191,16 @@ window.grindVoices = voices => {
       send({ speech: 'speak', id: String(++serial), name: word.voice.name, text: word.text, rate: word.rate })
     },
   })
+  Object.defineProperties(window, {
+    speechSynthesis: { configurable: true, value: synth },
+    SpeechSynthesisUtterance: { configurable: true, value: Utterance },
+  })
   window.grindSpeechEvent = ({ id, event }) => {
     if (!current || id !== String(serial)) return
     const word = current
     if (event !== 'start') { current = undefined; synth.speaking = false }
     word['on' + event]?.()
-    // Android reports audio start but not every engine provides word ranges.
+    // Native engines may not provide word ranges.
     if (event === 'start') word.onboundary?.({ charIndex: 0 })
   }
 }

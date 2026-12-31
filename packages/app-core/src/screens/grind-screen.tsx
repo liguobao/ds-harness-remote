@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text, View } from 'react-native'
 import WebView from 'react-native-webview'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { ExternalLink, FileText, Info, UserRound } from 'lucide-react-native'
 import { grindRequestSchema, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { grindHtml, grindInfo, grindNotices } from '../generated/grind-html'
@@ -9,14 +9,14 @@ import { getActiveLanguage, strings } from '../locales/i18n'
 import { getConnectionGeneration, requireConnectionRpc, requireProxy } from '../state/store'
 import type { RemoteSession } from '../types'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
-import { saveBotDownloadedFile } from '../services/bot-media'
+import { iosSpeech, saveGrindFile, type GrindSpeech } from '../services/grind-native'
 import { openSettingsUrl } from '../services/membership'
 import { GrindIcon } from '../ui/grind-icon'
 import { SETTINGS_DETAIL_MAX_WIDTH } from '../ui/responsive'
 import { spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 
-const speech = Platform.OS === 'android' ? NativeModules.GrindSpeech : undefined
+const speech: GrindSpeech | null = Platform.OS === 'android' ? NativeModules.GrindSpeech : iosSpeech
 const source = { html: grindHtml }
 
 export function GrindScreen({ workspaceId, onClose, onChat }: {
@@ -33,9 +33,10 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
   const [generation] = useState(getConnectionGeneration)
   const abort = useRef(new AbortController())
   useEffect(() => {
+    if (failed) return
     const controller = new AbortController()
     abort.current = controller
-    const subscription = speech && DeviceEventEmitter.addListener('grindSpeech', event => {
+    const subscription = speech && (iosSpeech ?? DeviceEventEmitter).addListener('grindSpeech', event => {
       web.current?.injectJavaScript(`window.grindSpeechEvent?.(${JSON.stringify(event)});true;`)
     })
     return () => {
@@ -43,7 +44,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       subscription?.remove()
       speech?.close()
     }
-  }, [attempt])
+  }, [attempt, failed])
   const start = useMemo(() => `window.startGrind(${JSON.stringify(workspaceId)},${JSON.stringify(getActiveLanguage())});true;`, [workspaceId])
   const last = useRef(0)
   const receive = async (data: string) => {
@@ -105,7 +106,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
           if (typeof content !== 'string' || (course && typeof file?.topic !== 'string')) throw new Error('Invalid Grind export')
           const bytes = new TextEncoder().encode(content)
           const name = course ? String(file?.topic).slice(0, 64) + ' (DSH Grind).json' : 'DSH Grind ' + body.operation.slice(6) + '.html'
-          const saved = await saveBotDownloadedFile({ name, mime: course ? 'application/json' : 'text/html', bytes, size: bytes.length })
+          const saved = await saveGrindFile(name, bytes, course, controller.signal)
           if (!course) json = { ok: saved }
           if (!saved) { status = 409; json = { ok: false } }
         }
@@ -127,47 +128,57 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
     else onClose()
   }
   return (
-    <Modal visible onRequestClose={back}>
-      <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
-        <TopBar
-          title={page === 'licenses' ? strings.grindLicenses : page === 'about' ? strings.settings.about : 'DSH Grind'}
-          onBack={back}
-          action={page === 'class' ? <IconButton label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} /> : undefined}
-        />
-        {page === 'about' && (
-          <ScrollView contentContainerStyle={{ padding: spacing.lg, maxWidth: SETTINGS_DETAIL_MAX_WIDTH, width: '100%', alignSelf: 'center' }}>
-            <View style={{ alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl }}>
-              <GrindIcon size={52} color={colors.primary} />
-              <Text style={[type.heading, { color: colors.ink }]}>DSH Grind</Text>
-              <Text style={[type.smallStrong, { color: colors.muted }]}>v{grindInfo.version}</Text>
-            </View>
-            <Text style={[type.body, { color: colors.ink, marginBottom: spacing.xl }]}>{strings.grindDescription}</Text>
-            <GroupCard>
-              <GroupRow first icon={UserRound} label={strings.settings.developer} detail={grindInfo.developer} chevron={false} />
-              <GroupRow icon={ExternalLink} label="GitHub" detail={grindInfo.url} onPress={() => void openSettingsUrl(grindInfo.url)} />
-              <GroupRow icon={FileText} label={strings.grindLicenses} onPress={() => setPage('licenses')} />
-            </GroupCard>
-          </ScrollView>
-        )}
-        {page === 'licenses' && <ScrollView contentContainerStyle={{ padding: spacing.lg }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
-        {failed ? page === 'class' && <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
-          last.current = 0
-          setAttempt(n => n + 1)
-          setFailed(false)
-        }} /> : <WebView key={attempt} ref={web} source={source} injectedJavaScript={start}
-          containerStyle={page !== 'class' ? { display: 'none' } : undefined}
-          allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
-          originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
-          onOpenWindow={() => {}} incognito domStorageEnabled={false} mixedContentMode="never"
-          onLoad={() => {
-            const controller = abort.current
-            void speech?.open().then((voices: unknown) => {
-              if (!controller.signal.aborted) web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)});true;`)
-            }).catch(() => {})
-          }}
-          onMessage={event => void receive(event.nativeEvent.data)} onError={() => setFailed(true)}
-          onRenderProcessGone={() => setFailed(true)} onContentProcessDidTerminate={() => setFailed(true)} />}
-      </SafeAreaView>
+    <Modal visible presentationStyle="fullScreen" onRequestClose={back}>
+      <SafeAreaProvider>
+        <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
+          <TopBar
+            title={page === 'licenses' ? strings.grindLicenses : page === 'about' ? strings.settings.about : 'DSH Grind'}
+            onBack={back}
+            action={page === 'class' ? <IconButton label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} /> : undefined}
+          />
+          {page === 'about' && (
+            <ScrollView contentContainerStyle={{ padding: spacing.lg, maxWidth: SETTINGS_DETAIL_MAX_WIDTH, width: '100%', alignSelf: 'center' }}>
+              <View style={{ alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl }}>
+                <GrindIcon size={52} color={colors.primary} />
+                <Text style={[type.heading, { color: colors.ink }]}>DSH Grind</Text>
+                <Text style={[type.smallStrong, { color: colors.muted }]}>v{grindInfo.version}</Text>
+              </View>
+              <Text style={[type.body, { color: colors.ink, marginBottom: spacing.xl }]}>{strings.grindDescription}</Text>
+              <GroupCard>
+                <GroupRow first icon={UserRound} label={strings.settings.developer} detail={grindInfo.developer} chevron={false} />
+                <GroupRow icon={ExternalLink} label="GitHub" detail={grindInfo.url} onPress={() => void openSettingsUrl(grindInfo.url)} />
+                <GroupRow icon={FileText} label={strings.grindLicenses} onPress={() => setPage('licenses')} />
+              </GroupCard>
+            </ScrollView>
+          )}
+          {page === 'licenses' && <ScrollView contentContainerStyle={{ padding: spacing.lg }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
+          {failed ? page === 'class' && <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
+            last.current = 0
+            setAttempt(n => n + 1)
+            setFailed(false)
+          }} /> : <WebView key={attempt} ref={web} source={source} injectedJavaScript={Platform.OS === 'ios' ? undefined : start}
+            automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
+            dataDetectorTypes="none" allowsLinkPreview={false}
+            containerStyle={page !== 'class' ? { display: 'none' } : undefined}
+            allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
+            originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
+            onOpenWindow={() => {}} incognito domStorageEnabled={false} mixedContentMode="never"
+            onLoad={() => {
+              const controller = abort.current
+              if (Platform.OS === 'ios') {
+                void (iosSpeech?.open() ?? Promise.resolve([])).catch(() => []).then(voices => {
+                  if (!controller.signal.aborted) web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)},true);${start}`)
+                })
+                return
+              }
+              void speech?.open().then((voices: unknown) => {
+                if (!controller.signal.aborted) web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)});true;`)
+              }).catch(() => {})
+            }}
+            onMessage={event => void receive(event.nativeEvent.data)} onError={() => setFailed(true)}
+            onRenderProcessGone={() => setFailed(true)} onContentProcessDidTerminate={() => setFailed(true)} />}
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   )
 }

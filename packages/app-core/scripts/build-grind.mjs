@@ -25,8 +25,8 @@ const client = (await read('lib/client.js'))
 // Bridge the packaged system voice to Grind's existing Voice.prepare lookahead.
 // Limit the patch to the unique system-voice factory and fail visibly on upstream drift.
 const voiceFactory = 'return{silent:!1,speak('
-if (client.split(voiceFactory).length !== 2) throw new Error('Check Grind system voice adapter')
-const adapted = client.replace(voiceFactory, 'return{silent:!1,prepare:lines=>globalThis.speechSynthesis?.grindPrepare?.(lines),speak(')
+if (client.split(voiceFactory).length !== 2 || !client.includes('let d=i?xye(e.slice(o)):e.slice(o)')) throw new Error('Check Grind system voice adapter')
+const adapted = client.replace(voiceFactory, 'return{silent:!1,prepare:lines=>globalThis.speechSynthesis?.grindPrepare?.(i?lines.map(xye):lines),speak(')
 const script = outputFiles[0].text + '\n' + adapted
 const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
@@ -36,6 +36,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 [data-dt2-tts="dialog"] .dt2-tabs,[data-dt2-tts="dialog"] .dt2-tabs ~ *,[data-dt2-tts="fix-voice-dsh"],
 [data-dt2-action="put-folder"],[data-dt2-action="web-open"],[data-dt2-action="erase"],
 [data-dt2-book-choice="3"],[data-dt2-book-choice="4"]{display:none!important}
+@supports (-webkit-touch-callout:none){input,textarea,select{font-size:16px!important}}
 /* Touch WebViews draw a rectangular tap flash and may retain desktop :hover after release. */
 @media (hover:none), (pointer:coarse) {
   .dt2-wb-dock button,button.dt2-choice{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
