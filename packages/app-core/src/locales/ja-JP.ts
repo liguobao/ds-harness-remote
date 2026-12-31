@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const jaJP = {
+  modules: '機能一覧',
   bots: {
     btw: "補足の質問",
     btwEmpty: "/btw の後に質問を入力してください。",

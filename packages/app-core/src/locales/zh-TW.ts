@@ -1,4 +1,5 @@
 const zhTW = {
+  modules: '功能模組',
   bots: {
     btw: "旁問",
     btwEmpty: "請在 /btw 後輸入問題。",

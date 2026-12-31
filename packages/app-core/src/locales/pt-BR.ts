@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const ptBR = {
+  modules: 'Módulos',
   bots: {
     btw: "Pergunta paralela",
     btwEmpty: "Escreva uma pergunta após /btw.",

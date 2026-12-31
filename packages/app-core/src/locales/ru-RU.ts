@@ -9,6 +9,7 @@ const plural = (n: number, one: string, few: string, many: string): string => {
 }
 
 const ruRU = {
+  modules: 'Модули',
   bots: {
     btw: "Побочный вопрос",
     btwEmpty: "Напишите вопрос после /btw.",

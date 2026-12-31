@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const frFR = {
+  modules: 'Modules',
   bots: {
     btw: "Question en aparté",
     btwEmpty: "Saisissez une question après /btw.",

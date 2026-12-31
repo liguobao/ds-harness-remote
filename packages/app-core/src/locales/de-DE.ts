@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const deDE = {
+  modules: 'Module',
   bots: {
     btw: "Zwischenfrage",
     btwEmpty: "Gib nach /btw eine Frage ein.",

@@ -1,3 +1,9 @@
+import { useState } from 'react'
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { LayoutGrid, X } from 'lucide-react-native'
+import { SheetModal } from './sheet'
+import { radius, spacing, type } from './theme'
+import { useTheme } from './theme-context'
 import Svg, { Path } from 'react-native-svg'
 import { strings } from '../locales/i18n'
 import { BotAvatar } from '../screens/bot/avatar'
@@ -12,24 +18,8 @@ interface ModeIconProps {
   strokeWidth?: number
 }
 
-/**
- * DS Bot's brand whale, rendered by the same character renderer the Bot roster
- * uses (`screens/bot/avatar.tsx`) from the vendored DeepSeek-Bot character
- * sheet, so the mark is the project's own asset rather than a redrawn glyph.
- * It keeps the brand ink in both schemes instead of following `colors.ink`.
- */
 const DS_BOT_BRAND = { id: '', avatar: { shape: 'whale' }, color: 'deepseek' }
 
-function DsBotModeIcon({ size = 20 }: ModeIconProps) {
-  // The character sheet leaves vertical padding around the whale, so it is
-  // drawn larger than the box to match the DeepSeek mark's optical weight.
-  return <BotAvatar bot={DS_BOT_BRAND} size={size + 6} />
-}
-
-/**
- * DeepSeek whale silhouette from `fish-logo.ts`, drawn wider than the Bot
- * outline so the two marks carry the same optical weight inside one button.
- */
 function DeepSeekWhaleModeIcon({ size = 20, color = 'currentColor' }: ModeIconProps) {
   const width = size + 4
   return (
@@ -44,13 +34,6 @@ function DeepSeekWhaleModeIcon({ size = 20, color = 'currentColor' }: ModeIconPr
   )
 }
 
-/**
- * Header toggle between the ordinary view and DS Bot.
- *
- * The glyph always shows the page the press switches *to*, and both directions
- * render through the same `IconButton` container so the control keeps one size
- * and one trailing slot in every header that hosts it.
- */
 export function ModeSwitchButton({
   target,
   onPress,
@@ -61,13 +44,55 @@ export function ModeSwitchButton({
   /** Draws the control on an elevated circular surface, for standalone header slots. */
   round?: boolean
 }) {
+  const [visible, setVisible] = useState(false)
+  const { colors } = useTheme()
+  if (target === 'agent') {
+    return <IconButton dense round={round} label={strings.bots.agent} icon={DeepSeekWhaleModeIcon} onPress={onPress} />
+  }
+
+  const modules = [
+    { name: 'DS Bot', icon: <BotAvatar bot={DS_BOT_BRAND} size={44} />, open: onPress },
+  ]
+  const close = () => setVisible(false)
   return (
-    <IconButton
-      dense
-      round={round}
-      label={target === 'bot' ? strings.bots.mode : strings.bots.agent}
-      icon={target === 'bot' ? DsBotModeIcon : DeepSeekWhaleModeIcon}
-      onPress={onPress}
-    />
+    <>
+      <IconButton
+        dense
+        round={round}
+        label={strings.modules}
+        icon={LayoutGrid}
+        onPress={() => { Keyboard.dismiss(); setVisible(true) }}
+      />
+      <SheetModal visible={visible} onClose={close}>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{strings.modules}</Text>
+          <IconButton dense label={strings.common.close} icon={X} onPress={close} />
+        </View>
+        <ScrollView contentContainerStyle={styles.grid}>
+          {modules.map(module => (
+            <Pressable
+              key={module.name}
+              accessibilityRole="button"
+              accessibilityLabel={module.name}
+              onPress={() => { close(); module.open() }}
+              style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+            >
+              <View style={[styles.icon, { backgroundColor: colors.primarySoft }]}>{module.icon}</View>
+              <Text style={[styles.label, { color: colors.ink }]}>{module.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </SheetModal>
+    </>
   )
 }
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
+  title: { ...type.heading, flex: 1 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.md },
+  item: { width: '25%', minWidth: 72, alignItems: 'center', gap: spacing.xs },
+  icon: { width: 56, height: 56, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center' },
+  label: { ...type.smallStrong, textAlign: 'center' },
+  pressed: { opacity: 0.6 },
+})

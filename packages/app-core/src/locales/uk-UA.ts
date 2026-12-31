@@ -12,6 +12,7 @@ function plural(n: number, one: string, few: string, many: string): string {
 }
 
 const ukUA = {
+  modules: 'Модулі',
   bots: {
     btw: "Побічне питання",
     btwEmpty: "Напишіть питання після /btw.",
