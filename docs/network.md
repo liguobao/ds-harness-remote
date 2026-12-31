@@ -261,6 +261,9 @@ Desktop Harness Remote 使用现有 `reconnect` 配置自动重建断开的连�
   info 级别，因为它也覆盖普通 Client 断开；不可重试的关闭使用 warn。
 - `peer connection disconnected` 的 `closedBy` 为 `server` 或 `host`，并保留 `code` 与
   `retryable`。
+- `relay data connection failed; disconnecting peer` 表示当前独立 Relay data socket 触发拆链，
+  `reasonCode` 区分 socket 关闭、收到 detach、非法帧及帧处理失败；socket 关闭另记录
+  `closeCode` 与归类后的原因。该日志只描述触发点，不代表已确定断线根因，不记录原始帧或关闭文本。
 
 Retryable 关闭后由 Client 重新执行完整选路与 Noise 握手。Host 不会把已认证的活动通道原地
 迁移到另一条路径，也不会重放关闭前的 mutation。

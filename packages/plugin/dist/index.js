@@ -139285,13 +139285,13 @@ var HostServerConnection = class {
           void this.handleDataSocketFrame(tunnel, socket, frame.type, frame.payload).catch((error62) => {
             finish(asError2(error62));
             if (tunnel.dataSocket === socket && tunnel.transport === "relay") {
-              void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+              void this.dropRelayDataTunnel(tunnel, "relay_frame_handler_failed");
             }
           });
         } catch (error62) {
           finish(asError2(error62));
           if (tunnel.dataSocket === socket && tunnel.transport === "relay") {
-            void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+            void this.dropRelayDataTunnel(tunnel, "relay_invalid_frame");
           }
         }
       };
@@ -139299,10 +139299,10 @@ var HostServerConnection = class {
         if (tunnel.dataSocket !== socket) return;
         finish(new Error("Relay data socket failed"));
       };
-      socket.onclose = () => {
+      socket.onclose = (event2) => {
         if (tunnel.dataSocket !== socket) return;
         if (!tunnel.dataReady) finish(new Error("Relay data socket closed before attach"));
-        else if (tunnel.transport === "relay") void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+        else if (tunnel.transport === "relay") void this.dropRelayDataTunnel(tunnel, "relay_socket_closed", event2);
         else this.retireDataSocket(tunnel, socket);
       };
     });
@@ -139312,7 +139312,7 @@ var HostServerConnection = class {
   async handleDataSocketFrame(tunnel, socket, type, payload) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.dataSocket !== socket) return;
     if (type === "relay.detach") {
-      if (tunnel.transport === "relay") await this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+      if (tunnel.transport === "relay") await this.dropRelayDataTunnel(tunnel, "relay_detached");
       else this.retireDataSocket(tunnel, socket);
       return;
     }
@@ -139324,6 +139324,16 @@ var HostServerConnection = class {
     }
     if (type !== "relay") throw new ControlConnectionError("INVALID_MESSAGE", `Unexpected Relay data frame: ${type}`);
     await this.handleRelay(requireRelay(payload));
+  }
+  dropRelayDataTunnel(tunnel, reasonCode, event2) {
+    const code = event2 === void 0 ? void 0 : safeCloseCode(event2.code);
+    this.logger.warn("relay data connection failed; disconnecting peer", {
+      connectionId: shortId3(tunnel.connectionId),
+      transport: "relay",
+      reasonCode,
+      ...code === void 0 ? {} : { closeCode: code, reason: classifyControlCloseReason(code, event2?.reason) }
+    });
+    return this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
   }
   sendControl(type, payload) {
     const socket = this.socket;

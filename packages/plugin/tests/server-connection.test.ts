@@ -637,7 +637,7 @@ describe('HostServerConnection', () => {
     })))
   })
 
-  async function openAssignedRelay(handshakeFirst: boolean) {
+  async function openAssignedRelay(handshakeFirst: boolean, log = logger()) {
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(71))
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(72))
     const identity: HostIdentity = {
@@ -689,7 +689,7 @@ describe('HostServerConnection', () => {
       { trustedPeer: vi.fn(() => undefined), trustPeer: vi.fn(async (input: Omit<TrustedPeer, 'fingerprint' | 'trustedAt'>) => ({ ...input, fingerprint: 'CLIENT', trustedAt: 1 })) } as unknown as IdentityStore,
       api,
       connections,
-      logger(),
+      log,
       createWebSocket,
     )
     server.start()
@@ -781,6 +781,51 @@ describe('HostServerConnection', () => {
     expect(outgoing).toMatchObject({ type: 'relay', payload: { connectionId: 'connection-relay', targetDeviceId: peer.deviceId, counter: 0 } })
     expect(control.sent.filter(frame => JSON.parse(frame).type === 'relay')).toHaveLength(0)
     await server.stop()
+  })
+
+  it('records the reason for an active Relay data failure without logging raw wire data', async () => {
+    const sensitive = 'example-secret-not-for-logs'
+    const frame = (type: string) => ({ v: 1, id: 'test', type, timestamp: Date.now(), payload: { reason: sensitive } })
+    const rows = [
+      { name: 'socket close', trigger: (data: FakeWebSocket) => data.close(1006, sensitive), reasonCode: 'relay_socket_closed', closeCode: 1006 },
+      { name: 'relay detach', trigger: (data: FakeWebSocket) => data.receive(frame('relay.detach')), reasonCode: 'relay_detached' },
+      { name: 'invalid frame', trigger: (data: FakeWebSocket) => data.onmessage?.({ data: sensitive }), reasonCode: 'relay_invalid_frame' },
+      { name: 'unsupported frame', trigger: (data: FakeWebSocket) => data.receive(frame(sensitive)), reasonCode: 'relay_frame_handler_failed' },
+    ]
+    await runScenarios(rows.map(row => ({
+      name: row.name,
+      async run() {
+        const warn = vi.fn<(message: string) => void>()
+        const log = new SafeLogger({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }, 'debug')
+        const { server, connections, data, control, clientNoise } = await openAssignedRelay(false, log)
+        try {
+          row.trigger(data)
+          await flush()
+          expect(connections.closeConnection).toHaveBeenCalledTimes(1)
+          expect(connections.closeConnection).toHaveBeenCalledWith('connection-relay', 'CONNECTION_FAILED')
+          expect(control.readyState).toBe(1)
+          const failures = warn.mock.calls.map(([line]) => line).filter(line => line.includes('relay data connection failed; disconnecting peer'))
+          expect(failures).toHaveLength(1)
+          const fields = JSON.parse(failures[0]!.slice(failures[0]!.indexOf('{')))
+          expect(fields).toMatchObject({ connectionId: 'connecti…elay', transport: 'relay', reasonCode: row.reasonCode })
+          if (row.closeCode !== undefined) expect(fields).toMatchObject({ closeCode: row.closeCode, reason: 'abnormal_closure' })
+          expect(failures[0]).not.toContain(sensitive)
+        } finally {
+          clientNoise.destroy()
+          await server.stop()
+        }
+      },
+    })))
+  })
+
+  it('does not report intentional Relay teardown as a transport failure', async () => {
+    const log = logger()
+    const { server, connections, control, clientNoise } = await openAssignedRelay(false, log)
+    clientNoise.destroy()
+    await server.stop()
+    expect(control.readyState).toBe(3)
+    expect(connections.close).toHaveBeenCalled()
+    expect(log.warn).not.toHaveBeenCalledWith('relay data connection failed; disconnecting peer', expect.anything())
   })
 
   it('keeps the active Relay channel when a second attach is cancelled before relay.ready', async () => {
@@ -2840,13 +2885,14 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
       return pc as unknown as ReturnType<RtcPeerConnectionFactory['create']>
     },
   }
+  const log = logger()
   const server = new HostServerConnection(
     { ...config(), forceRelay: false },
     identity,
     { trustedPeer: () => peer } as unknown as IdentityStore,
     api,
     connections,
-    logger(),
+    log,
     createWebSocket,
     async () => rtcFactory,
   )
@@ -2934,6 +2980,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     expect(oldDataSocket.onclose).toBeNull()
     expect(oldDataSocket.onerror).toBeNull()
     expect(closeConnection).not.toHaveBeenCalled()
+    expect(log.warn).not.toHaveBeenCalledWith('relay data connection failed; disconnecting peer', expect.anything())
     expect((server as unknown as { tunnels: Map<string, unknown> }).tunnels.has('conn-retire-ds')).toBe(true)
 
     await upgrader.closeAll()
