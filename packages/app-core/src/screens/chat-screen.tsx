@@ -2818,7 +2818,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
           backIcon={showBackArrow ? ArrowLeft : Menu}
-          backAccessory={showBackArrow ? undefined : <ChatInboxButton onPress={onOpenAttentionInbox} />}
+          backAccessory={showBackArrow ? undefined : <ChatInboxButton sessionId={session.sessionId} onPress={onOpenAttentionInbox} />}
           backLabel={showBackArrow ? strings.common.back : strings.chat.openHostSessions}
           action={<>
             {trajectory

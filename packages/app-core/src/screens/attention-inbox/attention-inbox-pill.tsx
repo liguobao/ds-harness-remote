@@ -39,7 +39,7 @@ function createPillStyles(colors: ThemeColors) {
   })
 }
 
-function useInboxCounts() {
+function useInboxCounts(viewingAgentSessionId?: string) {
   useAppStore(state => state.language)
   const devices = useAppStore(state => state.devices)
   const selectedDeviceId = useAppStore(state => state.selectedDevice?.deviceId)
@@ -50,8 +50,8 @@ function useInboxCounts() {
   const running = useDownloadTasks(state => state.tasks.filter(task => task.state === 'running').length)
   const failed = useDownloadTasks(state => state.tasks.filter(task => !task.read && task.state === 'attention').length)
   const sessions = useMemo(
-    () => selectCrossHostAttentionCounts({ devices, connectedHostId, activeItems: items }),
-    [devices, connectedHostId, items],
+    () => selectCrossHostAttentionCounts({ devices, connectedHostId, activeItems: items, viewingAgentSessionId }),
+    [devices, connectedHostId, items, viewingAgentSessionId],
   )
 
   const counts = {
@@ -64,8 +64,8 @@ function useInboxCounts() {
   return counts
 }
 
-export function ChatInboxButton({ onPress }: { onPress: () => void }) {
-  const counts = useInboxCounts()
+export function ChatInboxButton({ onPress, sessionId }: { onPress: () => void; sessionId?: string }) {
+  const counts = useInboxCounts(sessionId)
   const unread = Math.max(0, counts.totalActive - counts.runningSessions)
   const visible = unread > 0
   const { colors } = useTheme()
