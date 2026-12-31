@@ -42,6 +42,16 @@ describe('lost plugin.update response', () => {
         },
       },
       {
+        name: 'the Host confirms submission while still running the old version',
+        async run() {
+          const source = reads([status('0.6.3', {
+            update: { currentVersion: '0.6.3', latestVersion: LATEST, checkedAt: 1, upgrade: 'submitted' },
+          })])
+          expect(await settleLostUpgrade(source.read, LATEST)).toBe('submitted')
+          expect(source.count()).toBe(1)
+        },
+      },
+      {
         name: 'plugin unloaded then reloaded on the new version -> upgraded',
         async run() {
           const source = reads([

@@ -177,7 +177,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const connectedCountRef = React.useRef<HTMLButtonElement | null>(null)
     const [connectedPanelStyle, setConnectedPanelStyle] = React.useState<Record<string, string | number> | undefined>(undefined)
     const [devicesOpen, setDevicesOpen] = React.useState(false)
-    const [upgradePhase, setUpgradePhase] = React.useState<'idle' | 'running' | 'verifying' | 'started' | 'failed' | 'unknown'>('idle')
+    const [upgradePhase, setUpgradePhase] = React.useState<'idle' | 'running' | 'verifying' | 'submitted' | 'started' | 'failed' | 'unknown'>('idle')
     const [upgradeError, setUpgradeError] = React.useState<string | undefined>(undefined)
     const [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(false)
     const [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(false)
@@ -1060,6 +1060,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       let sidebarSeeded = false
       return props.statusFeed.subscribe(next => {
         setStatus(next)
+        if (next.update?.upgrade === 'ready') {
+          setUpgradePhase(phase => phase === 'submitted' ? 'idle' : phase)
+        }
         if (next.controlUnavailable !== true) {
           if (next.sidebarEntry !== undefined) {
             sidebarSeeded = true
@@ -1425,8 +1428,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       : undefined
     const releasesUrl = 'https://github.com/liguobao/ds-harness-remote/releases'
     const canUpgradeInPlace = updateInfo?.upgrade === 'ready'
+    const submitted = upgradePhase === 'submitted' || updateInfo?.upgrade === 'submitted'
+    const upgrading = upgradePhase === 'running' || upgradePhase === 'verifying'
+    const upgradeDisabled = submitted || upgrading || upgradePhase === 'started'
     const startLocalUpgrade = async (): Promise<void> => {
-      if (!canUpgradeInPlace || updateInfo === undefined) return
+      if (upgradeDisabled || !canUpgradeInPlace || updateInfo === undefined) return
       setUpgradePhase('running')
       setUpgradeError(undefined)
       try {
@@ -1435,6 +1441,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         })
         if (result.status === 'started') {
           setUpgradePhase('started')
+          return
+        }
+        if (result.status === 'submitted' || result.message === 'update-already-submitted') {
+          setUpgradePhase('submitted')
           return
         }
         if (result.status === 'manual') {
@@ -1455,6 +1465,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         )
         if (outcome === 'upgraded') {
           setUpgradePhase('started')
+          return
+        }
+        if (outcome === 'submitted') {
+          setUpgradePhase('submitted')
           return
         }
         setUpgradePhase('unknown')
@@ -1902,20 +1916,21 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                           className: 'dshRemoteLoginSpinner', role: 'status', 'aria-label': t('checkingConnection'),
                         }) : null)),
                     React.createElement('div', { className: 'dshRemoteAccountActions' },
-                      updateNotice === undefined ? null : canUpgradeInPlace
+                      updateNotice === undefined ? null : canUpgradeInPlace || upgradeDisabled
                         ? React.createElement(React.Fragment, null,
                           React.createElement('button', {
                             type: 'button',
                             className: 'dshRemoteAccountUpdate',
-                            disabled: upgradePhase === 'running' || upgradePhase === 'verifying' || upgradePhase === 'started',
-                            title: upgradePhase === 'failed' || upgradePhase === 'unknown' ? upgradeError ?? updateNotice : updateNotice,
+                            disabled: upgradeDisabled,
+                            title: submitted ? t('pluginUpdateSubmitted') : upgradeError ?? updateNotice,
                             onClick: () => void startLocalUpgrade(),
                           }, t(
-                            upgradePhase === 'running' || upgradePhase === 'verifying' ? 'pluginUpdating'
+                            upgrading ? 'pluginUpdating'
                               : upgradePhase === 'started' ? 'pluginUpdateReload'
-                                : upgradePhase === 'failed' ? 'pluginUpdateFailed'
-                                  : upgradePhase === 'unknown' ? 'pluginUpdateUnknown'
-                                    : 'updateAvailableShort',
+                                : submitted ? 'pluginUpdateSubmitted'
+                                  : upgradePhase === 'failed' ? 'pluginUpdateFailed'
+                                    : upgradePhase === 'unknown' ? 'pluginUpdateUnknown'
+                                      : 'updateAvailableShort',
                             { version: updateInfo?.latestVersion ?? '' },
                           )),
                           React.createElement('a', {

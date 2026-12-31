@@ -134973,7 +134973,6 @@ var PluginControlRuntime = class {
     if (outcome.status === "rejected") {
       throw new ClientModeError("INVALID_MESSAGE", "That version is not the published update.");
     }
-    if (outcome.status === "submitted") return { status: "failed", message: "update-already-submitted" };
     if (outcome.status === "failed") return { status: "failed", message: outcome.message };
     return { status: outcome.status };
   }
@@ -147783,9 +147782,10 @@ var PluginUpdateChecker = class {
       });
       if (!response.ok) throw new Error(`dist-tags responded ${response.status}`);
       const tags = await response.json();
-      const stable = validVersion(tags.latest) && !tags.latest.includes("-") ? tags.latest : void 0;
-      if (channel === "stable") return stable;
-      return [stable, tags.next, tags.beta, tags.rc, tags.alpha].filter(validVersion).sort(compareVersions).at(-1);
+      if (channel === "stable") {
+        return validVersion(tags.latest) && !tags.latest.includes("-") ? tags.latest : void 0;
+      }
+      return [tags.latest, tags.next, tags.beta, tags.rc, tags.alpha].filter(validVersion).sort(compareVersions).at(-1);
     } finally {
       clearTimeout(timeout);
     }
@@ -147811,7 +147811,8 @@ var LocalPluginUpgrade = class {
   snapshot() {
     const base = this.checker.snapshot();
     if (base === void 0) return void 0;
-    if (!this.submitted && compareVersions(base.currentVersion, base.latestVersion) < 0) {
+    if (this.submitted) return { ...base, upgrade: "submitted" };
+    if (compareVersions(base.currentVersion, base.latestVersion) < 0) {
       if (this.decidedVersion !== base.latestVersion) this.probe(base.latestVersion);
       if (this.ready && this.decidedVersion === base.latestVersion) return { ...base, upgrade: "ready" };
     }
@@ -147912,11 +147913,11 @@ var LocalPluginUpgrade = class {
       this.submitted = true;
       const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version3, { requestId: requestId2 }).then((result) => {
         const outcome = classifyUpdateResult(result);
-        if (outcome.status === "failed" && !replaced && isDefinitiveFailure(result)) {
+        if (outcome.status === "failed" && !replaced) {
           this.submitted = false;
         }
         return outcome;
-      }).catch(() => ({ status: "failed", message: "update-failed" }));
+      }).catch(() => ({ status: "submitted" }));
       return await Promise.race([started, settled]);
     } finally {
       dispose();
@@ -147927,13 +147928,11 @@ function bundleUpdatable(listed, packageName2) {
   if (!Array.isArray(listed)) return false;
   return listed.some((row) => isRecord34(row) && row.name === packageName2 && (row.update === "registry" || row.update === void 0 && row.updatable === true));
 }
-function isDefinitiveFailure(result) {
-  return isRecord34(result) && isRecord34(result.result) && result.result.application === "failed";
-}
 function classifyUpdateResult(result) {
-  if (!isRecord34(result) || !isRecord34(result.result)) return { status: "failed", message: "update-failed" };
+  if (!isRecord34(result) || !isRecord34(result.result)) return { status: "submitted" };
   const application = result.result.application;
   if (application === "applied" || application === "restart-required") return { status: "started" };
+  if (application !== "failed") return { status: "submitted" };
   return { status: "failed", message: failureMessage(result.result.error) };
 }
 function failureMessage(error62) {

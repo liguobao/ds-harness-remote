@@ -219,7 +219,7 @@ it('clears submitted only on definitive failures without replacement progress an
     })
     expect(upgrade.snapshot()?.upgrade).toBe('ready')
     expect(await upgrade.start(LATEST)).toEqual({ status: 'started' })
-    expect(upgrade.snapshot()?.upgrade).toBeUndefined()
+    expect(upgrade.snapshot()?.upgrade).toBe('submitted')
     expect(await upgrade.start(LATEST)).toEqual({ status: 'submitted' })
     expect(updateBundle).toHaveBeenCalledTimes(2)
   }
@@ -232,8 +232,8 @@ it('clears submitted only on definitive failures without replacement progress an
   }), () => () => undefined)
   malformedUpgrade.snapshot()
   await vi.waitFor(() => expect(malformedUpgrade.snapshot()?.upgrade).toBe('ready'))
-  expect(await malformedUpgrade.start(LATEST)).toEqual({ status: 'failed', message: 'update-failed' })
-  expect(malformedUpgrade.snapshot()?.upgrade).toBeUndefined()
+  expect(await malformedUpgrade.start(LATEST)).toEqual({ status: 'submitted' })
+  expect(malformedUpgrade.snapshot()?.upgrade).toBe('submitted')
   expect(await malformedUpgrade.start(LATEST)).toEqual({ status: 'submitted' })
   expect(malformedUpdate).toHaveBeenCalledTimes(1)
 
@@ -255,7 +255,7 @@ it('clears submitted only on definitive failures without replacement progress an
   settleUpdate({ result: { application: 'failed', error: { code: 'late-fail' } } })
   await Promise.resolve()
   await Promise.resolve()
-  expect(lateUpgrade.snapshot()?.upgrade).toBeUndefined()
+  expect(lateUpgrade.snapshot()?.upgrade).toBe('submitted')
   expect(await lateUpgrade.start(LATEST)).toEqual({ status: 'submitted' })
   expect(lateUpdate).toHaveBeenCalledTimes(1)
 })

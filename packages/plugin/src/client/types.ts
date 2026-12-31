@@ -79,8 +79,8 @@ export interface RemoteStatus {
     currentVersion: string
     latestVersion: string
     checkedAt: number
-    /** Set when this Desktop install can be updated in place. */
-    upgrade?: 'ready'
+    /** Local manager eligibility or a submission awaiting confirmation. */
+    upgrade?: 'ready' | 'submitted'
   }
   hostAuthorizationAvailable: boolean
   host?: {

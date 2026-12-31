@@ -50,4 +50,7 @@ it('shares checks, isolates channels and ignores obsolete registry replies', asy
   request.mockImplementation(async () => Response.json({ latest: '4.0.0-rc.1' }))
   expect(await checker.check()).toBe(false)
   expect(checker.snapshot()?.latestVersion).toBe('2.0.0')
+  channel = 'preview'
+  expect(await checker.check()).toBe(true)
+  expect(checker.snapshot()?.latestVersion).toBe('4.0.0-rc.1')
 })

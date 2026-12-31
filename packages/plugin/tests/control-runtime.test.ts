@@ -117,7 +117,7 @@ describe('PluginControlRuntime settings setup', () => {
       }))
     expect(await handler('plugin.update', { version: '999.0.0' }, signal())).toEqual({
       ok: true,
-      value: { status: 'failed', message: 'update-already-submitted' },
+      value: { status: 'submitted' },
     })
     outcome = { status: 'rejected' }
     expect(await handler('plugin.update', { version: '999.0.0' }, signal())).toMatchObject({

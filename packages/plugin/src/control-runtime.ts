@@ -1469,7 +1469,6 @@ export class PluginControlRuntime {
     if (outcome.status === 'rejected') {
       throw new ClientModeError('INVALID_MESSAGE', 'That version is not the published update.')
     }
-    if (outcome.status === 'submitted') return { status: 'failed', message: 'update-already-submitted' }
     if (outcome.status === 'failed') return { status: 'failed', message: outcome.message }
     return { status: outcome.status }
   }

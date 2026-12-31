@@ -17,7 +17,7 @@ export interface PluginUpdateSnapshot {
    * Present when this Desktop install is a registry bundle the official plugin
    * manager can replace. Absent for GitHub, path, and other non-registry installs.
    */
-  upgrade?: 'ready'
+  upgrade?: 'ready' | 'submitted'
 }
 
 /** dist-tags endpoints raced in parallel; the mirror backs up the official registry. */
@@ -137,9 +137,10 @@ export class PluginUpdateChecker {
       })
       if (!response.ok) throw new Error(`dist-tags responded ${response.status}`)
       const tags = await response.json() as Record<string, unknown>
-      const stable = validVersion(tags.latest) && !tags.latest.includes('-') ? tags.latest : undefined
-      if (channel === 'stable') return stable
-      return [stable, tags.next, tags.beta, tags.rc, tags.alpha]
+      if (channel === 'stable') {
+        return validVersion(tags.latest) && !tags.latest.includes('-') ? tags.latest : undefined
+      }
+      return [tags.latest, tags.next, tags.beta, tags.rc, tags.alpha]
         .filter(validVersion).sort(compareVersions).at(-1)
     } finally {
       clearTimeout(timeout)

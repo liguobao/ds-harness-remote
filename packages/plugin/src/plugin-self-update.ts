@@ -9,6 +9,7 @@ export const REMOTE_PLUGIN_PACKAGE = 'ds-harness-remote'
 /**
  * Result of asking the local Host to replace this plugin.
  * `rejected` is a version the registry check did not publish.
+ * `submitted` means the manager received the request but its outcome is uncertain.
  * `manual` means this install cannot use the official online update.
  * `started` means the manager passed its preflight and is replacing the bundle;
  * the caller must return before that replacement unloads this plugin.
@@ -61,7 +62,8 @@ export class LocalPluginUpgrade {
   snapshot(): PluginUpdateSnapshot | undefined {
     const base = this.checker.snapshot()
     if (base === undefined) return undefined
-    if (!this.submitted && compareVersions(base.currentVersion, base.latestVersion) < 0) {
+    if (this.submitted) return { ...base, upgrade: 'submitted' }
+    if (compareVersions(base.currentVersion, base.latestVersion) < 0) {
       if (this.decidedVersion !== base.latestVersion) this.probe(base.latestVersion)
       if (this.ready && this.decidedVersion === base.latestVersion) return { ...base, upgrade: 'ready' }
     }
@@ -179,12 +181,12 @@ export class LocalPluginUpgrade {
       const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version, { requestId })
         .then(result => {
           const outcome = classifyUpdateResult(result)
-          if (outcome.status === 'failed' && !replaced && isDefinitiveFailure(result)) {
+          if (outcome.status === 'failed' && !replaced) {
             this.submitted = false
           }
           return outcome
         })
-        .catch(() => ({ status: 'failed', message: 'update-failed' }) satisfies PluginSelfUpdateResult)
+        .catch(() => ({ status: 'submitted' }) satisfies PluginSelfUpdateResult)
       return await Promise.race([started, settled])
     } finally {
       dispose()
@@ -201,14 +203,11 @@ export function bundleUpdatable(listed: unknown, packageName: string): boolean {
     && (row.update === 'registry' || (row.update === undefined && row.updatable === true)))
 }
 
-function isDefinitiveFailure(result: unknown): boolean {
-  return isRecord(result) && isRecord(result.result) && result.result.application === 'failed'
-}
-
 function classifyUpdateResult(result: unknown): PluginSelfUpdateResult {
-  if (!isRecord(result) || !isRecord(result.result)) return { status: 'failed', message: 'update-failed' }
+  if (!isRecord(result) || !isRecord(result.result)) return { status: 'submitted' }
   const application = result.result.application
   if (application === 'applied' || application === 'restart-required') return { status: 'started' }
+  if (application !== 'failed') return { status: 'submitted' }
   return { status: 'failed', message: failureMessage(result.result.error) }
 }
 

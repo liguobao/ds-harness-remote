@@ -3,16 +3,16 @@ import type { RemoteStatus } from './types.js'
 
 /**
  * What the Desktop popup can conclude after `plugin.update` died without a
- * response. `upgraded`: the Host reports the target version. `unknown`: no
- * proof the upgrade ran; the caller must re-enable the button.
+ * response. A submitted request is not proof of installation and must not
+ * be resubmitted while the Host is still holding it.
  */
-export type LostUpgradeOutcome = 'upgraded' | 'unknown'
+export type LostUpgradeOutcome = 'upgraded' | 'submitted' | 'unknown'
 
 export interface LostUpgradeOptions {
   intervalMs?: number
   /** Total wait while the Host control route is unreachable (plugin being replaced). */
   unreachableDeadlineMs?: number
-  /** Consecutive reads of the old version from a live Host that prove nothing started. */
+  /** Consecutive reads of the old version from a live Host before stopping. */
   stalledReads?: number
   sleep?: (ms: number) => Promise<void>
 }
@@ -33,7 +33,7 @@ const DEFAULTS = {
  * - Control route unreachable: keep waiting, the plugin may be reinstalling,
  *   until the deadline.
  * - Live Host still on the old version for `stalledReads` reads in a row: the
- *   request never started an upgrade.
+ *   Host may still have a submitted request.
  */
 export async function settleLostUpgrade(
   readStatus: () => Promise<RemoteStatus>,
@@ -59,6 +59,7 @@ export async function settleLostUpgrade(
       : undefined
     if (current !== undefined) {
       if (compareVersions(current, latest) >= 0) return 'upgraded'
+      if (status?.update?.upgrade === 'submitted') return 'submitted'
       stalled += 1
       if (stalled >= stalledReads) return 'unknown'
     } else {
