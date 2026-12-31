@@ -16,7 +16,7 @@ import { strings as zhCN } from '../locales/i18n'
 
 export type { HomeActionsMenuAnchor }
 
-export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
+export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, switchServerSubtitle, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
   anchor?: HomeActionsMenuAnchor
   visible: boolean
   onClose: () => void
@@ -25,6 +25,7 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
   onDevices?: () => void
   onRemoteHosts?: () => void
   onSwitchServer?: () => void
+  switchServerSubtitle?: string
   onPlugins?: () => void
   pluginsDisabled?: boolean
   onAutomationTasks?: () => void
@@ -116,7 +117,14 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
           {onRemoteHosts !== undefined && (
             <HomeMenuRow icon={SlidersHorizontal} label={zhCN.remoteHosts.title} onPress={onRemoteHosts} />
           )}
-          {onSwitchServer !== undefined && <HomeMenuRow icon={RotateCcw} label={zhCN.setup.switchServer} onPress={onSwitchServer} />}
+          {onSwitchServer !== undefined && (
+            <HomeMenuRow
+              icon={RotateCcw}
+              label={zhCN.setup.switchServer}
+              subtitle={switchServerSubtitle}
+              onPress={onSwitchServer}
+            />
+          )}
           <HomeMenuRow icon={ShieldCheck} label={zhCN.settings.membership.plan} onPress={() => {
             onClose()
             void openMembershipPlan()

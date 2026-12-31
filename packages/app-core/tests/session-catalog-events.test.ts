@@ -5,7 +5,10 @@ import type { HistoryEntry, RemoteSession, WorkspaceView } from '../src/types'
 
 const mocks = vi.hoisted(() => ({
   storage: Object.fromEntries([
-    'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
+    'adoptLegacyCredentialsToProfile', 'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials', 'clearLegacyCredentials',
+    'clearProfileCredentials', 'clearProfileStorage', 'clearServerConfig', 'loadServerProfileIndex', 'saveServerProfileIndex', 'setActiveProfileId',
+    'loadOrCreateProfileIdentity', 'createProfileIdentity', 'saveProfileIdentity', 'generateDeviceIdentity', 'loadProfileCredentials',
+    'loadProfileFavoriteWorkspaces', 'loadProfileRecentWorkspaces', 'loadProfileLastConnectedDeviceId', 'loadProfileTrustedHosts',
     'saveServerConfig', 'clearLocalData', 'loadOrCreateIdentity', 'saveLanguagePreference',
     'saveCompactHistory', 'saveThemePreference', 'saveHighContrast', 'loadHighContrast',
     'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset',

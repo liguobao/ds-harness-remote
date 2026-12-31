@@ -16,7 +16,7 @@ export type AppRoute =
       openAttentionInbox?: boolean
     }
   | { name: 'chat'; botConversationId?: string; externalOpenRevision?: number }
-  | { name: 'settings' }
+  | { name: 'settings'; openServers?: boolean }
   | { name: 'appearance' }
   | { name: 'diagnostics' }
   | { name: 'about' }

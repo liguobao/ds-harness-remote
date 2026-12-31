@@ -1,9 +1,13 @@
-import { StyleSheet, View } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { Platform, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ErrorBannerOwner } from '../lib/navigation'
 import { AttentionInboxSheet } from '../screens/attention-inbox-sheet'
+import { createModalActionQueue } from '../screens/chat/modal-action-queue'
 import { HomeActionsMenu } from '../screens/home-actions-menu'
 import { HostSwitcherSheet } from '../screens/host-switcher-sheet'
+import { ServerSwitcherSheet } from '../screens/server-profiles-sheet'
+import { useAppStore } from '../state/store'
 import type { RemoteDevice } from '../types'
 import { ErrorBanner } from '../ui/components'
 import { floatingShadow, spacing } from '../ui/theme'
@@ -21,11 +25,13 @@ export interface RootOverlaysProps {
   errorBannerOwner: ErrorBannerOwner
   clearError: () => void
   hostSwitcherVisible: boolean
+  serverSwitcherOpen: boolean
   startupConnection: boolean
   deviceForRoute?: RemoteDevice
   attentionInboxOpen: boolean
   homeMenuVisible: boolean
   setHostSwitcherOpen: (open: boolean) => void
+  setServerSwitcherOpen: (open: boolean) => void
   setAttentionInboxOpen: (open: boolean) => void
   setHomeMenuOpen: (open: boolean) => void
   setServerEditorOpen: (open: boolean) => void
@@ -39,11 +45,13 @@ export function RootOverlays({
   errorBannerOwner,
   clearError,
   hostSwitcherVisible,
+  serverSwitcherOpen,
   startupConnection,
   deviceForRoute,
   attentionInboxOpen,
   homeMenuVisible,
   setHostSwitcherOpen,
+  setServerSwitcherOpen,
   setAttentionInboxOpen,
   setHomeMenuOpen,
   setServerEditorOpen,
@@ -51,6 +59,16 @@ export function RootOverlays({
   const insets = useSafeAreaInsets()
   const styles = useThemedStyles(createStyles)
   const { route } = nav
+  const serverProfiles = useAppStore(state => state.serverProfiles)
+  const activeServerProfileId = useAppStore(state => state.activeServerProfileId)
+  const activeServerName = serverProfiles.find(profile => profile.id === activeServerProfileId)?.name
+  const hostSwitcherActionsRef = useRef<ReturnType<typeof createModalActionQueue> | null>(null)
+  if (hostSwitcherActionsRef.current === null) {
+    hostSwitcherActionsRef.current = createModalActionQueue(Platform.OS === 'ios')
+  }
+  useEffect(() => {
+    return () => hostSwitcherActionsRef.current?.cancel()
+  }, [])
 
   return (
     <>
@@ -64,10 +82,12 @@ export function RootOverlays({
         initialConnectingDevice={startupConnection ? deviceForRoute : undefined}
         initialConnectingManual={route.name === 'connecting' && route.manual === true}
         onClose={() => {
+          hostSwitcherActionsRef.current?.cancel()
           deepLinks.cancelInboundShareDevicePick()
           setHostSwitcherOpen(false)
           if (startupConnection) nav.pop()
         }}
+        onClosed={() => hostSwitcherActionsRef.current?.onDismiss()}
         onConnected={() => {
           if (deepLinks.finishInboundShareDevicePick()) return
           if (route.name === 'connecting' && (route.openAttentionInbox || route.attentionToken !== undefined)) {
@@ -90,6 +110,21 @@ export function RootOverlays({
           setHostSwitcherOpen(false)
           nav.push({ name: 'remote-hosts' })
         }}
+        onSwitchServer={() => {
+          deepLinks.cancelInboundShareDevicePick()
+          hostSwitcherActionsRef.current?.run(
+            () => setHostSwitcherOpen(false),
+            () => setServerSwitcherOpen(true),
+          )
+        }}
+      />
+      <ServerSwitcherSheet
+        visible={serverSwitcherOpen}
+        onClose={() => setServerSwitcherOpen(false)}
+        onSwitched={outcome => {
+          if (outcome === 'switched') nav.goHomeChat()
+        }}
+        onManageServers={() => nav.push({ name: 'settings', openServers: true })}
       />
       <AttentionInboxSheet
         visible={attentionInboxOpen}
@@ -103,10 +138,12 @@ export function RootOverlays({
       />
       <HomeActionsMenu
         visible={homeMenuVisible}
-        onSwitchServer={route.name === 'server' ? () => {
+        onSwitchServer={() => {
           setHomeMenuOpen(false)
-          setServerEditorOpen(true)
-        } : undefined}
+          if (serverProfiles.length > 0) setServerSwitcherOpen(true)
+          else setServerEditorOpen(true)
+        }}
+        switchServerSubtitle={activeServerName}
         onClose={() => setHomeMenuOpen(false)}
         onSettings={() => {
           setHomeMenuOpen(false)

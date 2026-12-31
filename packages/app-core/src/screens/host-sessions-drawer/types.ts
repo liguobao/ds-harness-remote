@@ -70,6 +70,7 @@ export interface HostSessionsDrawerProps {
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
   onOpenHostSwitcher?: () => void
+  onOpenServerSwitcher?: () => void
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
@@ -142,6 +143,7 @@ export interface HostSessionsDrawerBodyProps {
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
   onOpenHostSwitcher?: () => void
+  onOpenServerSwitcher?: () => void
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void

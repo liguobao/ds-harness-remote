@@ -219,6 +219,7 @@ export interface DrawerHostFooterProps {
   hasTrustedHost: boolean
   connectionPhase: string
   deviceName?: string
+  serverLabel?: string
   platform?: string
   footerToolbarRef: RefObject<View | null>
   colors: ThemeColors
@@ -254,6 +255,7 @@ export function DrawerHostFooter({
   hasTrustedHost,
   connectionPhase,
   deviceName,
+  serverLabel,
   platform,
   footerToolbarRef,
   colors,
@@ -296,19 +298,37 @@ export function DrawerHostFooter({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${hostTitle} · ${strings.remoteHosts.switchTitle}`}
+          accessibilityLabel={serverLabel !== undefined
+            ? `${hostTitle} · ${serverLabel} · ${strings.remoteHosts.switchTitle}`
+            : `${hostTitle} · ${strings.remoteHosts.switchTitle}`}
           disabled={onOpenHostSwitcher === undefined}
           onPress={() => { Keyboard.dismiss(); onOpenHostSwitcher?.() }}
           hitSlop={4}
-          style={({ pressed }) => [styles.hostFooterInfo, pressed && styles.pressedBg]}
+          style={({ pressed }) => [styles.hostFooterInfo, serverLabel !== undefined && styles.hostFooterInfoStacked, pressed && styles.pressedBg]}
         >
-          <View style={[styles.hostFooterNameRow, inline && styles.inlineHostNameRow]}>
-            <Text numberOfLines={inline ? undefined : 1} style={styles.hostFooterName}>{hostTitle}</Text>
-          </View>
-          <View style={styles.hostFooterStatusRow}>
-            <View style={[styles.hostFooterDot, { backgroundColor: hostStatusDotColor }]} />
-            <Text numberOfLines={1} style={styles.hostFooterStatusText}>{hostStatusLabel}</Text>
-          </View>
+          {serverLabel !== undefined ? (
+            <View style={styles.hostFooterTextCol}>
+              <Text numberOfLines={1} ellipsizeMode="tail" style={styles.hostFooterNameStacked}>{hostTitle}</Text>
+              <View style={styles.hostFooterMetaRow}>
+                <View style={styles.hostFooterStatusRow}>
+                  <View style={[styles.hostFooterDot, { backgroundColor: hostStatusDotColor }]} />
+                  <Text numberOfLines={1} style={styles.hostFooterStatusText}>{hostStatusLabel}</Text>
+                </View>
+                <Text style={styles.hostFooterMetaSep}>·</Text>
+                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.hostFooterServer}>{serverLabel}</Text>
+              </View>
+            </View>
+          ) : (
+            <>
+              <View style={[styles.hostFooterNameRow, inline && styles.inlineHostNameRow]}>
+                <Text numberOfLines={inline ? undefined : 1} style={styles.hostFooterName}>{hostTitle}</Text>
+              </View>
+              <View style={styles.hostFooterStatusRow}>
+                <View style={[styles.hostFooterDot, { backgroundColor: hostStatusDotColor }]} />
+                <Text numberOfLines={1} style={styles.hostFooterStatusText}>{hostStatusLabel}</Text>
+              </View>
+            </>
+          )}
           {onOpenHostSwitcher !== undefined && <ChevronsUpDown size={13} color={colors.muted} strokeWidth={1.8} />}
         </Pressable>
       </View>

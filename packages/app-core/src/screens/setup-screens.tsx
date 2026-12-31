@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import * as IntentLauncher from 'expo-intent-launcher'
 import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ThemedTextInput } from '../ui/themed-text-input'
-import { Mail, MoreVertical, QrCode as QrCodeIcon } from 'lucide-react-native'
+import { Check, Mail, MoreVertical, QrCode as QrCodeIcon, Server } from 'lucide-react-native'
 import Svg, { Path } from 'react-native-svg'
 import { Alert } from '../ui/alert'
 import { useAppStore } from '../state/store'
 import type { QrLoginStart } from '../state/store-state'
 import type { OAuthProviderInfo } from '../services/api'
 import { DEFAULT_SERVER_URL } from '../services/membership'
-import { BlurHeaderFrame, Button, Field, IconButton, Screen, TopBar } from '../ui/components'
-import type { LoginMethod } from '../types'
+import { BlurHeaderFrame, Button, Field, GroupCard, GroupRow, IconButton, Screen, TopBar } from '../ui/components'
+import type { LoginMethod, ServerProfile } from '../types'
 import { QrCode } from '../ui/qr-code'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { GithubIcon, GoogleIcon, ZhihuIcon } from '../ui/brand-icons'
@@ -35,6 +35,9 @@ function qrProviderFor(method: SetupLoginMethod): string | undefined {
 
 export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, setServerExpanded }: { onComplete: () => void; onBack?: () => void; onMore: () => void; serverExpanded: boolean; setServerExpanded: (expanded: boolean) => void }) {
   const config = useAppStore(state => state.config)
+  const serverProfiles = useAppStore(state => state.serverProfiles)
+  const activeServerProfileId = useAppStore(state => state.activeServerProfileId)
+  const switchServerProfile = useAppStore(state => state.switchServerProfile)
   const busy = useAppStore(state => state.busyAction === 'server')
   const language = useAppStore(state => state.language)
   const oauthBusy = useAppStore(state => state.busyAction === 'oauth')
@@ -54,6 +57,16 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const [serverUrl, setServerUrl] = useState(config?.baseUrl ?? process.env.EXPO_PUBLIC_DSH_REMOTE_SERVER ?? DEFAULT_SERVER_URL)
   const [serverDraft, setServerDraft] = useState(serverUrl)
   const [serverError, setServerError] = useState<string>()
+  useEffect(() => {
+    const nextUrl = config?.baseUrl
+    if (nextUrl === undefined || nextUrl === lastServerUrl.current) return
+    lastServerUrl.current = nextUrl
+    setServerUrl(nextUrl)
+    setServerDraft(nextUrl)
+    setProviderReload(value => value + 1)
+    setPassword('')
+    clearVerification()
+  }, [config?.baseUrl])
   const serverDirty = serverDraft.trim() !== serverUrl
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -149,12 +162,36 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
       setServerError(useAppStore.getState().error ?? zhCN.tools.failed)
       return
     }
+    lastServerUrl.current = saved
     setServerUrl(saved)
     setServerDraft(saved)
     setProviderReload(value => value + 1)
     setPassword('')
     clearVerification()
     setServerExpanded(false)
+    if (!useAppStore.getState().reauthRequired) {
+      onComplete()
+    }
+  }
+
+  const pickSavedProfile = async (profile: ServerProfile) => {
+    if (busy || oauthFlowBusy) return
+    setServerError(undefined)
+    const outcome = await switchServerProfile(profile.id)
+    if (outcome === 'failed') {
+      setServerError(useAppStore.getState().error ?? zhCN.tools.failed)
+      return
+    }
+    lastServerUrl.current = profile.baseUrl
+    setServerUrl(profile.baseUrl)
+    setServerDraft(profile.baseUrl)
+    setProviderReload(value => value + 1)
+    setPassword('')
+    clearVerification()
+    setServerExpanded(false)
+    if (outcome === 'switched') {
+      onComplete()
+    }
   }
 
   const submit = async () => {
@@ -634,6 +671,27 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           <View style={[styles.serverDialog, { maxHeight: sheetMaxHeight }]} accessibilityViewIsModal>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.serverDialogContent}>
               <Text style={styles.serverDialogTitle} accessibilityRole="header">{zhCN.setup.switchServer}</Text>
+                {serverProfiles.length > 0 && (
+                  <GroupCard>
+                    {serverProfiles.map((profile, index) => {
+                      const isActive = profile.id === activeServerProfileId
+                      return (
+                        <GroupRow
+                          key={profile.id}
+                          first={index === 0}
+                          icon={Server}
+                          label={profile.name}
+                          detail={profile.baseUrl.replace(/^https?:\/\//, '')}
+                          selected={isActive}
+                          chevron={false}
+                          disabled={busy || oauthFlowBusy}
+                          accessory={isActive ? <Check size={18} color={colors.primary} strokeWidth={2.2} /> : undefined}
+                          onPress={() => void pickSavedProfile(profile)}
+                        />
+                      )
+                    })}
+                  </GroupCard>
+                )}
                 <Field label={zhCN.setup.server} value={serverDraft} onChangeText={value => {
                   qrRun.current += 1
                   setQrLogin(undefined)

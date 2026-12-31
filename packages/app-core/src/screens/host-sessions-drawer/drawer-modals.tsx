@@ -129,6 +129,8 @@ export interface DrawerModalsProps {
   onUnarchiveSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onOpenPlugins?: () => void
   onOpenAutomationTasks?: () => void
+  onOpenServerSwitcher?: () => void
+  serverSwitcherSubtitle?: string
   onOpenSettings?: () => void
   onOpenAbout?: () => void
 }
@@ -209,6 +211,8 @@ export function DrawerModals({
   onUnarchiveSession,
   onOpenPlugins,
   onOpenAutomationTasks,
+  onOpenServerSwitcher,
+  serverSwitcherSubtitle,
   onOpenSettings,
   onOpenAbout,
 }: DrawerModalsProps) {
@@ -427,6 +431,11 @@ export function DrawerModals({
                   Alert.alert(strings.automation.title, strings.automation.empty)
                 }
               }}
+              onSwitchServer={onOpenServerSwitcher === undefined ? undefined : () => {
+                onCloseAppMenu()
+                onOpenServerSwitcher()
+              }}
+              switchServerSubtitle={serverSwitcherSubtitle}
               onSettings={inline ? undefined : () => {
                 onCloseAppMenu()
                 onOpenSettings?.()

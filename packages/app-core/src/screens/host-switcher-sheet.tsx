@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Check, RefreshCw, SlidersHorizontal, X } from 'lucide-react-native'
+import { Pressable, ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Check, RefreshCw, Server, SlidersHorizontal, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore } from '../state/store'
 import { remoteHostVisibilityStrings, strings } from '../locales/i18n'
@@ -23,8 +23,10 @@ export interface HostSwitcherSheetProps {
   initialConnectingDevice?: RemoteDevice | undefined
   initialConnectingManual?: boolean
   onClose: () => void
+  onClosed?: () => void
   onSelectDevice: (device: RemoteDevice) => void
   onManageHosts: () => void
+  onSwitchServer?: () => void
   onConnected: () => void
 }
 
@@ -35,9 +37,14 @@ export interface HostSwitcherSheetProps {
  * the label start, the inset separators and the right edge match the cards
  * used elsewhere, and the trailing status text lands on one baseline.
  */
-export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHosts, onConnected, initialConnectingDevice, initialConnectingManual = false }: HostSwitcherSheetProps) {
+export function HostSwitcherSheet({ visible, onClose, onClosed, onSelectDevice, onManageHosts, onSwitchServer, onConnected, initialConnectingDevice, initialConnectingManual = false }: HostSwitcherSheetProps) {
   useAppStore(state => state.language)
   const config = useAppStore(state => state.config)
+  const serverProfiles = useAppStore(state => state.serverProfiles)
+  const activeServerProfileId = useAppStore(state => state.activeServerProfileId)
+  const activeServerProfile = serverProfiles.length >= 2
+    ? serverProfiles.find(profile => profile.id === activeServerProfileId)
+    : undefined
   const devices = useAppStore(state => state.devices)
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connection = useAppStore(state => state.connection)
@@ -75,6 +82,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
     <SheetModal
       visible={visible}
       onClose={dismiss}
+      onClosed={onClosed}
       backdropStyle={styles.backdrop}
       sheetStyle={[
         styles.sheet,
@@ -82,7 +90,21 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
       ]}
     >
           <View style={styles.sheetHeader}>
-            <Text style={styles.title} numberOfLines={1}>{strings.remoteHosts.switchTitle}</Text>
+            <View style={styles.titleBlock}>
+              <Text style={styles.title} numberOfLines={1}>{strings.remoteHosts.switchTitle}</Text>
+              {activeServerProfile !== undefined && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${strings.serverProfiles.activeServerPrefix(activeServerProfile.name)} · ${strings.serverProfiles.switchTitle}`}
+                  disabled={busy}
+                  onPress={onSwitchServer}
+                  style={({ pressed }) => [styles.serverChip, pressed && styles.serverChipPressed]}
+                >
+                  <Server size={12} color={colors.muted} strokeWidth={1.8} />
+                  <Text style={styles.serverChipText} numberOfLines={1}>{activeServerProfile.name}</Text>
+                </Pressable>
+              )}
+            </View>
             <View style={styles.headerActions}>
               {refreshing
                 ? <ActivityIndicator size='small' color={colors.muted} style={{ marginHorizontal: 8 }} />
@@ -213,7 +235,11 @@ function createStyles(colors: ThemeColors) {
     sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs, paddingHorizontal: spacing.lg },
     errorBanner: { marginHorizontal: spacing.lg },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    title: { ...type.heading, fontSize: 18, fontWeight: '700', color: colors.ink, flex: 1 },
+    titleBlock: { flex: 1, minWidth: 0, gap: 2 },
+    title: { ...type.heading, fontSize: 18, fontWeight: '700', color: colors.ink },
+    serverChip: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 1, paddingHorizontal: 2, borderRadius: radius.sm },
+    serverChipPressed: { opacity: 0.65 },
+    serverChipText: { ...type.caption, fontSize: 12, color: colors.muted },
     // Match GroupCard at the viewport edge when the list is taller than the sheet.
     listViewport: { flexShrink: 1, marginHorizontal: spacing.lg, borderRadius: radius.xl, overflow: 'hidden' },
     scroll: { flexGrow: 0, flexShrink: 1 },
