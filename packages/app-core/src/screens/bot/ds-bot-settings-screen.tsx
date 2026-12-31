@@ -183,7 +183,6 @@ export function DsBotSettingsModal({
   const styles = useThemedStyles(createStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const { contentMaxWidth } = useResponsiveLayout()
-  const isDark = scheme === 'dark'
 
   const language = useAppStore(store => store.language)
   const connected = useAppStore(store => store.connection.phase === 'connected')
@@ -318,8 +317,9 @@ export function DsBotSettingsModal({
     [isLiveState, perform],
   )
 
-  const tabs: TabItem[] = useMemo(
-    () => [
+  const tabs: TabItem[] = useMemo(() => {
+    void language
+    return [
       { id: 'general', label: s.bots.tabGeneral, detail: s.dsBotSettings.tabDetail.general, icon: SlidersHorizontal },
       { id: 'models', label: s.bots.tabModels, detail: s.dsBotSettings.tabDetail.models, icon: Cpu },
       { id: 'local-agents', label: s.bots.tabLocalAgents, detail: s.dsBotSettings.tabDetail.localAgents, icon: Terminal },
@@ -333,14 +333,13 @@ export function DsBotSettingsModal({
       { id: 'schedules', label: s.bots.tabSchedules, detail: s.dsBotSettings.tabDetail.schedules, icon: CalendarClock },
       { id: 'usage', label: s.bots.tabUsage, detail: s.dsBotSettings.tabDetail.usage, icon: ChartNoAxesColumn },
       { id: 'secrets', label: s.bots.tabSecrets, detail: s.dsBotSettings.tabDetail.secrets, icon: KeyRound },
-    ],
-    [language],
-  )
+    ]
+  }, [language])
 
-  const usageView = useMemo(
-    () => buildDsBotUsageView(usageData, usageRange, scheme, highContrast),
-    [usageData, usageRange, scheme, highContrast, language],
-  )
+  const usageView = useMemo(() => {
+    void language
+    return buildDsBotUsageView(usageData, usageRange, scheme, highContrast)
+  }, [usageData, usageRange, scheme, highContrast, language])
   const activityYear = useMemo(
     () => buildDsBotActivityYear(usageData, 53),
     [usageData],

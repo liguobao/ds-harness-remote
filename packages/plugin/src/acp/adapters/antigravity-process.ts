@@ -18,7 +18,6 @@ import type {
 
 import { TranscriptWatcher } from './antigravity/transcript-watcher.js'
 
-const ACP_REQUEST_TIMEOUT_MS = 60_000
 const ACP_PROMPT_TIMEOUT_MS = 10 * 60_000
 const ACP_START_TIMEOUT_MS = 20_000
 const MAX_ACP_LINE_BYTES = 288 * 1024 * 1024
@@ -696,7 +695,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
         }
         this.handleAgyEvent(parsed)
         void this.watcher?.flush().catch(() => undefined)
-      } catch (err) {
+      } catch {
         this.logger?.debug('Failed to parse agy stdout line', { code: 'INVALID_AGY_STREAM_EVENT' })
       }
     }

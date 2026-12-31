@@ -393,12 +393,13 @@ export const BackgroundJobsCard = memo(function BackgroundJobsCard({
     }
   }
 
+  const activeJobId = activeJob?.id
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
-    if (!activeJob) return
+    if (!activeJobId) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [activeJob?.id])
+  }, [activeJobId])
 
   const elapsedSeconds = activeJob?.startedAt ? Math.max(0, Math.floor((now - activeJob.startedAt) / 1000)) : undefined
   const elapsedText = elapsedSeconds !== undefined ? formatJobDuration(elapsedSeconds) : undefined

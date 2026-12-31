@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
   Modal,
@@ -26,7 +26,6 @@ import {
   Download,
   Pencil,
   Pin,
-  PinOff,
   Plus,
   RefreshCw,
   Search,
@@ -764,12 +763,14 @@ export function BotModalsHost() {
   const detailBot = state?.bots.find(entry => entry.id === selectedId)
   const detailRoom = state?.rooms.find(entry => entry.id === selectedId)
 
+  const detailBotId = detailBot?.id
+
   useEffect(() => {
-    if (!detailsOpen || !detailBot) return
+    if (!detailsOpen || !detailBotId) return
     const control = new AbortController()
-    void loadRunStats(detailBot.id, control.signal)
+    void loadRunStats(detailBotId, control.signal)
     return () => control.abort()
-  }, [detailsOpen, detailBot?.id, loadRunStats])
+  }, [detailsOpen, detailBotId, loadRunStats])
 
   let clientInstance: BotRemoteClient | undefined
   try {

@@ -18,8 +18,6 @@ import {
   MODEL_SHARE_ATTACH_MAX_BYTES,
 } from '../src/index.js'
 
-const MAX_IN_FLIGHT_SECURE_MESSAGES = 8
-
 describe('protocol limit constants', () => {
   it('preserves secure fragment and independent transfer budgets', async () => {
     await runScenarios([

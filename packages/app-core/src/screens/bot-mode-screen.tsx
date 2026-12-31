@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, AppState, Easing, Pressable, ScrollView, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
 import { copyText } from '../ui/copy-text'
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react-native'
 import { strings as s } from '../locales/i18n'
 import { browseScope } from '../services/browse-memory'
-import { canDeleteBot, objects, resolveBotTargetSessionId, text, type BotRemoteClient } from '../services/bot-catalog'
+import { canDeleteBot, objects, resolveBotTargetSessionId, text } from '../services/bot-catalog'
 import { getConnectionGeneration, requireBotClient, useAppStore } from '../state/store'
 import { useBotTeamStore } from '../state/bot-store'
 import { BlurHeaderFrame, Button, EmptyState, ErrorBanner, IconButton, TopBar } from '../ui/components'
@@ -66,7 +66,7 @@ export function runBotConversationEnterMotion(
 export function BotModeScreen({
   selectedId: propSelectedId,
   onSelect,
-  onAgentMode,
+  onAgentMode: _onAgentMode,
   onBack,
   onOpenDrawer,
   onDeviceInfo,
@@ -123,13 +123,13 @@ export function BotModeScreen({
   const pendingPropAcksRef = useRef<Array<string | undefined>>([])
   const mountedSyncRef = useRef(false)
 
-  const emitOnSelect = (nextId: string | undefined) => {
+  const emitOnSelect = useCallback((nextId: string | undefined) => {
     const queue = pendingPropAcksRef.current
     if (queue.length === 0 || queue[queue.length - 1] !== nextId) {
       queue.push(nextId)
     }
     onSelect(nextId)
-  }
+  }, [onSelect])
 
   useEffect(() => {
     if (!mountedSyncRef.current) {
@@ -190,7 +190,7 @@ export function BotModeScreen({
     } else if (!externalPropChange && propChanged && pendingPropAcksRef.current.length === 0 && storeSelectedId !== propSelectedId) {
       emitOnSelect(storeSelectedId)
     }
-  }, [propSelectedId, storeSelectedId, setSelectedId, onSelect])
+  }, [propSelectedId, storeSelectedId, setSelectedId, emitOnSelect])
 
   const isPendingPropAckInRender = propSelectedId !== prevPropRef.current
     && pendingPropAcksRef.current.includes(propSelectedId)
@@ -241,6 +241,8 @@ export function BotModeScreen({
   }, [selectedId, enterAnim, reduceMotion])
 
   const { clientValue, clientInitError } = useMemo(() => {
+    void connectionGen
+    void hostScope
     if (connectionPhase !== 'connected') {
       return { clientValue: undefined, clientInitError: undefined }
     }

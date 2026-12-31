@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { hostname, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveConfig, type Config } from '../src/config.js'
@@ -10,7 +10,6 @@ import type { ControlResult } from '../src/control-result.js'
 import {
   candidateBinaryPaths,
   installOrConfigureBackend,
-  findExistingBinary,
   isBuiltinAcpBackend,
   BUILTIN_ACP_SPECS,
   isAnyCommandResolvableAsync,

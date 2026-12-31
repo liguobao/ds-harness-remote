@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { ChevronDown, ChevronUp, Flag, Layers, PauseCircle, Users, X } from 'lucide-react-native'
 import type { RemoteGatewayStream } from '@ds-harness-remote/client-core'
@@ -49,6 +49,8 @@ export interface SessionActivityDockProps {
 }
 
 /** Current Host projections only. No inferred goals or locally persisted task state. */
+const EMPTY_JOBS: BackgroundJob[] = []
+
 export function SessionActivityDock({
   session,
   connectionGeneration = 0,
@@ -93,6 +95,8 @@ export function SessionActivityDock({
   const { height } = useWindowDimensions()
   const detailsHeight = Math.min(180, height * 0.24)
   const modalDetailsHeight = Math.min(380, height * 0.52)
+  const initialJobsRef = useRef(initialJobs)
+  initialJobsRef.current = initialJobs
   const [jobsState, setJobsState] = useState<{
     scope: string
     jobs: BackgroundJob[]
@@ -100,11 +104,11 @@ export function SessionActivityDock({
     loading: boolean
   }>(() => ({
     scope: scopeKey,
-    jobs: initialJobs ?? [],
+    jobs: initialJobs ?? EMPTY_JOBS,
     error: false,
     loading: initialJobs === undefined,
   }))
-  const jobs = jobsState.scope === scopeKey ? jobsState.jobs : (initialJobs ?? [])
+  const jobs = jobsState.scope === scopeKey ? jobsState.jobs : (initialJobs ?? EMPTY_JOBS)
   const jobError = jobsState.scope === scopeKey ? jobsState.error : false
   const jobsLoading = session.backend !== 'codex' && (jobsState.scope === scopeKey ? jobsState.loading : initialJobs === undefined)
   const [attempt, setAttempt] = useState(0)
@@ -120,10 +124,11 @@ export function SessionActivityDock({
     if (session.backend === 'codex') return
     const controller = new AbortController()
     let stream: RemoteGatewayStream | undefined
+    const seedJobs = initialJobsRef.current
     setJobsState(prev => (
-      prev.scope === scopeKey && prev.error === false && prev.loading === (initialJobs === undefined) && (initialJobs !== undefined ? prev.jobs === initialJobs : prev.jobs.length === 0)
+      prev.scope === scopeKey && prev.error === false && prev.loading === (seedJobs === undefined) && (seedJobs !== undefined ? prev.jobs === seedJobs : prev.jobs.length === 0)
         ? prev
-        : { scope: scopeKey, jobs: initialJobs ?? [], error: false, loading: initialJobs === undefined }
+        : { scope: scopeKey, jobs: seedJobs ?? EMPTY_JOBS, error: false, loading: seedJobs === undefined }
     ))
     void (async () => {
       try {
