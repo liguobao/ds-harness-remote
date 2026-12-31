@@ -26,6 +26,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   onNewSession: _onNewSession,
   onOpenAutomationTasks,
   onOpenPlugins,
+  onOpenUsageQuota,
   onOpenHostSwitcher,
   onOpenAttentionInbox,
   onOpenSettings,
@@ -130,6 +131,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       onSelect={onSelect}
       onOpenAutomationTasks={onOpenAutomationTasks}
       onOpenPlugins={onOpenPlugins}
+      onOpenUsageQuota={onOpenUsageQuota}
       onOpenHostSwitcher={onOpenHostSwitcher}
       onOpenAttentionInbox={onOpenAttentionInbox}
       onOpenSettings={onOpenSettings}

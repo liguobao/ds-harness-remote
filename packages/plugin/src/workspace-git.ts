@@ -18,11 +18,14 @@ import {
   type WorkspaceGitTurnsResult,
 } from '@ds-harness-remote/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, open, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path'
+import { dirname, join, posix, win32, type PlatformPath } from 'node:path'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import type { ResolvedTurnDiffRepo, WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
+import type { ExecHostWorkspaceClient } from './exec-host-workspace.js'
+import type { ResolvedWorkspaceTarget } from './workspace-upload-authority.js'
 
 export const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const ROOT_CACHE_TTL_MS = 5_000
@@ -72,6 +75,7 @@ export interface WorkspaceGitHostOptions {
   platform?: NodeJS.Platform
   spawnProcess?: typeof spawn
   turnDiffStore?: WorkspaceTurnDiffStore
+  execHostWorkspace?: ExecHostWorkspaceClient
 }
 
 export interface GitRunResult {
@@ -79,6 +83,27 @@ export interface GitRunResult {
   stdout: Buffer
   stderr: string
   stdoutTruncated: boolean
+}
+
+export interface WorkspaceGitFsStat {
+  isFile(): boolean
+  isDirectory(): boolean
+  isSymbolicLink(): boolean
+  readonly size: number
+  readonly dev: number
+  readonly ino: number
+  readonly mtimeMs?: number
+}
+
+/** Filesystem primitives used by the read-only Git inspector on its target machine. */
+export interface WorkspaceGitFs {
+  readonly platform: NodeJS.Platform
+  readonly path: PlatformPath
+  readonly execHost: boolean
+  readonly hostId?: string
+  lstat(path: string): Promise<WorkspaceGitFsStat>
+  realpath(path: string): Promise<string>
+  readFile(path: string, maxBytes: number): Promise<{ data: Buffer; exceededLimit: boolean }>
 }
 
 interface FilterOverrides {
@@ -112,6 +137,8 @@ interface TrackedNumstat {
 interface CachedRoot {
   sourceRoot: string
   root: string
+  hostId?: string
+  platform?: NodeJS.Platform
   checkedAt: number
 }
 
@@ -204,6 +231,82 @@ export async function resolveGitExecutable(options: ResolveGitExecutableOptions 
   return undefined
 }
 
+function mapGitFsStat(info: {
+  isFile(): boolean
+  isDirectory(): boolean
+  isSymbolicLink(): boolean
+  size: number
+  dev: number
+  ino: number
+  mtimeMs?: number
+}): WorkspaceGitFsStat {
+  return {
+    isFile: () => info.isFile(),
+    isDirectory: () => info.isDirectory(),
+    isSymbolicLink: () => info.isSymbolicLink(),
+    size: info.size,
+    dev: info.dev,
+    ino: info.ino,
+    ...(info.mtimeMs === undefined ? {} : { mtimeMs: info.mtimeMs }),
+  }
+}
+
+const localWorkspaceGitFs: WorkspaceGitFs = {
+  platform: process.platform,
+  path: process.platform === 'win32' ? win32 : posix,
+  execHost: false,
+  async lstat(path) {
+    return mapGitFsStat(await lstat(path))
+  },
+  async realpath(path) {
+    return realpath(path)
+  },
+  async readFile(path, maxBytes) {
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+      const info = await handle.stat()
+      if (!info.isFile()) throw Object.assign(new Error('Not a regular file.'), { code: 'EINVAL' })
+      return await readHandleBounded(handle, maxBytes)
+    } finally {
+      await handle.close().catch(() => undefined)
+    }
+  },
+}
+
+function createExecHostGitFs(
+  client: ExecHostWorkspaceClient,
+  hostId: string,
+  platform: NodeJS.Platform,
+  lifetime: AbortSignal,
+  timeoutMs: number,
+): WorkspaceGitFs {
+  const signal = () => AbortSignal.any([lifetime, AbortSignal.timeout(timeoutMs)])
+  return {
+    platform,
+    path: platform === 'win32' ? win32 : posix,
+    execHost: true,
+    hostId,
+    async lstat(path) {
+      const info = await client.lstat(hostId, path, signal())
+      return {
+        isFile: () => info.kind === 'file',
+        isDirectory: () => info.kind === 'directory',
+        isSymbolicLink: () => info.kind === 'symlink',
+        size: info.size,
+        dev: info.dev,
+        ino: info.ino,
+        ...(info.mtimeMs === undefined ? {} : { mtimeMs: info.mtimeMs }),
+      }
+    },
+    async realpath(path) {
+      return client.realpath(hostId, path, signal())
+    },
+    async readFile(path, maxBytes) {
+      return client.readFile(hostId, path, maxBytes, signal())
+    },
+  }
+}
+
 /** Per-connection read-only Git status & diff service bound to Host workspace authority. */
 export class WorkspaceGitHost {
   private readonly lifetime = new AbortController()
@@ -219,12 +322,16 @@ export class WorkspaceGitHost {
   private readonly gitExecutableOverride?: string | (() => Promise<string | undefined>)
   private readonly spawnProcess: typeof spawn
   private readonly turnDiffStore?: WorkspaceTurnDiffStore
+  private readonly execHostWorkspace?: ExecHostWorkspaceClient
   private cachedGitBin?: string
   private inFlight = 0
   private closed = false
 
   constructor(
-    private readonly resolveRoot: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
+    private readonly resolveRoot: (
+      sessionId: string,
+      signal: AbortSignal,
+    ) => Promise<string | ResolvedWorkspaceTarget | undefined>,
     options: WorkspaceGitHostOptions = {},
   ) {
     this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS
@@ -237,6 +344,7 @@ export class WorkspaceGitHost {
     this.gitExecutableOverride = options.gitExecutable
     this.spawnProcess = options.spawnProcess ?? spawn
     this.turnDiffStore = options.turnDiffStore
+    this.execHostWorkspace = options.execHostWorkspace
   }
 
   /**
@@ -246,14 +354,15 @@ export class WorkspaceGitHost {
   async inspectSessionRepo(sessionId: string, signal?: AbortSignal): Promise<ResolvedTurnDiffRepo | undefined> {
     if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return undefined
     const deadlineMs = this.now() + this.timeoutMs
-    let canonicalRoot: string
+    let resolved: { root: string; fs: WorkspaceGitFs }
     try {
-      canonicalRoot = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal)
+      resolved = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal)
     } catch (error) {
       if (error instanceof RpcError && error.code === 'WORKSPACE_UNAVAILABLE') return undefined
       throw error
     }
-    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal)
+    const { root: canonicalRoot, fs } = resolved
+    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal, fs)
     return {
       canonicalRoot,
       isGitRepo: repo.isGitRepo,
@@ -265,7 +374,38 @@ export class WorkspaceGitHost {
         ...opts,
         filterOverrides: repo.filterOverrides,
         signal,
-      }),
+      }, fs),
+      ...(fs.execHost ? {
+        readDiskFile: async (targetRoot: string, relPath: string, maxBytes: number) => {
+          const check = await validateTargetPath(targetRoot, relPath, fs)
+          if (!check.exists || !check.isFile) return undefined
+          const info = await fs.lstat(check.absolutePath)
+          const read = await fs.readFile(check.absolutePath, maxBytes)
+          return {
+            data: read.data,
+            exceededLimit: read.exceededLimit,
+            size: info.size,
+            ...(info.mtimeMs === undefined ? {} : { mtimeMs: info.mtimeMs }),
+          }
+        },
+        isRegularFile: (_root: string, relPath: string) => isRegularUntrackedFile(canonicalRoot, relPath, fs),
+        expandUntrackedDirs: (
+          targetRoot: string,
+          dirRelPaths: readonly string[],
+          seenPaths: Set<string>,
+          remainingBudget: number,
+          runGit: (args: readonly string[], opts: {
+            cwd: string
+            allowTruncate: boolean
+            maxStdoutBytes: number
+            deadlineMs?: number
+          }) => Promise<GitRunResult>,
+          assertLive: () => void,
+          turnDeadlineMs?: number,
+        ) => expandWorkspaceUntrackedDirs(
+          targetRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, turnDeadlineMs, fs,
+        ),
+      } : {}),
     }
   }
 
@@ -273,8 +413,8 @@ export class WorkspaceGitHost {
     const params = workspaceGitTurnsParamsSchema.parse(input)
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs)
+      const { root: canonicalRoot, fs } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, undefined, fs)
       if (!repo.isGitRepo) {
         return { isGitRepo: false, turns: [] }
       }
@@ -300,8 +440,8 @@ export class WorkspaceGitHost {
     const scope: WorkspaceGitScope = params.scope ?? 'all'
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs)
+      const { root: canonicalRoot, fs } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, undefined, fs)
       if (!repo.isGitRepo) {
         return emptyStatusResult(scope)
       }
@@ -325,6 +465,7 @@ export class WorkspaceGitHost {
           filterOverrides: repo.filterOverrides,
           deadlineMs,
         },
+        fs,
       )
       if (porcelain.exitCode !== 0) {
         if (isNotGitRepoStderr(porcelain.stderr)) return emptyStatusResult(scope)
@@ -353,12 +494,12 @@ export class WorkspaceGitHost {
           const relPath = stripRepoPrefix(item.rawPath, repo.prefix)
           if (relPath === undefined || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue
           if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
-            if (!truncated && (await isRegularUntrackedFile(canonicalRoot, relPath))) {
+            if (!truncated && (await isRegularUntrackedFile(canonicalRoot, relPath, fs))) {
               truncated = true
             }
             continue
           }
-          if (!(await isRegularUntrackedFile(canonicalRoot, relPath))) continue
+          if (!(await isRegularUntrackedFile(canonicalRoot, relPath, fs))) continue
           seenPaths.add(relPath)
           entries.push({
             path: relPath,
@@ -414,6 +555,7 @@ export class WorkspaceGitHost {
           Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
           repo.filterOverrides,
           deadlineMs,
+          fs,
         )
         if (expanded.truncated) truncated = true
         for (const relPath of expanded.files) {
@@ -460,7 +602,7 @@ export class WorkspaceGitHost {
           maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
           filterOverrides: repo.filterOverrides,
           deadlineMs,
-        })
+        }, fs)
         if (numstat.exitCode === 0) {
           const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated)
           for (const entry of files) {
@@ -482,7 +624,7 @@ export class WorkspaceGitHost {
         if (entry.status !== 'untracked') continue
         if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break
         untrackedCounted += 1
-        const stats = await inspectUntrackedFile(canonicalRoot, entry.path)
+        const stats = await inspectUntrackedFile(canonicalRoot, entry.path, fs)
         if (stats !== undefined) {
           entry.additions = stats.additions
           entry.deletions = stats.deletions
@@ -524,13 +666,13 @@ export class WorkspaceGitHost {
 
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
+      const { root: canonicalRoot, fs } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
       let targetCheck: TargetPathCheck | undefined
       if (requestedPath !== undefined) {
-        targetCheck = await validateTargetPath(canonicalRoot, requestedPath)
+        targetCheck = await validateTargetPath(canonicalRoot, requestedPath, fs)
       }
 
-      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs)
+      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs, undefined, fs)
       if (!repo.isGitRepo) {
         return emptyDiffResult(scope, requestedPath, false)
       }
@@ -550,14 +692,15 @@ export class WorkspaceGitHost {
             repo.hasHead,
             repo.filterOverrides,
             deadlineMs,
+            fs,
           ),
-          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs),
+          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs, fs),
         ])
         if (!tracked) {
           if (ignored) {
             return emptyDiffResult(scope, requestedPath, true)
           }
-          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope)
+          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope, fs)
         }
       }
 
@@ -586,7 +729,7 @@ export class WorkspaceGitHost {
         maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
         filterOverrides: repo.filterOverrides,
         deadlineMs,
-      })
+      }, fs)
       if (diffResult.exitCode !== 0) {
         if (isNotGitRepoStderr(diffResult.stderr)) {
           return emptyDiffResult(scope, requestedPath, false)
@@ -647,7 +790,37 @@ export class WorkspaceGitHost {
     return Math.min(this.timeoutMs, remaining)
   }
 
-  private async resolveCanonicalRoot(sessionId: string, deadlineMs?: number, externalSignal?: AbortSignal): Promise<string> {
+  private async workspaceFsFor(hostId?: string, platform?: NodeJS.Platform): Promise<WorkspaceGitFs> {
+    if (hostId === undefined) return localWorkspaceGitFs
+    const client = this.execHostWorkspace
+    if (client === undefined) {
+      throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable')
+    }
+    let resolvedPlatform = platform
+    if (resolvedPlatform === undefined) {
+      try {
+        resolvedPlatform = await client.platform(
+          hostId,
+          AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.timeoutMs)]),
+        ) as NodeJS.Platform
+      } catch {
+        throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable')
+      }
+    }
+    return createExecHostGitFs(
+      client,
+      hostId,
+      resolvedPlatform ?? 'linux' as NodeJS.Platform,
+      this.lifetime.signal,
+      this.timeoutMs,
+    )
+  }
+
+  private async resolveCanonicalRoot(
+    sessionId: string,
+    deadlineMs?: number,
+    externalSignal?: AbortSignal,
+  ): Promise<{ root: string; fs: WorkspaceGitFs }> {
     this.assertLive()
     if (externalSignal?.aborted) {
       throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
@@ -655,8 +828,9 @@ export class WorkspaceGitHost {
     const cached = this.rootCache.get(sessionId)
     if (cached !== undefined && this.now() - cached.checkedAt < this.rootCacheTtlMs) {
       try {
-        const canonical = await validateCanonicalDirectory(cached.sourceRoot)
-        if (canonical === cached.root) return canonical
+        const fs = await this.workspaceFsFor(cached.hostId, cached.platform)
+        const canonical = await validateCanonicalDirectory(cached.sourceRoot, fs)
+        if (canonical === cached.root) return { root: canonical, fs }
       } catch {
         // Fall through to re-resolve through authority on mismatch or change.
       }
@@ -667,36 +841,44 @@ export class WorkspaceGitHost {
     const signal = externalSignal === undefined
       ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)])
       : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)])
-    let sourceRoot: string | undefined
+    let source: string | ResolvedWorkspaceTarget | undefined
     try {
-      sourceRoot = await this.resolveRoot(sessionId, signal)
+      source = await this.resolveRoot(sessionId, signal)
     } catch {
       this.assertLive()
       throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable')
     }
     this.assertLive()
 
-    if (typeof sourceRoot !== 'string' || sourceRoot.length === 0) {
+    const target: ResolvedWorkspaceTarget = typeof source === 'string' ? { root: source } : (source ?? { root: '' })
+    if (typeof target.root !== 'string' || target.root.length === 0) {
       throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable')
     }
-    if (!isAbsolute(sourceRoot)) {
+    const fs = await this.workspaceFsFor(target.hostId)
+    if (!fs.path.isAbsolute(target.root)) {
       throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'root-invalid')
     }
 
     let canonical: string
     try {
-      canonical = await validateCanonicalDirectory(sourceRoot)
+      canonical = await validateCanonicalDirectory(target.root, fs)
     } catch {
       throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'root-invalid')
     }
 
     this.rootCache.delete(sessionId)
-    this.rootCache.set(sessionId, { sourceRoot, root: canonical, checkedAt: this.now() })
+    this.rootCache.set(sessionId, {
+      sourceRoot: target.root,
+      root: canonical,
+      ...(target.hostId === undefined ? {} : { hostId: target.hostId }),
+      platform: fs.platform,
+      checkedAt: this.now(),
+    })
     if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
       const oldest = this.rootCache.keys().next().value
       if (oldest !== undefined) this.rootCache.delete(oldest)
     }
-    return canonical
+    return { root: canonical, fs }
   }
 
   private async getGitBin(cwd: string): Promise<string> {
@@ -729,6 +911,7 @@ export class WorkspaceGitHost {
     includeBranchInfo: boolean,
     deadlineMs?: number,
     signal?: AbortSignal,
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<RepoInspection> {
     const toplevelResult = await this.runGit(['rev-parse', '--show-toplevel', '--absolute-git-dir'], {
       cwd: canonicalRoot,
@@ -736,7 +919,7 @@ export class WorkspaceGitHost {
       maxStdoutBytes: 16 * 1024,
       deadlineMs,
       signal,
-    })
+    }, fs)
     if (toplevelResult.exitCode !== 0) {
       if (isNotGitRepoStderr(toplevelResult.stderr)) {
         return { isGitRepo: false, prefix: '', hasHead: false }
@@ -757,23 +940,23 @@ export class WorkspaceGitHost {
 
     let canonicalToplevel: string
     try {
-      canonicalToplevel = await realpath(rawToplevel)
+      canonicalToplevel = await fs.realpath(rawToplevel)
     } catch {
       throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'root-invalid')
     }
 
-    if (this.platform === 'win32' && process.platform === 'win32') {
-      if (parse(canonicalToplevel).root.toLowerCase() !== parse(canonicalRoot).root.toLowerCase()) {
+    if (fs.platform === 'win32') {
+      if (fs.path.parse(canonicalToplevel).root.toLowerCase() !== fs.path.parse(canonicalRoot).root.toLowerCase()) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The workspace is outside its Git repository.', 'outside-root')
       }
     }
-    const rel = relative(canonicalToplevel, canonicalRoot)
-    if (isPathOutside(rel)) {
+    const rel = fs.path.relative(canonicalToplevel, canonicalRoot)
+    if (isPathOutside(rel, fs.path)) {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The workspace is outside its Git repository.', 'outside-root')
     }
-    const prefix = rel.length === 0 ? '' : `${rel.split(sep).join('/')}/`
+    const prefix = rel.length === 0 ? '' : `${rel.split(fs.path.sep).join('/')}/`
 
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal)
+    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal, fs)
 
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(['rev-parse', '--verify', '--quiet', '--short', 'HEAD'], {
@@ -782,7 +965,7 @@ export class WorkspaceGitHost {
         maxStdoutBytes: 1024,
         deadlineMs,
         signal,
-      }),
+      }, fs),
       includeBranchInfo
         ? this.runGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], {
             cwd: canonicalRoot,
@@ -790,9 +973,9 @@ export class WorkspaceGitHost {
             maxStdoutBytes: 1024,
             deadlineMs,
             signal,
-          })
+          }, fs)
         : Promise.resolve(undefined),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal),
+      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal, fs),
     ])
 
     const hasHead = headResult.exitCode === 0
@@ -828,27 +1011,28 @@ export class WorkspaceGitHost {
     rawGitDir: string,
     deadlineMs?: number,
     signal?: AbortSignal,
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<void> {
     if (rawGitDir.length === 0) {
       throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
     }
     let canonicalGitDir: string
     try {
-      canonicalGitDir = await realpath(rawGitDir)
+      canonicalGitDir = await fs.realpath(rawGitDir)
     } catch {
       throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
     }
 
-    const sameDrive = !(this.platform === 'win32' && process.platform === 'win32')
-      || parse(canonicalToplevel).root.toLowerCase() === parse(canonicalGitDir).root.toLowerCase()
-    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+    const sameDrive = fs.platform !== 'win32'
+      || fs.path.parse(canonicalToplevel).root.toLowerCase() === fs.path.parse(canonicalGitDir).root.toLowerCase()
+    if (sameDrive && !isPathOutside(fs.path.relative(canonicalToplevel, canonicalGitDir), fs.path)) {
       return
     }
 
     // External gitdir: require `<toplevel>/.git` to be a non-symlink file and verify host-side backlink.
     let dotGitInfo
     try {
-      dotGitInfo = await lstat(join(canonicalToplevel, '.git'))
+      dotGitInfo = await fs.lstat(fs.path.join(canonicalToplevel, '.git'))
     } catch {
       throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
     }
@@ -857,19 +1041,19 @@ export class WorkspaceGitHost {
     }
 
     // 1. Linked worktree backlink: `<gitdir>/gitdir` must point back to `<canonicalToplevel>/.git`.
-    const backlink = await readBoundedRegularText(join(canonicalGitDir, 'gitdir'), MAX_GITDIR_BACKLINK_BYTES)
+    const backlink = await readBoundedRegularText(fs.path.join(canonicalGitDir, 'gitdir'), MAX_GITDIR_BACKLINK_BYTES, fs)
     if (backlink !== undefined) {
       const trimmed = backlink.trim()
       if (trimmed.length > 0) {
-        const resolvedBacklink = resolve(canonicalGitDir, trimmed)
-        const expectedName = basename(resolvedBacklink)
-        const nameMatches = this.platform === 'win32'
+        const resolvedBacklink = fs.path.resolve(canonicalGitDir, trimmed)
+        const expectedName = fs.path.basename(resolvedBacklink)
+        const nameMatches = fs.platform === 'win32'
           ? expectedName.toLowerCase() === '.git'
           : expectedName === '.git'
         if (nameMatches) {
           try {
-            const backlinkParent = await realpath(dirname(resolvedBacklink))
-            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+            const backlinkParent = await fs.realpath(fs.path.dirname(resolvedBacklink))
+            if (normalizeDirForCompare(backlinkParent, fs.platform) === normalizeDirForCompare(canonicalToplevel, fs.platform)) {
               return
             }
           } catch {
@@ -880,10 +1064,10 @@ export class WorkspaceGitHost {
     }
 
     // 2. Submodule backlink: `<gitdir>/config` `core.worktree` must resolve back to `canonicalToplevel`.
-    const configPath = join(canonicalGitDir, 'config')
+    const configPath = fs.path.join(canonicalGitDir, 'config')
     let configInfo
     try {
-      configInfo = await lstat(configPath)
+      configInfo = await fs.lstat(configPath)
     } catch {
       configInfo = undefined
     }
@@ -894,13 +1078,13 @@ export class WorkspaceGitHost {
         maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
         deadlineMs,
         signal,
-      })
+      }, fs)
       if (wtResult.exitCode === 0) {
         const rawWorktree = wtResult.stdout.toString('utf8').trim()
         if (rawWorktree.length > 0) {
           try {
-            const resolvedWt = await realpath(resolve(canonicalGitDir, rawWorktree))
-            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+            const resolvedWt = await fs.realpath(fs.path.resolve(canonicalGitDir, rawWorktree))
+            if (normalizeDirForCompare(resolvedWt, fs.platform) === normalizeDirForCompare(canonicalToplevel, fs.platform)) {
               return
             }
           } catch {
@@ -917,6 +1101,7 @@ export class WorkspaceGitHost {
     canonicalRoot: string,
     deadlineMs?: number,
     signal?: AbortSignal,
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<FilterOverrides | undefined> {
     const configResult = await this.runGit(
       ['config', '--includes', '--null', '--name-only', '--get-regexp', '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)'],
@@ -927,6 +1112,7 @@ export class WorkspaceGitHost {
         deadlineMs,
         signal,
       },
+      fs,
     )
     if (configResult.stdoutTruncated) {
       throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration exceeded safe limits.')
@@ -955,6 +1141,9 @@ export class WorkspaceGitHost {
         throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration contains an unsafe filter name.')
       }
       names.add(subsection)
+      if (fs.execHost && subsection.includes('=')) {
+        throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration contains an unsafe filter name.')
+      }
       if (names.size > MAX_FILTER_DRIVERS) {
         throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration exceeded safe limits.')
       }
@@ -992,6 +1181,7 @@ export class WorkspaceGitHost {
     hasHead: boolean,
     filterOverrides?: FilterOverrides,
     deadlineMs?: number,
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<boolean> {
     const lsFiles = await this.runGit(['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', relPath], {
       cwd: canonicalRoot,
@@ -999,7 +1189,7 @@ export class WorkspaceGitHost {
       maxStdoutBytes: 8 * 1024,
       filterOverrides,
       deadlineMs,
-    })
+    }, fs)
     if (lsFiles.exitCode === 0) return true
     if (!hasHead) return false
 
@@ -1010,7 +1200,7 @@ export class WorkspaceGitHost {
       maxStdoutBytes: 1024,
       filterOverrides,
       deadlineMs,
-    })
+    }, fs)
     return inHead.exitCode === 0
   }
 
@@ -1019,6 +1209,7 @@ export class WorkspaceGitHost {
     relPath: string,
     filterOverrides?: FilterOverrides,
     deadlineMs?: number,
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<boolean> {
     const check = await this.runGit(['check-ignore', '-q', '--', relPath], {
       cwd: canonicalRoot,
@@ -1026,7 +1217,7 @@ export class WorkspaceGitHost {
       maxStdoutBytes: 4 * 1024,
       filterOverrides,
       deadlineMs,
-    })
+    }, fs)
     if (check.exitCode === 0) return true
     if (check.exitCode === 1) return false
     return true
@@ -1039,15 +1230,17 @@ export class WorkspaceGitHost {
     remainingBudget: number,
     filterOverrides?: FilterOverrides,
     deadlineMs?: number,
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<{ files: string[]; truncated: boolean }> {
     return expandWorkspaceUntrackedDirs(
       canonicalRoot,
       dirRelPaths,
       seenPaths,
       remainingBudget,
-      (args, opts) => this.runGit(args, { ...opts, filterOverrides }),
+      (args, opts) => this.runGit(args, { ...opts, filterOverrides }, fs),
       () => this.assertLive(),
       deadlineMs,
+      fs,
     )
   }
 
@@ -1061,11 +1254,13 @@ export class WorkspaceGitHost {
       deadlineMs?: number
       signal?: AbortSignal
     },
+    fs: WorkspaceGitFs = localWorkspaceGitFs,
   ): Promise<GitRunResult> {
     this.assertLive()
     if (options.signal?.aborted) {
       throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
     }
+    if (fs.execHost) return this.runExecHostGit(args, options, fs)
     const remainingMs = this.remainingTimeoutMs(options.deadlineMs)
     const gitBin = await this.getGitBin(options.cwd)
     this.assertLive()
@@ -1202,6 +1397,106 @@ export class WorkspaceGitHost {
       })
     })
   }
+
+  private async runExecHostGit(
+    args: readonly string[],
+    options: {
+      cwd: string
+      allowTruncate: boolean
+      maxStdoutBytes: number
+      filterOverrides?: FilterOverrides
+      deadlineMs?: number
+      signal?: AbortSignal
+    },
+    fs: WorkspaceGitFs,
+  ): Promise<GitRunResult> {
+    this.assertLive()
+    if (options.signal?.aborted) {
+      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
+    }
+    const remainingMs = this.remainingTimeoutMs(options.deadlineMs)
+    const client = this.execHostWorkspace
+    if (client === undefined || fs.hostId === undefined) {
+      throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
+    }
+    const spawnArgs = options.filterOverrides !== undefined
+      ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args]
+      : [...SAFE_GIT_ARGS, ...args]
+    // Blob content is raw bytes; env.exec only returns UTF-8 text, so ask the
+    // runner to base64-encode stdout on the execution host.
+    const binaryStdout = args.includes('cat-file') && args.includes('blob')
+    const timeout = new AbortController()
+    const timer = setTimeout(() => {
+      timeout.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+    }, remainingMs)
+    timer.unref?.()
+    const signal = AbortSignal.any([
+      this.lifetime.signal,
+      ...(options.signal === undefined ? [] : [options.signal]),
+      timeout.signal,
+    ])
+    try {
+      const result = await client.git(fs.hostId, ['git', ...spawnArgs], options.cwd, signal, binaryStdout
+        ? { encoding: 'base64', rcMarker: `dsh-remote-rc-${randomUUID()}` }
+        : undefined)
+      const stderr = result.stderr.length > MAX_STDERR_BYTES
+        ? result.stderr.slice(0, MAX_STDERR_BYTES)
+        : result.stderr
+      if (result.exitCode !== 0 && isDubiousOwnershipStderr(stderr)) {
+        throw new RpcError(
+          'WORKSPACE_GIT_UNSAFE_REPO',
+          'Git rejected this workspace because of repository ownership checks.',
+        )
+      }
+      if (isMissingGitOutput(result.exitCode, stderr)) {
+        throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
+      }
+      let stdout: Buffer
+      let truncated = result.stdoutTruncated
+      if (result.encoding === 'base64') {
+        if (result.stdoutTruncated) {
+          stdout = Buffer.alloc(0)
+        } else {
+          stdout = Buffer.from(result.stdout, 'base64')
+          if (stdout.length > options.maxStdoutBytes) {
+            stdout = stdout.subarray(0, options.maxStdoutBytes)
+            truncated = true
+          }
+        }
+      } else {
+        let stdoutText = result.stdout
+        if (Buffer.byteLength(stdoutText, 'utf8') > options.maxStdoutBytes) {
+          stdoutText = Buffer.from(stdoutText, 'utf8').subarray(0, options.maxStdoutBytes).toString('utf8')
+          truncated = true
+        }
+        stdout = Buffer.from(stdoutText, 'utf8')
+      }
+      if (truncated && !options.allowTruncate) {
+        return { exitCode: 1, stdout, stderr, stdoutTruncated: true }
+      }
+      return {
+        exitCode: result.exitCode ?? 1,
+        stdout,
+        stderr,
+        stdoutTruncated: truncated,
+      }
+    } catch (error) {
+      if (error instanceof RpcError) throw error
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
+        throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git service is closed.')
+      }
+      if (timeout.signal.aborted) {
+        throw new RpcError('RPC_TIMEOUT', 'The workspace git command timed out.', undefined, true)
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      if (/ENOENT|not found|not recognized|spawn/i.test(message)) {
+        throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this execution host.')
+      }
+      throw new RpcError('WORKSPACE_GIT_FAILED', 'The workspace git command failed.')
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 }
 
 function emptyStatusResult(scope: WorkspaceGitScope): WorkspaceGitStatusResult {
@@ -1264,7 +1559,7 @@ function isStrictAbsolutePath(value: string, platform: NodeJS.Platform): boolean
 }
 
 function normalizeDirForCompare(dir: string, platform: NodeJS.Platform): string {
-  let normalized = normalize(dir)
+  let normalized = platform === 'win32' ? win32.normalize(dir) : posix.normalize(dir)
   if (platform === 'win32') {
     normalized = normalized.replaceAll('/', '\\').replace(/[\\]+$/, '')
     if (/^[A-Za-z]:$/.test(normalized)) normalized += '\\'
@@ -1315,8 +1610,23 @@ export function isNotGitRepoStderr(stderr: string): boolean {
     || /cannot use bare repository/i.test(stderr)
 }
 
-function isPathOutside(rel: string): boolean {
-  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
+/**
+ * A missing `git` binary is reported as a normal non-zero exit by the shell
+ * wrappers (POSIX `/bin/sh` exits 127 with "not found"; PowerShell reports
+ * "not recognized"), not as a rejected exec promise like local spawn ENOENT.
+ */
+function isMissingGitOutput(exitCode: number | null, stderr: string): boolean {
+  // Only a failed command can mean "git is missing"; a successful git command
+  // may print warnings that mention file names or paths containing these words.
+  if (exitCode === 0) return false
+  if (exitCode === 127) return true
+  return /^(?:[^\s/]*\/)?sh(?:: \d+)?: (?:exec: )?git: not found\s*$/m.test(stderr)
+    || /^git: command not found\s*$/m.test(stderr)
+    || /^(?:git\s*:\s*)?The term 'git' is not recognized\b/m.test(stderr)
+}
+
+function isPathOutside(rel: string, pathApi: PlatformPath = process.platform === 'win32' ? win32 : posix): boolean {
+  return rel === '..' || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel)
 }
 
 export function isAllowedWorkspaceGitPath(relPath: string): boolean {
@@ -1324,54 +1634,62 @@ export function isAllowedWorkspaceGitPath(relPath: string): boolean {
   return !relPath.split('/').some(segment => segment.toLowerCase() === '.git')
 }
 
-async function validateCanonicalDirectory(sourceRoot: string): Promise<string> {
-  if (!isAbsolute(sourceRoot)) {
+async function validateCanonicalDirectory(sourceRoot: string, fs: WorkspaceGitFs = localWorkspaceGitFs): Promise<string> {
+  if (!fs.path.isAbsolute(sourceRoot)) {
     throw new Error('Workspace root must be absolute.')
   }
-  const canonical = await realpath(sourceRoot)
-  const info = await lstat(canonical)
+  const canonical = await fs.realpath(sourceRoot)
+  const info = await fs.lstat(canonical)
   if (info.isSymbolicLink() || !info.isDirectory()) {
     throw new Error('Workspace root must be a directory.')
   }
   return canonical
 }
 
-async function verifyDirectoryNoSymlinks(canonicalRoot: string, relDir: string): Promise<string | undefined> {
+async function verifyDirectoryNoSymlinks(
+  canonicalRoot: string,
+  relDir: string,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
+): Promise<string | undefined> {
   const segments = relDir.split('/')
   let current = canonicalRoot
   for (const segment of segments) {
-    current = join(current, segment)
-    if (isPathOutside(relative(canonicalRoot, current))) return undefined
+    current = fs.path.join(current, segment)
+    if (isPathOutside(fs.path.relative(canonicalRoot, current), fs.path)) return undefined
     try {
-      const info = await lstat(current)
+      const info = await fs.lstat(current)
       if (info.isSymbolicLink() || !info.isDirectory()) return undefined
     } catch {
       return undefined
     }
   }
   try {
-    const canonical = await realpath(current)
-    if (isPathOutside(relative(canonicalRoot, canonical))) return undefined
+    const canonical = await fs.realpath(current)
+    if (isPathOutside(fs.path.relative(canonicalRoot, canonical), fs.path)) return undefined
     return canonical
   } catch {
     return undefined
   }
 }
 
-export async function validateTargetPath(canonicalRoot: string, relPath: string): Promise<TargetPathCheck> {
+export async function validateTargetPath(
+  canonicalRoot: string,
+  relPath: string,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
+): Promise<TargetPathCheck> {
   const segments = relPath.split('/')
   let current = canonicalRoot
   for (let index = 0; index < segments.length - 1; index += 1) {
-    current = join(current, segments[index]!)
-    if (isPathOutside(relative(canonicalRoot, current))) {
+    current = fs.path.join(current, segments[index]!)
+    if (isPathOutside(fs.path.relative(canonicalRoot, current), fs.path)) {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
     }
     let dirInfo
     try {
-      dirInfo = await lstat(current)
+      dirInfo = await fs.lstat(current)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return { exists: false, isFile: false, absolutePath: join(canonicalRoot, ...segments) }
+        return { exists: false, isFile: false, absolutePath: fs.path.join(canonicalRoot, ...segments) }
       }
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is unavailable.', 'io')
     }
@@ -1383,14 +1701,14 @@ export async function validateTargetPath(canonicalRoot: string, relPath: string)
     }
   }
 
-  const target = join(current, segments[segments.length - 1]!)
-  if (isPathOutside(relative(canonicalRoot, target))) {
+  const target = fs.path.join(current, segments[segments.length - 1]!)
+  if (isPathOutside(fs.path.relative(canonicalRoot, target), fs.path)) {
     throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
   }
 
   let targetInfo
   try {
-    targetInfo = await lstat(target)
+    targetInfo = await fs.lstat(target)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { exists: false, isFile: false, absolutePath: target }
@@ -1403,13 +1721,13 @@ export async function validateTargetPath(canonicalRoot: string, relPath: string)
   }
 
   try {
-    const canonicalTarget = await realpath(target)
-    if (process.platform === 'win32') {
-      if (parse(canonicalRoot).root.toLowerCase() !== parse(canonicalTarget).root.toLowerCase()) {
+    const canonicalTarget = await fs.realpath(target)
+    if (fs.platform === 'win32') {
+      if (fs.path.parse(canonicalRoot).root.toLowerCase() !== fs.path.parse(canonicalTarget).root.toLowerCase()) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
       }
     }
-    if (isPathOutside(relative(canonicalRoot, canonicalTarget))) {
+    if (isPathOutside(fs.path.relative(canonicalRoot, canonicalTarget), fs.path)) {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
     }
   } catch (error) {
@@ -1424,40 +1742,39 @@ export async function validateTargetPath(canonicalRoot: string, relPath: string)
   }
 }
 
-export async function isRegularUntrackedFile(canonicalRoot: string, relPath: string): Promise<boolean> {
+export async function isRegularUntrackedFile(
+  canonicalRoot: string,
+  relPath: string,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
+): Promise<boolean> {
   try {
-    const check = await validateTargetPath(canonicalRoot, relPath)
+    const check = await validateTargetPath(canonicalRoot, relPath, fs)
     return check.exists && check.isFile
   } catch {
     return false
   }
 }
 
-async function readBoundedRegularText(filePath: string, maxBytes: number): Promise<string | undefined> {
+async function readBoundedRegularText(
+  filePath: string,
+  maxBytes: number,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
+): Promise<string | undefined> {
   let info
   try {
-    info = await lstat(filePath)
+    info = await fs.lstat(filePath)
   } catch {
     return undefined
   }
   if (info.isSymbolicLink() || !info.isFile()) return undefined
 
-  let handle
   try {
-    handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-  } catch {
-    return undefined
-  }
-  try {
-    const statInfo = await handle.stat()
-    if (!statInfo.isFile() || statInfo.size > maxBytes) return undefined
-    const readResult = await readHandleBounded(handle, maxBytes)
+    if (info.size > maxBytes) return undefined
+    const readResult = await fs.readFile(filePath, maxBytes)
     if (readResult.exceededLimit) return undefined
     return readResult.data.toString('utf8')
   } catch {
     return undefined
-  } finally {
-    await handle.close().catch(() => undefined)
   }
 }
 
@@ -1599,25 +1916,20 @@ export function classifyTrackedStatus(
 async function inspectUntrackedFile(
   canonicalRoot: string,
   relPath: string,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
 ): Promise<{ additions: number | null; deletions: number | null; isBinary: boolean } | undefined> {
   let check: TargetPathCheck
   try {
-    check = await validateTargetPath(canonicalRoot, relPath)
+    check = await validateTargetPath(canonicalRoot, relPath, fs)
   } catch {
     return undefined
   }
   if (!check.exists || !check.isFile) return undefined
 
-  let handle
   try {
-    handle = await open(check.absolutePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-  } catch {
-    return undefined
-  }
-  try {
-    const info = await handle.stat()
+    const info = await fs.lstat(check.absolutePath)
     if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return undefined
-    const readResult = await readHandleBounded(handle, UNTRACKED_MAX_BYTES)
+    const readResult = await fs.readFile(check.absolutePath, UNTRACKED_MAX_BYTES)
     if (readResult.exceededLimit) return undefined
     const data = readResult.data
     if (isBinaryBuffer(data)) {
@@ -1630,8 +1942,6 @@ async function inspectUntrackedFile(
     }
   } catch {
     return undefined
-  } finally {
-    await handle.close().catch(() => undefined)
   }
 }
 
@@ -1639,30 +1949,23 @@ async function synthesizeUntrackedFileDiff(
   absolutePath: string,
   relPath: string,
   scope: WorkspaceGitScope,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
 ): Promise<WorkspaceGitDiffResult> {
-  let handle
+  let data: Buffer
+  let exceededBytes: boolean
   try {
-    handle = await open(absolutePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    const readResult = await fs.readFile(absolutePath, WORKSPACE_GIT_MAX_DIFF_BYTES)
+    data = readResult.data
+    exceededBytes = readResult.exceededLimit
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     if (code === 'ELOOP') {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'Symbolic links are not supported.', 'symlink')
     }
-    throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is unavailable.', 'io')
-  }
-
-  let data: Buffer
-  let exceededBytes: boolean
-  try {
-    const info = await handle.stat()
-    if (!info.isFile()) {
+    if (code === 'EINVAL') {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', 'not-regular-file')
     }
-    const readResult = await readHandleBounded(handle, WORKSPACE_GIT_MAX_DIFF_BYTES)
-    data = readResult.data
-    exceededBytes = readResult.exceededLimit
-  } finally {
-    await handle.close().catch(() => undefined)
+    throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is unavailable.', 'io')
   }
 
   if (isBinaryBuffer(data)) {
@@ -2053,6 +2356,7 @@ export async function expandWorkspaceUntrackedDirs(
   ) => Promise<GitRunResult>,
   assertLive: () => void,
   deadlineMs?: number,
+  fs: WorkspaceGitFs = localWorkspaceGitFs,
 ): Promise<{ files: string[]; truncated: boolean }> {
   const verifiedDirs: string[] = []
   let includeWholeWorkspace = false
@@ -2064,7 +2368,7 @@ export async function expandWorkspaceUntrackedDirs(
     }
     if (!isAllowedWorkspaceGitPath(dirRel)) continue
     if (dirRel.split('/').includes('node_modules')) continue
-    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel)
+    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel, fs)
     if (verified !== undefined) {
       verifiedDirs.push(dirRel)
     }
@@ -2099,7 +2403,7 @@ export async function expandWorkspaceUntrackedDirs(
     if (!isAllowedWorkspaceGitPath(relPath)) continue
     if (relPath.split('/').includes('node_modules')) continue
     if (seenPaths.has(relPath)) continue
-    if (!(await isRegularUntrackedFile(canonicalRoot, relPath))) continue
+    if (!(await isRegularUntrackedFile(canonicalRoot, relPath, fs))) continue
     if (collected.length >= remainingBudget) {
       truncated = true
       break

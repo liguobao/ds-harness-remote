@@ -7,6 +7,22 @@ import { carrierArgs, isRecord, record } from './virtual-harness-core.js'
 // and accidentally operate on the same path on the local machine.
 export const localLocation = z.object({ path: z.string().min(1), hostId: z.undefined().optional() }).strict()
 
+/** A WorkspaceLocation sent by a Client; the Host verifies hostId against the Session scope. */
+export const workspaceLocation = z.object({ path: z.string().min(1), hostId: z.string().min(1).optional() }).strict()
+
+/** Split a Client WorkspaceLocation into the legacy path form and the claimed execution host. */
+export function workspaceFileArgs(
+  endpoint: string,
+  args: Record<string, unknown>,
+): { args: Record<string, unknown>; hostId?: string } {
+  if (!endpoint.startsWith('workspaceFiles/') || !Object.hasOwn(args, 'location')) return { args }
+  const { location, ...rest } = args
+  const { path, hostId } = workspaceLocation.parse(location)
+  if (Object.hasOwn(rest, 'path')) throw new Error('Ambiguous workspace file location.')
+  const converted = endpoint === 'workspaceFiles/search' ? rest : { ...rest, path }
+  return hostId === undefined ? { args: converted } : { args: converted, hostId }
+}
+
 export function localFileArgs(endpoint: string, args: Record<string, unknown>): Record<string, unknown> {
   if (!endpoint.startsWith('workspaceFiles/') || !Object.hasOwn(args, 'location')) return args
   const { location, ...rest } = args

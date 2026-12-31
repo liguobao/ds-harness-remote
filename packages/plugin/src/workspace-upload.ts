@@ -3,10 +3,13 @@ import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, open, realpath, stat, unlink, type FileHandle } from 'node:fs/promises'
-import { extname, isAbsolute, join } from 'node:path'
+import { extname, join } from 'node:path'
 import { z } from 'zod'
 import { RpcError } from './safe-error.js'
+import { isAbsoluteHostPath } from './host-path.js'
 import { WorkspaceUploadBudget, type UploadReservation } from './workspace-upload-budget.js'
+import type { ExecHostWorkspaceClient } from './exec-host-workspace.js'
+import type { ResolvedWorkspaceTarget, WorkspaceTargetResolver } from './workspace-upload-authority.js'
 
 export const WORKSPACE_UPLOAD_BYTES = 20 * 1024 * 1024
 export const WORKSPACE_UPLOAD_CHUNK = 64 * 1024
@@ -20,7 +23,9 @@ const binaryChunkParams = scope.extend({ offset: z.number().int().min(0), data: 
 type Result = { name: string; path: string; bytes: number }
 type Upload = {
   sessionId: string; name: string; totalBytes: number; received: number; touched: number
-  root: string; sourceRoot: string; dev: number; ino: number; temp: string; handle: FileHandle
+  root: string; sourceRoot: string; dev: number; ino: number; temp: string; handle?: FileHandle
+  hostId?: string
+  exec?: { hostId: string; rootDev: number; rootIno: number; tempDev: number; tempIno: number }
   authorityCheckedAt: number; authorityBytes: number; encoding?: 'binary-v1'
   reservation: UploadReservation
 }
@@ -35,13 +40,14 @@ export class WorkspaceUploadHost {
   private closed = false
 
   constructor(
-    private readonly resolveRoot: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
+    private readonly resolveRoot: WorkspaceTargetResolver,
     private readonly ttlMs = 120_000,
     private readonly transportMode: () => string | undefined = () => undefined,
     private readonly now: () => number = Date.now,
     private readonly budget: WorkspaceUploadBudget = new WorkspaceUploadBudget(),
     private readonly memberRelayUpload: () => boolean = () => false,
     private readonly maxUploadBytes: () => number | undefined = () => undefined,
+    private readonly execHostWorkspace?: ExecHostWorkspaceClient,
   ) {
     this.timer = setInterval(() => { void this.serialize(() => this.expire()).catch(() => undefined) }, Math.min(ttlMs, 30_000))
     this.timer.unref()
@@ -100,9 +106,11 @@ export class WorkspaceUploadHost {
     if (!validName(p.name)) throw failure('UPLOAD_INVALID_NAME')
     if (this.uploads.has(p.uploadId) || this.completed.has(p.uploadId)) throw failure('UPLOAD_ID_IN_USE')
     if (this.uploads.size >= 2) throw failure('UPLOAD_LIMIT')
-    const sourceRoot = await this.sessionRoot(p.sessionId)
+    const target = await this.sessionTarget(p.sessionId)
     this.assertLive()
-    if (!sourceRoot || !isAbsolute(sourceRoot)) throw failure('UPLOAD_WORKSPACE_UNAVAILABLE')
+    if (!target || !isAbsoluteHostPath(target.root)) throw failure('UPLOAD_WORKSPACE_UNAVAILABLE')
+    if (target.hostId !== undefined) return this.beginExec(p, { ...target, hostId: target.hostId })
+    const sourceRoot = target.root
     const root = await realpath(sourceRoot)
     const directory = await stat(root)
     if (!directory.isDirectory()) throw failure('UPLOAD_WORKSPACE_UNAVAILABLE')
@@ -133,6 +141,74 @@ export class WorkspaceUploadHost {
     return { uploadId: p.uploadId, chunkBytes: p.encoding ? BINARY_UPLOAD_CHUNK_BYTES : WORKSPACE_UPLOAD_CHUNK, ...(p.encoding ? { encoding: p.encoding } : {}) }
   }
 
+  private async beginExec(p: z.infer<typeof openParams>, target: ResolvedWorkspaceTarget & { hostId: string }) {
+    const client = this.execHostWorkspace
+    if (client === undefined) throw failure('UPLOAD_FAILED')
+    const begin = await client.upload(target.hostId, {
+      op: 'begin',
+      root: target.root,
+      tempName: `.dsh-upload-${randomUUID()}.part`,
+    }, this.operationSignal())
+    if (!begin.ok || begin.root === undefined || begin.temp === undefined || begin.dev === undefined
+      || begin.ino === undefined || begin.tempDev === undefined || begin.tempIno === undefined) {
+      throw failure(execUploadFailure(begin.code))
+    }
+    const root = begin.root
+    let reservation: UploadReservation
+    try {
+      reservation = await this.budget.reserve(root, begin.dev, p.sessionId, p.totalBytes, async () => {
+        const current = await client.upload(target.hostId, { op: 'validate', root }, this.operationSignal())
+        if (!current.ok || current.freeBytes === undefined) throw failure('UPLOAD_LIMIT')
+        return current.freeBytes
+      }, target.hostId)
+    } catch (error) {
+      // Cleanup must not inherit the aborted connection lifetime: the temp
+      // file already exists on the execution host and must still be removed.
+      await client.upload(target.hostId, {
+        op: 'discard',
+        root,
+        temp: begin.temp,
+        rootDev: begin.dev,
+        rootIno: begin.ino,
+        tempDev: begin.tempDev,
+        tempIno: begin.tempIno,
+      }, AbortSignal.timeout(15_000)).catch(() => undefined)
+      throw error
+    }
+    const upload: Upload = {
+      sessionId: p.sessionId,
+      name: p.name,
+      totalBytes: p.totalBytes,
+      encoding: p.encoding,
+      received: 0,
+      touched: this.now(),
+      root,
+      sourceRoot: target.root,
+      hostId: target.hostId,
+      dev: begin.dev,
+      ino: begin.ino,
+      temp: begin.temp,
+      exec: {
+        hostId: target.hostId,
+        rootDev: begin.dev,
+        rootIno: begin.ino,
+        tempDev: begin.tempDev,
+        tempIno: begin.tempIno,
+      },
+      authorityCheckedAt: 0,
+      authorityBytes: 0,
+      reservation,
+    }
+    this.uploads.set(p.uploadId, upload)
+    try {
+      await this.validateRoot(upload)
+    } catch (error) {
+      await this.discard(p.uploadId, upload)
+      throw error
+    }
+    return { uploadId: p.uploadId, chunkBytes: p.encoding ? BINARY_UPLOAD_CHUNK_BYTES : WORKSPACE_UPLOAD_CHUNK, ...(p.encoding ? { encoding: p.encoding } : {}) }
+  }
+
   private async append(input: unknown, binary = false) {
     const p = binary ? binaryChunkParams.parse(input) : chunkParams.parse(input)
     const upload = this.requireUpload(p)
@@ -141,10 +217,39 @@ export class WorkspaceUploadHost {
     if (p.offset !== upload.received) throw failure('UPLOAD_INVALID_CHUNK')
     if (data.length > upload.totalBytes - upload.received) throw failure('UPLOAD_INVALID_CHUNK')
     await this.validateRoot(upload, this.authorityExpired(upload))
+    if (upload.exec !== undefined) {
+      const client = this.execHostWorkspace
+      if (client === undefined) throw failure('UPLOAD_FAILED')
+      const result = await client.upload(upload.exec.hostId, {
+        op: 'write',
+        root: upload.root,
+        temp: upload.temp,
+        rootDev: upload.exec.rootDev,
+        rootIno: upload.exec.rootIno,
+        tempDev: upload.exec.tempDev,
+        tempIno: upload.exec.tempIno,
+        offset: upload.received,
+        data,
+      }, this.operationSignal())
+      if (!result.ok || result.written !== data.length) throw failure(execUploadFailure(result.code))
+      if (result.freeBytes !== undefined) {
+        // The runner reports free space after writing this chunk; add the chunk
+        // back so the check equals the local pre-write check and does not count
+        // the already-written bytes again as still reserved.
+        upload.reservation.checkDiskFree(result.freeBytes + data.length)
+      }
+      this.assertLive()
+      upload.received += data.length
+      upload.reservation.consume(data.length)
+      upload.touched = this.now()
+      return { uploadId: p.uploadId, receivedBytes: upload.received }
+    }
     await upload.reservation.checkDisk()
     let written = 0
+    const handle = upload.handle
+    if (handle === undefined) throw failure('UPLOAD_FAILED')
     while (written < data.length) {
-      const result = await upload.handle.write(data, written, data.length - written, upload.received + written)
+      const result = await handle.write(data, written, data.length - written, upload.received + written)
       if (!result.bytesWritten) throw failure('UPLOAD_FAILED')
       written += result.bytesWritten
     }
@@ -165,8 +270,32 @@ export class WorkspaceUploadHost {
     const upload = this.requireUpload(p)
     if (upload.received !== upload.totalBytes) throw failure('UPLOAD_INCOMPLETE')
     await this.validateRoot(upload)
-    await upload.handle.sync()
-    const original = await upload.handle.stat()
+    if (upload.exec !== undefined) {
+      const client = this.execHostWorkspace
+      if (client === undefined) throw failure('UPLOAD_FAILED')
+      const result = await client.upload(upload.exec.hostId, {
+        op: 'commit',
+        root: upload.root,
+        temp: upload.temp,
+        name: upload.name,
+        totalBytes: upload.totalBytes,
+        rootDev: upload.exec.rootDev,
+        rootIno: upload.exec.rootIno,
+        tempDev: upload.exec.tempDev,
+        tempIno: upload.exec.tempIno,
+      }, this.operationSignal())
+      if (!result.ok || result.name === undefined) throw failure(execUploadFailure(result.code))
+      const committed = { name: result.name, path: `./${result.name}`, bytes: upload.totalBytes }
+      this.completed.set(p.uploadId, { sessionId: p.sessionId, result: committed, touched: this.now() })
+      if (this.completed.size > 64) this.completed.delete(this.completed.keys().next().value!)
+      upload.reservation.commit()
+      await this.discard(p.uploadId, upload)
+      return committed
+    }
+    const handle = upload.handle
+    if (handle === undefined) throw failure('UPLOAD_FAILED')
+    await handle.sync()
+    const original = await handle.stat()
     const temp = await lstat(upload.temp)
     if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure('UPLOAD_WORKSPACE_CHANGED')
     const extension = extname(upload.name)
@@ -200,12 +329,12 @@ export class WorkspaceUploadHost {
 
   private assertLive() { if (this.closed) throw failure('UPLOAD_CLOSED') }
 
-  private async sessionRoot(sessionId: string): Promise<string | undefined> {
+  private async sessionTarget(sessionId: string): Promise<ResolvedWorkspaceTarget | undefined> {
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15_000)])
     let onAbort!: () => void
     try {
       signal.throwIfAborted()
-      return await Promise.race([
+      const target = await Promise.race([
         this.resolveRoot(sessionId, signal),
         new Promise<never>((_, reject) => {
           onAbort = () => reject(failure(this.closed ? 'UPLOAD_CLOSED' : 'UPLOAD_TIMEOUT'))
@@ -213,7 +342,12 @@ export class WorkspaceUploadHost {
           if (signal.aborted) onAbort()
         }),
       ])
+      return typeof target === 'string' ? { root: target } : target
     } finally { if (onAbort) signal.removeEventListener('abort', onAbort) }
+  }
+
+  private operationSignal(): AbortSignal {
+    return AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15_000)])
   }
 
   /**
@@ -229,20 +363,56 @@ export class WorkspaceUploadHost {
   private async validateRoot(upload: Upload, recheckAuthority = true) {
     if (upload.totalBytes > workspaceUploadMaxBytes(this.transportMode(), this.memberRelayUpload(), this.maxUploadBytes())) throw failure('UPLOAD_LIMIT')
     if (recheckAuthority) {
-      const current = await this.sessionRoot(upload.sessionId)
+      const current = await this.sessionTarget(upload.sessionId)
       this.assertLive()
-      if (current !== upload.sourceRoot || await realpath(current!) !== upload.root) throw failure('UPLOAD_WORKSPACE_CHANGED')
+      if (current === undefined || current.hostId !== upload.hostId) throw failure('UPLOAD_WORKSPACE_CHANGED')
+      if (upload.exec !== undefined) {
+        if (current.root !== upload.sourceRoot) throw failure('UPLOAD_WORKSPACE_CHANGED')
+        await this.validateExecRoot(upload)
+      } else if (current.root !== upload.sourceRoot || await realpath(current.root) !== upload.root) {
+        throw failure('UPLOAD_WORKSPACE_CHANGED')
+      }
       upload.authorityCheckedAt = this.now()
       upload.authorityBytes = upload.received
+    }
+    if (upload.exec !== undefined) {
+      await this.validateExecRoot(upload)
+      return
     }
     if (await realpath(upload.root) !== upload.root) throw failure('UPLOAD_WORKSPACE_CHANGED')
     const directory = await stat(upload.root)
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure('UPLOAD_WORKSPACE_CHANGED')
   }
 
+  private async validateExecRoot(upload: Upload) {
+    const client = this.execHostWorkspace
+    if (client === undefined || upload.exec === undefined) throw failure('UPLOAD_FAILED')
+    const result = await client.upload(upload.exec.hostId, { op: 'validate', root: upload.root }, this.operationSignal())
+    if (!result.ok || result.root !== upload.root || result.isDirectory !== true
+      || result.dev !== upload.exec.rootDev || result.ino !== upload.exec.rootIno) {
+      throw failure('UPLOAD_WORKSPACE_CHANGED')
+    }
+  }
+
   private async discard(id: string, upload: Upload) {
     this.uploads.delete(id)
     upload.reservation.release()
+    if (upload.exec !== undefined) {
+      const client = this.execHostWorkspace
+      if (client !== undefined) {
+        await client.upload(upload.exec.hostId, {
+          op: 'discard',
+          root: upload.root,
+          temp: upload.temp,
+          rootDev: upload.exec.rootDev,
+          rootIno: upload.exec.rootIno,
+          tempDev: upload.exec.tempDev,
+          tempIno: upload.exec.tempIno,
+        }, AbortSignal.timeout(15_000)).catch(() => undefined)
+      }
+      return
+    }
+    if (upload.handle === undefined) return
     const original = await upload.handle.stat().catch(() => undefined)
     await upload.handle.close().catch(() => undefined)
     // Do not follow a replaced root or remove a substituted temporary entry.
@@ -262,6 +432,11 @@ export class WorkspaceUploadHost {
 }
 
 function failure(code: string) { return new RpcError(code, 'The workspace upload could not be completed.') }
+function execUploadFailure(code: string | undefined): string {
+  if (code === 'UPLOAD_WORKSPACE_CHANGED' || code === 'UPLOAD_LIMIT' || code === 'UPLOAD_NAME_CONFLICT') return code
+  if (code === 'ENOTDIR' || code === 'ENOENT') return 'UPLOAD_WORKSPACE_CHANGED'
+  return 'UPLOAD_FAILED'
+}
 function decodeChunk(value: string | Uint8Array): Buffer {
   const data = typeof value === 'string'
     ? Buffer.from(value, 'base64')

@@ -106,6 +106,7 @@ export type AppRoute =
     }
   | { name: 'chat'; botConversationId?: string; externalOpenRevision?: number }
   | { name: 'settings'; page?: SettingsPageId; botGroup?: DsBotSettingsGroup; botTab?: DsBotSettingsTab }
+  | { name: 'usage-quota' }
   | { name: 'appearance' }
   | { name: 'diagnostics' }
   | { name: 'about' }
@@ -123,6 +124,7 @@ export function isSameAppRoute(a: AppRoute, b: AppRoute): boolean {
     case 'remote-hosts':
     case 'appearance':
     case 'diagnostics':
+    case 'usage-quota':
     case 'about':
       return true
     case 'device':

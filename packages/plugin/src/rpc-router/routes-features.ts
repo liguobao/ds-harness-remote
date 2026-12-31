@@ -75,5 +75,6 @@ export function buildFeatureRoutes(deps: NormalizedRpcRouterDeps): RouteEntries 
       method,
       params => requireFeature(deps.sessionTransfer, 'Session transfer is unavailable on this Host.').call(method, params),
     ]),
+    ['usage.quota.read', params => requireFeature(deps.usageQuota, 'Usage quota overview is unavailable on this Host.').read(params)],
   ]
 }
