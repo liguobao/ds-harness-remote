@@ -159,26 +159,24 @@ export function createPluginRouteFetch(original: Fetch, baseUrl: string, options
           }
         }
       }
-      // The 10s probe deadline is ours, not the caller's: while the outer
-      // lifetime is still live, a probe timeout means the local control
-      // channel is wedged, which needs a distinct reload-the-plugin signal.
+      // Distinguish the probe deadline from cancellation by the caller.
       let status: unknown
       const probeTimeout = AbortSignal.timeout(10_000)
       const probeSignal = AbortSignal.any([lifetime, probeTimeout])
       try {
-        status = await control('status', {}, probeSignal)
+        status = await control('status', { view: 'plugin-route' }, probeSignal)
       } catch (error) {
         if (error instanceof PluginRouteFailure) throw error
         lifetime.throwIfAborted()
         if (probeTimeout.aborted) {
-          throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control probe timed out. Reload the Remote plugin.', {
+          throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control probe timed out. Check the Remote connection and try again.', {
             stage: 'status',
             timeoutMs: 10_000,
             errorName: sanitizeErrorName(error),
           })
         }
         if (isTimeoutError(error)) {
-          throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control request timed out. Reload the Remote plugin.', {
+          throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control request timed out. Check the Remote connection and try again.', {
             stage: 'transport',
             method: 'status',
             errorName: sanitizeErrorName(error),

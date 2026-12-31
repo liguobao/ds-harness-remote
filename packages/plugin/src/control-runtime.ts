@@ -389,6 +389,12 @@ export class PluginControlRuntime {
       }
       if (endpoint === 'plugin.update') return ok(await this.updatePlugin(payload))
       if (endpoint === 'status') {
+        // Route decisions need current authority, without network diagnostics or settings.
+        if (isRecord(payload) && payload.view === 'plugin-route') {
+          if (this.startupFailure !== undefined || this.client === undefined) return ok({ mode: 'local' })
+          const { mode, connected, connectedTargetDeviceId, backend, remoteFeatures } = this.client.status()
+          return ok({ mode, connected, connectedTargetDeviceId, backend, remoteFeatures })
+        }
         if (this.startupFailure !== undefined) {
           const startupError = safeStartupError(this.startupFailure)
           const failureStatus: Record<string, unknown> = {
