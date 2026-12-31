@@ -65,6 +65,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
   const deleteWorkspace = useStoreGateSelector(useAppStore, state => state.workspaceDelete, gate)
   const busy = useStoreGateSelector(useAppStore, state => state.busyAction, gate)
   const connected = useStoreGateSelector(useAppStore, state => state.connection.phase === 'connected', gate)
+  const hostUsageQuota = useStoreGateSelector(useAppStore, state => state.hostUsageQuota, gate)
   const connectionError = useStoreGateSelector(useAppStore, state => state.connection.error, gate)
   const error = useStoreGateSelector(useAppStore, state => state.error, gate)
   const clearError = useStoreGateSelector(useAppStore, state => state.clearError, gate)
@@ -158,6 +159,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
     deleteWorkspace,
     busy,
     connected,
+    hostUsageQuota,
     connectionError,
     error,
     clearError,

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { LayoutGrid, X } from 'lucide-react-native'
+import { Gauge, LayoutGrid, X } from 'lucide-react-native'
 import { GrindIcon } from './grind-icon'
 import { SheetModal } from './sheet'
 import { radius, spacing, type } from './theme'
@@ -40,10 +40,12 @@ export function ModeSwitchButton({
   onPress,
   round = false,
   onGrind,
+  onOpenUsageQuota,
 }: {
   target: 'bot' | 'agent'
   onPress: () => void
   onGrind?: () => void
+  onOpenUsageQuota?: () => void
   /** Draws the control on an elevated circular surface, for standalone header slots. */
   round?: boolean
 }) {
@@ -57,6 +59,7 @@ export function ModeSwitchButton({
   const modules = [
     { name: 'DS Bot', icon: <BotAvatar bot={DS_BOT_BRAND} size={44} />, open: onPress },
     ...(onGrind ? [{ name: 'DSH Grind', icon: <GrindIcon size={34} color={colors.primary} />, open: onGrind }] : []),
+    ...(onOpenUsageQuota ? [{ name: strings.usageQuota.nav, icon: <Gauge size={32} color={colors.primary} />, open: onOpenUsageQuota }] : []),
   ]
   const close = () => setVisible(false)
   const openAfterDismiss = () => {
