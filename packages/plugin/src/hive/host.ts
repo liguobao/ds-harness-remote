@@ -109,18 +109,35 @@ function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: Saf
   const operation = schema?.shape.op.value ?? 'unknown'
   const field = Object.keys(schema?.shape ?? {}).find(key => key === issue.path[2]) ?? 'request'
   const reason = issue.code
+  // members[] carries the same per-seat fields as the legacy agents[]/modes pairs.
+  const member = field === 'members' && typeof issue.path[3] === 'number' ? issue.path[3] : -1
+  const memberKey = member >= 0 ? issue.path[4] : undefined
   let hint = 'Unsupported Agent operation or arguments.'
   if (field === 'decision' || (operation === 'ask-answer' && field === 'option')) {
     hint = 'This Host supports Allow once or Reject. Answer each pending request separately.'
-  } else if (field === 'mode' || field === 'modes') {
-    const member = field === 'modes' && Array.isArray(request.agents) ? request.agents.indexOf(issue.path[3]) : -1
-    hint = (member >= 0 ? `Member #${member + 1}: ` : '') + 'Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.'
-  } else if ((field === 'agents' || field === 'first') && reason === 'too_big') {
+  } else if (field === 'mode' || field === 'modes' || memberKey === 'mode') {
+    const key = issue.path[3]
+    const index = field === 'modes'
+      ? (Array.isArray(request.agents)
+          ? request.agents.indexOf(key)
+          // A seat with its own members[].mode ignores modes[agent], so name one that uses the modes entry.
+          : array(request.members).findIndex(seat => {
+              const entry = record(seat)
+              return entry.agent === key && entry.mode === undefined
+            }))
+      : member
+    hint = (index >= 0 ? `Member #${index + 1}: ` : '') + 'Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.'
+  } else if ((field === 'agents' || field === 'members' || field === 'first') && reason === 'too_big' && member < 0) {
     hint = `Select at most ${issue.maximum} members.`
+  } else if (member >= 0 && reason === 'too_big') {
+    // A per-seat string (name/cwd/model/effort/session) hit its own max(), not the seat count.
+    hint = `Shorten Member #${member + 1}'s ${string(memberKey) ?? 'field'} to ${issue.maximum} characters or fewer.`
   } else if (field === 'text' && reason === 'too_big') {
     hint = `Shorten the room message to ${issue.maximum} characters or fewer.`
-  } else if (field === 'cwd' || field === 'folders') {
+  } else if (field === 'cwd' || field === 'folders' || memberKey === 'cwd') {
     hint = 'Select an existing workspace on the host.'
+  } else if (reason === 'custom' && issue.message === 'provide agents or members') {
+    hint = 'Use agents or members for the seats of a new room.'
   } else if (field === 'placement') {
     hint = 'Wait for the current turn to finish before sending another message.'
   } else if (field === 'feed') {
@@ -1128,27 +1145,36 @@ export class HiveHost {
       return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment()
     }
     if (req.op === 'room-open') {
-      if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
-      for (const [id, mode] of Object.entries(req.modes ?? {})) {
-        if (!req.agents.includes(id)) throw new ModeUnavailable()
-        if (id.includes('@')) {
-          if (mode !== (id.startsWith('codex@') ? 'auto' : 'default')) throw new ModeUnavailable()
-        } else if (!acceptsMode(this.agent(id), mode)) throw new ModeUnavailable()
+      const seats = req.members
+        ? req.members.map(member => ({ address: member.agent, mode: member.mode ?? req.modes?.[member.agent],
+          cwd: member.cwd, first: member.first ?? req.first?.includes(member.agent) ?? false }))
+        : req.agents!.map(address => ({ address, mode: req.modes?.[address], cwd: undefined as string | undefined,
+          first: req.first?.includes(address) ?? false }))
+      const addresses = seats.map(seat => seat.address)
+      if (addresses[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
+      for (const id of Object.keys(req.modes ?? {})) {
+        if (!addresses.includes(id)) throw new ModeUnavailable()
       }
-      if (req.first?.some(a => !req.agents.includes(a))) throw new Error('unknown-seat')
-      const agents = req.agents.map(address => {
-        const [id, host] = address.split('@')
+      if (req.first?.some(a => !addresses.includes(a))) throw new Error('unknown-seat')
+      for (const seat of seats) {
+        if (!seat.mode) continue
+        if (seat.address.includes('@')) {
+          if (seat.mode !== (seat.address.startsWith('codex@') ? 'auto' : 'default')) throw new ModeUnavailable()
+        } else if (!acceptsMode(this.agent(seat.address), seat.mode)) throw new ModeUnavailable()
+      }
+      const agents = seats.map(seat => {
+        const [id, host] = seat.address.split('@')
         if (!host) return this.agent(id!)
         const remote = this.feeds.remoteAgent(host, id!)
-        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: req.folders?.[host] }
+        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: seat.cwd ?? req.folders?.[host] }
       })
       const occupied = this.occupied()
       if (occupied + agents.filter(a => !('host' in a)).length > maxRoomMembers) throw new RoomLimit()
       const members: (Session | Guest)[] = []
       try {
-        for (const agent of agents) {
+        for (const [at, agent] of agents.entries()) {
           if ('host' in agent) members.push(agent)
-          else members.push(await this.open(agent, { kind: 'create', cwd: req.cwd }, req.modes?.[agent.id], true))
+          else members.push(await this.open(agent, { kind: 'create', cwd: seats[at]!.cwd ?? req.cwd }, seats[at]!.mode, true))
         }
         for (const member of members) {
           if ('host' in member) this.feeds.remoteAgent(member.host, member.agent.id)
@@ -1174,8 +1200,9 @@ export class HiveHost {
       for (const member of members) if (!('host' in member)) this.sessions.set(member.key, member)
       this.rooms.set(room.id, room)
       this.publish()
+      const starters = req.each ? [] : seats.flatMap((seat, at) => seat.first ? [room.seatOrder[at]!] : [])
       try {
-        await room.say(req.text, undefined, true, req.each ? undefined : req.first)
+        await room.say(req.text, undefined, true, undefined, starters.length ? starters : undefined)
       } catch (error) {
         // Opening sends settle individually. Only pre-dispatch validation can fail here.
         await this.deleteRoom(room)
