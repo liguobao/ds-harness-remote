@@ -297,6 +297,67 @@ describe('HostSessionListCache', () => {
         },
       },
       {
+        name: 'remembers workspace roots across TTL expiry and invalidation without skipping session-list refreshes',
+        run: async () => {
+          let now = 1_000
+          let monotonic = 50
+          let includeSecond = false
+          let failNext = false
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => {
+            monotonic += 25
+            if (failNext) {
+              return { ok: false, error: { code: 'gateway/internal', message: 'scan failed', details: {} } }
+            }
+            return {
+              ok: true,
+              value: {
+                items: includeSecond
+                  ? [
+                      { sessionId: 's1', updatedAt: 10, cwd: '/workspace/one' },
+                      { sessionId: 's2', updatedAt: 20, cwd: '/workspace/two' },
+                    ]
+                  : [{ sessionId: 's1', updatedAt: 10, cwd: '/workspace/one' }],
+              },
+            }
+          })
+          const cache = new HostSessionListCache(
+            gateway({ dispatch }),
+            { ttlMs: 1_000, now: () => now, monotonicNow: () => monotonic },
+          )
+          const signal = () => new AbortController().signal
+
+          await cache.get({ args: { _request: {} } }, signal())
+          expect(dispatch).toHaveBeenCalledTimes(1)
+
+          // TTL expiry forces the list to rescan, but workspace file guards keep the remembered root.
+          now += 2_000
+          await expect(cache.resolveWorkspaceRoot('s1', signal())).resolves.toBe('/workspace/one')
+          expect(dispatch).toHaveBeenCalledTimes(1)
+
+          // Invalidation still refreshes session/list, and a failed scan does not erase remembered roots.
+          cache.invalidate()
+          failNext = true
+          await expect(cache.get({ args: { _request: {} } }, signal())).resolves.toMatchObject({ result: { ok: false } })
+          expect(dispatch).toHaveBeenCalledTimes(2)
+          await expect(cache.resolveWorkspaceRoot('s1', signal())).resolves.toBe('/workspace/one')
+          expect(dispatch).toHaveBeenCalledTimes(2)
+
+          // A later successful catalog scan adds new sessions to the remembered roots.
+          failNext = false
+          includeSecond = true
+          const refreshed = await cache.get({ args: { _request: {} } }, signal())
+          expect(refreshed.cache).toBe('miss')
+          expect(dispatch).toHaveBeenCalledTimes(3)
+          await expect(cache.resolveWorkspaceRoot('s2', signal())).resolves.toBe('/workspace/two')
+          expect(dispatch).toHaveBeenCalledTimes(3)
+
+          // Closing drops the remembered roots instead of serving stale authority.
+          await cache.close()
+          await expect(cache.resolveWorkspaceRoot('s1', signal())).resolves.toBeUndefined()
+          expect(dispatch).toHaveBeenCalledTimes(3)
+        },
+      },
+      {
         name: 'prevents invalidated in-flight scan from repopulating stale cache',
         run: async () => {
           let call = 0

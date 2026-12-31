@@ -3279,6 +3279,71 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     }
   })
 
+  it('keeps denying outside-root workspace reads from remembered roots after session/list invalidation', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-remote-root-cache-'))
+    try {
+      const root = join(directory, 'workspace')
+      const outside = join(directory, 'outside')
+      await Promise.all([mkdir(root, { recursive: true }), mkdir(outside, { recursive: true })])
+      const outsideFile = join(outside, 'secret.txt')
+
+      let listCalls = 0
+      const dispatch = vi.fn(async (endpoint: string) => {
+        if (endpoint === 'session/list') {
+          listCalls += 1
+          return {
+            ok: true as const,
+            value: { items: [{ sessionId: 'session-1', cwd: root, updatedAt: listCalls }] },
+          }
+        }
+        return { ok: true as const, value: { ok: true } }
+      })
+      const rootGateway = gateway({ dispatch })
+      const cache = new HostSessionListCache(rootGateway)
+      const bridge = new HarnessRemoteBridge(
+        rootGateway,
+        vi.fn(async () => undefined),
+        undefined,
+        '0.2.2',
+        undefined,
+        undefined,
+        (sessionId, signal) => cache.resolveWorkspaceRoot(sessionId, signal),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        cache,
+      )
+      const readOutside = () => bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 'session-1', path: outsideFile } },
+      })
+      try {
+        await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+        expect(listCalls).toBe(1)
+
+        await expect(readOutside()).rejects.toMatchObject({
+          code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' },
+        })
+        await expect(readOutside()).rejects.toMatchObject({
+          code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' },
+        })
+        expect(listCalls).toBe(1)
+
+        await bridge.call({ endpoint: 'session/rename', payload: { args: { request: { sessionId: 'session-1', title: 'renamed' } } } })
+        await expect(readOutside()).rejects.toMatchObject({
+          code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' },
+        })
+        expect(listCalls).toBe(1)
+      } finally {
+        await bridge.closeAll()
+        await cache.close()
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('preserves full 60s waiter budget when a late session/list call coalesces onto a slow in-flight scan', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
     const dispatch = vi.fn((endpoint: string, _payload: unknown, signal: AbortSignal) => {

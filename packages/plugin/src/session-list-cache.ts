@@ -454,6 +454,14 @@ export class HostSessionListCache {
   private minValidEpoch = 0
   private readonly cached = new Map<DefaultSessionListPayloadKey, CachedSessionList>()
   private readonly inFlight = new Map<DefaultSessionListPayloadKey, InFlightSessionListScan>()
+  /**
+   * Session cwd is immutable per session id, so the workspace file guard must
+   * not pay for a full `session/list` scan every time the 30s list cache expires
+   * or a mutation/event invalidates it. The index is refreshed by every
+   * successful catalog scan and only dropped on close.
+   */
+  private readonly rememberedWorkspaceRoots = new Map<string, string>()
+  private rememberedRootsScanStartedAt = 0
 
   constructor(
     private readonly localGateway?: LocalTypertGateway,
@@ -555,11 +563,8 @@ export class HostSessionListCache {
 
   async resolveWorkspaceRoot(sessionId: string, signal: AbortSignal): Promise<string | undefined> {
     signal.throwIfAborted()
-    const cachedRoot = this.readValidCache('_request')?.workspaceRoots.get(sessionId)
-      ?? this.readValidCache('empty')?.workspaceRoots.get(sessionId)
-    if (cachedRoot !== undefined) {
-      return cachedRoot
-    }
+    const rememberedRoot = this.rememberedWorkspaceRoots.get(sessionId)
+    if (rememberedRoot !== undefined) return rememberedRoot
     if (this.closed) return undefined
     const waiter = this.createWaiterBudget(signal)
     try {
@@ -604,6 +609,7 @@ export class HostSessionListCache {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.rememberedWorkspaceRoots.clear()
     const closeError = new DOMException('The session list cache is closed.', 'AbortError')
     for (const scan of this.activeScans) {
       if (scan.timer !== undefined) {
@@ -734,6 +740,7 @@ export class HostSessionListCache {
       const rawRows = extractSessionRows(rawResult)
       const scannedCount = rawRows.length
       const workspaceRoots = buildWorkspaceRoots(rawRows)
+      if (rawResult.ok === true) this.rememberWorkspaceRoots(workspaceRoots, scanStartedAt)
       const sanitizedResult = sanitizeSessionListResult(rawResult)
       const outcome: SessionListScanOutcome = {
         sanitizedResult,
@@ -762,6 +769,17 @@ export class HostSessionListCache {
     void scan.promise.catch(() => undefined)
     this.inFlight.set(key, scan)
     return scan
+  }
+
+  private rememberWorkspaceRoots(roots: ReadonlyMap<string, string>, scanStartedAt: number): void {
+    if (this.closed || scanStartedAt < this.rememberedRootsScanStartedAt) return
+    // A canonical default scan returns the full catalog the gateway exposes, so
+    // replace the index instead of merging rows that may have been deleted.
+    this.rememberedRootsScanStartedAt = scanStartedAt
+    this.rememberedWorkspaceRoots.clear()
+    for (const [sessionId, root] of roots) {
+      this.rememberedWorkspaceRoots.set(sessionId, root)
+    }
   }
 }
 
