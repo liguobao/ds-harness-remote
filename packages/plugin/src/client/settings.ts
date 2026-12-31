@@ -1695,10 +1695,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               React.createElement('div', { className: 'dshRemoteSettingsTop' },
                 React.createElement('div', { className: 'dshRemoteAssociation' },
                   React.createElement('span', null, t(association.account === undefined ? 'authorization' : 'account')),
-                  React.createElement('strong', null, association.account === undefined ? t('authorizationComplete') : displayRemoteAccount(association.account)),
-                  React.createElement('p', null, association.account === undefined
-                    ? serverUrl
-                    : t('authorizedOn', { role: 'Remote', serverUrl })))),
+                  React.createElement('strong', { title: serverUrl }, association.account === undefined ? t('authorizationComplete') : displayRemoteAccount(association.account))),
+                updateSetting),
               React.createElement('div', { className: 'dshRemoteHostIdentity' },
                 React.createElement('div', null,
                   React.createElement('span', null, t('hostName')),
@@ -1707,7 +1705,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
               startupErrorBanner,
-              updateSetting,
               developmentSetting,
               sidebarEntrySetting,
               hiveSetting,
@@ -1758,6 +1755,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 }, t(busy ? 'signingOut' : 'signOut'))),
               inlineSignIn)
             : React.createElement('div', { className: 'dshRemoteSettings' },
+              updateSetting,
               startupErrorBanner,
               hostStatus?.error !== undefined && !hostStatus.online && !hostStatus.accountRequired
                 && !(hostStatus.reconnecting && hostStatus.error === 'CONNECTION_FAILED')
@@ -1771,7 +1769,6 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 React.createElement('div', null,
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
-              updateSetting,
               developmentSetting,
               sidebarEntrySetting,
               hiveSetting,
