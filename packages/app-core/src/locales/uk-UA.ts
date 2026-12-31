@@ -12,6 +12,7 @@ function plural(n: number, one: string, few: string, many: string): string {
 }
 
 const ukUA = {
+  grindUnavailable: 'Grind недоступний. Увімкніть Grind і сумісний плагін Remote на хості.',
   modules: 'Модулі',
   bots: {
     btw: "Побічне питання",

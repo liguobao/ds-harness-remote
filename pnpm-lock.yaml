@@ -187,7 +187,7 @@ importers:
         version: 6.0.0
       expo:
         specifier: ~57.0.13
-        version: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+        version: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-application:
         specifier: ~57.0.2
         version: 57.0.2(expo@57.0.13)
@@ -345,7 +345,7 @@ importers:
         version: 6.0.0
       expo:
         specifier: ~57.0.13
-        version: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+        version: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-application:
         specifier: ~57.0.2
         version: 57.0.2(expo@57.0.13)
@@ -524,7 +524,7 @@ importers:
         version: 6.0.0
       expo:
         specifier: ~57.0.13
-        version: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+        version: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-application:
         specifier: ~57.0.2
         version: 57.0.2(expo@57.0.13)
@@ -619,9 +619,18 @@ importers:
       '@types/react':
         specifier: ~19.2.2
         version: 19.2.18
+      dsh-grind:
+        specifier: 0.5.1
+        version: 0.5.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-storage-domain@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-storage@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)))(@deepseek-ai/dsh-tools@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-agent@0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi))(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))(@deepseek-ai/dsh-scope@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))(@deepseek-ai/dsh-system-prompt@0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta))(@deepseek-ai/dsh-user-approval@0.3.0-rc.5(hoaw3ewnxvfnxenegc2eh6eknu)))
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
       expo-intent-launcher:
         specifier: ~57.0.1
         version: 57.0.1(expo@57.0.13)
+      react-dom:
+        specifier: 19.2.3
+        version: 19.2.3(react@19.2.3)
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -1320,8 +1329,28 @@ packages:
       '@deepseek-ai/cordis-plugin-loader':
         optional: true
 
+  '@deepseek-ai/cosmokit@1.10.1':
+    resolution: {integrity: sha512-Bt+qKeTm3T+07KAgycJ4CovtSOBeb3XVxqDGa6tKj/UR7qaw2qFeXvGEzdfziQ2pBNSEO21myoREMI6Yy4XyxA==}
+
   '@deepseek-ai/cosmokit@1.11.1-alpha.1':
     resolution: {integrity: sha512-sCxrkEcB6Hj3jcwrcx80yQOrDxs5uWxob78peqa5aw+O0gEbGbBlGoNXKyL/XRTNjcrxh2mO5pAVTOsg6iD0xA==}
+
+  '@deepseek-ai/dsh-agent@0.3.0-rc.5':
+    resolution: {integrity: sha512-e7ay/AGmPghlki4a804U9KniInDOXXTdDxsOVuSMuZoycOGyJaU31lf+2nIU/iJUaQOOp8alYtnbkbYXipYnNA==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-llm': 0.3.0-rc.5
+      '@deepseek-ai/dsh-scope': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session-data': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session-projection': 0.3.0-rc.5
+      '@deepseek-ai/dsh-system-prompt': 0.3.0-rc.5
+      '@deepseek-ai/dsh-typert-protocol': 0.3.0-rc.5
+      '@deepseek-ai/dsh-util-values': 0.3.0-rc.5
+      '@deepseek-ai/dsh-workspace': 0.3.0-rc.5
+    peerDependenciesMeta:
+      '@deepseek-ai/dsh-workspace':
+        optional: true
 
   '@deepseek-ai/dsh-api-gateway@0.4.1-alpha.1':
     resolution: {integrity: sha512-h4YPkleepXGN55Z40ayuibhd8iTM3rK4yOc1UgJ1YGZTgE7Td3IgZ+tS5TxbKvgo1kjQCm2YYtMSKcaSDpm6qw==}
@@ -1360,6 +1389,11 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
       '@deepseek-ai/dsh-error': 0.4.1-alpha.1
+
+  '@deepseek-ai/dsh-brand@0.3.0-rc.5':
+    resolution: {integrity: sha512-0YlEtSjtsNaRuzNG3he3TKahWi0tW6Y0w1l9OzXwab1Sam/i4AZD7En2viTDddHg4XYISAb/mYOBWYl2+Grm9w==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
 
   '@deepseek-ai/dsh-brand@0.4.1-alpha.1':
     resolution: {integrity: sha512-rdjwm4gLK0NT87Bk4BkCY+pFr+BCCKDzOQ0RhaGwhjMJzZnRgaXAdYUu4jmvAVlqFGLEVx46nIkg/uKtfnBi+Q==}
@@ -1429,6 +1463,11 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
 
+  '@deepseek-ai/dsh-error@0.3.0-rc.5':
+    resolution: {integrity: sha512-viDWpMNqigQhbrLfIW+CJ//Cm5hOX84icNOh4LZNAqEdcJhmboxmt28IeNA/EDYRsS3/idZGgYl7KN2RndcKog==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+
   '@deepseek-ai/dsh-error@0.4.1-alpha.1':
     resolution: {integrity: sha512-PJE1fkbTAVM2ZWbRiNBSJnOQkRPo/nLo5wpaRxlZ0y2mrpth1VeVTPKRcRVvwiu1IKgfunCmNb7dFQ8Gdm2TRg==}
     peerDependencies:
@@ -1470,6 +1509,19 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
 
+  '@deepseek-ai/dsh-session-data@0.3.0-rc.5':
+    resolution: {integrity: sha512-H5PR1hLBsAclqNi0MR/92mcbNQolcITNV3IADeWmmAia2I8H0cGdWssVKkevn/NOrc2jalgAFiUqRVe6fgokqg==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-session': 0.3.0-rc.5
+
+  '@deepseek-ai/dsh-session-projection@0.3.0-rc.5':
+    resolution: {integrity: sha512-eHRA1VTRUJ4YG/Tu+06Fdh1htV0LpaKSB+Dv0Uir3Cn/auJzD2HrD2MZ0YuW5KEgJKq/9iedqmUhd0Dn0Wnw7w==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-session': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session-data': 0.3.0-rc.5
+
   '@deepseek-ai/dsh-session@0.4.1-alpha.1':
     resolution: {integrity: sha512-BCpnS2MvmIXq9/4NUFPU5qQgccoj1PwJwP3vgtfE1+CCx0CFSnEoWlP9dGygAy3pUFBszo4P9nDu5AyWVIlZKQ==}
     peerDependencies:
@@ -1484,10 +1536,42 @@ packages:
       '@deepseek-ai/dsh-session': 0.4.1-alpha.1
       '@deepseek-ai/schemastery': ~3.21.1-alpha.1
 
+  '@deepseek-ai/dsh-storage-domain@0.3.0-rc.5':
+    resolution: {integrity: sha512-R3msyd3Q7h41RaLh4/uIOImHBRcPoKwcVPl1eaSO9BrY6zZ/Y5G6iu2bRmxQXdFDDl6Kr/gx7KKBGN7JuyGG/w==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-storage': 0.3.0-rc.5
+
+  '@deepseek-ai/dsh-storage@0.3.0-rc.5':
+    resolution: {integrity: sha512-pu46vmV3JVeh4KPmOTTzNN8UaDT3UKB6v/+EsfTX5N5DOrSKIKPz3nX1Gt2K4J6gvHUSKnJt7XiLvMPD7u4KRQ==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+
+  '@deepseek-ai/dsh-system-prompt@0.3.0-rc.5':
+    resolution: {integrity: sha512-qP6WlyJG8BUeff0HtKSXWLhRWJQQFIRKzXmsnVK3f/xfx0BXvXvY2jXQL0dBvg42nHkvSjZYPLhgqpo1cHMK5g==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-llm': 0.3.0-rc.5
+      '@deepseek-ai/dsh-scope': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session-projection': 0.3.0-rc.5
+
   '@deepseek-ai/dsh-timeout@0.4.1-alpha.1':
     resolution: {integrity: sha512-ASzQlHntgsRo89OgF1Jtm2FYxfxu/UmHu+lWAqluNLJXnU8HnskPYzHhzSI6+XG+DZM3x2LZRf1IGvD2OuOKCg==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
+
+  '@deepseek-ai/dsh-tools@0.3.0-rc.5':
+    resolution: {integrity: sha512-Wfqyj5m2mWCYvYNu7CG1We/3y3gHqnWzof0PD1NF5I2T7xKUowCIZjJkdJLQhxP6GjIusCGI8akvPUIJ+Y4z1g==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-agent': 0.3.0-rc.5
+      '@deepseek-ai/dsh-error': 0.3.0-rc.5
+      '@deepseek-ai/dsh-llm': 0.3.0-rc.5
+      '@deepseek-ai/dsh-scope': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session': 0.3.0-rc.5
+      '@deepseek-ai/dsh-system-prompt': 0.3.0-rc.5
+      '@deepseek-ai/dsh-user-approval': 0.3.0-rc.5
 
   '@deepseek-ai/dsh-typert-protocol@0.4.1-alpha.1':
     resolution: {integrity: sha512-7VXSodJhZ9c6+HLZwTptjmwpWX405LogM29bJzKaKb1fu0XJ2Rruizmj0fiY89StgpUiLE99C4vOLYdvLVMWsg==}
@@ -1500,15 +1584,34 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
 
+  '@deepseek-ai/dsh-user-approval@0.3.0-rc.5':
+    resolution: {integrity: sha512-eqOkWThECJ50quAvJxLaZnpgljhKKuEDcEOieMvlaAQVn9olHfMrr6Kya943Wqgdj3rJqYTCGRBDThuQ1RyO9Q==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+      '@deepseek-ai/dsh-agent': 0.3.0-rc.5
+      '@deepseek-ai/dsh-llm': 0.3.0-rc.5
+      '@deepseek-ai/dsh-scope': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session': 0.3.0-rc.5
+      '@deepseek-ai/dsh-session-projection': 0.3.0-rc.5
+      '@deepseek-ai/dsh-system-prompt': 0.3.0-rc.5
+
   '@deepseek-ai/dsh-util-crypto@0.4.1-alpha.1':
     resolution: {integrity: sha512-tj9WS9HIU9muoBpiiXNex6brVXYUCE3q+2vxiPdlXYSV2KQqaVzS1GczhfUq4X5+R7ybwLhO8SQse1ajYpld3w==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
 
+  '@deepseek-ai/dsh-util-values@0.3.0-rc.5':
+    resolution: {integrity: sha512-oHKYU5YQ3Ua6CEA5IqTuXFmT5PHtgFNq9HvK/yxM1kOxeZfe5eUTxGX5jcAAamK7ARdw5Ty1IKwvpeE9B9qJLg==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+
   '@deepseek-ai/dsh-util-values@0.4.1-alpha.1':
     resolution: {integrity: sha512-kDIQm9ztLDAXjK4ofnYurG3eeW0w1XTe3GgyY2qagHxuc2MXM1JGP5v4VORCUJ/cCEJPctagp+tGQjaCVqwMhw==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.1-alpha.1
+
+  '@deepseek-ai/schemastery@3.20.1':
+    resolution: {integrity: sha512-VO/7ZNkNYFUgyZu/ncJBvBmSI6K9WIdUbPByaFxHHANPS+89XTOYBNffU3MWJv6V9ZT0LfmaQDHzW8G8zrxZOQ==}
 
   '@deepseek-ai/schemastery@3.21.1-alpha.1':
     resolution: {integrity: sha512-XWpmH/dQ+BpjZKqwhdVTiS8agneL17Fgp7cSsfCAKa9Vp+VWDnoOGhKOjlWqY9Yi14bZz3ecOu+iCAYuJ3rmig==}
@@ -3246,6 +3349,10 @@ packages:
     resolution: {integrity: sha512-QrWXB+ZQSVPmIWIhtEO9H+gwHaMGYiF5ChvoJ+K9ZGHG/sVsa6yiesAD1GC/x46sET00Xlwo1u49RVVVzvcSkw==}
     engines: {node: '>= 10'}
 
+  commander@8.3.0:
+    resolution: {integrity: sha512-OkTL9umf+He2DZkUq8f8J9of7yL6RJKI24dVITBmNfZBmri9zYZQrKkuXiKhyfPSu8tUhnVBB1iKXevvnlR4Ww==}
+    engines: {node: '>= 12'}
+
   compressible@2.0.18:
     resolution: {integrity: sha512-AF3r7P5dWxL8MxyITRMlORQNaOA2IkAFaTr4k7BUumjPtRpGDTZpl0Pb1XCO6JeDCBdp126Cgs9sMxqSjgYyRg==}
     engines: {node: '>= 0.6'}
@@ -3548,6 +3655,14 @@ packages:
 
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
+
+  dsh-grind@0.5.1:
+    resolution: {integrity: sha512-vzpvCWO1ubhUieyzVSYGEvTYcva70TqwutGBlTkpcK2pPShBVfP3TIpAEezXaIU5UJX920E0crR8KyHMcNVYHQ==}
+    engines: {dsh: '>=0.3.0-rc.2', node: ^22.19.0 || >=24.0.0}
+    peerDependencies:
+      '@deepseek-ai/cordis': ^4.0.1
+      '@deepseek-ai/dsh-storage-domain': '>=0.3.0-rc.2 <0.5.0'
+      '@deepseek-ai/dsh-tools': '>=0.3.0-rc.2 <0.5.0'
 
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
@@ -4039,6 +4154,10 @@ packages:
   json5@2.2.3:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
+    hasBin: true
+
+  katex@0.16.47:
+    resolution: {integrity: sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==}
     hasBin: true
 
   katex@0.18.10:
@@ -4855,6 +4974,11 @@ packages:
     resolution: {integrity: sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==}
     peerDependencies:
       react: ^18.3.1
+
+  react-dom@19.2.3:
+    resolution: {integrity: sha512-yELu4WmLPw5Mr/lmeEpox5rw3RETacE++JgHqQzd2dg+YbJuat3jH4ingc+WPZhxaoFzdv9y33G+F7Nl5O0GBg==}
+    peerDependencies:
+      react: ^19.2.3
 
   react-is@18.3.1:
     resolution: {integrity: sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==}
@@ -6121,7 +6245,23 @@ snapshots:
       '@deepseek-ai/cordis-plugin-include': 1.3.1-alpha.1(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)(@deepseek-ai/cordis@4.3.1-alpha.1)
       '@deepseek-ai/cordis-plugin-loader': 1.3.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(node-addon-require-builtin@0.1.10)
 
+  '@deepseek-ai/cosmokit@1.10.1': {}
+
   '@deepseek-ai/cosmokit@1.11.1-alpha.1': {}
+
+  '@deepseek-ai/dsh-agent@0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-brand': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-llm': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))
+      '@deepseek-ai/dsh-scope': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-session': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))
+      '@deepseek-ai/dsh-session-data': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))
+      '@deepseek-ai/dsh-session-projection': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session-data@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))
+      '@deepseek-ai/dsh-system-prompt': 0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta)
+      '@deepseek-ai/dsh-typert-protocol': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))
+      '@deepseek-ai/dsh-util-values': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+      zod: 4.6.6
 
   '@deepseek-ai/dsh-api-gateway@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))':
     dependencies:
@@ -6182,6 +6322,10 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
       '@deepseek-ai/dsh-error': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+
+  '@deepseek-ai/dsh-brand@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
 
   '@deepseek-ai/dsh-brand@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)':
     dependencies:
@@ -6256,6 +6400,10 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
 
+  '@deepseek-ai/dsh-error@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+
   '@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
@@ -6297,6 +6445,21 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
 
+  '@deepseek-ai/dsh-session-data@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-error': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-session': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))
+      '@deepseek-ai/dsh-util-values': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)
+      zod: 4.6.6
+
+  '@deepseek-ai/dsh-session-projection@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session-data@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-session': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))
+      '@deepseek-ai/dsh-session-data': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))
+      zod: 4.6.6
+
   '@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
@@ -6322,9 +6485,43 @@ snapshots:
       - '@deepseek-ai/dsh-hmr'
       - node-addon-require-builtin
 
+  '@deepseek-ai/dsh-storage-domain@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-storage@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-storage': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/schemastery': 3.20.1
+      zod: 4.6.6
+
+  '@deepseek-ai/dsh-storage@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+
+  '@deepseek-ai/dsh-system-prompt@0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-llm': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))
+      '@deepseek-ai/dsh-scope': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-session': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))
+      '@deepseek-ai/dsh-session-projection': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session-data@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))
+      '@deepseek-ai/schemastery': 3.20.1
+      zod: 4.6.6
+
   '@deepseek-ai/dsh-timeout@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+
+  '@deepseek-ai/dsh-tools@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-agent@0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi))(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))(@deepseek-ai/dsh-scope@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))(@deepseek-ai/dsh-system-prompt@0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta))(@deepseek-ai/dsh-user-approval@0.3.0-rc.5(hoaw3ewnxvfnxenegc2eh6eknu))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-agent': 0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi)
+      '@deepseek-ai/dsh-error': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-llm': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))
+      '@deepseek-ai/dsh-scope': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-session': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))
+      '@deepseek-ai/dsh-system-prompt': 0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta)
+      '@deepseek-ai/dsh-user-approval': 0.3.0-rc.5(hoaw3ewnxvfnxenegc2eh6eknu)
+      '@deepseek-ai/dsh-util-values': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/schemastery': 3.20.1
 
   '@deepseek-ai/dsh-typert-protocol@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))':
     dependencies:
@@ -6339,13 +6536,35 @@ snapshots:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
       zod: 4.6.6
 
+  '@deepseek-ai/dsh-user-approval@0.3.0-rc.5(hoaw3ewnxvfnxenegc2eh6eknu)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-agent': 0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi)
+      '@deepseek-ai/dsh-brand': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-llm': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))
+      '@deepseek-ai/dsh-scope': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)
+      '@deepseek-ai/dsh-session': 0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))
+      '@deepseek-ai/dsh-session-projection': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session-data@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))
+      '@deepseek-ai/dsh-system-prompt': 0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta)
+      '@deepseek-ai/schemastery': 3.20.1
+      zod: 4.6.6
+
   '@deepseek-ai/dsh-util-crypto@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+
+  '@deepseek-ai/dsh-util-values@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
 
   '@deepseek-ai/dsh-util-values@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+
+  '@deepseek-ai/schemastery@3.20.1':
+    dependencies:
+      '@deepseek-ai/cosmokit': 1.10.1
+      '@standard-schema/spec': 1.1.0
 
   '@deepseek-ai/schemastery@3.21.1-alpha.1':
     dependencies:
@@ -6583,7 +6802,7 @@ snapshots:
 
   '@eslint-community/regexpp@4.12.4': {}
 
-  '@expo/cli@57.0.15(@expo/dom-webview@57.0.1)(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.13)(react-dom@18.3.1(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)':
+  '@expo/cli@57.0.15(@expo/dom-webview@57.0.1)(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.13)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)':
     dependencies:
       '@expo/code-signing-certificates': 0.0.6
       '@expo/config': 57.0.7(typescript@6.0.3)
@@ -6602,7 +6821,7 @@ snapshots:
       '@expo/plist': 0.8.1
       '@expo/prebuild-config': 57.0.12(typescript@6.0.3)
       '@expo/require-utils': 57.0.4(typescript@6.0.3)
-      '@expo/router-server': 57.0.6(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo-server@57.0.3)(expo@57.0.13)(react-dom@18.3.1(react@19.2.3))(react@19.2.3)
+      '@expo/router-server': 57.0.6(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo-server@57.0.3)(expo@57.0.13)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@expo/schema-utils': 57.0.2
       '@expo/spawn-async': 1.8.0
       '@expo/ws-tunnel': 2.0.0(ws@8.23.4)
@@ -6619,7 +6838,7 @@ snapshots:
       connect: 3.7.0
       debug: 4.4.3
       dnssd-advertise: 1.1.6
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-server: 57.0.3
       fetch-nodeshim: 0.4.10
       getenv: 2.0.0
@@ -6717,7 +6936,7 @@ snapshots:
 
   '@expo/dom-webview@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
@@ -6784,7 +7003,7 @@ snapshots:
     dependencies:
       '@expo/dom-webview': 57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       anser: 1.4.10
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
       stacktrace-parser: 0.1.11
@@ -6815,7 +7034,7 @@ snapshots:
       postcss: 8.5.26
       resolve-from: 5.0.0
     optionalDependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -6899,16 +7118,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@expo/router-server@57.0.6(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo-server@57.0.3)(expo@57.0.13)(react-dom@18.3.1(react@19.2.3))(react@19.2.3)':
+  '@expo/router-server@57.0.6(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo-server@57.0.3)(expo@57.0.13)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
     dependencies:
       debug: 4.4.3
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-constants: 57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       expo-font: 57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       expo-server: 57.0.3
       react: 19.2.3
     optionalDependencies:
-      react-dom: 18.3.1(react@19.2.3)
+      react-dom: 19.2.3(react@19.2.3)
     transitivePeerDependencies:
       - supports-color
 
@@ -7907,7 +8126,7 @@ snapshots:
       react-refresh: 0.14.2
     optionalDependencies:
       '@babel/runtime': 7.29.7
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
     transitivePeerDependencies:
       - '@babel/core'
       - supports-color
@@ -8068,6 +8287,8 @@ snapshots:
   commander@2.20.3: {}
 
   commander@7.2.0: {}
+
+  commander@8.3.0: {}
 
   compressible@2.0.18:
     dependencies:
@@ -8395,6 +8616,14 @@ snapshots:
       domelementtype: 2.3.0
       domhandler: 5.0.3
 
+  dsh-grind@0.5.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-storage-domain@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-storage@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)))(@deepseek-ai/dsh-tools@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-agent@0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi))(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))(@deepseek-ai/dsh-scope@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))(@deepseek-ai/dsh-system-prompt@0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta))(@deepseek-ai/dsh-user-approval@0.3.0-rc.5(hoaw3ewnxvfnxenegc2eh6eknu))):
+    dependencies:
+      '@deepseek-ai/cordis': 4.3.1-alpha.1(@deepseek-ai/cordis-plugin-include@1.3.1-alpha.1)(@deepseek-ai/cordis-plugin-loader@1.3.1-alpha.1)
+      '@deepseek-ai/dsh-storage-domain': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-storage@0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1))
+      '@deepseek-ai/dsh-tools': 0.3.0-rc.5(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-agent@0.3.0-rc.5(7czeibymzt2jkwdjmnoyblzgxi))(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)))(@deepseek-ai/dsh-scope@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))(@deepseek-ai/dsh-session@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-llm@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1)(@deepseek-ai/dsh-error@0.4.1-alpha.1(@deepseek-ai/cordis@4.3.1-alpha.1))))(@deepseek-ai/dsh-system-prompt@0.3.0-rc.5(ofljer6ufldl36ub77m5ner7ta))(@deepseek-ai/dsh-user-approval@0.3.0-rc.5(hoaw3ewnxvfnxenegc2eh6eknu))
+      katex: 0.16.47
+      zod: 4.6.7
+
   ee-first@1.1.1: {}
 
   electron-to-chromium@1.5.406: {}
@@ -8527,12 +8756,12 @@ snapshots:
 
   expo-application@57.0.2(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-asset@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3):
     dependencies:
       '@expo/image-utils': 0.11.4(typescript@6.0.3)
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-constants: 57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
@@ -8542,81 +8771,81 @@ snapshots:
 
   expo-blur@57.0.3(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
   expo-build-properties@57.0.11(expo@57.0.13):
     dependencies:
       '@expo/schema-utils': 57.0.2
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       resolve-from: 5.0.0
       semver: 7.8.5
 
   expo-clipboard@57.0.2(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
   expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)):
     dependencies:
       '@expo/env': 2.4.2
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
     transitivePeerDependencies:
       - supports-color
 
   expo-crypto@57.0.1(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-device@57.0.1(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       ua-parser-js: 0.7.41
 
   expo-document-picker@57.0.3(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-file-system@57.0.5(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
   expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       fontfaceobserver: 2.3.0
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
   expo-haptics@57.0.1(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-image-loader@57.0.1(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-image-picker@57.0.12(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       expo-image-loader: 57.0.1(expo@57.0.13)
 
   expo-intent-launcher@57.0.1(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-keep-awake@57.0.1(expo@57.0.13)(react@19.2.3):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
 
   expo-localization@57.0.1(patch_hash=m66bcln6yepylm2g5c7agyrxiy)(expo@57.0.13)(react@19.2.3):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
       rtl-detect: 1.1.2
 
@@ -8644,7 +8873,7 @@ snapshots:
 
   expo-secure-store@57.0.1(expo@57.0.13):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
 
   expo-server@57.0.3: {}
 
@@ -8652,7 +8881,7 @@ snapshots:
     dependencies:
       '@expo/config-plugins': 57.0.8(typescript@6.0.3)
       '@expo/image-utils': 0.11.4(typescript@6.0.3)
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       xml2js: 0.6.0
     transitivePeerDependencies:
       - supports-color
@@ -8660,7 +8889,7 @@ snapshots:
 
   expo-status-bar@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3):
     dependencies:
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
 
@@ -8668,15 +8897,15 @@ snapshots:
     dependencies:
       '@react-native/normalize-colors': 0.86.2
       debug: 4.4.3
-      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      expo: 57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
     transitivePeerDependencies:
       - supports-color
 
-  expo@57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@18.3.1(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3):
+  expo@57.0.13(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-webview@13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3):
     dependencies:
       '@babel/runtime': 7.29.7
-      '@expo/cli': 57.0.15(@expo/dom-webview@57.0.1)(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.13)(react-dom@18.3.1(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      '@expo/cli': 57.0.15(@expo/dom-webview@57.0.1)(expo-constants@57.0.11(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)))(expo-font@57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.13)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       '@expo/config': 57.0.7(typescript@6.0.3)
       '@expo/config-plugins': 57.0.8(typescript@6.0.3)
       '@expo/devtools': 57.0.1(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -8701,7 +8930,7 @@ snapshots:
       whatwg-url-minimum: 0.1.2
     optionalDependencies:
       '@expo/dom-webview': 57.0.1(expo@57.0.13)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
-      react-dom: 18.3.1(react@19.2.3)
+      react-dom: 19.2.3(react@19.2.3)
       react-native-webview: 13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
     transitivePeerDependencies:
       - '@babel/core'
@@ -8916,6 +9145,10 @@ snapshots:
       string-convert: 0.2.1
 
   json5@2.2.3: {}
+
+  katex@0.16.47:
+    dependencies:
+      commander: 8.3.0
 
   katex@0.18.10:
     dependencies:
@@ -9908,12 +10141,10 @@ snapshots:
       react: 18.3.1
       scheduler: 0.23.2
 
-  react-dom@18.3.1(react@19.2.3):
+  react-dom@19.2.3(react@19.2.3):
     dependencies:
-      loose-envify: 1.4.0
       react: 19.2.3
-      scheduler: 0.23.2
-    optional: true
+      scheduler: 0.27.0
 
   react-is@18.3.1: {}
 

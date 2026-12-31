@@ -164,6 +164,8 @@ vi.mock('react-native', () => {
   }
 })
 
+vi.mock('react-native-webview', () => ({ default: 'WebView' }))
+
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 34, left: 0 }),
 }))

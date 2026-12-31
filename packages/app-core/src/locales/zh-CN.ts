@@ -1,4 +1,5 @@
 const zhCN = {
+  grindUnavailable: '无法连接 Grind，请确认主机已启用 Grind 和支持它的 Remote 插件。',
   modules: '功能模块',
   bots: {
     btw: "旁问",

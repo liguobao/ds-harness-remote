@@ -344,6 +344,11 @@ function applyMainActivityActionModePatch(contents) {
 function withRemoteForegroundService(config) {
   config = withAndroidManifest(config, config => {
     const manifest = config.modResults.manifest
+    const speechAction = 'android.intent.action.TTS_SERVICE'
+    manifest.queries ??= []
+    if (!manifest.queries.some(query => query.intent?.some(intent => intent.action?.some(action => action.$?.['android:name'] === speechAction)))) {
+      manifest.queries.push({ intent: [{ action: [{ $: { 'android:name': speechAction } }] }] })
+    }
     manifest['uses-permission'] ??= []
     const permissions = new Set(manifest['uses-permission'].map(item => item.$?.['android:name']))
     for (const name of [

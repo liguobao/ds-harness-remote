@@ -1,4 +1,5 @@
 const zhTW = {
+  grindUnavailable: '無法連線 Grind，請確認主機已啟用 Grind 和支援它的 Remote 外掛。',
   modules: '功能模組',
   bots: {
     btw: "旁問",

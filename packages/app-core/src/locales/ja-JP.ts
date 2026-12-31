@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const jaJP = {
+  grindUnavailable: 'Grind に接続できません。ホストで Grind と対応する Remote プラグインを有効にしてください。',
   modules: '機能一覧',
   bots: {
     btw: "補足の質問",

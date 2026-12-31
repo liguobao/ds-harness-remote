@@ -2369,7 +2369,7 @@ var require_websocket = __commonJS({
     var querystring = __require("querystring");
     var tls3 = __require("tls");
     var { randomBytes: randomBytes19, createHash: createHash12 } = __require("crypto");
-    var { Duplex, Readable: Readable2 } = __require("stream");
+    var { Duplex, Readable: Readable3 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
     var Receiver2 = require_receiver();
@@ -16179,30 +16179,30 @@ var init_lib = __esm({
         let offset2 = 0;
         const header = new _RedHeader();
         for (; ; ) {
-          const field = {};
-          header.fields.push(field);
+          const field2 = {};
+          header.fields.push(field2);
           const bitStream = new BitStream(buf.subarray(offset2));
-          field.fBit = bitStream.readBits(1);
-          field.blockPT = bitStream.readBits(7);
+          field2.fBit = bitStream.readBits(1);
+          field2.blockPT = bitStream.readBits(7);
           offset2++;
-          if (field.fBit === 0) {
+          if (field2.fBit === 0) {
             break;
           }
-          field.timestampOffset = bitStream.readBits(14);
-          field.blockLength = bitStream.readBits(10);
+          field2.timestampOffset = bitStream.readBits(14);
+          field2.blockLength = bitStream.readBits(10);
           offset2 += 3;
         }
         return [header, offset2];
       }
       serialize() {
         let buf = Buffer.alloc(0);
-        for (const field of this.fields) {
+        for (const field2 of this.fields) {
           try {
-            if (field.timestampOffset && field.blockLength) {
-              const bitStream = new BitStream(Buffer.alloc(4)).writeBits(1, field.fBit).writeBits(7, field.blockPT).writeBits(14, field.timestampOffset).writeBits(10, field.blockLength);
+            if (field2.timestampOffset && field2.blockLength) {
+              const bitStream = new BitStream(Buffer.alloc(4)).writeBits(1, field2.fBit).writeBits(7, field2.blockPT).writeBits(14, field2.timestampOffset).writeBits(10, field2.blockLength);
               buf = Buffer.concat([buf, bitStream.uint8Array]);
             } else {
-              const bitStream = new BitStream(Buffer.alloc(1)).writeBits(1, 0).writeBits(7, field.blockPT);
+              const bitStream = new BitStream(Buffer.alloc(1)).writeBits(1, 0).writeBits(7, field2.blockPT);
               buf = Buffer.concat([buf, bitStream.uint8Array]);
             }
           } catch (error62) {
@@ -48403,14 +48403,14 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     const shape = zod.def.shape;
     const propValues = {};
     for (const key in shape) {
-      const field = shape[key]._zod;
-      if (field.values) {
+      const field2 = shape[key]._zod;
+      if (field2.values) {
         if (!Object.prototype.hasOwnProperty.call(propValues, key)) {
           assignProp(propValues, key, /* @__PURE__ */ new Set());
         }
-        for (const v of field.values)
+        for (const v of field2.values)
           propValues[key].add(v);
-        if (field.optin !== void 0)
+        if (field2.optin !== void 0)
           propValues[key].add(void 0);
       }
     }
@@ -61348,8 +61348,8 @@ var objectProcessor = (schema, ctx, _json, params) => {
   }
   const requiredKeys = [];
   for (const key of Object.keys(shape)) {
-    const field = def.shape[key];
-    if (ctx.io === "input" ? inputOptin(field) === void 0 : field._zod.optout === void 0) {
+    const field2 = def.shape[key];
+    if (ctx.io === "input" ? inputOptin(field2) === void 0 : field2._zod.optout === void 0) {
       requiredKeys.push(key);
     }
   }
@@ -65436,6 +65436,88 @@ function formatWorkspaceUploadBytes(bytes) {
   return `${Math.floor(bytes)} B`;
 }
 
+// packages/protocol/dist/grind.js
+var reads = [
+  "study/topics",
+  "study/activity",
+  "study/recall",
+  "study/model",
+  "study/topic",
+  "course/state",
+  "course/notes",
+  "lecture/state",
+  "lecture/efforts",
+  "lecture/jots",
+  "lecture/lab-art",
+  "api/goal",
+  "api/blueprint"
+];
+var writes = [
+  "study/room",
+  "study/open",
+  "study/arrange",
+  "study/recall",
+  "course/start",
+  "course/basics",
+  "course/way",
+  "course/intake/skip",
+  "course/answers",
+  "course/textbooks",
+  "course/textbooks/search",
+  "course/gauge/answer",
+  "course/gauge/move",
+  "course/gauge/pace",
+  "course/gauge/settle",
+  "course/gauge/skip",
+  "course/quiz/skip",
+  "course/plan/edit",
+  "course/plan/ask",
+  "course/plan/keep",
+  "course/freshen",
+  "course/plan/confirm",
+  "course/lesson",
+  "course/lesson/again",
+  "course/lesson/rest",
+  "course/lesson/keep",
+  "course/quiz",
+  "course/check",
+  "course/quiz/answer",
+  "course/notes/save",
+  "course/ask",
+  "course/nudge",
+  "lecture/start",
+  "lecture/cursor",
+  "lecture/anchor",
+  "lecture/guess",
+  "lecture/reply",
+  "lecture/question",
+  "lecture/retell",
+  "lecture/jots",
+  "lecture/continue",
+  "api/start",
+  "api/probes/answer",
+  "api/diagnosis/end",
+  "api/nudge",
+  "api/blueprint/preview",
+  "api/blueprint/draft",
+  "api/blueprint/edit",
+  "api/blueprint/confirm",
+  "api/blueprint/replan"
+];
+var field = external_exports.string().min(1).max(512).optional();
+var grindRequestSchema = external_exports.discriminatedUnion("method", [
+  external_exports.object({
+    method: external_exports.literal("GET"),
+    operation: external_exports.enum(reads),
+    query: external_exports.object({ sessionId: field, goalId: field, telling: field, key: field }).strict()
+  }).strict(),
+  external_exports.object({
+    method: external_exports.literal("POST"),
+    operation: external_exports.enum(writes),
+    payload: external_exports.record(external_exports.string(), external_exports.unknown())
+  }).strict()
+]);
+
 // packages/protocol/dist/dsh-web.js
 var DSH_WEB_CAPABILITY = "dsh.web.v1";
 var DSH_WEB_SERVICE_CAPABILITY = "dsh.web.service.v1";
@@ -68305,7 +68387,7 @@ var FIELD_FIELDS = [
   "mulN",
   "sqrN"
 ];
-function validateField(field) {
+function validateField(field2) {
   const initial = {
     ORDER: "bigint",
     MASK: "bigint",
@@ -68316,8 +68398,8 @@ function validateField(field) {
     map2[val] = "function";
     return map2;
   }, initial);
-  _validateObject(field, opts);
-  return field;
+  _validateObject(field2, opts);
+  return field2;
 }
 function FpPow(Fp2, num, power) {
   if (power < _0n2)
@@ -68516,11 +68598,11 @@ function validateMSMPoints(points, c) {
       throw new Error("invalid point at index " + i);
   });
 }
-function validateMSMScalars(scalars, field) {
+function validateMSMScalars(scalars, field2) {
   if (!Array.isArray(scalars))
     throw new Error("array of scalars expected");
   scalars.forEach((s, i) => {
-    if (!field.isValid(s))
+    if (!field2.isValid(s))
       throw new Error("invalid scalar at index " + i);
   });
 }
@@ -68699,12 +68781,12 @@ function pippenger(c, fieldN, points, scalars) {
   }
   return sum;
 }
-function createField(order, field, isLE3) {
-  if (field) {
-    if (field.ORDER !== order)
+function createField(order, field2, isLE3) {
+  if (field2) {
+    if (field2.ORDER !== order)
       throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
-    validateField(field);
-    return field;
+    validateField(field2);
+    return field2;
   } else {
     return Field(order, { isLE: isLE3 });
   }
@@ -71267,19 +71349,19 @@ var FIELD_FIELDS2 = [
   "mulN",
   "sqrN"
 ];
-function validateField2(field) {
-  aobject2(field, "field");
-  if (typeof field.ORDER !== "bigint")
-    throw new TypeError('param "ORDER" is invalid: expected bigint, got ' + typeof field.ORDER);
-  asafenumber(field.BYTES, "BYTES");
-  asafenumber(field.BITS, "BITS");
+function validateField2(field2) {
+  aobject2(field2, "field");
+  if (typeof field2.ORDER !== "bigint")
+    throw new TypeError('param "ORDER" is invalid: expected bigint, got ' + typeof field2.ORDER);
+  asafenumber(field2.BYTES, "BYTES");
+  asafenumber(field2.BITS, "BITS");
   for (const name2 of FIELD_FIELDS2)
-    afunction(field[name2], "field." + name2);
-  if (field.BYTES < 1 || field.BITS < 1)
+    afunction(field2[name2], "field." + name2);
+  if (field2.BYTES < 1 || field2.BITS < 1)
     throw new Error("invalid field: expected BYTES/BITS > 0");
-  if (field.ORDER <= _1n8)
-    throw new Error("invalid field: expected ORDER > 1, got " + field.ORDER);
-  return field;
+  if (field2.ORDER <= _1n8)
+    throw new Error("invalid field: expected ORDER > 1, got " + field2.ORDER);
+  return field2;
 }
 function FpInvertBatch2(Fp2, nums, passZero = false) {
   validateField2(Fp2);
@@ -71524,11 +71606,11 @@ function validateMSMPoints2(points, c) {
       throw new Error("invalid point at index " + i);
   });
 }
-function validateMSMScalars2(scalars, field, maxScalar) {
+function validateMSMScalars2(scalars, field2, maxScalar) {
   if (!Array.isArray(scalars))
     throw new Error("array of scalars expected");
   scalars.forEach((s, i) => {
-    const ok4 = maxScalar === void 0 ? field.isValid(s) : isPosBig2(s) && s < maxScalar;
+    const ok4 = maxScalar === void 0 ? field2.isValid(s) : isPosBig2(s) && s < maxScalar;
     if (!ok4)
       throw new Error("invalid scalar at index " + i);
   });
@@ -71815,12 +71897,12 @@ function mulAddUnsafe(c, points, scalars, allowOversized = false) {
   const digits = scalars.map((n) => wnafDigits(n, 4));
   return wnafWalk(c.ZERO, tables, digits);
 }
-function createField2(order, field, isLE3) {
-  if (field) {
-    if (field.ORDER !== order)
+function createField2(order, field2, isLE3) {
+  if (field2) {
+    if (field2.ORDER !== order)
       throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
-    validateField2(field);
-    return field;
+    validateField2(field2);
+    return field2;
   } else {
     return Field2(order, { isLE: isLE3 });
   }
@@ -76172,6 +76254,9 @@ defineMethod("transform", [
 // packages/plugin/src/sidebar-entry.ts
 var DEFAULT_SIDEBAR_ENTRY = "compact";
 
+// packages/plugin/src/plugin-http.ts
+import { Readable } from "node:stream";
+
 // packages/plugin/src/dsh-web-upstream.ts
 var cordisOriginal = Symbol.for("cordis.original");
 function originalObject(value) {
@@ -76578,10 +76663,14 @@ function isReadOnlyBotRoute(route, body) {
   const endpoint = body.endpoint;
   return typeof endpoint === "string" && READ_ONLY_BOT_ENDPOINTS.has(endpoint);
 }
-function createPluginRouteDispatcher(readConnection, readPort, peer) {
+function createPluginRouteDispatcher(readConnection, readPort, peer, grind) {
   let cookie;
   return async (route, body, signal) => {
     signal.throwIfAborted();
+    if (route === "grind") {
+      if (!grind) return { status: 503, json: { ok: false } };
+      return grind(body, signal);
+    }
     const connection = readConnection();
     const handler = connection?.createSharedFetchHandler?.("/api");
     const upload = route === "api/session/uploadFileBinary" ? body.payload : void 0;
@@ -76988,6 +77077,39 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
     void reader.cancel().catch(() => {
     });
   }
+}
+async function dispatchGrind(ctx, peer, body, signal) {
+  signal.throwIfAborted();
+  const request2 = grindRequestSchema.parse(body);
+  const server = ctx.reflect._getImpl("webServer")?.value;
+  const prefix = "/diagnostic-tutor/" + request2.operation.split("/")[0];
+  const route = server?.prefixes instanceof Map ? server.prefixes.get(prefix) : void 0;
+  const owner = route && webOwners.get(route);
+  if (!peer || !route || route.kind !== "prefix" || route.path !== prefix || route.auth !== "required" || !owner || owner.handler !== route.handler || typeof route.handler !== "function" || loaderName(ctx, owner.fiber) !== "dsh-grind") {
+    throw new RpcError("CAPABILITY_NOT_SUPPORTED", "Grind is unavailable.");
+  }
+  const query = request2.method === "GET" ? new URLSearchParams(request2.query).toString() : "";
+  const req = Object.assign(Readable.from(request2.method === "POST" ? [Buffer.from(JSON.stringify(request2.payload))] : []), {
+    method: request2.method,
+    url: "/diagnostic-tutor/" + request2.operation + (query ? "?" + query : "")
+  });
+  let json2;
+  const res = {
+    statusCode: 200,
+    setHeader() {
+    },
+    end(data2) {
+      if (typeof data2 !== "string" || Buffer.byteLength(data2) > MAX_SECURE_MESSAGE_BYTES) {
+        throw new RpcError("RESPONSE_TOO_LARGE", "Grind response too large.");
+      }
+      json2 = JSON.parse(data2);
+    }
+  };
+  await withSignal(Promise.resolve(route.handler(req, res, peer)), signal);
+  if (res.statusCode !== 200 || !json2 || typeof json2 !== "object") {
+    return { status: res.statusCode || 500, json: { ok: false, error: { code: "grind/request-failed" } } };
+  }
+  return { status: 200, json: json2 };
 }
 
 // packages/plugin/src/plugin-stream-policy.ts
@@ -78875,7 +78997,7 @@ async function connectPluginStream(client, deviceId, packageName2, endpoint, sig
 
 // packages/plugin/src/desktop-workspace-download.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { Readable } from "node:stream";
+import { Readable as Readable2 } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 // packages/webrtc/dist/websocket-backpressure.js
@@ -82255,7 +82377,7 @@ var DesktopWorkspaceDownload = class {
           yield chunk.data;
         }
       };
-      await pipeline(Readable.from(chunks(), { objectMode: false, highWaterMark: 1 }), response, { signal: controller.signal });
+      await pipeline(Readable2.from(chunks(), { objectMode: false, highWaterMark: 1 }), response, { signal: controller.signal });
     } catch (error62) {
       if (!response.headersSent && !response.destroyed) {
         const code = error62 instanceof Error && "code" in error62 ? error62.code : void 0;
@@ -85393,8 +85515,8 @@ function optionalPositiveInteger(value, invalidMessage = "The History page size 
   if (parsed !== void 0 && parsed <= 0) throw new Error(invalidMessage);
   return parsed;
 }
-function requiredString(value, field, prefix = "") {
-  if (typeof value !== "string" || value.length === 0) throw new Error(`The ${prefix}${field} is required.`);
+function requiredString(value, field2, prefix = "") {
+  if (typeof value !== "string" || value.length === 0) throw new Error(`The ${prefix}${field2} is required.`);
   return value;
 }
 function carrierArgs(payload) {
@@ -91806,6 +91928,19 @@ var PluginRouteBridge = class _PluginRouteBridge {
         throw new RpcError(signal2.aborted ? "TIMEOUT" : "INTERNAL_ERROR", "Plugin HTTP request failed.");
       }
     }
+    if (isPlainRecord3(input4) && input4.route === "grind") {
+      const parsed = external_exports.object({ route: external_exports.literal("grind"), body: grindRequestSchema }).strict().safeParse(input4);
+      if (!parsed.success || serializedBytes(input4) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError("INVALID_MESSAGE", "Invalid Grind request.");
+      const signal2 = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS);
+      try {
+        const result2 = await this.dispatch("grind", parsed.data.body, signal2);
+        if (serializedBytes(result2) > MAX_SECURE_MESSAGE_BYTES) throw new RpcError("RESPONSE_TOO_LARGE", "Grind response too large.");
+        return result2;
+      } catch (error62) {
+        if (error62 instanceof RpcError) throw error62;
+        throw new RpcError(signal2.aborted ? "TIMEOUT" : "INTERNAL_ERROR", "Grind request failed.");
+      }
+    }
     let params;
     try {
       params = typeof input4 === "object" && input4 !== null && "route" in input4 ? input4.route === "api/session/uploadFileBinary" ? imageUploadCallSchema.parse(input4) : input4.route === "plugin/git-worktree/worktree" ? worktreeCallSchema.parse(input4) : callSchema.parse(input4) : callSchema.parse(input4);
@@ -92991,8 +93126,8 @@ function optionalPositiveInteger2(value) {
 function boundedCodexHistoryPageSize(value) {
   return value === void 0 ? void 0 : Math.min(value, CODEX_HISTORY_PAGE_MAX_MESSAGES);
 }
-function requiredString2(value, field) {
-  return requiredString(value, field, "CodeX ");
+function requiredString2(value, field2) {
+  return requiredString(value, field2, "CodeX ");
 }
 function normalizeTime(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
@@ -96781,20 +96916,20 @@ function normalizeRequestHeaderData(value) {
 function normalizeRequestHeader(value) {
   let changed = false;
   const next = {};
-  for (const [key, field] of Object.entries(value)) {
+  for (const [key, field2] of Object.entries(value)) {
     if (key === "system") {
       changed = true;
       continue;
     }
-    if (key === "tools" && Array.isArray(field) && field.length === 0) {
+    if (key === "tools" && Array.isArray(field2) && field2.length === 0) {
       changed = true;
       continue;
     }
-    if (key === "adapterDefaults" && isRecord9(field) && Object.keys(field).length === 0) {
+    if (key === "adapterDefaults" && isRecord9(field2) && Object.keys(field2).length === 0) {
       changed = true;
       continue;
     }
-    next[key] = field;
+    next[key] = field2;
   }
   return changed ? next : value;
 }
@@ -97562,7 +97697,7 @@ function normalizeThemeNamespace(namespace) {
     codeFontFamily: "",
     terminalFontFamily: ""
   };
-  const missing = Object.entries(defaults).filter(([field]) => section[field] === void 0);
+  const missing = Object.entries(defaults).filter(([field2]) => section[field2] === void 0);
   return missing.length === 0 ? namespace : {
     ...namespace,
     value: { ...section, ...Object.fromEntries(missing) }
@@ -104809,8 +104944,8 @@ var PartialArguments = class PartialArguments2 {
   }
   lengthNow(key, limit = Number.POSITIVE_INFINITY) {
     if (this.object !== void 0) {
-      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
-      return typeof field === "string" ? field.length : void 0;
+      const field2 = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field2 === "string" ? field2.length : void 0;
     }
     const entry2 = this.#entries.get(key);
     if (entry2?.kind !== "string") return void 0;
@@ -104825,8 +104960,8 @@ var PartialArguments = class PartialArguments2 {
   }
   textNow(key) {
     if (this.object !== void 0) {
-      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
-      return typeof field === "string" ? field : void 0;
+      const field2 = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field2 === "string" ? field2 : void 0;
     }
     const entry2 = this.#entries.get(key);
     if (entry2?.kind !== "string") return void 0;
@@ -104852,8 +104987,8 @@ var PartialArguments = class PartialArguments2 {
   }
   textPrefixNow(key, maxLength) {
     if (this.object !== void 0) {
-      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
-      return typeof field === "string" ? field.slice(0, maxLength) : void 0;
+      const field2 = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field2 === "string" ? field2.slice(0, maxLength) : void 0;
     }
     const entry2 = this.#entries.get(key);
     if (entry2?.kind !== "string") return void 0;
@@ -104873,8 +105008,8 @@ var PartialArguments = class PartialArguments2 {
   valueNow(key) {
     if (this.object !== void 0) {
       if (!Object.hasOwn(this.object, key)) return void 0;
-      const field = this.object[key];
-      return typeof field === "string" ? void 0 : field;
+      const field2 = this.object[key];
+      return typeof field2 === "string" ? void 0 : field2;
     }
     const entry2 = this.#entries.get(key);
     if (entry2?.kind !== "value" || entry2.end < 0 || entry2.invalid) return void 0;
@@ -115803,7 +115938,7 @@ var CodexHistoryReader = class {
           scan.check();
         }
       };
-      const reads = result.data.map(async (rawTurn) => {
+      const reads2 = result.data.map(async (rawTurn) => {
         if (!isRecord16(rawTurn) || typeof rawTurn.id !== "string" || rawTurn.id.length === 0 || rawTurn.itemsView === "full" && !Array.isArray(rawTurn.items)) {
           throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid history Turn.");
         }
@@ -115814,10 +115949,10 @@ var CodexHistoryReader = class {
         }
         return { ...rawTurn, items: inlineFull && scan ? items.map((item) => scan.project(item)) : items };
       });
-      const pageTurns = await Promise.all(reads).catch(async (error62) => {
+      const pageTurns = await Promise.all(reads2).catch(async (error62) => {
         if (scan) {
           stopped.abort(error62);
-          await Promise.allSettled(reads);
+          await Promise.allSettled(reads2);
           scan.check();
         }
         throw error62;
@@ -117270,16 +117405,16 @@ function compactBotRound(text) {
     }
     if (!object2(entry2)) continue;
     const reply = {};
-    for (const field of STRING_FIELDS) {
-      const value = entry2[field];
+    for (const field2 of STRING_FIELDS) {
+      const value = entry2[field2];
       if (typeof value !== "string") continue;
-      const limit = LABEL_FIELDS.has(field) ? LIMITS.label : LIMITS.text;
+      const limit = LABEL_FIELDS.has(field2) ? LIMITS.label : LIMITS.text;
       const bounded = compactString(value, limit);
-      reply[field] = bounded.value;
+      reply[field2] = bounded.value;
       if (bounded.truncated) truncated = true;
     }
-    for (const field of NUMBER_FIELDS) {
-      if (typeof entry2[field] === "number") reply[field] = entry2[field];
+    for (const field2 of NUMBER_FIELDS) {
+      if (typeof entry2[field2] === "number") reply[field2] = entry2[field2];
     }
     if (typeof entry2.idle === "boolean") reply.idle = entry2.idle;
     const names = compactStringArray(entry2.names, LIMITS.arrayItems);
@@ -118861,13 +118996,13 @@ var WorkspaceGitHost = class {
     const env = { ...this.sanitizedEnv };
     let count = 0;
     for (const name2 of names) {
-      for (const [field, value] of [
+      for (const [field2, value] of [
         ["clean", ""],
         ["smudge", ""],
         ["process", ""],
         ["required", "false"]
       ]) {
-        const key = `filter.${name2}.${field}`;
+        const key = `filter.${name2}.${field2}`;
         env[`GIT_CONFIG_KEY_${count}`] = key;
         env[`GIT_CONFIG_VALUE_${count}`] = value;
         count += 1;
@@ -144151,9 +144286,9 @@ function isOrdinaryToolPermission(params) {
   if (!ordinaryTools.has(string4(tool.kind) ?? "") || !string4(tool.toolCallId)?.trim()) return false;
   if (params.upstreamMethod !== void 0 && params.upstreamMethod !== "session/request_permission") return false;
   const interactive = /ask[_ -]?user[_ -]?question|exit[_ -]?plan[_ -]?mode/i;
-  for (const field of [params, tool, record5(tool.rawInput), record5(params.rawInput)]) {
-    if (field.question !== void 0 || field.questions !== void 0 || field.plan !== void 0) return false;
-    if ([field.kind, field.type, field.name, field.title, field.toolName, field.displayName].some((value) => typeof value === "string" && (interactive.test(value) || /^(question|plan)$/i.test(value)))) return false;
+  for (const field2 of [params, tool, record5(tool.rawInput), record5(params.rawInput)]) {
+    if (field2.question !== void 0 || field2.questions !== void 0 || field2.plan !== void 0) return false;
+    if ([field2.kind, field2.type, field2.name, field2.title, field2.toolName, field2.displayName].some((value) => typeof value === "string" && (interactive.test(value) || /^(question|plan)$/i.test(value)))) return false;
   }
   const once = array2(params.options).map(record5).filter((option) => option.kind === "allow_once");
   return once.length === 1 && !!string4(once[0].optionId)?.trim();
@@ -145201,39 +145336,39 @@ function rejectedRequest(payload, issue2, logger2) {
   const request2 = record5(record5(record5(payload).args).request);
   const schema = hiveRequest.options.find((option) => option.shape.op.value === request2.op);
   const operation = schema?.shape.op.value ?? "unknown";
-  const field = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
+  const field2 = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
   const reason = issue2.code;
-  const member = field === "members" && typeof issue2.path[3] === "number" ? issue2.path[3] : -1;
+  const member = field2 === "members" && typeof issue2.path[3] === "number" ? issue2.path[3] : -1;
   const memberKey = member >= 0 ? issue2.path[4] : void 0;
   let hint = "Unsupported Agent operation or arguments.";
-  if (field === "decision" || operation === "ask-answer" && field === "option") {
+  if (field2 === "decision" || operation === "ask-answer" && field2 === "option") {
     hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
-  } else if (field === "mode" || field === "modes" || memberKey === "mode") {
+  } else if (field2 === "mode" || field2 === "modes" || memberKey === "mode") {
     const key = issue2.path[3];
-    const index = field === "modes" ? Array.isArray(request2.agents) ? request2.agents.indexOf(key) : array2(request2.members).findIndex((seat) => {
+    const index = field2 === "modes" ? Array.isArray(request2.agents) ? request2.agents.indexOf(key) : array2(request2.members).findIndex((seat) => {
       const entry2 = record5(seat);
       return entry2.agent === key && entry2.mode === void 0;
     }) : member;
     hint = (index >= 0 ? `Member #${index + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
-  } else if ((field === "agents" || field === "members" || field === "first") && reason === "too_big" && member < 0) {
+  } else if ((field2 === "agents" || field2 === "members" || field2 === "first") && reason === "too_big" && member < 0) {
     hint = `Select at most ${issue2.maximum} members.`;
   } else if (member >= 0 && reason === "too_big") {
     hint = `Shorten Member #${member + 1}'s ${string4(memberKey) ?? "field"} to ${issue2.maximum} characters or fewer.`;
-  } else if (field === "text" && reason === "too_big") {
+  } else if (field2 === "text" && reason === "too_big") {
     hint = `Shorten the room message to ${issue2.maximum} characters or fewer.`;
-  } else if (field === "cwd" || field === "folders" || memberKey === "cwd") {
+  } else if (field2 === "cwd" || field2 === "folders" || memberKey === "cwd") {
     hint = "Select an existing workspace on the host.";
   } else if (reason === "custom" && issue2.message === "provide agents or members") {
     hint = "Use agents or members for the seats of a new room.";
-  } else if (field === "placement") {
+  } else if (field2 === "placement") {
     hint = "Wait for the current turn to finish before sending another message.";
-  } else if (field === "feed") {
+  } else if (field2 === "feed") {
     hint = "Reconnect to Hive in DSH Go before opening this session.";
   } else if (issue2.code === "unrecognized_keys" && (operation === "room-say" && issue2.keys.includes("files") || operation === "submit" && issue2.keys.includes("images"))) {
     hint = "Only text messages are supported here.";
   }
-  if (operation !== "unknown") logger2?.warn("hive request rejected", { operation, field, reason });
-  return { ok: false, error: { code: "unsupported", message: `${hint} [${operation}.${field}/${reason}]` } };
+  if (operation !== "unknown") logger2?.warn("hive request rejected", { operation, field: field2, reason });
+  return { ok: false, error: { code: "unsupported", message: `${hint} [${operation}.${field2}/${reason}]` } };
 }
 function goCodexUpdatedAt(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 864e13) return void 0;
@@ -149069,7 +149204,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         (peer) => createPluginRouteDispatcher(
           () => ctx.get("connection"),
           () => ctx.get("webServer")?.port,
-          peer
+          peer,
+          (body, signal) => dispatchGrind(ctx, peer, body, signal)
         ),
         schedule,
         () => ({

@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const ptBR = {
+  grindUnavailable: 'Não foi possível conectar ao Grind. Ative o Grind e um plugin Remote compatível no host.',
   modules: 'Módulos',
   bots: {
     btw: "Pergunta paralela",

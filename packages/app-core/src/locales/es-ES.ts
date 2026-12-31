@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const esES = {
+  grindUnavailable: 'No se pudo conectar con Grind. Activa Grind y un complemento Remote compatible en el host.',
   modules: 'Módulos',
   bots: {
     btw: "Pregunta aparte",

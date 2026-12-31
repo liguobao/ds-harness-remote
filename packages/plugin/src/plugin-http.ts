@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream'
+import { grindRequestSchema } from '@ds-harness-remote/protocol'
 import type { Context } from '@deepseek-ai/cordis'
 import { MAX_SECURE_MESSAGE_BYTES, type PluginHttpCall } from '@ds-harness-remote/protocol'
 import { browserCookie, resolvePluginWebRuntime } from './dsh-web-upstream.js'
@@ -411,4 +413,39 @@ export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], p
   } finally {
     void reader.cancel().catch(() => {})
   }
+}
+
+// Invoke only the installed Grind handler, in process. No HTTP listener, browser
+// credentials, navigating WebView or fallback to an unowned prefix.
+export async function dispatchGrind(ctx: Context, peer: unknown, body: unknown, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const request = grindRequestSchema.parse(body)
+  const server = ctx.reflect._getImpl('webServer')?.value as WebServer | undefined
+  const prefix = '/diagnostic-tutor/' + request.operation.split('/')[0]
+  const route = server?.prefixes instanceof Map ? server.prefixes.get(prefix) : undefined
+  const owner = route && webOwners.get(route)
+  if (!peer || !route || route.kind !== 'prefix' || route.path !== prefix || route.auth !== 'required'
+    || !owner || owner.handler !== route.handler || typeof route.handler !== 'function'
+    || loaderName(ctx, owner.fiber) !== 'dsh-grind') {
+    throw new RpcError('CAPABILITY_NOT_SUPPORTED', 'Grind is unavailable.')
+  }
+  const query = request.method === 'GET' ? new URLSearchParams(request.query as Record<string, string>).toString() : ''
+  const req = Object.assign(Readable.from(request.method === 'POST' ? [Buffer.from(JSON.stringify(request.payload))] : []), {
+    method: request.method, url: '/diagnostic-tutor/' + request.operation + (query ? '?' + query : ''),
+  })
+  let json: unknown
+  const res = {
+    statusCode: 200, setHeader() {},
+    end(data: string) {
+      if (typeof data !== 'string' || Buffer.byteLength(data) > MAX_SECURE_MESSAGE_BYTES) {
+        throw new RpcError('RESPONSE_TOO_LARGE', 'Grind response too large.')
+      }
+      json = JSON.parse(data)
+    },
+  }
+  await withSignal(Promise.resolve(route.handler(req, res, peer)), signal)
+  if (res.statusCode !== 200 || !json || typeof json !== 'object') {
+    return { status: res.statusCode || 500, json: { ok: false, error: { code: 'grind/request-failed' } } }
+  }
+  return { status: 200, json }
 }

@@ -9,6 +9,7 @@ const plural = (n: number, one: string, few: string, many: string): string => {
 }
 
 const ruRU = {
+  grindUnavailable: 'Grind недоступен. Включите Grind и совместимый плагин Remote на хосте.',
   modules: 'Модули',
   bots: {
     btw: "Побочный вопрос",

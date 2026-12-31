@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const deDE = {
+  grindUnavailable: 'Grind ist nicht erreichbar. Aktiviere Grind und ein kompatibles Remote-Plugin auf dem Host.',
   modules: 'Module',
   bots: {
     btw: "Zwischenfrage",

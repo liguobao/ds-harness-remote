@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { LayoutGrid, X } from 'lucide-react-native'
+import { Presentation, LayoutGrid, X } from 'lucide-react-native'
 import { SheetModal } from './sheet'
 import { radius, spacing, type } from './theme'
 import { useTheme } from './theme-context'
@@ -38,12 +38,15 @@ export function ModeSwitchButton({
   target,
   onPress,
   round = false,
+  onGrind,
 }: {
   target: 'bot' | 'agent'
   onPress: () => void
+  onGrind?: () => void
   /** Draws the control on an elevated circular surface, for standalone header slots. */
   round?: boolean
 }) {
+  const pending = useRef<(() => void) | undefined>(undefined)
   const [visible, setVisible] = useState(false)
   const { colors } = useTheme()
   if (target === 'agent') {
@@ -52,8 +55,14 @@ export function ModeSwitchButton({
 
   const modules = [
     { name: 'DS Bot', icon: <BotAvatar bot={DS_BOT_BRAND} size={44} />, open: onPress },
+    ...(onGrind ? [{ name: 'Grind', icon: <Presentation size={34} color={colors.primary} />, open: onGrind }] : []),
   ]
   const close = () => setVisible(false)
+  const openAfterDismiss = () => {
+    const open = pending.current
+    pending.current = undefined
+    open?.()
+  }
   return (
     <>
       <IconButton
@@ -63,7 +72,7 @@ export function ModeSwitchButton({
         icon={LayoutGrid}
         onPress={() => { Keyboard.dismiss(); setVisible(true) }}
       />
-      <SheetModal visible={visible} onClose={close}>
+      <SheetModal visible={visible} onClose={close} onClosed={openAfterDismiss}>
         <View style={styles.header}>
           <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{strings.modules}</Text>
           <IconButton dense label={strings.common.close} icon={X} onPress={close} />
@@ -74,7 +83,7 @@ export function ModeSwitchButton({
               key={module.name}
               accessibilityRole="button"
               accessibilityLabel={module.name}
-              onPress={() => { close(); module.open() }}
+              onPress={() => { pending.current = module.open; close() }}
               style={({ pressed }) => [styles.item, pressed && styles.pressed]}
             >
               <View style={[styles.icon, { backgroundColor: colors.primarySoft }]}>{module.icon}</View>

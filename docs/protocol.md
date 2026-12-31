@@ -962,12 +962,19 @@ Host 通过 `harness.transport.describe` 声明可选能力 `plugin.stream.v1`�
 
 `plugin.route.call`（capability `plugin.route.v1`）把 Host 本机其他 DSH 插件的 HTTP 路由
 通过认证业务通道转发给远程 Client。Host 与 Client
-除下述 `plugin.http` 按包授权调用外，控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
+除下述 `plugin.http` 按包授权调用和独立的 `grind` 操作外，控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
 Harness RPC 路径、路径规范化变体及 query 均以 `INVALID_MESSAGE` 拒绝，不进入本机
 Connection handler。不得通过该入口绕过 Harness Remote allowlist、Remote 设置限制或
 终端归属与输入权校验。`api/bot` 的 `body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
 对象或 `null`（数组与原始值拒绝）；额外顶层字段拒绝。Host 在进入任何本机 carrier 前
 按 `endpoint` 执行编译期固定操作白名单，新增上游操作默认拒绝。
+
+移动端学习面板使用 `{ route: "grind", body: { method, operation, query?, payload? } }`。
+GET 只带结构化 query，POST 只带 JSON 对象 payload。操作及字段白名单见
+[`grindRequestSchema`](../packages/protocol/src/grind.ts)。Host 只在当前已认证 Peer 上调用
+由 Loader 确认属于已启用 `dsh-grind` 的原始内存处理函数。Remote 必须在 Grind 注册路由前加载，
+未观察到注册、处理函数被替换或身份缺失均拒绝。没有 URL 转发、网页授权、网络回退或写操作重试。
+客户端随应用打包 Grind 原版面板，关闭或切换 Host 时销毁。文件导入、插件管理、密钥设置和删除不开放。
 
 `plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
 Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。

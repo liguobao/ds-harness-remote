@@ -2,6 +2,18 @@
   "name": "plugin-http",
   "cases": [
     {
+      "name": "grind-topics",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "plugin.route.call",
+        "params": {
+          "route": "grind",
+          "body": { "method": "GET", "operation": "study/topics", "query": {} }
+        }
+      },
+      "expect": { "accepted": true }
+    },
+    {
       "name": "plugin-fetch-json",
       "operation": "parseRpcRequestPayload",
       "input": {

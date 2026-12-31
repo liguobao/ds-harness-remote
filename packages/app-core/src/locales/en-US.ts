@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const enUS = {
+  grindUnavailable: 'Cannot reach Grind. Enable Grind and a compatible Remote plugin on the host.',
   modules: 'Modules',
   bots: {
     btw: "Side question",

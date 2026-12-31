@@ -1,6 +1,7 @@
 import type { Messages } from './types'
 
 const frFR = {
+  grindUnavailable: 'Grind est inaccessible. Activez Grind et une extension Remote compatible sur l’hôte.',
   modules: 'Modules',
   bots: {
     btw: "Question en aparté",
