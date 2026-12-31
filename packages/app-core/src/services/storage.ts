@@ -447,6 +447,12 @@ export function saveWorkspaceBackend(deviceId: string, backend: AgentBackend): P
   return workspaceBackendsWrite
 }
 
+/** Discover legacy presets independently of trust pins so failed cleanup is retried. */
+export async function loadCodexPermissionPresetHostIds(): Promise<string[]> {
+  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
+  return isRecord(stored?.byHost) ? Object.keys(stored.byHost) : []
+}
+
 // Remove legacy per-thread preferences when a Host is forgotten. Never apply them.
 export async function clearCodexPermissionPresets(hostDeviceId: string): Promise<void> {
   const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
