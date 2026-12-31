@@ -463,6 +463,7 @@ export class HostSessionListCache {
   private readonly readArchivedSessionIds?: ReadArchivedSessionIds
   private readonly lifetime = new AbortController()
   private readonly activeScans = new Set<InFlightSessionListScan>()
+  private readonly pendingWaiterScans = new Set<InFlightSessionListScan>()
   private scanGateway?: LocalTypertGateway
   private ownedPeer?: LocalTypertGateway
   private closed = false
@@ -597,11 +598,10 @@ export class HostSessionListCache {
       if (existing !== undefined) {
         this.extendScanTimeout(existing)
         try {
-          const outcome = await this.awaitScan(existing, waiter.signal)
+          const { ok, root } = await this.awaitScanForWorkspaceRoot(existing, sessionId, waiter.signal)
           signal.throwIfAborted()
-          if (existing.key === '_request' || outcome.sanitizedResult.ok === true) {
-            const resolved = this.extractAllowedScanRoot(outcome, sessionId, existing.epoch)
-            if (resolved !== undefined) return resolved
+          if (existing.key === '_request' || ok) {
+            if (root !== undefined) return root
             if (existing.epoch > this.minValidEpoch) {
               return undefined
             }
@@ -618,14 +618,14 @@ export class HostSessionListCache {
       const nextExisting = this.inFlight.get('_request')
       if (nextExisting !== undefined) {
         this.extendScanTimeout(nextExisting)
-        const outcome = await this.awaitScan(nextExisting, waiter.signal)
+        const { root } = await this.awaitScanForWorkspaceRoot(nextExisting, sessionId, waiter.signal)
         signal.throwIfAborted()
-        return this.extractAllowedScanRoot(outcome, sessionId, nextExisting.epoch)
+        return root
       }
       const scan = this.startScan('_request', { args: { _request: {} } })
-      const outcome = await this.awaitScan(scan, waiter.signal)
+      const { root } = await this.awaitScanForWorkspaceRoot(scan, sessionId, waiter.signal)
       signal.throwIfAborted()
-      return this.extractAllowedScanRoot(outcome, sessionId, scan.epoch)
+      return root
     } finally {
       waiter.dispose()
     }
@@ -641,7 +641,7 @@ export class HostSessionListCache {
       this.removedSessionEpochs.clear()
     } else if (typeof options?.removedSessionId === 'string' && options.removedSessionId.length > 0) {
       this.knownWorkspaceRoots.delete(options.removedSessionId)
-      if (this.activeScans.size > 0) {
+      if (this.activeScans.size > 0 || this.pendingWaiterScans.size > 0) {
         this.recordRemovedSessionEpoch(options.removedSessionId, this.epoch)
       }
     }
@@ -665,6 +665,7 @@ export class HostSessionListCache {
       }
     }
     this.activeScans.clear()
+    this.pendingWaiterScans.clear()
     this.invalidate({ clearWorkspaceRoots: true })
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort(closeError)
@@ -755,6 +756,9 @@ export class HostSessionListCache {
     for (const scan of this.activeScans) {
       if (scan.epoch < minActiveScanEpoch) minActiveScanEpoch = scan.epoch
     }
+    for (const scan of this.pendingWaiterScans) {
+      if (scan.epoch < minActiveScanEpoch) minActiveScanEpoch = scan.epoch
+    }
     if (!Number.isFinite(minActiveScanEpoch)) {
       this.removedSessionEpochs.clear()
       return
@@ -767,7 +771,7 @@ export class HostSessionListCache {
   }
 
   private reconcileWorkspaceRootsFromScan(
-    workspaceRoots: ReadonlyMap<string, string>,
+    workspaceRoots: Map<string, string>,
     scanEpoch: number,
     isAuthoritativeComplete: boolean,
   ): void {
@@ -776,13 +780,17 @@ export class HostSessionListCache {
       || scanEpoch <= this.minValidWorkspaceRootsEpoch
       || scanEpoch < this.lastAuthoritativeCompleteScanEpoch
     ) {
+      workspaceRoots.clear()
       return
     }
     if (isAuthoritativeComplete && scanEpoch > this.lastAuthoritativeCompleteScanEpoch) {
       this.lastAuthoritativeCompleteScanEpoch = scanEpoch
     }
-    for (const [sessionId, cwd] of workspaceRoots) {
-      if ((this.removedSessionEpochs.get(sessionId) ?? 0) >= scanEpoch) continue
+    for (const [sessionId, cwd] of [...workspaceRoots.entries()]) {
+      if ((this.removedSessionEpochs.get(sessionId) ?? 0) >= scanEpoch) {
+        workspaceRoots.delete(sessionId)
+        continue
+      }
       const existing = this.knownWorkspaceRoots.get(sessionId)
       if (existing !== undefined && existing.recordedEpoch > scanEpoch) continue
       this.setKnownWorkspaceRoot(sessionId, cwd, scanEpoch, false)
@@ -825,7 +833,30 @@ export class HostSessionListCache {
       return await waitWithSignal(scan.promise, signal)
     } finally {
       scan.waiters -= 1
+      if (scan.waiters === 0) this.pendingWaiterScans.delete(scan)
       this.abortIfOrphanedInvalidated(scan)
+      this.pruneObsoleteRemovedSessionEpochs()
+    }
+  }
+
+  private async awaitScanForWorkspaceRoot(
+    scan: InFlightSessionListScan,
+    sessionId: string,
+    signal: AbortSignal,
+  ): Promise<{ ok: boolean; root: string | undefined }> {
+    scan.waiters += 1
+    this.pendingWaiterScans.add(scan)
+    try {
+      const outcome = await waitWithSignal(scan.promise, signal)
+      return {
+        ok: outcome.sanitizedResult.ok === true,
+        root: this.extractAllowedScanRoot(outcome, sessionId, scan.epoch),
+      }
+    } finally {
+      scan.waiters -= 1
+      if (scan.waiters === 0) this.pendingWaiterScans.delete(scan)
+      this.abortIfOrphanedInvalidated(scan)
+      this.pruneObsoleteRemovedSessionEpochs()
     }
   }
 

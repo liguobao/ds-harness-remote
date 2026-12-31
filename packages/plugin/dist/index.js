@@ -140611,6 +140611,7 @@ var HostSessionListCache = class {
   readArchivedSessionIds;
   lifetime = new AbortController();
   activeScans = /* @__PURE__ */ new Set();
+  pendingWaiterScans = /* @__PURE__ */ new Set();
   scanGateway;
   ownedPeer;
   closed = false;
@@ -140725,11 +140726,10 @@ var HostSessionListCache = class {
       if (existing !== void 0) {
         this.extendScanTimeout(existing);
         try {
-          const outcome2 = await this.awaitScan(existing, waiter.signal);
+          const { ok: ok4, root: root3 } = await this.awaitScanForWorkspaceRoot(existing, sessionId, waiter.signal);
           signal.throwIfAborted();
-          if (existing.key === "_request" || outcome2.sanitizedResult.ok === true) {
-            const resolved = this.extractAllowedScanRoot(outcome2, sessionId, existing.epoch);
-            if (resolved !== void 0) return resolved;
+          if (existing.key === "_request" || ok4) {
+            if (root3 !== void 0) return root3;
             if (existing.epoch > this.minValidEpoch) {
               return void 0;
             }
@@ -140746,14 +140746,14 @@ var HostSessionListCache = class {
       const nextExisting = this.inFlight.get("_request");
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
-        const outcome2 = await this.awaitScan(nextExisting, waiter.signal);
+        const { root: root3 } = await this.awaitScanForWorkspaceRoot(nextExisting, sessionId, waiter.signal);
         signal.throwIfAborted();
-        return this.extractAllowedScanRoot(outcome2, sessionId, nextExisting.epoch);
+        return root3;
       }
       const scan = this.startScan("_request", { args: { _request: {} } });
-      const outcome = await this.awaitScan(scan, waiter.signal);
+      const { root: root2 } = await this.awaitScanForWorkspaceRoot(scan, sessionId, waiter.signal);
       signal.throwIfAborted();
-      return this.extractAllowedScanRoot(outcome, sessionId, scan.epoch);
+      return root2;
     } finally {
       waiter.dispose();
     }
@@ -140768,7 +140768,7 @@ var HostSessionListCache = class {
       this.removedSessionEpochs.clear();
     } else if (typeof options?.removedSessionId === "string" && options.removedSessionId.length > 0) {
       this.knownWorkspaceRoots.delete(options.removedSessionId);
-      if (this.activeScans.size > 0) {
+      if (this.activeScans.size > 0 || this.pendingWaiterScans.size > 0) {
         this.recordRemovedSessionEpoch(options.removedSessionId, this.epoch);
       }
     }
@@ -140791,6 +140791,7 @@ var HostSessionListCache = class {
       }
     }
     this.activeScans.clear();
+    this.pendingWaiterScans.clear();
     this.invalidate({ clearWorkspaceRoots: true });
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort(closeError);
@@ -140861,6 +140862,9 @@ var HostSessionListCache = class {
     for (const scan of this.activeScans) {
       if (scan.epoch < minActiveScanEpoch) minActiveScanEpoch = scan.epoch;
     }
+    for (const scan of this.pendingWaiterScans) {
+      if (scan.epoch < minActiveScanEpoch) minActiveScanEpoch = scan.epoch;
+    }
     if (!Number.isFinite(minActiveScanEpoch)) {
       this.removedSessionEpochs.clear();
       return;
@@ -140873,13 +140877,17 @@ var HostSessionListCache = class {
   }
   reconcileWorkspaceRootsFromScan(workspaceRoots, scanEpoch, isAuthoritativeComplete) {
     if (this.closed || scanEpoch <= this.minValidWorkspaceRootsEpoch || scanEpoch < this.lastAuthoritativeCompleteScanEpoch) {
+      workspaceRoots.clear();
       return;
     }
     if (isAuthoritativeComplete && scanEpoch > this.lastAuthoritativeCompleteScanEpoch) {
       this.lastAuthoritativeCompleteScanEpoch = scanEpoch;
     }
-    for (const [sessionId, cwd2] of workspaceRoots) {
-      if ((this.removedSessionEpochs.get(sessionId) ?? 0) >= scanEpoch) continue;
+    for (const [sessionId, cwd2] of [...workspaceRoots.entries()]) {
+      if ((this.removedSessionEpochs.get(sessionId) ?? 0) >= scanEpoch) {
+        workspaceRoots.delete(sessionId);
+        continue;
+      }
       const existing = this.knownWorkspaceRoots.get(sessionId);
       if (existing !== void 0 && existing.recordedEpoch > scanEpoch) continue;
       this.setKnownWorkspaceRoot(sessionId, cwd2, scanEpoch, false);
@@ -140915,7 +140923,25 @@ var HostSessionListCache = class {
       return await waitWithSignal(scan.promise, signal);
     } finally {
       scan.waiters -= 1;
+      if (scan.waiters === 0) this.pendingWaiterScans.delete(scan);
       this.abortIfOrphanedInvalidated(scan);
+      this.pruneObsoleteRemovedSessionEpochs();
+    }
+  }
+  async awaitScanForWorkspaceRoot(scan, sessionId, signal) {
+    scan.waiters += 1;
+    this.pendingWaiterScans.add(scan);
+    try {
+      const outcome = await waitWithSignal(scan.promise, signal);
+      return {
+        ok: outcome.sanitizedResult.ok === true,
+        root: this.extractAllowedScanRoot(outcome, sessionId, scan.epoch)
+      };
+    } finally {
+      scan.waiters -= 1;
+      if (scan.waiters === 0) this.pendingWaiterScans.delete(scan);
+      this.abortIfOrphanedInvalidated(scan);
+      this.pruneObsoleteRemovedSessionEpochs();
     }
   }
   abortIfOrphanedInvalidated(scan) {

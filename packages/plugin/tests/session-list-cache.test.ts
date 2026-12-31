@@ -1022,7 +1022,28 @@ describe('HostSessionListCache', () => {
             await cacheB.close()
           }
 
-          // Case C: >1024 removals while an older scan is in flight must still fence that scan fail-closed.
+          // Case C: single-session in-flight removal (without overflow) must not return the removed root to an awaiting resolveWorkspaceRoot.
+          let cSingleCall = 0
+          let releaseSingleOld!: (value: TypertRpcResult) => void
+          const dispatchSingle = vi.fn(() => {
+            cSingleCall += 1
+            if (cSingleCall === 1) return new Promise<TypertRpcResult>(resolve => { releaseSingleOld = resolve })
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cacheSingle = new HostSessionListCache(gateway({ dispatch: dispatchSingle }))
+          try {
+            const singleRoot = cacheSingle.resolveWorkspaceRoot('s-removed', new AbortController().signal)
+            expect(dispatchSingle).toHaveBeenCalledTimes(1)
+
+            cacheSingle.invalidate({ removedSessionId: 's-removed' })
+            releaseSingleOld({ ok: true, value: { items: [{ sessionId: 's-removed', cwd: '/ws/secret' }] } })
+            await expect(singleRoot).resolves.toBeUndefined()
+            await expect(cacheSingle.resolveWorkspaceRoot('s-removed', new AbortController().signal)).resolves.toBeUndefined()
+          } finally {
+            await cacheSingle.close()
+          }
+
+          // Case D: >1024 removals while an older scan is in flight must still fence that scan fail-closed.
           let cCall = 0
           let releaseOverflowOld!: (value: TypertRpcResult) => void
           const dispatchC = vi.fn(() => {
