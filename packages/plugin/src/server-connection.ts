@@ -74,7 +74,7 @@ import { TransportUpgradeHost, wrapUpgradedTransportFrame } from './transport-up
 import type { AuthenticatedPeerChannel } from './types.js'
 import { PLUGIN_VERSION } from './version.js'
 import { isIpv6OnLink } from './ipv6-on-link.js'
-import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
+import { hasStunIceServer, hasTurnIceServer, warnIfNoStunIceServer } from './ice-servers.js'
 
 interface WebSocketLike {
   readonly readyState: number
@@ -1131,15 +1131,9 @@ export class HostServerConnection {
         tunnel.rtc = rtc
         tunnel.transport = wireFromTransportTier(upgradedMode)
         tunnel.transportMode = upgradedMode
-        rtc.onClose(() => {
-          if (this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.rtc === rtc) {
-            void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
-          }
-        })
-        rtc.onError(() => {
-          if (this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.rtc === rtc) {
-            void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
-          }
+        rtc.onClose(() => this.handleRtcClosed(tunnel, rtc))
+        rtc.onError(error => {
+          void this.handleRtcFailed(tunnel, rtc, asError(error))
         })
         if (drainingRtc !== undefined) {
           tunnel.drainingRtcs ??= new Set()
@@ -1343,7 +1337,17 @@ export class HostServerConnection {
       || tunnel.channel !== undefined || tunnel.transport !== 'negotiating') return
     const fetchedIceServerCount = iceServers.length
     const fetchedHasStun = hasStunIceServer(iceServers)
-    if (!tunnel.preferredTransports.includes('turn')) iceServers = stunOnlyIceServers(iceServers)
+    const fetchedHasTurn = hasTurnIceServer(iceServers)
+    const turnAllowedByPeer = tunnel.preferredTransports.includes('turn')
+    if (!turnAllowedByPeer) iceServers = stunOnlyIceServers(iceServers)
+    if (!tunnel.fastLan) this.logger.debug('webrtc ICE servers resolved', {
+      connectionId: shortId(tunnel.connectionId),
+      fetchedIceServerCount,
+      hasStun: fetchedHasStun,
+      hasTurn: fetchedHasTurn,
+      turnAllowedByPeer,
+      iceServerCount: iceServers.length,
+    })
     // Empty / TURN-only lists must not silently fall back to a hardcoded
     // public STUN server in the RTC backend (#965): warn explicitly and
     // gather host candidates only (plus TURN relay candidates if present).

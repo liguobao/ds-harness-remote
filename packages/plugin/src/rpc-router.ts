@@ -84,6 +84,7 @@ export class RpcRouter {
       const response = errorResponse(request.id, error)
       const failedEndpoint = safeLogEndpoint(request.payload.method, request.payload.params)
       const reason = workspaceFileFailureReason(error)
+      const diagnostic = safeErrorDiagnostic(error)
       this.deps.logger?.warn('host rpc failed', {
         method: request.payload.method,
         ...(failedEndpoint ? { endpoint: failedEndpoint } : {}),
@@ -91,6 +92,7 @@ export class RpcRouter {
         code: response.payload.code,
         retryable: response.payload.retryable,
         ...(reason === undefined ? {} : { reason }),
+        ...diagnostic,
       })
       return response
     } finally {
@@ -118,6 +120,21 @@ function safeLogEndpoint(method: string, params: unknown): string | undefined {
   }
   const endpoint = (params as Record<string, unknown> | undefined)?.endpoint
   return typeof endpoint === 'string' && endpoint.length > 0 ? endpoint : undefined
+}
+
+const SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/
+const SAFE_ERROR_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/
+
+function safeErrorDiagnostic(error: unknown): { errorName?: string; errorCode?: string } {
+  if (error instanceof RpcError) return {}
+  if (error instanceof z.ZodError) return { errorName: 'ZodError' }
+  if (!(error instanceof Error)) return {}
+  const errorName = SAFE_ERROR_NAME_RE.test(error.name) ? error.name : 'Error'
+  const code = (error as { code?: unknown }).code
+  return {
+    errorName,
+    ...(typeof code === 'string' && SAFE_ERROR_CODE_RE.test(code) ? { errorCode: code } : {}),
+  }
 }
 
 function errorResponse(requestId: string, error: unknown): RemoteMessage<RpcErrorPayload> {

@@ -22,6 +22,16 @@ export function hasStunIceServer(iceServers: readonly RtcIceServer[]): boolean {
   })
 }
 
+export function hasTurnIceServer(iceServers: readonly RtcIceServer[]): boolean {
+  return iceServers.some(server => {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls]
+    return urls.some(url => {
+      const value = url.trim().toLowerCase()
+      return value.startsWith('turn:') || value.startsWith('turns:')
+    })
+  })
+}
+
 /**
  * Warn explicitly when an attempt will gather without STUN.
  *

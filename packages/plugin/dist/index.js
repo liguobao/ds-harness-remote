@@ -90275,6 +90275,15 @@ function hasStunIceServer(iceServers) {
     });
   });
 }
+function hasTurnIceServer(iceServers) {
+  return iceServers.some((server) => {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+    return urls.some((url2) => {
+      const value = url2.trim().toLowerCase();
+      return value.startsWith("turn:") || value.startsWith("turns:");
+    });
+  });
+}
 function warnIfNoStunIceServer(logger2, iceServers, fields = {}) {
   if (fields.reason !== "fetch-failed" && hasStunIceServer(iceServers)) return false;
   const reason = fields.reason ?? (iceServers.length === 0 ? "empty" : "no-stun");
@@ -137841,13 +137850,15 @@ var RpcRouter = class {
       const response = errorResponse2(request2.id, error62);
       const failedEndpoint = safeLogEndpoint(request2.payload.method, request2.payload.params);
       const reason = workspaceFileFailureReason(error62);
+      const diagnostic = safeErrorDiagnostic(error62);
       this.deps.logger?.warn("host rpc failed", {
         method: request2.payload.method,
         ...failedEndpoint ? { endpoint: failedEndpoint } : {},
         durationMs: Math.round(performance.now() - startedAt),
         code: response.payload.code,
         retryable: response.payload.retryable,
-        ...reason === void 0 ? {} : { reason }
+        ...reason === void 0 ? {} : { reason },
+        ...diagnostic
       });
       return response;
     } finally {
@@ -137872,6 +137883,19 @@ function safeLogEndpoint(method, params) {
   }
   const endpoint = params?.endpoint;
   return typeof endpoint === "string" && endpoint.length > 0 ? endpoint : void 0;
+}
+var SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
+var SAFE_ERROR_CODE_RE2 = /^[A-Z][A-Z0-9_]{2,63}$/;
+function safeErrorDiagnostic(error62) {
+  if (error62 instanceof RpcError) return {};
+  if (error62 instanceof external_exports.ZodError) return { errorName: "ZodError" };
+  if (!(error62 instanceof Error)) return {};
+  const errorName = SAFE_ERROR_NAME_RE.test(error62.name) ? error62.name : "Error";
+  const code = error62.code;
+  return {
+    errorName,
+    ...typeof code === "string" && SAFE_ERROR_CODE_RE2.test(code) ? { errorCode: code } : {}
+  };
 }
 function errorResponse2(requestId2, error62) {
   const code = safeErrorCode(error62);
@@ -138811,15 +138835,9 @@ var HostServerConnection = class {
         tunnel.rtc = rtc;
         tunnel.transport = wireFromTransportTier(upgradedMode);
         tunnel.transportMode = upgradedMode;
-        rtc.onClose(() => {
-          if (this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.rtc === rtc) {
-            void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
-          }
-        });
-        rtc.onError(() => {
-          if (this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.rtc === rtc) {
-            void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
-          }
+        rtc.onClose(() => this.handleRtcClosed(tunnel, rtc));
+        rtc.onError((error62) => {
+          void this.handleRtcFailed(tunnel, rtc, asError2(error62));
         });
         if (drainingRtc !== void 0) {
           tunnel.drainingRtcs ??= /* @__PURE__ */ new Set();
@@ -138997,7 +139015,17 @@ var HostServerConnection = class {
     if (this.stopped || this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== void 0 || tunnel.channel !== void 0 || tunnel.transport !== "negotiating") return;
     const fetchedIceServerCount = iceServers.length;
     const fetchedHasStun = hasStunIceServer(iceServers);
-    if (!tunnel.preferredTransports.includes("turn")) iceServers = stunOnlyIceServers(iceServers);
+    const fetchedHasTurn = hasTurnIceServer(iceServers);
+    const turnAllowedByPeer = tunnel.preferredTransports.includes("turn");
+    if (!turnAllowedByPeer) iceServers = stunOnlyIceServers(iceServers);
+    if (!tunnel.fastLan) this.logger.debug("webrtc ICE servers resolved", {
+      connectionId: shortId3(tunnel.connectionId),
+      fetchedIceServerCount,
+      hasStun: fetchedHasStun,
+      hasTurn: fetchedHasTurn,
+      turnAllowedByPeer,
+      iceServerCount: iceServers.length
+    });
     if (!tunnel.fastLan) warnIfNoStunIceServer(this.logger, iceServers, {
       connectionId: shortId3(tunnel.connectionId),
       reason: iceFetchFailed ? "fetch-failed" : fetchedIceServerCount > 0 && !fetchedHasStun ? "no-stun" : void 0

@@ -87,7 +87,8 @@ describe('RpcRouter', () => {
       warn: vi.fn(),
       error: vi.fn(),
     } as unknown as SafeLogger
-    const router = createRouter({ call: vi.fn(async () => { throw new Error(secret) }) }, undefined, logger)
+    const failure = Object.assign(new TypeError(secret), { code: 'GATEWAY_ERROR' })
+    const router = createRouter({ call: vi.fn(async () => { throw failure }) }, undefined, logger)
 
     const response = await router.handle(createRpcRequest('harness.remote.call', {
       method: 'session.list', rpcId: 'native-secret', payload: {},
@@ -97,6 +98,8 @@ describe('RpcRouter', () => {
     expect(logger.warn).toHaveBeenCalledWith('host rpc failed', expect.objectContaining({
       method: 'harness.remote.call',
       code: 'INTERNAL_ERROR',
+      errorName: 'TypeError',
+      errorCode: 'GATEWAY_ERROR',
     }))
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(secret)
   })

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { hasStunIceServer, warnIfNoStunIceServer } from '../src/ice-servers.js'
+import { hasStunIceServer, hasTurnIceServer, warnIfNoStunIceServer } from '../src/ice-servers.js'
 import type { SafeLogger } from '../src/logging.js'
 
 function fakeLogger(): { logger: SafeLogger, warn: ReturnType<typeof vi.fn> } {
@@ -17,6 +17,13 @@ describe('ICE server STUN detection (#965)', () => {
       username: 'user',
       credential: 'secret',
     }])).toBe(false)
+  })
+
+  it('detects TURN urls in string and array forms, case-insensitively', () => {
+    expect(hasTurnIceServer([{ urls: 'turn:turn.example.test:3479' }])).toBe(true)
+    expect(hasTurnIceServer([{ urls: ['stun:stun.example.test:3478', 'TURNS:turn.example.test:5349'] }])).toBe(true)
+    expect(hasTurnIceServer([])).toBe(false)
+    expect(hasTurnIceServer([{ urls: 'stun:stun.example.test:3478' }])).toBe(false)
   })
 
   it('warns explicitly for an empty iceServers list', () => {
