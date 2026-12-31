@@ -29,7 +29,7 @@ interface WorkspaceAccess extends StoreAccess {
 }
 
 export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess, effects = new AccountEffects()): Pick<AppState,
-  'refreshWorkspaces' | 'refreshPluginAccess' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
+  'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
   let mutationGeneration = 0
   let refreshGeneration = 0
 
@@ -99,23 +99,6 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
   }
 
   return {
-    async refreshPluginAccess() {
-      if (get().connection.phase !== 'connected') return
-      const scope = captureConnection()
-      await connection.refreshBackends()
-      if (!scope.current()) return
-      const hostPluginAccess = connection.getPluginAccess?.()
-      set({
-        hostPluginRouteSupported: connection.hasPluginRoute?.() ?? false,
-        hostGrindPluginSupported: connection.hasGrindPlugin?.() ?? false,
-        hostPluginAccess,
-      })
-      if (hostPluginAccess !== undefined) {
-        const memScope = browseMemory.browseScope?.(get())
-        if (memScope) browseMemory.savePluginAccessSnapshot?.(memScope, hostPluginAccess)
-      }
-    },
-
     async refreshWorkspaces(backend = get().workspaceCatalog?.backend ?? 'harness') {
       if (get().connection.phase !== 'connected') return
       if (backend === 'harness' && get().agentsOnly) {
@@ -224,17 +207,9 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             : archivedSessionIds !== undefined
               ? currentPinned.filter(id => !archivedSet.has(id))
               : undefined
-          const hostPluginAccess = connection.getPluginAccess?.()
-          if (hostPluginAccess !== undefined) {
-            const memScope = browseMemory.browseScope?.(state)
-            if (memScope) browseMemory.savePluginAccessSnapshot?.(memScope, hostPluginAccess)
-          }
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
             hostWorkspaceGitTurns: connection.hasWorkspaceGitTurns?.() ?? false,
-            hostPluginRouteSupported: connection.hasPluginRoute?.() ?? false,
-            hostGrindPluginSupported: connection.hasGrindPlugin?.() ?? false,
-            hostPluginAccess,
             acpMessageForkSupported: connection.hasAcpMessageFork?.() ?? false,
             codexAvailable: connection.hasCodex(),
             cursorAvailable: connection.hasCursor(),

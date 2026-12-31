@@ -1,4 +1,3 @@
-import { parseHostWorkspaceMode, type HostWorkspaceMode } from '../plugins/types'
 import type { RemoteDevice } from '../types'
 
 /** Pick the remembered host when it is still trusted and currently online. */
@@ -22,7 +21,7 @@ export interface StartupAutoConnectInput {
   resumeConversation: boolean
   lastBrowse?: { scope: string; deviceId: string; sessionId: string }
   lastConnectedDeviceId?: string
-  hostModes?: Readonly<Record<string, HostWorkspaceMode | 'bot' | string>>
+  hostModes?: Readonly<Record<string, 'agent' | 'bot'>>
   scopeForDevice: (device: RemoteDevice) => string
 }
 
@@ -47,7 +46,7 @@ export function resolveStartupAutoConnect(input: StartupAutoConnectInput): Start
       && input.scopeForDevice(candidate) === scope
     ))
     if (device !== undefined) {
-      return parseHostWorkspaceMode(input.hostModes?.[scope]) !== 'agent'
+      return input.hostModes?.[scope] === 'bot'
         ? { kind: 'connect', device }
         : { kind: 'connect', device, sessionId }
     }

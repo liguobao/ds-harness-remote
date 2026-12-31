@@ -1,4 +1,4 @@
-import type { AgentAcpFrameData, RemotePluginAccessSummary } from '@ds-harness-remote/protocol'
+import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { HandoffPacket } from '../lib/handoff-context'
 import type { ProbeNetwork } from '../lib/network-route'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
@@ -89,9 +89,6 @@ export interface AppState {
   hostSessionEvents: boolean
   hostWorkspaceGit: boolean
   hostWorkspaceGitTurns: boolean
-  hostPluginRouteSupported: boolean
-  hostGrindPluginSupported: boolean
-  hostPluginAccess?: RemotePluginAccessSummary
   acpMessageForkSupported: boolean
   codexAvailable: boolean
   cursorAvailable: boolean
@@ -206,7 +203,6 @@ export interface AppState {
   completeQrLogin(baseUrl: string, token: string, method: RedirectLoginMethod): Promise<boolean>
   refreshDevices(mode?: 'auto' | 'force' | 'startup'): Promise<void>
   refreshWorkspaces(backend?: AgentBackend): Promise<void>
-  refreshPluginAccess(): Promise<void>
   refreshSessionStatus(): Promise<void>
   syncHarnessCatalog(): Promise<void>
   loadArchivedSessions(): Promise<void>
@@ -293,7 +289,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'hostPluginRouteSupported' | 'hostGrindPluginSupported' | 'hostPluginAccess' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'opencodeArchiveSupported' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'agentsOnly' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'acpMessageForkSupported' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'opencodeArchiveSupported' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'copilotAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'pendingHarnessCommand' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
@@ -310,9 +306,6 @@ export function initialData(): Pick<AppState,
     hostSessionEvents: false,
     hostWorkspaceGit: false,
     hostWorkspaceGitTurns: false,
-    hostPluginRouteSupported: false,
-    hostGrindPluginSupported: false,
-    hostPluginAccess: undefined,
     acpMessageForkSupported: false,
     codexAvailable: false,
     cursorAvailable: false,

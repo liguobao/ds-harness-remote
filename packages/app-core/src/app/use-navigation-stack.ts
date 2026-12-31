@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { Keyboard } from 'react-native'
 import { isSameAppRoute, type AppRoute, type SettingsSectionId } from '../lib/navigation'
-import type { WorkspacePluginId } from '../plugins/types'
 import { dismissClosingSheets } from '../ui/sheet'
 
 export interface StackEntry {
@@ -112,26 +111,14 @@ export function useNavigationStack() {
     else reset({ name: 'chat' })
   }, [pop, reset])
 
-  const updateChatPluginSelection = useCallback((pluginItemId?: string, activePluginId?: WorkspacePluginId) => {
+  const updateChatBotConversation = useCallback((botConversationId?: string) => {
     setNavState(current => ({
       ...current,
       stack: current.stack.map(item => item.route.name === 'chat'
-        ? {
-            ...item,
-            route: {
-              ...item.route,
-              activePluginId,
-              pluginItemId,
-              botConversationId: activePluginId === 'ds-bot' ? pluginItemId : undefined,
-            },
-          }
+        ? { ...item, route: { ...item.route, botConversationId } }
         : item),
     }))
   }, [])
-
-  const updateChatBotConversation = useCallback((botConversationId?: string) => {
-    updateChatPluginSelection(botConversationId, botConversationId !== undefined ? 'ds-bot' : undefined)
-  }, [updateChatPluginSelection])
 
   const replaceSettingsSection = useCallback((section: SettingsSectionId) => {
     Keyboard.dismiss()
@@ -204,7 +191,6 @@ export function useNavigationStack() {
     reset,
     goHomeChat,
     backFromRemoteHosts,
-    updateChatPluginSelection,
     updateChatBotConversation,
     replaceSettingsSection,
     exitSettings,

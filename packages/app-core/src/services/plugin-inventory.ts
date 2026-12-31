@@ -33,8 +33,6 @@ export interface PluginBundleView {
   category: PluginCategory
   /** What the mobile client renders natively for a Remote-adapted plugin. */
   remoteFeature?: string
-  /** Whether this Remote-adapted plugin provides a workspace mode or inline rendering. */
-  remoteRole?: RemoteAdaptedPluginRole
   /** Release that adds phone-editable settings, when the installed one predates it. */
   upgradeFor?: string
   official: boolean
@@ -53,60 +51,33 @@ export interface PluginInventory {
 
 const REMOTE_MODULE = /^(?:ds-harness-remote|dsh-remote)(?:\/|$)/
 
-export type RemoteAdaptedPluginRole = 'workspace' | 'inline'
-
-export interface RemoteAdaptedPluginInfo {
-  title: string
-  role: RemoteAdaptedPluginRole
-  feature: () => string
-  /** Compatibility aliases recognized when matching Host bundle names. */
-  aliases?: readonly string[]
-  /** First release whose settings the official settings service exposes (`volatile` fields). */
-  settingsSince?: string
-  /** Experimental bundles may not exist in this Host's catalog. */
-  onlyWhenListed?: boolean
-}
-
 /**
  * Plugins whose output this client renders natively, keyed by package name. The
  * Remote category lists them first, also when the Host lacks them, so the person
  * knows what to install on the computer for a richer mobile experience.
  */
-export const REMOTE_ADAPTED_PLUGINS: Readonly<Record<string, RemoteAdaptedPluginInfo>> = {
+export const REMOTE_ADAPTED_PLUGINS: Readonly<Record<string, {
+  title: string
+  feature: () => string
+  /** First release whose settings the official settings service exposes (`volatile` fields). */
+  settingsSince?: string
+  /** Experimental bundles may not exist in this Host's catalog. */
+  onlyWhenListed?: boolean
+}>> = {
   '@deepseek-ai/dsh-timeline': {
     title: 'Timeline',
-    role: 'inline',
     feature: () => strings.timeline.feature,
     onlyWhenListed: true,
   },
   'deepseek-harness-intelligent-ui': {
     title: 'Intelligent UI',
-    role: 'inline',
     feature: () => strings.plugins.intelligentUiFeature,
     settingsSince: '0.2.10',
   },
   'ds-bot': {
     title: 'DS Bot',
-    role: 'workspace',
     feature: () => strings.bots.notInstalled,
   },
-  'dsh-grind': {
-    title: 'Grind',
-    role: 'workspace',
-    aliases: ['dsh-diagnostic-tutor'],
-    feature: () => strings.extensions.grindDescription,
-  },
-}
-
-function findAdaptedPlugin(bundleName: string): { canonicalName: string; info: RemoteAdaptedPluginInfo } | undefined {
-  const direct = REMOTE_ADAPTED_PLUGINS[bundleName]
-  if (direct !== undefined) return { canonicalName: bundleName, info: direct }
-  for (const [canonicalName, info] of Object.entries(REMOTE_ADAPTED_PLUGINS)) {
-    if (info.aliases?.includes(bundleName)) {
-      return { canonicalName, info }
-    }
-  }
-  return undefined
 }
 
 /** Read bundles, live entries and settings forms through the authenticated Typert carrier. */
@@ -136,7 +107,6 @@ export function joinInventory(bundles: unknown[], plugins: unknown[], settings: 
   }
   const forms = new Map(settings.namespaces.map(row => [row.ns, row]))
   const views: PluginBundleView[] = []
-  const matchedAdaptedNames = new Set<string>()
   for (const bundle of bundles) {
     if (!isRecord(bundle) || typeof bundle.name !== 'string' || REMOTE_MODULE.test(bundle.name)) continue
     const meta = isRecord(bundle.meta) ? bundle.meta : {}
@@ -160,9 +130,7 @@ export function joinInventory(bundles: unknown[], plugins: unknown[], settings: 
         ...(form !== undefined && schemaFields(form.schema).length > 0 ? { settings: form } : {}),
       })
     }
-    const adaptedMatch = findAdaptedPlugin(bundle.name)
-    const adapted = adaptedMatch?.info
-    if (adaptedMatch !== undefined) matchedAdaptedNames.add(adaptedMatch.canonicalName)
+    const adapted = REMOTE_ADAPTED_PLUGINS[bundle.name]
     const category: PluginCategory | undefined = adapted !== undefined ? 'remote'
       : bundle.optional === true ? 'experimental'
         : bundle.availability === 'profile' ? 'installed' : undefined
@@ -177,7 +145,7 @@ export function joinInventory(bundles: unknown[], plugins: unknown[], settings: 
       ...(typeof meta.icon === 'string' && meta.icon.startsWith('data:image/') ? { icon: meta.icon } : {}),
       ...(typeof bundle.version === 'string' ? { version: bundle.version } : {}),
       category,
-      ...(adapted === undefined ? {} : { remoteFeature: adapted.feature(), remoteRole: adapted.role }),
+      ...(adapted === undefined ? {} : { remoteFeature: adapted.feature() }),
       ...(adapted?.settingsSince !== undefined && typeof bundle.version === 'string'
         && olderThan(bundle.version, adapted.settingsSince) && !rows.some(row => row.settings !== undefined)
         ? { upgradeFor: adapted.settingsSince } : {}),
@@ -190,9 +158,9 @@ export function joinInventory(bundles: unknown[], plugins: unknown[], settings: 
     })
   }
   for (const [name, adapted] of Object.entries(REMOTE_ADAPTED_PLUGINS)) {
-    if (adapted.onlyWhenListed || matchedAdaptedNames.has(name) || views.some(view => view.name === name)) continue
+    if (adapted.onlyWhenListed || views.some(view => view.name === name)) continue
     views.push({
-      name, title: adapted.title, category: 'remote', remoteFeature: adapted.feature(), remoteRole: adapted.role,
+      name, title: adapted.title, category: 'remote', remoteFeature: adapted.feature(),
       official: false, enabled: false, available: false, readOnly: true, rows: [],
     })
   }

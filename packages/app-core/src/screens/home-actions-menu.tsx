@@ -98,7 +98,7 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
           {onPlugins !== undefined && (
             <HomeMenuRow
               icon={Puzzle}
-              label={zhCN.plugins.manageHost}
+              label={zhCN.plugins.nav}
               subtitle={pluginsDisabled ? zhCN.plugins.connectHostFirst : undefined}
               disabled={pluginsDisabled}
               onPress={onPlugins}

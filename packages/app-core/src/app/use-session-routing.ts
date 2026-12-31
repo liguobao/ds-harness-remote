@@ -3,7 +3,6 @@ import type { AttentionItem, AttentionMode } from '@ds-harness-remote/protocol'
 import type { AppRoute } from '../lib/navigation'
 import { sessionBackendFromId } from '../lib/session-backend'
 import { strings as zhCN } from '../locales/i18n'
-import { pluginIdFromHostMode } from '../plugins/types'
 import { browseKey, browseScope, saveHostMode, useBrowseMemory } from '../services/browse-memory'
 import { advanceInboundSharePickToSession, getInboundSharePickState } from '../services/inbound-share'
 import { useAttentionStore } from '../state/attention-store'
@@ -100,7 +99,7 @@ export function useSessionRouting({
         && useAppStore.getState().connection.phase === 'connected'
 
       if (mode === 'bot') {
-        saveHostMode(expectedScope, 'plugin:ds-bot')
+        saveHostMode(expectedScope, 'bot')
         if (useBotTeamStore.getState().state === undefined) {
           await useBotTeamStore.getState().refresh(true)
           if (!isCurrent()) return
@@ -114,13 +113,7 @@ export function useSessionRouting({
         useBotTeamStore.getState().setSelectedId(botConversationId)
         useAttentionStore.getState().setInboxOpen(false)
         setHostSwitcherOpen(false)
-        reset({
-          name: 'chat',
-          activePluginId: 'ds-bot',
-          pluginItemId: botConversationId,
-          botConversationId,
-          externalOpenRevision: revision,
-        })
+        reset({ name: 'chat', botConversationId, externalOpenRevision: revision })
         return
       }
 
@@ -141,7 +134,7 @@ export function useSessionRouting({
         return
       }
       const alreadyVisible = state.selectedSession?.sessionId === id
-        && pluginIdFromHostMode(useBrowseMemory.getState().hostModes[expectedScope]) === undefined
+        && useBrowseMemory.getState().hostModes[expectedScope] !== 'bot'
       if (alreadyVisible) {
         saveHostMode(expectedScope, 'agent')
         useAttentionStore.getState().setInboxOpen(false)

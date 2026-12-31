@@ -1,11 +1,10 @@
-import type { RemotePluginAccessSummary, RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
+import type { RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { AcpPeerBridge } from '../acp/peer-bridge.js'
 import type { AttentionPeerRoute } from '../attention-tracker.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { DshWebPeer } from '../dsh-web-host.js'
 import type { DshWebLanPeer } from '../dsh-web-lan.js'
-import type { GrindRouteBridge } from '../grind-route-bridge.js'
 import type { HarnessRemoteBridge } from '../harness-remote-bridge.js'
 import type { LanUploadHost } from '../lan-upload.js'
 import type { SafeLogger } from '../logging.js'
@@ -63,8 +62,6 @@ export interface RpcRouterOptions {
   enableLargeSecureMessages?: () => void
   pluginStream?: import('../plugin-stream.js').PluginStreamPeer
   modelShare?: ModelShareHost
-  grindRoute?: GrindRouteBridge
-  pluginAccess?: () => RemotePluginAccessSummary | undefined | Promise<RemotePluginAccessSummary | undefined>
 }
 
 export interface NormalizedRpcRouterDeps extends Omit<RpcRouterOptions, 'maxPending' | 'capabilities'> {

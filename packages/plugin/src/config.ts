@@ -38,7 +38,6 @@ export interface Config {
   deviceName?: string
   terminal?: { enabled?: boolean }
   hive?: { enabled?: boolean }
-  grind?: { enabled?: boolean }
   remoteTools?: { enabled?: boolean }
   /** Where the Desktop client shows the Remote entry: beside Settings or in the account row. */
   sidebar?: { entry?: SidebarEntryStyle }
@@ -140,7 +139,6 @@ export interface ResolvedConfig {
   }
   terminal: { enabled: boolean }
   hive?: { enabled: boolean }
-  grind?: { enabled: boolean }
   remoteTools?: { enabled: boolean }
   sidebar: { entry: SidebarEntryStyle }
   notifications?: { enabled: boolean }
@@ -180,7 +178,6 @@ export const entryConfigSchema: s<Config> = s.object({
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
   hive: s.object({ enabled: s.boolean() }),
-  grind: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
   sidebar: s.object({ entry: s.union(['standard', 'compact'] as const) }),
   notifications: s.object({ enabled: s.boolean() }),
@@ -249,7 +246,6 @@ const configSchema = z.object({
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   hive: z.object({ enabled: z.boolean().optional() }).strict().optional(),
-  grind: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   sidebar: z.object({ entry: z.enum(['standard', 'compact']).optional() }).strict().optional(),
   notifications: z.object({ enabled: z.boolean().optional() }).strict().optional(),
@@ -315,7 +311,6 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },
     hive: { enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1') },
-    grind: { enabled: parsed.grind?.enabled ?? false },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
     notifications: { enabled: parsed.notifications?.enabled ?? true },

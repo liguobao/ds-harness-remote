@@ -1,5 +1,4 @@
 import { MEMBER_RELAY_UPLOAD_CAPABILITY, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
-import type { RemotePluginAccessSummary } from '@ds-harness-remote/protocol'
 import {
   ACP_FORK_MESSAGE_CAPABILITY,
   WORKSPACE_GIT_CAPABILITY,
@@ -25,7 +24,6 @@ import {
   AgentAcpClient,
   ClientLiveTransportUpgrader,
   CodexRemoteClient,
-  GrindRemoteClient,
   HarnessAlphaClient,
   RemoteClientCore,
   RemoteClientError,
@@ -122,13 +120,10 @@ export class AndroidRemoteConnection {
   private workspaceGitTurnsSupported = false
   private acpMessageForkSupported = false
   private pluginRouteSupported = false
-  private grindPluginSupported = false
-  private pluginAccess?: RemotePluginAccessSummary
   private attentionInboxSupported = false
   private pushWakeSupported = false
   private attentionClient?: RemoteAttentionClient
   private botClient?: { core: RemoteClientCore; proxy: RemoteHarnessClient; client: BotRemoteClient }
-  private grindClient?: { core: RemoteClientCore; proxy: RemoteHarnessClient; client: GrindRemoteClient }
   private core?: RemoteClientCore
   private proxy?: RemoteHarnessClient
   private codex?: CodexRemoteClient
@@ -543,10 +538,7 @@ export class AndroidRemoteConnection {
     this.workspaceGitTurnsSupported = features.capabilities.includes(WORKSPACE_GIT_TURN_CAPABILITY)
     this.acpMessageForkSupported = features.capabilities.includes(ACP_FORK_MESSAGE_CAPABILITY)
     this.pluginRouteSupported = features.pluginRoute
-    this.grindPluginSupported = features.grindPlugin === true
-    this.pluginAccess = features.pluginAccess
     if (!this.pluginRouteSupported) this.botClient = undefined
-    if (!this.grindPluginSupported) this.grindClient = undefined
     this.lanWeb = features.capabilities.includes(DSH_WEB_LAN_CAPABILITY)
     this.lanWebIpv6 = features.capabilities.includes(DSH_WEB_LAN_IPV6_CAPABILITY)
     this.sameLinkIpv6Endpoints = features.sameLinkIpv6Endpoints?.map(endpoint => endpoint.toLowerCase()) ?? []
@@ -677,19 +669,6 @@ export class AndroidRemoteConnection {
     return client
   }
 
-  requireGrindClient(): GrindRemoteClient {
-    const core = this.core
-    const proxy = this.proxy
-    if (core === undefined || proxy === undefined) throw new Error(strings.runtime.connectHostFirst)
-    if (!this.grindPluginSupported) throw new Error(strings.extensions.statusHostAuthRequired)
-    if (this.grindClient !== undefined && this.grindClient.core === core && this.grindClient.proxy === proxy) {
-      return this.grindClient.client
-    }
-    const client = new GrindRemoteClient(core)
-    this.grindClient = { core, proxy, client }
-    return client
-  }
-
   openLanWeb(onFailure: () => void) {
     const core = this.core
     if (!core || !this.lanWeb) return undefined
@@ -802,18 +781,6 @@ export class AndroidRemoteConnection {
 
   hasCodex(): boolean {
     return this.codex !== undefined && this.codexAvailable
-  }
-
-  hasPluginRoute(): boolean {
-    return this.pluginRouteSupported
-  }
-
-  hasGrindPlugin(): boolean {
-    return this.grindPluginSupported
-  }
-
-  getPluginAccess(): RemotePluginAccessSummary | undefined {
-    return this.pluginAccess
   }
 
   /** Optional Agent ACP client (Cursor UI backend); available when the Host advertises agent.acp.cursor.v1. */
@@ -1045,10 +1012,7 @@ export class AndroidRemoteConnection {
     this.transport = undefined
     this.proxy = undefined
     this.pluginRouteSupported = false
-    this.grindPluginSupported = false
-    this.pluginAccess = undefined
     this.botClient = undefined
-    this.grindClient = undefined
     this.codex = undefined
     this.codexAvailable = false
     this.workspaceGitSupported = false
