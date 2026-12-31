@@ -1,6 +1,6 @@
 import type { PluginHttpCall } from '@ds-harness-remote/protocol'
-import { dispatchHttp, httpOwners } from './plugin-http.js'
-import { BOT_ENDPOINT, validHttpEndpoint } from './plugin-http-policy.js'
+import { dispatchHttp, httpOwners, resolveHttpRoute, type HttpRouteResolution } from './plugin-http.js'
+import { BOT_ENDPOINT, isBuiltInPluginPackage, validHttpEndpoint } from './plugin-http-policy.js'
 import { isAgentShareStream } from './plugin-stream-policy.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
@@ -13,7 +13,7 @@ export interface RemoteRpcPlugin {
 }
 
 const packageName = z.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/)
-  .refine(name => !name.startsWith('@deepseek-ai/') && name !== 'ds-harness-remote' && name !== '@dsh-remote/plugin')
+  .refine(name => !isBuiltInPluginPackage(name))
 
 function streamKey(key: string): boolean {
   return key.startsWith('stream ') && isValidAdditionalRemoteRpcEndpoint(key.slice(7))
@@ -156,6 +156,14 @@ export class RemoteRpcCatalog {
       return owners
     } catch {
       return new Map()
+    }
+  }
+
+  resolveHttp(endpoint: string): HttpRouteResolution {
+    try {
+      return resolveHttpRoute(this.ctx, endpoint, name => packageName.safeParse(name).success)
+    } catch {
+      return { kind: 'blocked' }
     }
   }
 
