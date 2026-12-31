@@ -148,10 +148,11 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
             titleAlign={bar ? 'left' : 'center'}
             backLabel={bar?.back || undefined}
             onBack={back}
-            action={page === 'class' ? <>
-              {bar?.share ? <IconButton dense label={bar.share} icon={Share} onPress={() => navigate('share')} /> : null}
-              {bar?.chat ? <IconButton dense label={bar.chat} icon={MessageSquare} onPress={() => navigate('chat')} /> : null}
-              <IconButton dense={!!bar} label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} />
+            action={page !== 'class' ? undefined : !bar ? (
+              <IconButton label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} />
+            ) : bar.share || bar.chat ? <>
+              {bar.share ? <IconButton dense label={bar.share} icon={Share} onPress={() => navigate('share')} /> : null}
+              {bar.chat ? <IconButton dense label={bar.chat} icon={MessageSquare} onPress={() => navigate('chat')} /> : null}
             </> : undefined}
           />
           {page === 'about' && (
