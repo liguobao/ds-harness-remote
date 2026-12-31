@@ -1063,6 +1063,14 @@ export class CodexRemoteDomain {
     return this.appServer
   }
 
+  isEnabled(): boolean {
+    return this.config.enabled
+  }
+
+  async readRateLimits(): Promise<unknown> {
+    return this.callUpstream('account/rateLimits/read', {}, 15_000)
+  }
+
   private async callUpstream(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
     const appServer = this.requireAppServer()
     try {

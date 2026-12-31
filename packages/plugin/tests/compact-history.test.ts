@@ -114,6 +114,35 @@ describe('compact history recovery contract', () => {
     expect(compactHistory(acp, true)).toEqual({ ...acp, events: [], compactOldestSeq: 42 })
   })
 
+  it('bounds agent bridge tool text without dropping journal rows or changing structured fields', () => {
+    const data = {
+      callId: 'bridge-1', status: 'failed', input: output, output, error: output,
+      diffs: [{ path: 'a.ts', added: 1, removed: 2, unifiedDiff: output }, { path: 'b.ts', unifiedDiff: 'small' }],
+    }
+    const event = { type: 'plugin:agent-bridge/tool', seq: 41, data }
+    const snapshot = { throughSeq: 42, records: [
+      { event: { type: 'turn/start', seq: 40 } },
+      { event, view: { title: 'Edit' } },
+      { event: { type: 'turn/end', seq: 42 } },
+    ] }
+    const original = structuredClone(snapshot)
+    const preview = output.slice(0, 512) + MARKER
+    const expected = { ...event, data: {
+      ...data, input: preview, output: preview, error: preview,
+      diffs: [{ ...data.diffs[0], unifiedDiff: preview }, data.diffs[1]],
+    } }
+    expect(compactHistory(snapshot, true)).toEqual({ throughSeq: 42, records: [
+      original.records[0], { event: expected, view: { title: 'Edit' } }, original.records[2],
+    ] })
+    expect(compactHistory(event)).toEqual(expected)
+    expect(snapshot).toEqual(original)
+    const structured = { ...event, data: { input: { command: output }, error: null, output: 'x'.repeat(512) } }
+    expect(compactHistory(structured)).toEqual(structured)
+    const prefix = 'x'.repeat(511)
+    expect(compactHistory({ ...event, data: { output: prefix + '😀' } }).data.output).toBe(prefix + MARKER)
+    expect(compactHistory({ ...event, type: 'plugin:other/tool' }).data).toEqual(data)
+  })
+
   it('preserves cursors, correlation, errors, text and lifecycle without mutating stored history', () => {
     const original = page(), snapshot = structuredClone(original)
     const result = compactHistory(original)

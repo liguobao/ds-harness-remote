@@ -7,6 +7,8 @@ export type DeviceDirectoryApi = Pick<RemoteServerApi, 'deviceDirectory'>
 
 export interface ReconciledDevices {
   devices: RemoteDevice[]
+  /** Every authorized Host, including unavailable or identity-mismatched descriptors. */
+  memberDeviceIds: string[]
   unavailableDeviceIds: string[]
   missingTrustedDeviceIds: string[]
   unpinnedDeviceIds: string[]
@@ -63,7 +65,7 @@ export async function reconcileTrustedDevices(
     keyMismatch: keyMismatchDeviceIds.length,
     missingTrusted: missingTrustedDeviceIds.length,
   })
-  return { devices, unavailableDeviceIds, missingTrustedDeviceIds, unpinnedDeviceIds, keyMismatchDeviceIds }
+  return { devices, memberDeviceIds: [...authorized], unavailableDeviceIds, missingTrustedDeviceIds, unpinnedDeviceIds, keyMismatchDeviceIds }
 }
 
 function formatFingerprint(value: string): string {

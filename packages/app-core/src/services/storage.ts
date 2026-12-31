@@ -4,6 +4,7 @@ import * as Application from 'expo-application'
 import * as Crypto from 'expo-crypto'
 import * as Device from 'expo-device'
 import * as SecureStore from 'expo-secure-store'
+import { parseGrindPreferences } from './grind-preferences'
 import { Platform } from 'react-native'
 import { isLanguagePreference, messageCatalogs, strings, type LanguagePreference } from '../locales/i18n'
 import type { Messages } from '../locales/types'
@@ -140,6 +141,28 @@ export async function loadLastConnectedDeviceId(): Promise<string | undefined> {
   return typeof stored?.deviceId === 'string' && stored.deviceId.trim() !== ''
     ? stored.deviceId.trim()
     : undefined
+}
+
+async function grindStorageKey(scope: string): Promise<string> {
+  return 'dshremote.grind.board.v1.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
+}
+
+// Serialize quick changes so an older write cannot finish after the latest one.
+let grindWrite = Promise.resolve()
+
+export async function loadGrindPreferences(scope: string) {
+  await grindWrite
+  return parseGrindPreferences(await readJson(await grindStorageKey(scope)))
+}
+
+export function saveGrindPreferences(scope: string, value: unknown): void {
+  const preferences = parseGrindPreferences(value)
+  if (value !== null && !preferences) return
+  grindWrite = grindWrite.then(async () => {
+    const key = await grindStorageKey(scope)
+    if (preferences) await writeJson(key, preferences)
+    else await SecureStore.deleteItemAsync(key, secureOptions)
+  }).catch(() => { /* Settings remain available in memory for this lesson. */ })
 }
 
 async function gatewayStorageKey(scope: string): Promise<string> {
@@ -445,6 +468,12 @@ export function saveWorkspaceBackend(deviceId: string, backend: AgentBackend): P
     })
   })
   return workspaceBackendsWrite
+}
+
+/** Discover legacy presets independently of trust pins so failed cleanup is retried. */
+export async function loadCodexPermissionPresetHostIds(): Promise<string[]> {
+  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
+  return isRecord(stored?.byHost) ? Object.keys(stored.byHost) : []
 }
 
 // Remove legacy per-thread preferences when a Host is forgotten. Never apply them.

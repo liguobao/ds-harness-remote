@@ -73,8 +73,41 @@ export interface CodexLiveProjectionContext {
   readonly invalidateThreadHistory?: (threadId: string) => void
 }
 
+type CodexFrameHandler = (follow: FollowState, params: JsonRecord, method: string) => void
+
 export class CodexLiveProjection {
-  constructor(private readonly context: CodexLiveProjectionContext) {}
+  private readonly preInvalidationHandlers: Record<string, CodexFrameHandler>
+  private readonly postInvalidationHandlers: Record<string, CodexFrameHandler>
+
+  constructor(private readonly context: CodexLiveProjectionContext) {
+    this.preInvalidationHandlers = {
+      'thread/name/updated': (follow, params) => this.handleThreadNameUpdated(follow, params),
+      'thread/tokenUsage/updated': (follow, params) => this.handleThreadTokenUsageUpdated(follow, params),
+    }
+    this.postInvalidationHandlers = {
+      'thread/settings/updated': (follow, params) => this.handleThreadSettingsUpdated(follow, params),
+      'thread/closed': follow => this.handleThreadClosed(follow),
+      'dsh/goalStatus': (follow, params) => this.handleGoalStatus(follow, params),
+      'turn/started': (follow, params) => this.handleTurnStarted(follow, params),
+      'item/started': (follow, params, method) => this.handleItemLifecycle(follow, params, method),
+      'item/completed': (follow, params, method) => this.handleItemLifecycle(follow, params, method),
+      'item/agentMessage/delta': (follow, params) => this.handleAgentMessageDelta(follow, params),
+      'item/reasoning/summaryPartAdded': (follow, params) => this.handleReasoningSummaryPartAdded(follow, params),
+      'item/reasoning/summaryTextDelta': (follow, params, method) => this.handleReasoningOrPlanDelta(follow, params, method),
+      'item/reasoning/textDelta': (follow, params, method) => this.handleReasoningOrPlanDelta(follow, params, method),
+      'item/plan/delta': (follow, params, method) => this.handleReasoningOrPlanDelta(follow, params, method),
+      'turn/plan/updated': (follow, params) => this.handleTurnPlanUpdated(follow, params),
+      'item/commandExecution/outputDelta': (follow, params, method) => this.handleToolOutputDelta(follow, params, method),
+      'item/fileChange/outputDelta': (follow, params, method) => this.handleToolOutputDelta(follow, params, method),
+      'item/mcpToolCall/progress': (follow, params, method) => this.handleToolOutputDelta(follow, params, method),
+      'item/fileChange/patchUpdated': (follow, params) => this.handleFileChangePatchUpdated(follow, params),
+      'thread/status/changed': (follow, params) => this.handleThreadStatusChanged(follow, params),
+      'model/rerouted': (follow, params) => this.handleModelRerouted(follow, params),
+      'turn/completed': (follow, params) => this.handleTurnCompleted(follow, params),
+      'item/commandExecution/requestApproval': (follow, params, method) => this.handleApprovalRequest(follow, params, method),
+      'item/fileChange/requestApproval': (follow, params, method) => this.handleApprovalRequest(follow, params, method),
+    }
+  }
 
   async sessionFollow(request: JsonRecord, signal: AbortSignal): Promise<AsyncIterable<unknown>> {
     const sessionId = sessionIdFromAddress(record(request.address))
@@ -221,210 +254,218 @@ export class CodexLiveProjection {
 
   acceptCodexFrame(follow: FollowState, frame: { method: string; params: unknown }): void {
     const params = record(frame.params)
-    if (frame.method === 'thread/name/updated') {
-      const name = string(params.threadName)
-      if (name === undefined) return
-      const seq = this.context.nextProjectionSeq()
-      this.context.updateThreadName(follow.threadId, name)
-      const title = name.trim() === '' ? null : name.slice(0, 256)
-      this.context.publishProjection(follow.sessionId, 'title', title, seq)
-      return
-    }
-    if (frame.method === 'thread/settings/updated') {
-      this.context.invalidateThreadHistory?.(follow.threadId)
-      const preset = codexPermissionPresetFromResponse(params)
-      this.context.setPermissionSelection(follow.sessionId, preset)
-      return
-    }
-    if (frame.method === 'thread/tokenUsage/updated') {
-      // Usage does not change thread history, so this branch stays above the
-      // history invalidation below. Malformed frames are ignored silently:
-      // usage is advisory display data, never a fail-closed surface.
-      const usage = parseCodexTokenUsage(params)
-      if (usage !== undefined) {
-        this.context.updateUsageState(follow.sessionId, usage)
-        this.context.publishProjection(follow.sessionId, 'tokenUsage', usage.tokenUsage, this.context.nextProjectionSeq())
-        // Explicit invalidation: projection application is merge-only, so a
-        // notification without a last-turn breakdown must clear the previous
-        // window share instead of leaving a stale near-full reading.
-        this.context.publishProjection(
-          follow.sessionId,
-          'contextPressure',
-          usage.contextPressure ?? null,
-          this.context.nextProjectionSeq(),
-        )
-      }
+    if (Object.hasOwn(this.preInvalidationHandlers, frame.method)) {
+      this.preInvalidationHandlers[frame.method]?.(follow, params, frame.method)
       return
     }
     this.context.invalidateThreadHistory?.(follow.threadId)
-    if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
-      this.context.setPermissionSelection(follow.sessionId, undefined)
-      return
+    if (Object.hasOwn(this.postInvalidationHandlers, frame.method)) {
+      this.postInvalidationHandlers[frame.method]?.(follow, params, frame.method)
     }
-    if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
-      follow.goalActive = params.goalActive
-      this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive || follow.stepOpen])
-      return
-    }
-    if (frame.method === 'turn/started') {
-      const turn = record(params.turn)
-      const turnModel = projectCodexModel(turn)
-      if (turnModel.model !== undefined) {
-        const selected: CodexModelSelection = {
-          provider: CODEX_PROVIDER,
-          model: turnModel.model,
-          ...(turnModel.reasoningEffort === undefined ? {} : { reasoningEffort: turnModel.reasoningEffort }),
-        }
-        this.context.selectedModels.set(follow.sessionId, selected)
-        this.context.publishProjection(
-          follow.sessionId,
-          'modelSelection',
-          modelSelectionProjection(selected),
-          this.context.nextProjectionSeq(),
-        )
+  }
+
+  private handleThreadNameUpdated(follow: FollowState, params: JsonRecord): void {
+    const name = string(params.threadName)
+    if (name === undefined) return
+    const seq = this.context.nextProjectionSeq()
+    this.context.updateThreadName(follow.threadId, name)
+    const title = name.trim() === '' ? null : name.slice(0, 256)
+    this.context.publishProjection(follow.sessionId, 'title', title, seq)
+  }
+
+  private handleThreadTokenUsageUpdated(follow: FollowState, params: JsonRecord): void {
+    // Usage does not change thread history, so this handler stays in the
+    // pre-invalidation map. Malformed frames are ignored silently: usage is
+    // advisory display data, never a fail-closed surface.
+    const usage = parseCodexTokenUsage(params)
+    if (usage === undefined) return
+    this.context.updateUsageState(follow.sessionId, usage)
+    this.context.publishProjection(follow.sessionId, 'tokenUsage', usage.tokenUsage, this.context.nextProjectionSeq())
+    // Explicit invalidation: projection application is merge-only, so a
+    // notification without a last-turn breakdown must clear the previous
+    // window share instead of leaving a stale near-full reading.
+    this.context.publishProjection(
+      follow.sessionId,
+      'contextPressure',
+      usage.contextPressure ?? null,
+      this.context.nextProjectionSeq(),
+    )
+  }
+
+  private handleThreadSettingsUpdated(follow: FollowState, params: JsonRecord): void {
+    const preset = codexPermissionPresetFromResponse(params)
+    this.context.setPermissionSelection(follow.sessionId, preset)
+  }
+
+  private handleThreadClosed(follow: FollowState): void {
+    this.context.setPermissionSelection(follow.sessionId, undefined)
+  }
+
+  private handleGoalStatus(follow: FollowState, params: JsonRecord): void {
+    if (typeof params.goalActive !== 'boolean') return
+    follow.goalActive = params.goalActive
+    this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive || follow.stepOpen])
+  }
+
+  private handleTurnStarted(follow: FollowState, params: JsonRecord): void {
+    const turn = record(params.turn)
+    const turnModel = projectCodexModel(turn)
+    if (turnModel.model !== undefined) {
+      const selected: CodexModelSelection = {
+        provider: CODEX_PROVIDER,
+        model: turnModel.model,
+        ...(turnModel.reasoningEffort === undefined ? {} : { reasoningEffort: turnModel.reasoningEffort }),
       }
-      if (follow.stepOpen && follow.activeTurnId !== undefined && turn.id === follow.activeTurnId) return
-      this.endAssistantAttempt(follow, { kind: 'abandoned' })
-      this.resetLiveTurn(follow)
-      follow.turn += 1
-      follow.activeTurnId = string(turn.id)
-      follow.requestId = this.context.pendingRequestIds.get(follow.sessionId)
-      follow.stepOpen = true
-      this.pushEvent(follow, 'turn/start', { turn: follow.turn })
-      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.step })
-      this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
-      for (const item of array(turn.items)) this.acceptCompletedItem(follow, record(item), false)
-      return
+      this.context.selectedModels.set(follow.sessionId, selected)
+      this.context.publishProjection(
+        follow.sessionId,
+        'modelSelection',
+        modelSelectionProjection(selected),
+        this.context.nextProjectionSeq(),
+      )
     }
-    if (frame.method === 'item/started' || frame.method === 'item/completed') {
-      const item = record(params.item)
-      const itemId = string(item.id)
-      if (frame.method === 'item/started' && itemId !== undefined) {
-        follow.startedItems.add(itemId)
-        follow.liveItems.set(itemId, item)
-        if (isToolItemType(string(item.type))) this.ensureToolStarted(follow, item)
-      }
-      if (frame.method === 'item/completed') this.acceptCompletedItem(follow, item, true)
-      return
+    if (follow.stepOpen && follow.activeTurnId !== undefined && turn.id === follow.activeTurnId) return
+    this.endAssistantAttempt(follow, { kind: 'abandoned' })
+    this.resetLiveTurn(follow)
+    follow.turn += 1
+    follow.activeTurnId = string(turn.id)
+    follow.requestId = this.context.pendingRequestIds.get(follow.sessionId)
+    follow.stepOpen = true
+    this.pushEvent(follow, 'turn/start', { turn: follow.turn })
+    this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.step })
+    this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
+    for (const item of array(turn.items)) this.acceptCompletedItem(follow, record(item), false)
+  }
+
+  private handleItemLifecycle(follow: FollowState, params: JsonRecord, method: string): void {
+    const item = record(params.item)
+    const itemId = string(item.id)
+    if (method === 'item/started' && itemId !== undefined) {
+      follow.startedItems.add(itemId)
+      follow.liveItems.set(itemId, item)
+      if (isToolItemType(string(item.type))) this.ensureToolStarted(follow, item)
     }
-    if (frame.method === 'item/agentMessage/delta') {
-      const itemId = string(params.itemId) ?? `assistant:${follow.turn}`
-      const delta = string(params.delta)
-      if (delta === undefined) return
-      this.appendStreamDelta(follow, `agent:${itemId}`, itemId, 'text', delta)
-      return
-    }
-    if (frame.method === 'item/reasoning/summaryPartAdded') {
-      const itemId = string(params.itemId)
-      if (itemId !== undefined) this.ensureStreamBlock(
+    if (method === 'item/completed') this.acceptCompletedItem(follow, item, true)
+  }
+
+  private handleAgentMessageDelta(follow: FollowState, params: JsonRecord): void {
+    const itemId = string(params.itemId) ?? `assistant:${follow.turn}`
+    const delta = string(params.delta)
+    if (delta === undefined) return
+    this.appendStreamDelta(follow, `agent:${itemId}`, itemId, 'text', delta)
+  }
+
+  private handleReasoningSummaryPartAdded(follow: FollowState, params: JsonRecord): void {
+    const itemId = string(params.itemId)
+    if (itemId !== undefined) {
+      this.ensureStreamBlock(
         follow,
         `reasoning-summary:${itemId}:${integer(params.summaryIndex) ?? 0}`,
         itemId,
         'reasoning',
       )
+    }
+  }
+
+  private handleReasoningOrPlanDelta(follow: FollowState, params: JsonRecord, method: string): void {
+    const itemId = string(params.itemId)
+    const delta = string(params.delta)
+    if (itemId === undefined || delta === undefined) return
+    const key = method === 'item/plan/delta'
+      ? `plan:${itemId}`
+      : method === 'item/reasoning/summaryTextDelta'
+        ? `reasoning-summary:${itemId}:${integer(params.summaryIndex) ?? 0}`
+        : `reasoning-content:${itemId}:${integer(params.contentIndex) ?? 0}`
+    this.appendStreamDelta(follow, key, itemId, 'reasoning', delta)
+  }
+
+  private handleTurnPlanUpdated(follow: FollowState, params: JsonRecord): void {
+    const todos = array(params.plan).flatMap(value => {
+      const item = record(value)
+      const content = string(item.step)
+      if (content === undefined) return []
+      const status = item.status === 'inProgress'
+        ? 'in_progress'
+        : item.status === 'completed' ? 'completed' : 'pending'
+      return [{ content, status }]
+    })
+    this.pushEvent(follow, 'todo/write', { todos })
+  }
+
+  private handleToolOutputDelta(follow: FollowState, params: JsonRecord, method: string): void {
+    const itemId = string(params.itemId)
+    const delta = method === 'item/mcpToolCall/progress'
+      ? string(params.message)
+      : string(params.delta)
+    if (itemId === undefined || delta === undefined) return
+    const type = method === 'item/commandExecution/outputDelta'
+      ? 'commandExecution'
+      : method === 'item/fileChange/outputDelta' ? 'fileChange' : 'mcpToolCall'
+    const item = follow.liveItems.get(itemId) ?? { id: itemId, type, status: 'inProgress' }
+    follow.liveItems.set(itemId, item)
+    this.ensureToolStarted(follow, item)
+    const separator = method === 'item/mcpToolCall/progress' && follow.liveToolOutput.has(itemId) ? '\n' : ''
+    const output = appendBoundedText(follow.liveToolOutput.get(itemId) ?? '', `${separator}${delta}`)
+    follow.liveToolOutput.set(itemId, output)
+    this.emitToolResult(follow, item, output)
+  }
+
+  private handleFileChangePatchUpdated(follow: FollowState, params: JsonRecord): void {
+    const itemId = string(params.itemId)
+    if (itemId === undefined) return
+    const previous = follow.liveItems.get(itemId) ?? { id: itemId, type: 'fileChange', status: 'inProgress' }
+    const item = { ...previous, changes: sanitizedFileChanges(params.changes) }
+    follow.liveItems.set(itemId, item)
+    this.ensureToolStarted(follow, item)
+    this.emitToolResult(follow, item, fileChangeSummary(item))
+  }
+
+  private handleThreadStatusChanged(follow: FollowState, params: JsonRecord): void {
+    const status = record(params.status)
+    if (status.type === 'notLoaded') {
+      this.context.setPermissionSelection(follow.sessionId, undefined)
       return
     }
-    if (frame.method === 'item/reasoning/summaryTextDelta'
-      || frame.method === 'item/reasoning/textDelta'
-      || frame.method === 'item/plan/delta') {
-      const itemId = string(params.itemId)
-      const delta = string(params.delta)
-      if (itemId === undefined || delta === undefined) return
-      const key = frame.method === 'item/plan/delta'
-        ? `plan:${itemId}`
-        : frame.method === 'item/reasoning/summaryTextDelta'
-          ? `reasoning-summary:${itemId}:${integer(params.summaryIndex) ?? 0}`
-          : `reasoning-content:${itemId}:${integer(params.contentIndex) ?? 0}`
-      this.appendStreamDelta(follow, key, itemId, 'reasoning', delta)
-      return
-    }
-    if (frame.method === 'turn/plan/updated') {
-      const todos = array(params.plan).flatMap(value => {
-        const item = record(value)
-        const content = string(item.step)
-        if (content === undefined) return []
-        const status = item.status === 'inProgress'
-          ? 'in_progress'
-          : item.status === 'completed' ? 'completed' : 'pending'
-        return [{ content, status }]
-      })
-      this.pushEvent(follow, 'todo/write', { todos })
-      return
-    }
-    if (frame.method === 'item/commandExecution/outputDelta'
-      || frame.method === 'item/fileChange/outputDelta'
-      || frame.method === 'item/mcpToolCall/progress') {
-      const itemId = string(params.itemId)
-      const delta = frame.method === 'item/mcpToolCall/progress'
-        ? string(params.message)
-        : string(params.delta)
-      if (itemId === undefined || delta === undefined) return
-      const type = frame.method === 'item/commandExecution/outputDelta'
-        ? 'commandExecution'
-        : frame.method === 'item/fileChange/outputDelta' ? 'fileChange' : 'mcpToolCall'
-      const item = follow.liveItems.get(itemId) ?? { id: itemId, type, status: 'inProgress' }
-      follow.liveItems.set(itemId, item)
-      this.ensureToolStarted(follow, item)
-      const separator = frame.method === 'item/mcpToolCall/progress' && follow.liveToolOutput.has(itemId) ? '\n' : ''
-      const output = appendBoundedText(follow.liveToolOutput.get(itemId) ?? '', `${separator}${delta}`)
-      follow.liveToolOutput.set(itemId, output)
-      this.emitToolResult(follow, item, output)
-      return
-    }
-    if (frame.method === 'item/fileChange/patchUpdated') {
-      const itemId = string(params.itemId)
-      if (itemId === undefined) return
-      const previous = follow.liveItems.get(itemId) ?? { id: itemId, type: 'fileChange', status: 'inProgress' }
-      const item = { ...previous, changes: sanitizedFileChanges(params.changes) }
-      follow.liveItems.set(itemId, item)
-      this.ensureToolStarted(follow, item)
-      this.emitToolResult(follow, item, fileChangeSummary(item))
-      return
-    }
-    if (frame.method === 'thread/status/changed') {
-      const status = record(params.status)
-      if (status.type === 'idle' || status.type === 'systemError') {
-        if (follow.activeTurnId !== undefined) {
-          void this.recoverTerminalTurn(follow, follow.activeTurnId)
-        } else {
-          this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive === true])
-        }
+    if (status.type === 'idle' || status.type === 'systemError') {
+      if (follow.activeTurnId !== undefined) {
+        void this.recoverTerminalTurn(follow, follow.activeTurnId)
+      } else {
+        this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive === true])
       }
-      return
     }
-    if (frame.method === 'model/rerouted') {
-      const model = string(params.toModel)
-      if (model === undefined) return
-      const previous = this.context.selectedModels.get(follow.sessionId)
-      const selected: CodexModelSelection = {
-        provider: CODEX_PROVIDER,
-        model,
-        ...(previous?.reasoningEffort === undefined ? {} : { reasoningEffort: previous.reasoningEffort }),
-      }
-      this.context.selectedModels.set(follow.sessionId, selected)
-      const seq = this.pushEvent(follow, 'request/context', { provider: CODEX_PROVIDER, model })
-      this.context.publishProjection(follow.sessionId, 'modelSelection', modelSelectionProjection(selected), seq)
-      return
+  }
+
+  private handleModelRerouted(follow: FollowState, params: JsonRecord): void {
+    const model = string(params.toModel)
+    if (model === undefined) return
+    const previous = this.context.selectedModels.get(follow.sessionId)
+    const selected: CodexModelSelection = {
+      provider: CODEX_PROVIDER,
+      model,
+      ...(previous?.reasoningEffort === undefined ? {} : { reasoningEffort: previous.reasoningEffort }),
     }
-    if (frame.method === 'turn/completed') {
-      this.finishTurn(follow, record(params.turn))
-      return
-    }
-    if (frame.method === 'item/commandExecution/requestApproval'
-      || frame.method === 'item/fileChange/requestApproval') {
-      const requestHandle = string(params.requestHandle)
-      if (requestHandle === undefined) return
-      const command = commandText(params.command)
-      this.context.pendingApprovals.set(requestHandle, { requestHandle, sessionId: follow.sessionId })
-      this.context.emitApproval({
-        eventId: requestHandle,
-        agentId: follow.sessionId,
-        request: {
-          toolName: frame.method.includes('fileChange') ? 'CodeX file change' : 'CodeX command',
-          ...(command === undefined ? {} : { reason: command }),
-        },
-      })
-    }
+    this.context.selectedModels.set(follow.sessionId, selected)
+    const seq = this.pushEvent(follow, 'request/context', { provider: CODEX_PROVIDER, model })
+    this.context.publishProjection(follow.sessionId, 'modelSelection', modelSelectionProjection(selected), seq)
+  }
+
+  private handleTurnCompleted(follow: FollowState, params: JsonRecord): void {
+    this.finishTurn(follow, record(params.turn))
+  }
+
+  private handleApprovalRequest(follow: FollowState, params: JsonRecord, method: string): void {
+    const requestHandle = string(params.requestHandle)
+    if (requestHandle === undefined) return
+    const command = commandText(params.command)
+    this.context.pendingApprovals.set(requestHandle, { requestHandle, sessionId: follow.sessionId })
+    this.context.emitApproval({
+      eventId: requestHandle,
+      agentId: follow.sessionId,
+      request: {
+        toolName: method.includes('fileChange') ? 'CodeX file change' : 'CodeX command',
+        ...(command === undefined ? {} : { reason: command }),
+      },
+    })
   }
 
   private async recoverTerminalTurn(follow: FollowState, activeTurnId: string): Promise<void> {
