@@ -67,6 +67,28 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
     color:var(--dt2-accent-ink);background:var(--dt2-tint-2);transform:scale(.94)}
 }
 @media(max-width:600px){
+  /* Keep short labels together. Wider tables scroll inside their figure, never the board. */
+  .dt2-slip:has(> table){padding-inline:12px;min-width:0;overflow-x:auto}
+  .dt2-slip > table :is(th,td){min-width:3.6em;overflow-wrap:break-word}
+  .dt2-wb-versus:has(> table){padding:6px 12px;overflow-x:auto}
+  .dt2-wb-versus > table :is(th,td){padding-inline:0 9px}
+  .dt2-wb-versus > table tr > :is(th,td) + :is(th,td){padding-inline:9px 0}
+  .dt2-ol-scroll > table.dt2-ol-table{min-width:360px}
+  .dt2-wb-versus > table,.dt2-slip > table,.dt2-wb-table[data-style="table"] > table{
+    font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  .dt2-slip > table :is(th,td),.dt2-wb-table[data-style="table"] > table :is(th,td){
+    padding:8px clamp(4px,1.6vw,8px);vertical-align:middle;line-height:1.45}
+  .dt2-slip > table th,.dt2-wb-table[data-style="table"] > table th{
+    background:var(--dt2-tint);color:var(--dt2-accent-ink);border-bottom:1px solid var(--dt2-tint-line);font-weight:600}
+  .dt2-slip > table th,.dt2-wb-table[data-style="table"] th{text-wrap:balance}
+  /* Dense number grids keep one column per candidate, including two-character labels. */
+  :is(.dt2-slip,.dt2-wb-table[data-style="table"]) > table:has(th:nth-child(6)) tr > :is(th,td){
+    min-width:2.5em;padding:7px 2px;font-size:13px;text-align:center}
+  .dt2-wb-table[data-style="table"] th:first-child{border-top-left-radius:12px}
+  .dt2-wb-table[data-style="table"] th:last-child{border-top-right-radius:12px}
+  .dt2-wb-table[data-style="table"] :is([data-brief],[data-brief] .dt2-rich-text){white-space:nowrap}
+  .dt2-wb-table[data-style="table"] :is(th,td):not([data-brief]){min-width:6em}
+
   .dt2-seg > .dt2-seg-item,.dt2-quiz-steps > button.dt2-btn,button.dt2-sel-opt,.dt2-sel > button.dt2-sel-btn,
   .dt2-sel[data-compact] > button.dt2-sel-btn,
   .dt2-about-open > button.dt2-btn,.dt2-bar-right > button.dt2-btn{min-height:38px}
