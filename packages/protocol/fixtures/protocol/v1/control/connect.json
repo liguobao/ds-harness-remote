@@ -2,6 +2,26 @@
   "name": "control-connect",
   "cases": [
     {
+      "name": "accept-host-private-relay-answer",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "private-accepted", "type": "connect.accepted", "timestamp": 1786000000000,
+        "payload": { "connectionId": "fixture", "privateRelay": {
+          "relayEndpoint": "ws://8.8.8.8:8787/ws", "relayTicket": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "relayEpoch": 1
+        } }
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "reject-host-private-relay-incomplete",
+      "operation": "parseControlFrame",
+      "input": {
+        "v": 1, "id": "private-incomplete", "type": "connect.accepted", "timestamp": 1786000000000,
+        "payload": { "connectionId": "fixture", "privateRelay": { "relayEpoch": 1 } }
+      },
+      "expect": { "accepted": false }
+    },
+    {
       "name": "share-request",
       "operation": "parseControlFrame",
       "input": {

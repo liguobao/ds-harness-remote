@@ -38,6 +38,8 @@
 ACP 后台初始化；关闭中清理启动进程，迟到的结果不得重新注册。
 
 settings 通过 `typeof settings.register === 'function'` 分流旧注册表与新 Volatile entry 路径。
+「网络与连接」中的自用中继服务器 通过本机 `settings.relay.get/set/test` 读取地址、保存、停用或测试节点。测试仅验证 Host 到节点的签名预留接口，连接数只统计正在使用私有数据套接字的已认证连接。密钥只保存在 Host 角色目录的私有文件中，设置读取不返回密钥。每次新连接按当前身份读取配置，已有会话不切换。详见[独立 Relay](../../../relayserver/README.md)。
+
 终端开关、loopback 保存和 Agent 后端配置热生效；只重载发生变化的后端，其待审批句柄和流失效，其他后端保留。
 Host 产物内联全部运行时依赖（`ws`、`qrcode`、`schemastery`、`werift`），ESM banner 仅用局部 `createRequire` 禁改全局，裸 import 仅留 `@deepseek-ai/dsh-client-connection` 及可选 `@roamhq/wrtc`。
 

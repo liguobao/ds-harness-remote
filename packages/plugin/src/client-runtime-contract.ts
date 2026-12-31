@@ -149,6 +149,8 @@ export interface HostConnectionHandle {
 }
 
 export interface HostAuthorizationControl {
+  testRelay?(input: unknown): Promise<boolean>
+  configureRelay?(input?: unknown): Promise<{ endpoint: string | null }>
   createAgentShareInvite?(signal?: AbortSignal): Promise<{ code: string; expiresAt: number }>
   createdAgentShares?(signal?: AbortSignal): Promise<import('./server-api.js').AgentShareGrant[]>
   localAttentionSnapshot?(): {

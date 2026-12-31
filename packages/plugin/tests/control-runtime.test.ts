@@ -1,3 +1,4 @@
+import { HostRelaySettings } from '../src/relay-settings.js'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,6 +50,41 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await set(false)).toMatchObject({ ok: true })
     expect(settings.get().hive?.enabled).toBe(false)
     expect(setHiveEnabled.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('keeps private Relay keys scoped to a local Host and never returns them through control', async () => {
+    const directory = await temporaryDirectory()
+    const deviceId = 'host-a'
+    const origin = 'https://dsh.r2049.cn'
+    const store = new HostRelaySettings(directory, origin, deviceId)
+    const host = {
+      hostStatus: () => ({ deviceId }),
+      configureRelay: (input?: unknown) => store.settings(input),
+    } as unknown as HostAuthorizationControl
+    const settings = settingsBinding({ serverUrl: origin })
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, host))
+    const write = (input: unknown, id = deviceId) => handler('settings.relay.set', { deviceId: id, settings: input }, signal())
+    const secret = 'a'.repeat(64)
+    const next = { enabled: true, endpoint: '8.8.8.8:8787', secret }
+    const view = { ok: true, value: { endpoint: 'ws://8.8.8.8:8787/ws' } }
+    expect(await write(next, 'previous-host')).toMatchObject({ ok: false })
+    expect(await write(next)).toEqual(view)
+    expect(await handler('settings.relay.get', { deviceId }, signal())).toEqual(view)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected connection'))
+    try {
+      expect(await store.test({ ...next, endpoint: '1.1.1.1:8787', secret: '' })).toBe(false)
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally { fetchSpy.mockRestore() }
+    expect(settings.get()).toEqual({ serverUrl: origin })
+    const file = join(directory, 'host-relay.json')
+    if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600)
+    expect(await write({ ...next, endpoint: '127.0.0.1:8787' })).toMatchObject({ ok: false })
+    expect(await new HostRelaySettings(directory, origin, deviceId).current()).toEqual({ endpoint: view.value.endpoint, secret })
+    expect(await new HostRelaySettings(directory, origin, 'other').current()).toBeUndefined()
+    expect(await new HostRelaySettings(directory, 'https://other.example', deviceId).current()).toBeUndefined()
+    expect(await write({ enabled: false })).toEqual({ ok: true, value: { endpoint: null } })
+    expect(await readFile(file, 'utf8')).not.toContain(secret)
+    expect(await store.current()).toBeUndefined()
   })
 
   it('validates Hive changes on the local control route and rejects stale or disabled selections', async () => {

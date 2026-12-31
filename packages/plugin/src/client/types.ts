@@ -94,6 +94,7 @@ export interface RemoteStatus {
     account?: string
     authorized: boolean
     accountRequired: boolean
+    privateRelayCount?: number
     connectedClients?: Array<{
       deviceId: string
       name: string

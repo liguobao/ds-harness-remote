@@ -34584,7 +34584,7 @@ var init_lib = __esm({
               await this.commitIceRestartIfAnyStaged();
               this.assertOpenAfterYield();
             }
-            for (const update of transportUpdates) update();
+            for (const update2 of transportUpdates) update2();
             for (const iceTransport of new Set(endOfCandidates)) {
               iceTransport.deliverRemoteCandidate(void 0);
             }
@@ -64625,8 +64625,8 @@ function acpContentBlocks(content) {
     return [value.type === "content" && record2(value.content) ? value.content : value];
   });
 }
-function acpReplyImages(update) {
-  for (const value of [update.content, update.rawOutput, update.output]) {
+function acpReplyImages(update2) {
+  for (const value of [update2.content, update2.rawOutput, update2.output]) {
     const images = acpContentBlocks(value).filter((block) => block.type === "image");
     if (images.length)
       return images;
@@ -65843,6 +65843,7 @@ var errorCodes = [
 var AGENT_SHARE_CLOSE_CAPABILITY = "agent-share.close.v1";
 var AGENT_SHARE_CAPABILITY = "agent-share-v1";
 var AGENT_SHARE_SCOPE = "dsh-agent-share/sshDevice";
+var PRIVATE_RELAY_CAPABILITY = "transport.relay.private.v1";
 var selectedTransports = ["lan", "p2p", "turn", "relay"];
 function normalizeSdpMLineIndex(value) {
   if (value === void 0)
@@ -66154,6 +66155,7 @@ var connectRequestPayloadSchema = external_exports.object({
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum))
 });
 var connectIncomingPayloadSchema = external_exports.object({
+  privateRelay: external_exports.union([external_exports.literal(true), external_exports.literal("wss")]).optional(),
   fastLan: external_exports.literal(true).optional(),
   memberUploadExpiresAt: external_exports.number().int().positive().optional(),
   maxUploadBytes: external_exports.number().int().positive().max(MAX_WORKSPACE_UPLOAD_BYTES).optional(),
@@ -66173,6 +66175,11 @@ var connectIncomingPayloadSchema = external_exports.object({
   relayEpoch: external_exports.number().int().nonnegative().optional()
 }).refine((value) => value.authorization === "account" ? value.grantId === void 0 && value.scope === void 0 && value.leaseExpiresAt === void 0 : value.grantId !== void 0 && value.scope !== void 0 && value.leaseExpiresAt !== void 0 && value.recoveryTicket === void 0 && value.relayRecoveryTicket === void 0);
 var connectAcceptedPayloadSchema = external_exports.object({
+  privateRelay: external_exports.object({
+    relayEndpoint: external_exports.string().max(128).url(),
+    relayTicket: external_exports.string().regex(/^[a-zA-Z0-9_-]{43}$/),
+    relayEpoch: external_exports.number().int().positive().max(2 ** 48 - 1)
+  }).strict().optional(),
   fastLan: external_exports.literal(true).optional(),
   webrtcFallbackTimeoutMs: external_exports.number().int().positive().max(2147483647).optional(),
   parallelConnections: external_exports.boolean().optional(),
@@ -82838,8 +82845,8 @@ var CodexRemoteClient = class {
       throw invalidResponse("thread goal");
     return goal;
   }
-  async setGoal(threadId, update) {
-    const result = await this.call("thread/goal/set", { threadId, ...update, origin: "user" }, false);
+  async setGoal(threadId, update2) {
+    const result = await this.call("thread/goal/set", { threadId, ...update2, origin: "user" }, false);
     const goal = isRecord2(result) ? parseCodexThreadGoal(result.goal, threadId) : void 0;
     if (goal === void 0)
       throw invalidResponse("thread goal");
@@ -86106,11 +86113,11 @@ function piStreamOutcome(reason) {
   if (reason === "cancelled" || reason === "peer-disconnected") return { kind: "aborted", reason: { kind: reason === "cancelled" ? "user" : "disposed" } };
   return { kind: "error", error: { code: "ACP_STREAM_FAILED", message: "Pi reply stream failed." } };
 }
-function piPromptOutcome(kind, update) {
-  if (update.stopReason === "cancelled") return { kind: "aborted", reason: { kind: "user" } };
-  if (kind === "prompt_failed" || update.stopReason === "error") {
-    const projected = projectSessionUpstreamFailure(update.error);
-    const updateCode = string4(update.code)?.trim();
+function piPromptOutcome(kind, update2) {
+  if (update2.stopReason === "cancelled") return { kind: "aborted", reason: { kind: "user" } };
+  if (kind === "prompt_failed" || update2.stopReason === "error") {
+    const projected = projectSessionUpstreamFailure(update2.error);
+    const updateCode = string4(update2.code)?.trim();
     const projectedCode = projected ? typeof projected.code === "string" ? projected.code.trim() : typeof projected.code === "number" && Number.isFinite(projected.code) ? String(projected.code) : void 0 : void 0;
     const code = (updateCode && updateCode.length > 0 ? updateCode : void 0) ?? (projectedCode && projectedCode.length > 0 ? projectedCode : void 0) ?? "PI_PROMPT_FAILED";
     const projectedMessage = projected ? string4(projected.message)?.trim() || string4(projected.reason)?.trim() : void 0;
@@ -86124,7 +86131,7 @@ function piPromptOutcome(kind, update) {
       }
     };
   }
-  if (update.stopReason === "max_tokens") return { kind: "max-tokens" };
+  if (update2.stopReason === "max_tokens") return { kind: "max-tokens" };
   return { kind: "completed" };
 }
 function extractPromptText(content) {
@@ -86136,15 +86143,15 @@ function extractPromptText(content) {
   const text = parts.join("");
   return text.length === 0 ? void 0 : text;
 }
-function extractText(update) {
-  const content = update.content;
+function extractText(update2) {
+  const content = update2.content;
   if (typeof content === "string") return content;
   if (isRecord6(content) && typeof content.text === "string") return content.text;
   if (Array.isArray(content)) {
     const parts = content.map((part) => isRecord6(part) && typeof part.text === "string" ? part.text : void 0).filter((part) => part !== void 0);
     return parts.length === 0 ? void 0 : parts.join("");
   }
-  return typeof update.text === "string" ? update.text : void 0;
+  return typeof update2.text === "string" ? update2.text : void 0;
 }
 function summarizeQuestions(params) {
   if (!Array.isArray(params.questions)) return void 0;
@@ -86889,8 +86896,8 @@ function acpOutputImages(images, seed) {
 import { Buffer as Buffer2 } from "node:buffer";
 
 // packages/plugin/src/acp/pi-tool-result.ts
-function piToolResult(update) {
-  let content = Array.isArray(update.content) ? update.content.flatMap((item) => {
+function piToolResult(update2) {
+  let content = Array.isArray(update2.content) ? update2.content.flatMap((item) => {
     if (item?.type === "text" && typeof item.text === "string") return [{ type: "text", text: item.text }];
     if (item?.type === "content" && item.content?.type === "text" && typeof item.content.text === "string") return [{ type: "text", text: item.content.text }];
     if (item?.type === "diff" && typeof item.path === "string" && typeof item.newText === "string" && (item.oldText === null || typeof item.oldText === "string")) {
@@ -86902,18 +86909,18 @@ ${item.newText}` }];
     }
     return [];
   }) : [];
-  if (!content.length && Array.isArray(update.rawOutput?.content)) content = update.rawOutput.content.filter((item) => item?.type === "text" && typeof item.text === "string").map((item) => ({ type: "text", text: item.text }));
-  const output2 = update._meta?.terminal_output?.data;
+  if (!content.length && Array.isArray(update2.rawOutput?.content)) content = update2.rawOutput.content.filter((item) => item?.type === "text" && typeof item.text === "string").map((item) => ({ type: "text", text: item.text }));
+  const output2 = update2._meta?.terminal_output?.data;
   if (typeof output2 === "string") content.push({ type: "text", text: output2 });
-  return { content, isError: update.status === "failed" || update.rawOutput?.isError === true };
+  return { content, isError: update2.status === "failed" || update2.rawOutput?.isError === true };
 }
 
 // packages/plugin/src/acp/history-events.ts
-function acpOutputKey(update) {
-  const kind = update.sessionUpdate;
+function acpOutputKey(update2) {
+  const kind = update2.sessionUpdate;
   const tool = kind === "tool_call" || kind === "tool_call_update";
   if (!tool && kind !== "agent_message_chunk" && kind !== "agent_message" && kind !== "agent_thought_chunk" && kind !== "agent_thought") return void 0;
-  const id7 = sanitizeAcpMessageId(tool ? update.toolCallId ?? update.callId : update.messageId);
+  const id7 = sanitizeAcpMessageId(tool ? update2.toolCallId ?? update2.callId : update2.messageId);
   return id7 && (tool ? "tool:" : "message:") + id7;
 }
 var ACP_HISTORY_SOFT_MAX_BYTES = 8 * 1024 * 1024;
@@ -86968,18 +86975,18 @@ var AcpHistoryAccumulator = class {
     if (message.kind !== "notification" || message.method !== "session/update" || params?.sessionId !== this.sessionId) {
       return true;
     }
-    const update = params.update;
-    if (!update) return true;
-    const kind = update.sessionUpdate;
+    const update2 = params.update;
+    if (!update2) return true;
+    const kind = update2.sessionUpdate;
     if (this.lookupOutcome) {
-      const key = acpOutputKey(update);
+      const key = acpOutputKey(update2);
       if (key) this.outcome = this.lookupOutcome(key) ?? this.outcome;
     }
     const thought = kind === "agent_thought_chunk" || kind === "agent_thought";
     if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_message" || thought) {
       const role2 = kind === "user_message_chunk" ? "user" : "assistant";
-      const raw = update.content ?? update.text;
-      const messageId = role2 === "assistant" || this.provider === "opencode" ? sanitizeAcpMessageId(update.messageId) : void 0;
+      const raw = update2.content ?? update2.text;
+      const messageId = role2 === "assistant" || this.provider === "opencode" ? sanitizeAcpMessageId(update2.messageId) : void 0;
       const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : acpContentBlocks(raw);
       if (role2 === "assistant" && messageId && this.pending?.role === "assistant" && this.pending.messageId && messageId !== this.pending.messageId) {
         this.flushMessage();
@@ -86998,7 +87005,7 @@ var AcpHistoryAccumulator = class {
       }
       return true;
     }
-    const toolCallId = update.toolCallId ?? update.callId;
+    const toolCallId = update2.toolCallId ?? update2.callId;
     if ((kind === "tool_call" || kind === "tool_call_update") && typeof toolCallId === "string") {
       this.flushMessage();
       if (!this.turn) this.startNewTurn(false);
@@ -87008,10 +87015,10 @@ var AcpHistoryAccumulator = class {
       if (!tool) {
         tool = {
           id: toolCallId,
-          name: typeof update.title === "string" ? update.title : typeof update.name === "string" ? update.name : "tool",
-          ...typeof update.name === "string" && update.name.length > 0 ? { toolName: update.name } : {},
+          name: typeof update2.title === "string" ? update2.title : typeof update2.name === "string" ? update2.name : "tool",
+          ...typeof update2.name === "string" && update2.name.length > 0 ? { toolName: update2.name } : {},
           input: void 0,
-          titleArguments: commandTitleArguments(update),
+          titleArguments: commandTitleArguments(update2),
           output: [],
           outputBytes: 0,
           failed: false,
@@ -87029,7 +87036,7 @@ var AcpHistoryAccumulator = class {
           arguments: tool.titleArguments
         });
       }
-      const input4 = update.rawInput ?? update.args;
+      const input4 = update2.rawInput ?? update2.args;
       if (input4 !== void 0 && input4 !== null) tool.input = input4;
       const argumentsText = tool.input === void 0 ? tool.titleArguments : formatToolArguments(tool.input);
       const callData = tool.callEvent?.event.data;
@@ -87043,13 +87050,13 @@ var AcpHistoryAccumulator = class {
         }
         tool.callEvent.event.data = nextData;
       }
-      const decoded = piToolResult(update);
-      const images = acpReplyImages(update);
+      const decoded = piToolResult(update2);
+      const images = acpReplyImages(update2);
       const output2 = [...decoded.content, ...acpOutputImages(images, `${this.nextId()}:${tool.id}`)];
-      if (!output2.length && !images.length && update.rawOutput !== void 0) {
+      if (!output2.length && !images.length && update2.rawOutput !== void 0) {
         output2.push({
           type: "text",
-          text: typeof update.rawOutput === "string" ? update.rawOutput : JSON.stringify(update.rawOutput)
+          text: typeof update2.rawOutput === "string" ? update2.rawOutput : JSON.stringify(update2.rawOutput)
         });
       }
       if (output2.length) {
@@ -87061,8 +87068,8 @@ var AcpHistoryAccumulator = class {
         }
         tool.output = output2;
       }
-      tool.failed ||= decoded.isError || update.status === "failed";
-      tool.terminal ||= update.status === "completed" || update.status === "failed";
+      tool.failed ||= decoded.isError || update2.status === "failed";
+      tool.terminal ||= update2.status === "completed" || update2.status === "failed";
       if (kind === "tool_call_update" && tool.terminal) this.emitToolResult(tool);
       return this.enforceLimits();
     }
@@ -87246,9 +87253,9 @@ var AcpHistoryAccumulator = class {
     return true;
   }
 };
-function commandTitleArguments(update) {
-  if (update.kind !== "execute" || typeof update.title !== "string") return "";
-  const title = update.title.trim();
+function commandTitleArguments(update2) {
+  if (update2.kind !== "execute" || typeof update2.title !== "string") return "";
+  const title = update2.title.trim();
   return title.length > 0 && /\s/.test(title) ? JSON.stringify({ command: title }) : "";
 }
 function formatToolArguments(input4) {
@@ -87495,17 +87502,17 @@ var AcpLiveProjection = class {
     }
   }
   acceptSessionUpdate(follow, params) {
-    const update = isRecord6(params.update) ? params.update : params;
-    const kind = string4(update.sessionUpdate) ?? string4(update.type);
+    const update2 = isRecord6(params.update) ? params.update : params;
+    const kind = string4(update2.sessionUpdate) ?? string4(update2.type);
     const session2 = this.context.sessions.get(follow.sessionId);
     if (kind === "session_info_update") {
-      if (session2 && params.sessionId === follow.acpSessionId && typeof update.title === "string") {
-        this.context.applySessionTitle(session2, update.title);
+      if (session2 && params.sessionId === follow.acpSessionId && typeof update2.title === "string") {
+        this.context.applySessionTitle(session2, update2.title);
       }
       return;
     }
     if (kind === "available_commands_update" && session2 !== void 0) {
-      const commands = normalizeAvailableCommands(update.availableCommands ?? update.commands);
+      const commands = normalizeAvailableCommands(update2.availableCommands ?? update2.commands);
       if (commands !== void 0) {
         session2.availableCommands = commands;
         session2.updatedAt = Date.now();
@@ -87513,7 +87520,7 @@ var AcpLiveProjection = class {
       return;
     }
     if (kind === "current_mode_update" && session2 !== void 0) {
-      const modeId = string4(update.currentModeId) ?? string4(update.modeId) ?? string4(update.mode);
+      const modeId = string4(update2.currentModeId) ?? string4(update2.modeId) ?? string4(update2.mode);
       if (modeId !== void 0 && modeId.length > 0) {
         session2.agentPreset = modeId;
         if (session2.modes !== void 0) {
@@ -87530,7 +87537,7 @@ var AcpLiveProjection = class {
       return;
     }
     if (kind === "usage_update" && session2 !== void 0) {
-      const usage = normalizeContextUsage(update);
+      const usage = normalizeContextUsage(update2);
       if (usage !== void 0) {
         session2.contextUsage = usage;
         session2.updatedAt = Date.now();
@@ -87544,7 +87551,7 @@ var AcpLiveProjection = class {
       return;
     }
     if ((kind === "cursor/update_todos" || kind === "plan") && session2 !== void 0) {
-      const todos = normalizeAcpTodos(update.todos ?? update.entries ?? update.items);
+      const todos = normalizeAcpTodos(update2.todos ?? update2.entries ?? update2.items);
       if (todos !== void 0) {
         session2.todos = todos;
         session2.updatedAt = Date.now();
@@ -87558,15 +87565,15 @@ var AcpLiveProjection = class {
       return;
     }
     if (follow.closed) return;
-    if (kind === "model_selection" && isRecord6(update.selected) && update.selected.provider === this.context.backend && typeof update.selected.model === "string") {
-      this.context.selectedModels.set(follow.sessionId, update.selected);
+    if (kind === "model_selection" && isRecord6(update2.selected) && update2.selected.provider === this.context.backend && typeof update2.selected.model === "string") {
+      this.context.selectedModels.set(follow.sessionId, update2.selected);
       this.context.publishProjection(follow.sessionId, "modelSelection", this.context.modelSelectionProjection(follow.sessionId), this.context.nextProjectionSeq(follow.sessionId));
       return;
     }
     if (kind === "agent_message_chunk" || kind === "agent_message") {
-      const text = extractText(update);
+      const text = extractText(update2);
       if (text === void 0 || text.length === 0) return;
-      this.prepareMessage(follow, update);
+      this.prepareMessage(follow, update2);
       if (kind === "agent_message" && follow.accumulatedText && text.startsWith(follow.accumulatedText)) {
         const suffix = text.slice(follow.accumulatedText.length);
         if (suffix) this.appendAssistantDelta(follow, suffix);
@@ -87576,19 +87583,19 @@ var AcpLiveProjection = class {
       return;
     }
     if (kind === "tool_call" || kind === "tool_call_update") {
-      const toolName = string4(update.title) ?? string4(update.toolName) ?? string4(update.name) ?? "tool";
-      const status2 = string4(update.status);
-      const callId2 = string4(update.toolCallId) ?? string4(update.callId) ?? toolName;
+      const toolName = string4(update2.title) ?? string4(update2.toolName) ?? string4(update2.name) ?? "tool";
+      const status2 = string4(update2.status);
+      const callId2 = string4(update2.toolCallId) ?? string4(update2.callId) ?? toolName;
       const terminal = status2 === "completed" || status2 === "failed";
-      const termDelta = record5(record5(update._meta).terminal_output).data;
+      const termDelta = record5(record5(update2._meta).terminal_output).data;
       if (this.context.backend === "pi") {
         const call3 = follow.piToolCalls.get(callId2) ?? { name: toolName };
-        if (typeof update.title === "string") call3.name = update.title;
-        if (update.rawInput != null) call3.input = update.rawInput;
-        const titleArguments2 = commandTitleArguments(update);
+        if (typeof update2.title === "string") call3.name = update2.title;
+        if (update2.rawInput != null) call3.input = update2.rawInput;
+        const titleArguments2 = commandTitleArguments(update2);
         if (titleArguments2 !== "") call3.titleArguments = titleArguments2;
         follow.piToolCalls.set(callId2, call3);
-        const output2 = piToolResult(update);
+        const output2 = piToolResult(update2);
         if (typeof termDelta === "string") {
           const buffered = follow.piToolOutputs.get(callId2) ?? { text: "", overflow: false };
           if (!buffered.overflow) {
@@ -87611,7 +87618,7 @@ var AcpLiveProjection = class {
             toolCallId: callId2,
             name: call3.name,
             toolName: call3.name,
-            arguments: toolCallArguments(call3, update),
+            arguments: toolCallArguments(call3, update2),
             status: terminal ? status2 === "failed" ? "failed" : "finished" : "running"
           });
           follow.activeToolCalls.add(callId2);
@@ -87656,10 +87663,10 @@ var AcpLiveProjection = class {
       }
       const existingCall = follow.piToolCalls.get(callId2);
       const call2 = existingCall ?? { name: toolName };
-      if (typeof update.title === "string") call2.name = update.title;
-      if (update.parameters !== void 0) call2.input = update.parameters;
-      else if (update.rawInput != null) call2.input = update.rawInput;
-      const titleArguments = commandTitleArguments(update);
+      if (typeof update2.title === "string") call2.name = update2.title;
+      if (update2.parameters !== void 0) call2.input = update2.parameters;
+      else if (update2.rawInput != null) call2.input = update2.rawInput;
+      const titleArguments = commandTitleArguments(update2);
       if (titleArguments !== "") call2.titleArguments = titleArguments;
       follow.piToolCalls.set(callId2, call2);
       if (!follow.activeToolCalls.has(callId2)) {
@@ -87675,7 +87682,7 @@ var AcpLiveProjection = class {
           step: follow.step,
           callId: callId2,
           name: call2.name,
-          arguments: toolCallArguments(call2, update),
+          arguments: toolCallArguments(call2, update2),
           toolCallId: callId2,
           toolName: call2.name,
           status: status2 === "completed" ? "finished" : status2 === "failed" ? "failed" : "running"
@@ -87686,12 +87693,12 @@ var AcpLiveProjection = class {
         return;
       }
       if (terminal) {
-        const output2 = piToolResult(update);
+        const output2 = piToolResult(update2);
         const buffered = follow.piToolOutputs.get(callId2);
         const content = output2.content.length > 0 ? output2.content : buffered !== void 0 ? [{
           type: "text",
           text: buffered.overflow ? "[Tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
-        }] : typeof update.rawOutput === "string" && update.rawOutput.length > 0 ? [{ type: "text", text: update.rawOutput }] : update.rawOutput !== void 0 && update.rawOutput !== null ? [{ type: "text", text: JSON.stringify(update.rawOutput) }] : [];
+        }] : typeof update2.rawOutput === "string" && update2.rawOutput.length > 0 ? [{ type: "text", text: update2.rawOutput }] : update2.rawOutput !== void 0 && update2.rawOutput !== null ? [{ type: "text", text: JSON.stringify(update2.rawOutput) }] : [];
         this.pushEvent(follow, "tool/result", {
           turn: follow.turn,
           step: follow.step,
@@ -87715,22 +87722,22 @@ var AcpLiveProjection = class {
       return;
     }
     if (kind === "agent_thought_chunk" || kind === "agent_thought") {
-      const text = extractText(update);
+      const text = extractText(update2);
       if (text === void 0 || text.length === 0) return;
-      this.prepareMessage(follow, update);
+      this.prepareMessage(follow, update2);
       this.appendReasoningDelta(follow, text);
       return;
     }
     if (kind === "prompt_completed" || kind === "prompt_failed") {
       const hasLiveContent = follow.stepOpen || follow.streamActive;
-      if (!hasLiveContent && Array.isArray(update.catchUp)) {
-        for (const item of update.catchUp) {
+      if (!hasLiveContent && Array.isArray(update2.catchUp)) {
+        for (const item of update2.catchUp) {
           if (!isRecord6(item) || typeof item.method !== "string") continue;
           const catchUpParams = isRecord6(item.params) ? item.params : {};
           if (item.method === "session/update") this.acceptSessionUpdate(follow, catchUpParams);
         }
       }
-      const usage = normalizeAcpUsage(update.usage);
+      const usage = normalizeAcpUsage(update2.usage);
       if (session2 !== void 0) {
         session2.running = false;
         session2.updatedAt = Date.now();
@@ -87738,7 +87745,7 @@ var AcpLiveProjection = class {
         this.context.publishWorkspaceBaseline();
         if (kind === "prompt_completed") void this.context.refreshSessionTitle(session2);
       }
-      this.closeFollowAfterRemoteStreamClosed(follow, piPromptOutcome(kind, update), false, usage);
+      this.closeFollowAfterRemoteStreamClosed(follow, piPromptOutcome(kind, update2), false, usage);
     }
   }
   acceptApproval(follow, params, method) {
@@ -87838,8 +87845,8 @@ var AcpLiveProjection = class {
     }
     this.pushAssistantChunk(follow, { type: "reasoning-delta", index: follow.reasoningBlockIndex, text: delta });
   }
-  prepareMessage(follow, update) {
-    const id7 = sanitizeAcpMessageId(update.messageId);
+  prepareMessage(follow, update2) {
+    const id7 = sanitizeAcpMessageId(update2.messageId);
     if (id7 === void 0) return;
     if (follow.messageId !== void 0 && id7 !== follow.messageId && follow.streamActive) {
       this.finishAssistant(follow);
@@ -87965,10 +87972,10 @@ var AcpLiveProjection = class {
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
 }
-function toolCallArguments(call2, update) {
+function toolCallArguments(call2, update2) {
   if (typeof call2.input === "string") return call2.input;
   if (isRecord6(call2.input)) return JSON.stringify(call2.input);
-  return call2.titleArguments ?? commandTitleArguments(update);
+  return call2.titleArguments ?? commandTitleArguments(update2);
 }
 function normalizeAcpUsage(value) {
   if (!isRecord6(value)) return void 0;
@@ -93212,8 +93219,8 @@ async function goalCommand(client, threadId, argument, signal, t) {
     if (typeof result2.cleared !== "boolean") throw new Error("Invalid goal response");
     return result2.cleared ? t.cleared : t.noGoal;
   }
-  const update = argument === "pause" ? { status: "paused" } : argument === "resume" ? { status: "active" } : { objective: argument };
-  const result = record5(argument === "" || argument === "get" ? await client.request("thread/goal/get", { threadId }, signal) : await client.request("thread/goal/set", { threadId, ...update, origin: "user" }, signal));
+  const update2 = argument === "pause" ? { status: "paused" } : argument === "resume" ? { status: "active" } : { objective: argument };
+  const result = record5(argument === "" || argument === "get" ? await client.request("thread/goal/get", { threadId }, signal) : await client.request("thread/goal/set", { threadId, ...update2, origin: "user" }, signal));
   if (result.goal === null && (argument === "" || argument === "get")) return t.noGoal;
   const goal = codexThreadGoal.parse(result.goal);
   if (goal.threadId !== threadId) throw new Error("Mismatched goal");
@@ -101272,7 +101279,7 @@ var STORAGE_CONFLICT_MESSAGE = "Remote storage ownership could not be verified; 
 var STORAGE_CONFLICT_FOREIGN_MESSAGE = "Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually.";
 var STORAGE_CONFLICT_TUNNEL_PLUGIN_MESSAGE = "Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage.";
 var MAX_REPORTED_CONFLICT_ENTRIES = 8;
-var STORAGE_CONFLICT_ENTRY_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)(?:\.bak(?:-[0-9]+)?|\.old|\.orig|~|\.swp)$/;
+var STORAGE_CONFLICT_ENTRY_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|host-relay\.json|pairing-host-only\.json)(?:\.bak(?:-[0-9]+)?|\.old|\.orig|~|\.swp)$/;
 var LEGACY_IDENTITY_RECORD_NAMES = /* @__PURE__ */ new Set([
   "device.json",
   "device.key",
@@ -101281,6 +101288,7 @@ var LEGACY_IDENTITY_RECORD_NAMES = /* @__PURE__ */ new Set([
   "authorization-generation.json",
   "server-credentials.json.refresh-lock",
   "host-pairing.json",
+  "host-relay.json",
   "pairing-host-only.json"
 ]);
 var IdentityInvalidError = class extends SafeCodedError {
@@ -101910,7 +101918,7 @@ async function isUnownedStorageRoot(root2) {
 }
 async function isRepairableLegacyClientDirectory(directory, names) {
   for (const name2 of names) {
-    if (name2 === "server-credentials.json" || name2 === "host-pairing.json" || name2 === "pairing-host-only.json" || name2.startsWith("server-credentials.json.") || name2.startsWith("host-pairing.json.") || name2.startsWith("pairing-host-only.json.")) {
+    if (name2 === "server-credentials.json" || name2 === "host-pairing.json" || name2 === "pairing-host-only.json" || name2.startsWith("server-credentials.json.") || name2 === "host-relay.json" || name2.startsWith("host-relay.json.") || name2.startsWith("host-pairing.json.") || name2.startsWith("pairing-host-only.json.")) {
       return false;
     }
   }
@@ -102279,7 +102287,7 @@ async function isExitedLockArtifact(path) {
 function isPeerTempArtifact(name2) {
   return /^trusted-peers\.json\.[1-9]\d*\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.test(name2);
 }
-var OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
+var OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|host-relay\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
 function isOwnedTempArtifact(name2) {
   return OWNED_TEMP_ARTIFACT_PATTERN.test(name2);
 }
@@ -102293,8 +102301,8 @@ function isIdentityTempArtifact(name2) {
   return (name2.startsWith("device.json.") || name2.startsWith("device.key.")) && name2.endsWith(".tmp");
 }
 function isOwnedIdentityRecord(name2) {
-  if (name2 === "device.json" || name2 === "device.key" || name2 === "trusted-peers.json" || name2 === "host-pairing.json") return true;
-  return (name2.startsWith("device.json.") || name2.startsWith("device.key.") || name2.startsWith("trusted-peers.json.") || name2.startsWith("host-pairing.json.")) && name2.endsWith(".tmp");
+  if (name2 === "device.json" || name2 === "device.key" || name2 === "trusted-peers.json" || name2 === "host-relay.json" || name2 === "host-pairing.json") return true;
+  return (name2.startsWith("device.json.") || name2.startsWith("device.key.") || name2.startsWith("trusted-peers.json.") || name2.startsWith("host-relay.json.") || name2.startsWith("host-pairing.json.")) && name2.endsWith(".tmp");
 }
 async function removeStaleTemporaries(directory) {
   let entries;
@@ -105725,7 +105733,7 @@ function withoutDeveloperMessages(messages) {
 }
 function toolDeclarations(history2) {
   const declarations = new Map(history2.tools.map((tool) => [tool.name, tool]));
-  for (const update of history2.updates) for (const tool of update.additions) if (!declarations.has(tool.name)) declarations.set(tool.name, {
+  for (const update2 of history2.updates) for (const tool of update2.additions) if (!declarations.has(tool.name)) declarations.set(tool.name, {
     ...tool,
     deferLoading: true
   });
@@ -105735,10 +105743,10 @@ function rebaseAdditionOnlyHistory(history2, messages) {
   const available = new Map(history2.tools.map((tool) => [tool.name, tool]));
   let baseline = history2.tools;
   let retainedFrom = 0;
-  for (const [index, update] of history2.updates.entries()) {
-    const additions = new Map(update.additions.map((tool) => [tool.name, tool]));
+  for (const [index, update2] of history2.updates.entries()) {
+    const additions = new Map(update2.additions.map((tool) => [tool.name, tool]));
     let reset = available.size === 0 && additions.size > 0;
-    for (const block of messages.get(update.messageId)) if (block.type === "tool-addition") {
+    for (const block of messages.get(update2.messageId)) if (block.type === "tool-addition") {
       const { deferLoading: _loading, ...tool } = additions.get(block.toolName);
       available.set(tool.name, tool);
     } else if (block.type === "tool-removal") {
@@ -105769,14 +105777,14 @@ function projectToolUpdates(messages, tools, toolUpdate, history2) {
     tools
   };
   const updates = new Map(messages.flatMap((message) => message.role === "developer" ? [[message.id, message.content]] : []));
-  if (history2.updates.some((update) => !updates.has(update.messageId))) return {
+  if (history2.updates.some((update2) => !updates.has(update2.messageId))) return {
     messages: withoutDeveloperMessages(messages),
     tools
   };
   const projectedHistory = toolUpdate === "addition-only" ? rebaseAdditionOnlyHistory(history2, updates) : history2;
   const declarations = toolDeclarations(projectedHistory);
-  const updateIds = new Set(history2.updates.map((update) => update.messageId));
-  const retainedUpdateIds = new Set(projectedHistory.updates.map((update) => update.messageId));
+  const updateIds = new Set(history2.updates.map((update2) => update2.messageId));
+  const retainedUpdateIds = new Set(projectedHistory.updates.map((update2) => update2.messageId));
   const offered = new Set(projectedHistory.tools.filter((tool) => !tool.deferLoading).map((tool) => tool.name));
   const projectedMessages = [];
   for (const message of messages) {
@@ -115766,11 +115774,11 @@ function blockLength(block) {
 }
 function imageLengthInFrame(method, params) {
   if (method === "session/update") {
-    const update = record10(params.update);
-    const kind = update.sessionUpdate;
+    const update2 = record10(params.update);
+    const kind = update2.sessionUpdate;
     const tool = kind === "tool_call" || kind === "tool_call_update";
     if (!tool && kind !== "agent_message_chunk" && kind !== "agent_message") return 0;
-    const sources = tool ? [update.content, update.rawOutput, update.output] : [update.content];
+    const sources = tool ? [update2.content, update2.rawOutput, update2.output] : [update2.content];
     return sources.flatMap(acpContentBlocks).reduce((sum, block) => block.type === "image" ? sum + blockLength(block) : sum, 0);
   }
   const items = method === "turn/completed" ? record10(params.turn).items : [params.item];
@@ -122179,14 +122187,14 @@ var CodexRemoteDomain = class {
       if (this.pendingTaskNames.get(threadId) === token) this.pendingTaskNames.delete(threadId);
     }
   }
-  rememberThreadMeta(threadId, update) {
+  rememberThreadMeta(threadId, update2) {
     const prev = this.threadMeta.get(threadId);
-    const name2 = prev?.renamed && !update.renamed ? prev.name : update.name ?? prev?.name;
-    const renamed = update.renamed ?? prev?.renamed;
-    const sourceKnown = update.sourceKnown || prev?.sourceKnown;
-    const taskName = update.taskName ?? prev?.taskName;
-    const preview = name2 || taskName ? void 0 : update.preview ?? prev?.preview;
-    const cwd2 = update.cwd ?? prev?.cwd;
+    const name2 = prev?.renamed && !update2.renamed ? prev.name : update2.name ?? prev?.name;
+    const renamed = update2.renamed ?? prev?.renamed;
+    const sourceKnown = update2.sourceKnown || prev?.sourceKnown;
+    const taskName = update2.taskName ?? prev?.taskName;
+    const preview = name2 || taskName ? void 0 : update2.preview ?? prev?.preview;
+    const cwd2 = update2.cwd ?? prev?.cwd;
     if (!name2 && !taskName && !preview && !cwd2 && !sourceKnown) return;
     const next = { name: name2, renamed, sourceKnown, taskName, preview, cwd: cwd2 };
     setBoundedLru(this.threadMeta, threadId, next, MAX_THREAD_META_ENTRIES);
@@ -122647,9 +122655,9 @@ function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, read
     ...terminalMethod && loginCommand ? { loginCommand } : {}
   };
 }
-function parseAvailableCommands(update, backend) {
-  if (!isRecord18(update) || !Array.isArray(update.availableCommands)) return [];
-  return update.availableCommands.flatMap((item) => {
+function parseAvailableCommands(update2, backend) {
+  if (!isRecord18(update2) || !Array.isArray(update2.availableCommands)) return [];
+  return update2.availableCommands.flatMap((item) => {
     if (!isRecord18(item) || typeof item.name !== "string") return [];
     const name2 = item.name.trim();
     if (name2.length === 0 || backend !== void 0 && isDisallowedBackendCommand(backend, name2)) return [];
@@ -123759,15 +123767,15 @@ var IsolatedAcpClient = class {
   }
   updateConfiguration(id7, message, initial) {
     if (message.method !== "session/update") return;
-    const update = message.params.update;
+    const update2 = message.params.update;
     const config2 = initial ?? this.configurations.get(id7);
-    if (!update || !config2) return;
-    if (update.sessionUpdate === "current_mode_update" && typeof update.currentModeId === "string") {
-      config2.modes = { ...config2.modes, currentModeId: update.currentModeId };
-      if (config2.sessionModes) config2.sessionModes.currentModeId = update.currentModeId;
+    if (!update2 || !config2) return;
+    if (update2.sessionUpdate === "current_mode_update" && typeof update2.currentModeId === "string") {
+      config2.modes = { ...config2.modes, currentModeId: update2.currentModeId };
+      if (config2.sessionModes) config2.sessionModes.currentModeId = update2.currentModeId;
     }
-    if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
-      for (const option of update.configOptions) {
+    if (update2.sessionUpdate === "config_option_update" && Array.isArray(update2.configOptions)) {
+      for (const option of update2.configOptions) {
         if (option?.type !== "select" || !Array.isArray(option.options)) continue;
         const options = option.options.flatMap((item) => Array.isArray(item?.options) ? item.options : [item]).filter((item) => typeof item?.value === "string" && typeof item?.name === "string");
         if (option.id === "model") config2.models = {
@@ -126373,10 +126381,10 @@ var KimiAcpClient = class extends ClaudeAcpClient {
       if (message.kind !== "notification" || message.method !== "session/update" || !isRecord23(message.params)) {
         return true;
       }
-      const update = isRecord23(message.params.update) ? message.params.update : void 0;
-      const kind = typeof update?.sessionUpdate === "string" ? update.sessionUpdate : void 0;
+      const update2 = isRecord23(message.params.update) ? message.params.update : void 0;
+      const kind = typeof update2?.sessionUpdate === "string" ? update2.sessionUpdate : void 0;
       if (kind === "user_message_chunk") {
-        const content = isRecord23(update?.content) ? update.content : void 0;
+        const content = isRecord23(update2?.content) ? update2.content : void 0;
         const isText = content?.type === "text" && typeof content.text === "string";
         const hasNonEmptyText = isText && content.text.trim().length > 0;
         const isImage = content?.type === "image" && typeof content.mimeType === "string" && typeof content.data === "string";
@@ -131916,9 +131924,9 @@ var AcpRemoteGateway = class {
         this.sessionBackends.set(sessionId2, backend);
       }
       if (message.method === "session/update" && isRecord28(message.params) && isRecord28(message.params.update)) {
-        const update = message.params.update;
-        if ((update.sessionUpdate === "session_info_update" || update.type === "session_info_update") && typeof update.title === "string") {
-          this.rememberSessionTitle(sessionId2, update.title, { backend });
+        const update2 = message.params.update;
+        if ((update2.sessionUpdate === "session_info_update" || update2.type === "session_info_update") && typeof update2.title === "string") {
+          this.rememberSessionTitle(sessionId2, update2.title, { backend });
         }
       }
       await this.publishToSession(sessionId2, { method: message.method, params: message.params });
@@ -132026,8 +132034,8 @@ var AcpRemoteGateway = class {
       }
     }
   }
-  publishPromptTerminal(sessionId, task, update, catchUp) {
-    const terminal = { ...update, turnId: task.turnId };
+  publishPromptTerminal(sessionId, task, update2, catchUp) {
+    const terminal = { ...update2, turnId: task.turnId };
     const frame = this.buildTerminalPromptFrame(sessionId, terminal, catchUp);
     const { origin } = task;
     return this.publishToSession(sessionId, frame, origin && {
@@ -132038,8 +132046,8 @@ var AcpRemoteGateway = class {
   resolveReplayedFrame(connectionId, peer, sessionId, frame) {
     const isOrigin = frame.origin !== void 0 && frame.origin.connectionId === connectionId && (frame.origin.peer === void 0 || frame.origin.peer === peer);
     const params = frame.params;
-    const update = isRecord28(params) && isRecord28(params.update) ? params.update : void 0;
-    const effectiveUpdate = update === void 0 ? void 0 : isOrigin ? { ...update, clientRequestId: frame.origin.clientRequestId } : update;
+    const update2 = isRecord28(params) && isRecord28(params.update) ? params.update : void 0;
+    const effectiveUpdate = update2 === void 0 ? void 0 : isOrigin ? { ...update2, clientRequestId: frame.origin.clientRequestId } : update2;
     const candidate = effectiveUpdate === void 0 ? { method: frame.method, params: frame.params } : { method: frame.method, params: { ...params, update: effectiveUpdate } };
     const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, peer);
     if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2) || effectiveUpdate === void 0 || !Array.isArray(effectiveUpdate.catchUp)) {
@@ -132128,8 +132136,8 @@ var AcpRemoteGateway = class {
     const list2 = this.turnCatchUp.get(sessionId);
     if (list2 === void 0 || frame.method !== "session/update") return;
     const params = isRecord28(frame.params) ? frame.params : void 0;
-    const update = params !== void 0 && isRecord28(params.update) ? params.update : params;
-    const kind = update !== void 0 && typeof update.sessionUpdate === "string" ? update.sessionUpdate : void 0;
+    const update2 = params !== void 0 && isRecord28(params.update) ? params.update : params;
+    const kind = update2 !== void 0 && typeof update2.sessionUpdate === "string" ? update2.sessionUpdate : void 0;
     if (kind === void 0 || !CATCH_UP_SESSION_UPDATES.has(kind)) return;
     list2.push({ method: frame.method, params: frame.params });
     while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
@@ -133196,6 +133204,27 @@ var PluginControlRuntime = class {
           if (!await host.applyHiveChange(target3.data)) throw new ClientModeError("INVALID_MESSAGE", "Hive selection expired.");
         }
         return ok3(host.listHiveRooms());
+      }
+      if (endpoint === "settings.relay.get" || endpoint === "settings.relay.set" || endpoint === "settings.relay.test") {
+        return ok3(await this.changeProfile(async () => {
+          const request2 = payload;
+          if (!this.host?.configureRelay || !request2?.deviceId || request2.deviceId !== this.host.hostStatus().deviceId) {
+            throw new ClientModeError("METHOD_NOT_ALLOWED", "Host unavailable.");
+          }
+          if (endpoint === "settings.relay.test") {
+            if (!this.settings || !this.host.testRelay) return { reachable: false };
+            return { reachable: await this.host.testRelay(request2.settings).catch(() => false) };
+          }
+          const write3 = endpoint === "settings.relay.set";
+          if (write3 && (request2.settings === void 0 || this.settings === void 0)) {
+            throw new ClientModeError("METHOD_NOT_ALLOWED", "Relay settings unavailable.");
+          }
+          try {
+            return await this.host.configureRelay(write3 ? request2.settings : void 0);
+          } catch {
+            throw new ClientModeError("INVALID_MESSAGE", "Relay settings unavailable.");
+          }
+        }));
       }
       if (endpoint === "settings.development.set") return ok3(await this.changeProfile(() => this.setDevelopment(payload)));
       if (endpoint === "settings.appearance.set") return ok3(await this.changeProfile(() => this.setAppearance(payload)));
@@ -134299,9 +134328,9 @@ function record12(value) {
 function ok3(value) {
   return { ok: true, value };
 }
-function withUpdate(result, update) {
-  if (update === void 0 || !result.ok || !isRecord29(result.value)) return result;
-  return ok3({ ...result.value, update });
+function withUpdate(result, update2) {
+  if (update2 === void 0 || !result.ok || !isRecord29(result.value)) return result;
+  return ok3({ ...result.value, update: update2 });
 }
 function fail4(error62) {
   const source = error62 instanceof Error ? error62 : void 0;
@@ -137135,6 +137164,101 @@ function errorResponse2(requestId2, error62) {
   );
 }
 
+// packages/plugin/src/relay-settings.ts
+import { readFile as readFile11 } from "node:fs/promises";
+import { join as join22 } from "node:path";
+import { randomUUID as randomUUID25 } from "node:crypto";
+
+// packages/plugin/src/independent-relay.ts
+import { createHmac as createHmac7, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+function relayConfig(env = process.env) {
+  const endpoint = env.DSH_RELAY_ENDPOINT;
+  const secret = env.DSH_RELAY_SECRET;
+  if (!endpoint || !secret || !/^[\w-]{32,128}$/.test(secret)) return void 0;
+  const input4 = endpoint.includes("://") ? endpoint : "ws://" + endpoint;
+  const url2 = URL.parse(input4);
+  if (!url2 || !["ws:", "wss:"].includes(url2.protocol) || !["/", "/ws"].includes(url2.pathname) || url2.port === "0" || url2.username || url2.password || /[?#@\\\s]/.test(input4) || !/^\d+\.\d+\.\d+\.\d+$/.test(url2.hostname)) return void 0;
+  const [a, b, c] = url2.hostname.split(".").map(Number);
+  if (a === 0 || a === 10 || a === 127 || a >= 224 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && (b === 0 || b === 168 || b === 88 && c === 99) || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100) || a === 203 && b === 0 && c === 113) return void 0;
+  url2.pathname = "/ws";
+  return { endpoint: url2.href, secret };
+}
+async function reserveRelay(config2, connectionId, host, client, probe = false) {
+  const issued = Date.now();
+  const url2 = new URL("/reserve", config2.endpoint);
+  url2.protocol = url2.protocol === "wss:" ? "https:" : "http:";
+  const body = JSON.stringify({ connectionId, host, client, nodeId: url2.host, issued, ...probe && { probe: true } });
+  const signature = createHmac7("sha256", config2.secret).update("reserve:" + body).digest("base64url");
+  const response = await fetch(url2, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(1500),
+    headers: { authorization: "HMAC " + signature, "content-type": "application/json" },
+    body
+  });
+  if (response.status !== 204) {
+    await response.body?.cancel();
+    return void 0;
+  }
+  const epoch = Number(response.headers.get("x-relay-epoch"));
+  const proof = Buffer.from(response.headers.get("x-relay-proof") ?? "");
+  const expected = createHmac7("sha256", config2.secret).update("ready:" + epoch + ":" + body).digest("base64url");
+  if (!Number.isSafeInteger(epoch) || epoch <= 0 || epoch >= 2 ** 48 || proof.length !== expected.length || !timingSafeEqual2(proof, Buffer.from(expected))) return void 0;
+  const assignment = (device, peer) => ({
+    relayEndpoint: config2.endpoint,
+    relayEpoch: epoch,
+    relayTicket: createHmac7("sha256", config2.secret).update(JSON.stringify(["relay.attach", url2.host, epoch, connectionId, device, peer])).digest("base64url")
+  });
+  return { host: assignment(host, client), client: assignment(client, host) };
+}
+
+// packages/plugin/src/relay-settings.ts
+var update = external_exports.union([
+  external_exports.object({ enabled: external_exports.literal(false) }).strict(),
+  external_exports.object({ enabled: external_exports.literal(true), endpoint: external_exports.string().trim().min(1).max(128), secret: external_exports.string().max(128) }).strict()
+]);
+var HostRelaySettings = class {
+  constructor(directory, origin, deviceId) {
+    this.directory = directory;
+    this.origin = origin;
+    this.deviceId = deviceId;
+  }
+  async current() {
+    if (!this.directory) return relayConfig();
+    try {
+      const record15 = JSON.parse(await readFile11(join22(this.directory, "host-relay.json"), "utf8"));
+      if (record15.serverUrl !== this.origin || record15.deviceId !== this.deviceId || record15.enabled !== true || typeof record15.endpoint !== "string" || typeof record15.secret !== "string") return void 0;
+      return relayConfig({ DSH_RELAY_ENDPOINT: record15.endpoint, DSH_RELAY_SECRET: record15.secret });
+    } catch (error62) {
+      return error62.code === "ENOENT" ? relayConfig() : void 0;
+    }
+  }
+  async test(input4) {
+    const parsed = update.safeParse(input4);
+    if (!parsed.success || !parsed.data.enabled) return false;
+    const { endpoint, secret } = parsed.data;
+    const saved = secret ? void 0 : await this.current();
+    const config2 = relayConfig({ DSH_RELAY_ENDPOINT: endpoint, DSH_RELAY_SECRET: secret || saved?.secret });
+    if (!config2 || saved && saved.endpoint !== config2.endpoint) return false;
+    return !!await reserveRelay(config2, randomUUID25(), randomUUID25(), randomUUID25(), true);
+  }
+  async settings(input4) {
+    if (input4 === void 0) return { endpoint: (await this.current())?.endpoint ?? null };
+    const parsed = update.safeParse(input4);
+    if (!parsed.success || !this.directory || !this.origin) throw new Error("Invalid Relay settings");
+    const data2 = parsed.data;
+    const config2 = data2.enabled ? relayConfig({ DSH_RELAY_ENDPOINT: data2.endpoint, DSH_RELAY_SECRET: data2.secret }) : void 0;
+    if (data2.enabled && !config2) throw new Error("Invalid Relay settings");
+    await atomicWritePrivate(join22(this.directory, "host-relay.json"), JSON.stringify({
+      serverUrl: this.origin,
+      deviceId: this.deviceId,
+      enabled: data2.enabled,
+      ...config2
+    }));
+    return { endpoint: config2?.endpoint ?? null };
+  }
+};
+
 // packages/plugin/src/server-connection.ts
 import { createHash as createHash11 } from "node:crypto";
 
@@ -137201,6 +137325,7 @@ var HostServerConnection = class {
     this.harnessVersion = harnessVersion;
     this.onOnline = onOnline;
     this.credentialRenewalPollMs = credentialRenewalPollMs;
+    this.relaySettings = new HostRelaySettings(identities.directory, config2.serverUrl ?? "", identity3.deviceId);
   }
   socket;
   forceCloseSocket;
@@ -137220,12 +137345,22 @@ var HostServerConnection = class {
   failedCredentialRevision;
   authRecoveryAttempted = false;
   rtcFactory;
+  relaySettings;
+  relayRetryAfter = /* @__PURE__ */ new Map();
   negotiatedCapabilities = ["transport.relay"];
   serverWebRtcEnabled = true;
   controlFrameLimits = {};
   gatewayBaseUrl;
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
   webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
+  privateRelayCount() {
+    return [...this.tunnels.values()].filter((tunnel) => tunnel.privateRelay && tunnel.dataReady && tunnel.channel?.mode === "Relay" && tunnel.dataSocket?.readyState === 1).length;
+  }
+  async configureRelay(input4) {
+    const view = await this.relaySettings.settings(input4);
+    if (input4 !== void 0) this.relayRetryAfter.clear();
+    return view;
+  }
   start(options) {
     if (this.running !== void 0) return;
     this.stopped = false;
@@ -137394,6 +137529,7 @@ var HostServerConnection = class {
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [FAST_LAN_CAPABILITY, ICE_PREFETCH_CAPABILITY, WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
+    offeredCapabilities.push(PRIVATE_RELAY_CAPABILITY);
     offeredCapabilities.push(AGENT_SHARE_CAPABILITY, AGENT_SHARE_CLOSE_CAPABILITY);
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
     let socket;
@@ -137946,6 +138082,15 @@ var HostServerConnection = class {
       });
     }
     if (this.socket !== sourceSocket) return;
+    let personal;
+    if (payload.privateRelay && payload.authorization === "account" && payload.preferredTransports.includes("relay") && this.negotiatedCapabilities.includes(PRIVATE_RELAY_CAPABILITY) && this.negotiatedCapabilities.includes("transport.relay.attach") && (this.relayRetryAfter.get(peer.deviceId) ?? 0) <= Date.now()) {
+      const relay = await this.relaySettings.current();
+      if (this.stopped || this.socket !== sourceSocket) return;
+      if (relay && (payload.privateRelay !== "wss" || relay.endpoint.startsWith("wss://"))) {
+        personal = await reserveRelay(relay, payload.connectionId, this.identity.deviceId, peer.deviceId).catch(() => void 0);
+      }
+      if (this.stopped || this.socket !== sourceSocket) return;
+    }
     const noise = new NoiseIkSession({
       role: "responder",
       localPrivateKey: this.identity.privateKey,
@@ -137957,7 +138102,7 @@ var HostServerConnection = class {
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       maxUploadBytes: payload.maxUploadBytes,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
-      relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
+      relayRecoveryTicket: !personal && this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
       connectionId: payload.connectionId,
       membershipId,
       share,
@@ -137966,10 +138111,13 @@ var HostServerConnection = class {
       fastLan: payload.fastLan,
       noise,
       transport: "negotiating",
-      ...typeof payload.relayEndpoint === "string" && typeof payload.relayTicket === "string" ? { relayAssignment: payload } : {}
+      ...personal ? { privateRelay: true, relayAssignment: { ...personal.host, relayNodeId: "private" } } : typeof payload.relayEndpoint === "string" && typeof payload.relayTicket === "string" ? { relayAssignment: payload } : {}
     };
     this.tunnels.set(payload.connectionId, tunnel);
-    this.sendControl("connect.accepted", { connectionId: payload.connectionId });
+    this.sendControl("connect.accepted", {
+      connectionId: payload.connectionId,
+      ...personal && { privateRelay: personal.client }
+    });
     if (!tunnel.fastLan && !this.config.forceRelay && this.rtcFactoryProvider && this.negotiatedCapabilities.includes(ICE_PREFETCH_CAPABILITY) && this.tunnelAllowsWebRtc(tunnel)) {
       void this.startIceRequest(tunnel, true);
     }
@@ -138736,6 +138884,11 @@ var HostServerConnection = class {
     }
   }
   async closeTunnelTransport(tunnel) {
+    if (tunnel.privateRelay && !tunnel.channel && (tunnel.transport === "relay" || tunnel.transport === "negotiating")) {
+      const now = Date.now();
+      for (const [deviceId, until] of this.relayRetryAfter) if (until <= now) this.relayRetryAfter.delete(deviceId);
+      this.relayRetryAfter.set(tunnel.peer.deviceId, now + 6e4);
+    }
     tunnel.iceRequest?.controller.abort();
     clearTimeout(tunnel.shareCloseTimer);
     tunnel.share?.stop();
@@ -139433,15 +139586,15 @@ function closeCode(code) {
 }
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
+import { randomUUID as randomUUID26 } from "node:crypto";
 import { homedir as homedir11 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
-import { dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse6, relative as relative8, resolve as resolve12, sep as sep5 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute16, join as join24, parse as parse6, relative as relative8, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath11, readdir as readdir7, stat as stat14 } from "node:fs/promises";
 import { homedir as homedir10, platform as platform2 } from "node:os";
-import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
+import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join23, parse as parse5, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
@@ -139452,7 +139605,7 @@ async function createHostChildDirectory(parent, name2) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join22(await realpath11(parent), name2);
+    const target3 = join23(await realpath11(parent), name2);
     await mkdir8(target3);
     return target3;
   } catch (error62) {
@@ -140943,7 +141096,7 @@ var HarnessRemoteBridge = class {
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
     }
-    return { ...this.transfers.storeResponse(randomUUID25(), bytes, true, validate2), metadata };
+    return { ...this.transfers.storeResponse(randomUUID26(), bytes, true, validate2), metadata };
   }
   readBinaryWorkspaceChunk(input4) {
     return { kind: "workspace.binary.chunk", ...this.transfers.readBytes(transferReadSchema3.parse(input4), true) };
@@ -141034,7 +141187,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir11() } };
+      yield { type: "ready", clientId: randomUUID26(), host: { home: homedir11() } };
       await new Promise((resolve13) => {
         if (signal.aborted) {
           resolve13();
@@ -141278,7 +141431,7 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId2 = randomUUID25();
+    const transferId2 = randomUUID26();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
     const completed = new Promise((resolve13, reject) => {
@@ -141506,7 +141659,7 @@ var HarnessRemoteBridge = class {
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join23(currentPath, parts[i]);
+        currentPath = join24(currentPath, parts[i]);
         if (isPathOutside3(relative8(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -141931,7 +142084,7 @@ function locatedFilePayload(payload) {
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID26 } from "node:crypto";
+import { randomUUID as randomUUID27 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -142039,7 +142192,7 @@ var RemoteCompactionOperations = class {
       resolveCommandSettled = resolve13;
     });
     return {
-      operationId: randomUUID26(),
+      operationId: randomUUID27(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -142467,7 +142620,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
 
 // packages/plugin/src/hive/history.ts
 function goCodexHistory(page, threadId, cwd2) {
@@ -142864,7 +143017,7 @@ var HiveFeeds = class {
 };
 
 // packages/plugin/src/hive/dsh.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 async function call(carrier, endpoint, request2) {
   const result = await carrier.bridge.call({ endpoint, payload: { args: { request: request2 } } });
   if (!result.ok) throw new Error("dsh-refused");
@@ -142937,7 +143090,7 @@ var DshSession = class {
   async submit(text) {
     this.stop.signal.throwIfAborted();
     if (this.pending || this.current !== void 0) throw new Error("busy");
-    const pending = { requestId: randomUUID27() };
+    const pending = { requestId: randomUUID28() };
     this.pending = pending;
     try {
       const result = await call(this.carrier, "session/prompt", {
@@ -143740,12 +143893,12 @@ var Session2 = class {
     this.agent = agent;
     this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
     this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
-    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID28());
+    this.feed = feeds.id + "/s/" + (agent.id === "dsh" ? this.instanceId : randomUUID29());
   }
   key;
   instanceId;
   answer = "";
-  streamId = randomUUID28();
+  streamId = randomUUID29();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
@@ -143830,22 +143983,22 @@ var Session2 = class {
       return;
     }
     if (method !== "session/update") return;
-    const update = record5(params.update ?? params);
-    const kind = update.sessionUpdate ?? update.type;
+    const update2 = record5(params.update ?? params);
+    const kind = update2.sessionUpdate ?? update2.type;
     if (kind === "current_mode_update") {
-      this.nativeMode = this.options.find((option) => option.id === update.currentModeId)?.id;
+      this.nativeMode = this.options.find((option) => option.id === update2.currentModeId)?.id;
       this.state();
       return;
     }
     if (!this.busy) return;
     if (kind === "agent_message_chunk" || kind === "agent_message") {
-      const delta = extractText(update);
+      const delta = extractText(update2);
       if (!delta) return;
       this.answer = (this.answer + delta).slice(-128 * 1024);
       this.delta(String(this.turn), delta);
     } else if (kind === "prompt_completed" || kind === "prompt_failed") {
       if (this.answer) this.message(String(this.turn), this.answer);
-      const outcome = piPromptOutcome(kind, update);
+      const outcome = piPromptOutcome(kind, update2);
       this.finish(outcome.kind === "completed" ? "completed" : outcome.kind === "aborted" ? "cancelled" : "failed");
     }
   }
@@ -143974,7 +144127,7 @@ var HiveHost = class {
       session2 = created;
     }
     if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID29() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -144490,7 +144643,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -145041,6 +145194,13 @@ var HostPluginRuntime = class {
     this.config.hive = { enabled };
     for (const toggle of this.hivePeers.keys()) toggle(enabled);
   }
+  async testRelay(input4) {
+    return await this.serverConnection?.relaySettings.test(input4) ?? false;
+  }
+  async configureRelay(input4) {
+    if (!this.serverConnection) throw new Error("Host is unavailable");
+    return this.serverConnection.configureRelay(input4);
+  }
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;
   }
@@ -145076,15 +145236,15 @@ var HostPluginRuntime = class {
   }
   backendUpdate = Promise.resolve();
   setAgentBackends(config2) {
-    const update = this.backendUpdate.catch(() => void 0).then(async () => {
+    const update2 = this.backendUpdate.catch(() => void 0).then(async () => {
       if (this.closed) throw new Error("remote runtime is closed");
       const codexChanged = JSON.stringify(this.config.codex) !== JSON.stringify(config2.codex);
       await Promise.all([this.codex.reconfigure(config2.codex), this.acp.reconfigure(config2.acp ?? { enabled: false, backends: [] })]);
       if (codexChanged) await this.codexWorkspaceState.dispose();
       this.config.codex = config2.codex;
     });
-    this.backendUpdate = update;
-    return update;
+    this.backendUpdate = update2;
+    return update2;
   }
   createLoopbackHost() {
     let loopback;
@@ -145194,6 +145354,7 @@ var HostPluginRuntime = class {
       authorized: authorization !== void 0,
       pairingHostOnly: this.serverApi?.pairingHostOnly() ?? false,
       accountRequired: error62 === "ACCOUNT_AUTH_REQUIRED" || error62 === "AUTH_REQUIRED" || error62 === "AUTH_INVALID" || error62 === "TOKEN_EXPIRED" || error62 === "DEVICE_REVOKED" || error62 === "DEVICE_OWNERSHIP_REQUIRED",
+      privateRelayCount: this.serverConnection?.privateRelayCount() ?? 0,
       connectedClients: this.listConnectedClients()
     };
   }
@@ -146015,7 +146176,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -146061,7 +146222,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -146189,7 +146350,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -146252,7 +146413,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID30();
+  const id7 = randomUUID31();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
@@ -146302,7 +146463,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat16 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -146565,9 +146726,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join24(directory, "device.json")),
-    exists3(join24(directory, "device.key")),
-    exists3(join24(directory, "server-credentials.json"))
+    exists3(join25(directory, "device.json")),
+    exists3(join25(directory, "device.key")),
+    exists3(join25(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);

@@ -573,6 +573,17 @@ commit 以及下载/读取额度检查中重新校验。缺少该字段时保持
 Client 必须分别使用自己收到的 ticket 连接该 endpoint；ticket 不能发送到 Control WebSocket
 或复用到另一条 connection。缺少这些字段时，双方继续使用旧的 Control WebSocket Relay 兼容路径。
 
+公共网关与 Host 可另行协商 `transport.relay.private.v1`（[部署说明](../relayserver/README.md)）。
+仅限账号授权且双方支持 attach 的 Relay 候选连接。网关在 `connect.incoming` 附带
+`privateRelay: true`（Web 为 `"wss"`）及原有备用分配。Host 校验设备后向本地配置的
+节点发起签名预留。成功时 Host 的 `connect.accepted` 附带
+`privateRelay: { relayEndpoint, relayTicket, relayEpoch }`，仅包含 Client 票据。
+网关验证来源、授权、能力、公网 IPv4 及固定路径后，将三字段提升至普通 Client 分配，
+设置 `relayNodeId: "private"`，不下发官方 Relay 恢复票据，不纳入共享节点调度。
+未带此对象则沿用原分配。节点以 45 秒内存预留核验 HMAC-SHA256 票据，签名输入为 UTF-8 JSON
+数组 `["relay.attach", endpointAuthority, epoch, connectionId, deviceId, peerDeviceId]`。
+每端单独返回 ready，纯 Relay Client 省略选择帧时，网关在首个握手帧前向 Host 通知选择。
+
 当 Host、Client 和实时 Relay 节点同时声明 `transport.relay.resume.v1` 时，Server 还可以
 附带可选的 `relayRecoveryTicket`。该票据绑定 connection、双方身份、Relay 节点和 epoch，
 只用于 Server 重启后的双端 control lease 恢复，不能用于重新附着 Relay data socket。

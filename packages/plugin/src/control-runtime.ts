@@ -321,6 +321,24 @@ export class PluginControlRuntime {
         }
         return ok(host.listHiveRooms())
       }
+      if (endpoint === 'settings.relay.get' || endpoint === 'settings.relay.set' || endpoint === 'settings.relay.test') {
+        return ok(await this.changeProfile(async () => {
+          const request = payload as { deviceId?: string; settings?: unknown } | undefined
+          if (!this.host?.configureRelay || !request?.deviceId || request.deviceId !== this.host.hostStatus().deviceId) {
+            throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host unavailable.')
+          }
+          if (endpoint === 'settings.relay.test') {
+            if (!this.settings || !this.host.testRelay) return { reachable: false }
+            return { reachable: await this.host.testRelay(request.settings).catch(() => false) }
+          }
+          const write = endpoint === 'settings.relay.set'
+          if (write && (request.settings === undefined || this.settings === undefined)) {
+            throw new ClientModeError('METHOD_NOT_ALLOWED', 'Relay settings unavailable.')
+          }
+          try { return await this.host.configureRelay(write ? request.settings : undefined) }
+          catch { throw new ClientModeError('INVALID_MESSAGE', 'Relay settings unavailable.') }
+        }))
+      }
       if (endpoint === 'settings.development.set') return ok(await this.changeProfile(() => this.setDevelopment(payload)))
       if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
       if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))

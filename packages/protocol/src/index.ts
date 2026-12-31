@@ -544,7 +544,10 @@ export interface ConnectRequestPayload {
   preferredTransports: Array<'lan' | 'p2p' | 'turn' | 'relay'>
 }
 
+export const PRIVATE_RELAY_CAPABILITY = 'transport.relay.private.v1'
+
 export interface ConnectIncomingPayload {
+  privateRelay?: true | 'wss'
   fastLan?: true
   memberUploadExpiresAt?: number
   /** Optional Server-configured TURN/Relay file-transfer limit in bytes. */
@@ -567,6 +570,7 @@ export interface ConnectIncomingPayload {
 }
 
 export interface ConnectAcceptedPayload {
+  privateRelay?: { relayEndpoint: string; relayTicket: string; relayEpoch: number }
   fastLan?: true
   webrtcFallbackTimeoutMs?: number
   parallelConnections?: boolean
@@ -1507,6 +1511,7 @@ export const connectRequestPayloadSchema = z.object({
 })
 
 export const connectIncomingPayloadSchema = z.object({
+  privateRelay: z.union([z.literal(true), z.literal('wss')]).optional(),
   fastLan: z.literal(true).optional(),
   memberUploadExpiresAt: z.number().int().positive().optional(),
   maxUploadBytes: z.number().int().positive().max(MAX_WORKSPACE_UPLOAD_BYTES).optional(),
@@ -1532,6 +1537,11 @@ export const connectIncomingPayloadSchema = z.object({
     && value.recoveryTicket === undefined && value.relayRecoveryTicket === undefined)
 
 export const connectAcceptedPayloadSchema = z.object({
+  privateRelay: z.object({
+    relayEndpoint: z.string().max(128).url(),
+    relayTicket: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
+    relayEpoch: z.number().int().positive().max(2 ** 48 - 1),
+  }).strict().optional(),
   fastLan: z.literal(true).optional(),
   webrtcFallbackTimeoutMs: z.number().int().positive().max(2_147_483_647).optional(),
   parallelConnections: z.boolean().optional(),

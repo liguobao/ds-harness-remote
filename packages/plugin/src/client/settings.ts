@@ -1,3 +1,4 @@
+import { createRelaySettings } from './relay-settings.js'
 import { isAgentShareStream } from '../plugin-stream-policy.js'
 import { createHiveRoomList } from './hive-settings.js'
 import { useAccountVerification } from './account-verification.js'
@@ -75,6 +76,7 @@ const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
 
 export function createRemotePluginOptions(React: ClientReact, portal?: PortalRenderer) {
   const HiveRoomList = createHiveRoomList(React)
+  const RelaySettings = createRelaySettings(React)
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
   // section component, built once per options factory.
@@ -1013,6 +1015,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const visibleSwitches = association === undefined
       ? [remoteToolsEnabled, taskNotifications]
       : [hostStatus?.authorized === true, terminalEnabled, remoteToolsEnabled, taskNotifications]
+    const relaySetting = hostDeviceId && hostStatus?.configured && React.createElement(RelaySettings, {
+      key: hostDeviceId, deviceId: hostDeviceId, summary: settingsSummary, count: hostStatus.privateRelayCount,
+      control: props.control, disabled: busy || !writable || serverDirty, t,
+    })
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
         React.createElement('div', { className: 'dshRemoteDebugLogHeader' },
@@ -1654,6 +1660,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('code', null, hostDeviceId || '—'))),
               startupErrorBanner,
               developmentSetting,
+              relaySetting,
               sidebarEntrySetting,
               hiveSetting,
               acpSetting,
@@ -1717,6 +1724,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('span', null, t('deviceId')),
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
+              relaySetting,
               sidebarEntrySetting,
               hiveSetting,
               acpSetting,

@@ -719,7 +719,20 @@ export function installStyle(clientModuleId: string): () => void {
       .dshRemoteLoginTabs>button:focus-visible { outline-offset:-2px; }
       .dshRemoteClientLogin { width:100%; display:flex; flex-direction:column; gap:12px; font-size:14px; }
       .dshRemoteClientLogin input::placeholder { color:var(--dsw-alias-label-secondary); opacity:1; }
-      .dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
+      .dshRemoteRelayChoices { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:10px 24px; }
+      .dshRemoteRelayChoices label { display:flex; align-items:center; gap:7px; cursor:pointer; font-size:13px; }
+      .dshRemoteRelayChoices input { margin:0; width:15px; height:15px; accent-color:var(--dsw-alias-brand-primary); }
+      .dshRemoteRelayLive { border-top:1px solid var(--dsw-alias-border-l2); padding-top:10px; }
+      .dshRemoteRelayActions button[type=submit]:enabled { background:var(--dsw-alias-label-primary); color:var(--dsw-alias-bg-layer-1); }
+      .dshRemoteRelay form { display:grid; gap:12px; padding-block:10px 4px; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(220px,45%)),1fr)); }
+      .dshRemoteRelay form>label { display:grid; gap:6px; font-size:13px; min-width:0; }
+      .dshRemoteRelay p,.dshRemoteRelayActions { grid-column:1/-1; }
+      .dshRemoteRelay p { margin:0; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.6; }
+      .dshRemoteRelay p[role=alert] { color:var(--dsw-alias-state-error,#cc4444); }
+      .dshRemoteRelayActions { display:flex; flex-wrap:wrap; gap:8px; }
+      .dshRemoteRelayActions button { padding:6px 12px; background:var(--dsw-alias-bg-layer-3); border-radius:8px; color:inherit; cursor:pointer; }
+      .dshRemoteRelayActions button:disabled { opacity:.5; cursor:default; }
+      .dshRemoteRelay form>label input,.dshRemoteClientLogin input,.dshRemoteLoginServer input,.dshRemotePairing input {
         box-sizing:border-box; min-width:0; width:100%; min-height:40px; padding:0 12px; font:inherit; border-radius:8px;
         border:1px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-3);
       }

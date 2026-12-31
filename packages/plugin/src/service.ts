@@ -88,6 +88,7 @@ export interface HostRemoteStatus {
   authorized: boolean
   accountRequired: boolean
   pairingHostOnly?: boolean
+  privateRelayCount?: number
   connectedClients: HostConnectedClient[]
 }
 
@@ -457,6 +458,15 @@ export class HostPluginRuntime {
     for (const toggle of this.hivePeers.keys()) toggle(enabled)
   }
 
+  async testRelay(input: unknown): Promise<boolean> {
+    return await this.serverConnection?.relaySettings.test(input) ?? false
+  }
+
+  async configureRelay(input?: unknown): Promise<{ endpoint: string | null }> {
+    if (!this.serverConnection) throw new Error('Host is unavailable')
+    return this.serverConnection.configureRelay(input)
+  }
+
   setTerminalEnabled(enabled: boolean): void {
     this.terminalEnabled = enabled
   }
@@ -627,6 +637,7 @@ export class HostPluginRuntime {
       authorized: authorization !== undefined,
       pairingHostOnly: this.serverApi?.pairingHostOnly() ?? false,
       accountRequired: error === 'ACCOUNT_AUTH_REQUIRED' || error === 'AUTH_REQUIRED' || error === 'AUTH_INVALID' || error === 'TOKEN_EXPIRED' || error === 'DEVICE_REVOKED' || error === 'DEVICE_OWNERSHIP_REQUIRED',
+      privateRelayCount: this.serverConnection?.privateRelayCount() ?? 0,
       connectedClients: this.listConnectedClients(),
     }
   }
