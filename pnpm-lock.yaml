@@ -823,7 +823,7 @@ importers:
   packages/tui:
     dependencies:
       ds-harness-remote:
-        specifier: workspace:0.6.13
+        specifier: workspace:0.7.0
         version: link:../plugin
 
   packages/tui-plugin:
