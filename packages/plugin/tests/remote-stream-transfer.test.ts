@@ -46,7 +46,6 @@ const large = { type: 'snapshot', text: '历史🔒'.repeat(600_000), cursor: { 
 
 describe('negotiated Harness stream transfers', () => {
   it('paginates a large private snapshot inline while both transfer slots are occupied', async () => {
-    vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
     const f = fixture([large])
     try {
       const events = Array.from({ length: 6000 }, (_, i) => ({
@@ -57,7 +56,7 @@ describe('negotiated Harness stream transfers', () => {
           events: events.slice(-500), earlierEvents: events.slice(0, -500) })),
         call: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(), respond: vi.fn(),
       }
-      f.host.setHive(new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired'))
+      f.host.setHive(new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired', true))
       for (const streamId of ['first', 'second']) {
         await f.host.openStream({ streamId, endpoint: 'session/follow', payload: {}, transferFrames: true })
       }
@@ -72,7 +71,7 @@ describe('negotiated Harness stream transfers', () => {
       expect(pages()[1]).toMatchObject({ op: 'events' })
       expect(pages().flatMap(page => page.events.map(e => e.seq))).toEqual(events.map(e => e.seq))
       expect(peer.readHiveHistory).toHaveBeenCalledOnce()
-    } finally { vi.unstubAllEnvs(); await f.host.closeAll() }
+    } finally { await f.host.closeAll() }
   })
 
   it('loads full oversized snapshots in order, including Unicode, live deltas and undefined', async () => {

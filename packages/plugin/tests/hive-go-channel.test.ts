@@ -6,11 +6,9 @@ const wrap = (request: unknown) => ({ args: { request } })
 const hosts: HiveHost[] = []
 afterEach(() => {
   for (const host of hosts.splice(0)) host.close()
-  vi.unstubAllEnvs()
 })
 
-function paired(total: number) {
-  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+function paired(total: number, enabled = true) {
   const events = Array.from({ length: total }, (_, i) => ({
     type: 'user.message', seq: i + 1, id: String(i), time: i, text: '甲'.repeat(60),
   }))
@@ -22,7 +20,7 @@ function paired(total: number) {
     call: vi.fn(async () => ({ thread: { id: 'chat', cwd: '/project' } })),
     openStream: vi.fn(), closeStream: vi.fn(), respond: vi.fn(),
   }
-  const host = new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired')
+  const host = new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired', enabled)
   hosts.push(host)
   const watch = (request: unknown, controller = new AbortController()) =>
     host.pairedWatch(wrap(request), controller.signal)[Symbol.asyncIterator]()
@@ -129,15 +127,26 @@ describe('stock Go per-session transport', () => {
   })
 
   it('recovers a paired private subscription without a repeat node probe', async () => {
-    const { watch } = paired(3)
+    const { host, watch } = paired(3)
+    const reader = watch({ key: 'codex/chat' })
+    expect((await reader.next()).value).toMatchObject({ key: 'codex/chat' })
+    host.setGoOwnerWatch(false)
+    expect((await reader.next()).done).toBe(true)
+    expect(() => watch({ key: 'codex/chat' })).toThrow()
+    host.setGoOwnerWatch(true)
     expect((await watch({ key: 'codex/chat' }).next()).value).toMatchObject({ key: 'codex/chat' })
-    vi.stubEnv('DSH_GO_OWNER_WATCH', '0')
+  })
+
+  it('keeps Hive-only restrictions through a settings cycle', async () => {
+    const { host, watch } = paired(3)
+    await watch({ node: 'room', hiveOnly: true }).next()
+    host.setGoOwnerWatch(false)
+    host.setGoOwnerWatch(true)
     expect(() => watch({ key: 'codex/chat' })).toThrow()
   })
 
   it('keeps the ordinary paired RPC unchanged until the host opts in', async () => {
-    const { host, peer, watch } = paired(3)
-    vi.stubEnv('DSH_GO_OWNER_WATCH', undefined)
+    const { host, peer, watch } = paired(3, false)
     expect(await host.call(wrap({ op: 'attach', key: 'codex/chat', feed: true })))
       .toMatchObject({ ok: false, error: { code: 'not-live' } })
     expect(() => watch({ key: 'codex/chat' })).toThrow()

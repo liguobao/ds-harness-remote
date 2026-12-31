@@ -19,7 +19,6 @@ afterEach(() => {
 })
 
 function fixture(ledger = new CodexSubmissions(), device = 'phone') {
-  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   const mock = {
     readHiveHistory: vi.fn(async () => history('first')),
     call: vi.fn(async (input: unknown): Promise<unknown> => {
@@ -32,7 +31,7 @@ function fixture(ledger = new CodexSubmissions(), device = 'phone') {
     }),
     openStream: vi.fn(), closeStream: vi.fn(), respond: vi.fn(),
   }
-  const host = new HiveHost(mock, () => true, undefined, undefined, undefined, undefined, ledger, device)
+  const host = new HiveHost(mock, () => true, undefined, undefined, undefined, undefined, ledger, device, true)
   const send = (r: unknown) => host.call(wrap(r))
   const controller = new AbortController()
   dispose.push(() => { controller.abort(); host.close() })

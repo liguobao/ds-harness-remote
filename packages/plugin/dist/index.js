@@ -77593,7 +77593,7 @@ var entryConfigSchema = Schema.object({
   remoteRpcAllowlist: Schema.transform(Schema.any(), storedRemoteRpcAllowlist, true),
   deviceName: Schema.string(),
   terminal: Schema.object({ enabled: Schema.boolean() }),
-  hive: Schema.object({ enabled: Schema.boolean() }),
+  hive: Schema.object({ enabled: Schema.boolean(), goOwnerWatch: Schema.boolean() }),
   remoteTools: Schema.object({ enabled: Schema.boolean() }),
   sidebar: Schema.object({ entry: Schema.union(["standard", "compact"]) }),
   notifications: Schema.object({ enabled: Schema.boolean() }),
@@ -77649,7 +77649,7 @@ var configSchema = external_exports.object({
   remoteRpcAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
-  hive: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
+  hive: external_exports.object({ enabled: external_exports.boolean().optional(), goOwnerWatch: external_exports.boolean().optional() }).strict().optional(),
   remoteTools: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   sidebar: external_exports.object({ entry: external_exports.enum(["standard", "compact"]).optional() }).strict().optional(),
   notifications: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
@@ -77709,7 +77709,10 @@ function resolveConfig(input4 = {}, env = process.env) {
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname3(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
-    hive: { enabled: parsed.hive?.enabled ?? env.DSH_REMOTE_HIVE === "1" },
+    hive: {
+      enabled: parsed.hive?.enabled ?? env.DSH_REMOTE_HIVE === "1",
+      goOwnerWatch: parsed.hive?.goOwnerWatch ?? false
+    },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
     notifications: { enabled: parsed.notifications?.enabled ?? true },
@@ -122981,9 +122984,14 @@ var CodexRemoteDomain = class {
     check2();
     return revision;
   }
+  goOwnerWatch = false;
+  setGoOwnerWatch(enabled) {
+    this.goOwnerWatch = enabled;
+    if (!enabled) this.drafts.clear();
+  }
   // Private to the authenticated Go reader. This is not a client RPC.
   async probeHiveDesktop(connectionId, peer, threadId, cwd2, cursor3) {
-    if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.peers.get(connectionId) !== peer) return;
+    if (!this.goOwnerWatch || this.peers.get(connectionId) !== peer) return;
     parseCodexCall("dsh/sessionHistory", { threadId });
     const check2 = this.captureCallScope(connectionId);
     const result = await this.historyReader.probeDesktop(threadId, cwd2, cursor3, check2);
@@ -123009,7 +123017,7 @@ var CodexRemoteDomain = class {
       if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1")) {
         throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Archived threads are available for preview only.");
       }
-      const candidate = process.env.DSH_GO_OWNER_WATCH === "1" && limit === void 0 && (!cwd2 || thread.cwd === cwd2) ? desktopCandidate(thread) : void 0;
+      const candidate = this.goOwnerWatch && limit === void 0 && (!cwd2 || thread.cwd === cwd2) ? desktopCandidate(thread) : void 0;
       const activity = candidate ? await desktopActivity(
         (method, params, timeout) => this.callUpstream(method, params, timeout),
         assertCurrent,
@@ -123022,7 +123030,7 @@ var CodexRemoteDomain = class {
       const result = goCodexThreadHistory(projected, threadId, cwd2, limit, true);
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd2, limit, true);
       if (activity) result.desktopActivity = activity;
-      if (process.env.DSH_GO_OWNER_WATCH === "1" && !prepareResume && limit === void 0 && !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true && isRecord17(thread.status) && thread.status.type === "active") {
+      if (this.goOwnerWatch && !prepareResume && limit === void 0 && !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true && isRecord17(thread.status) && thread.status.type === "active") {
         result.draft = this.drafts.source(threadId, result.activeTurnId, assertPeer);
       }
       if (watermark !== void 0 && !result.historyOnly) {
@@ -123527,7 +123535,7 @@ var CodexRemoteDomain = class {
       method: rawFrame.method,
       params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params)
     };
-    if (process.env.DSH_GO_OWNER_WATCH === "1") this.drafts.accept(threadId, frame.method, frame.params);
+    if (this.goOwnerWatch) this.drafts.accept(threadId, frame.method, frame.params);
     const subscribers = [...this.peers.values()].filter((peer) => peer.hasThreadSubscription(threadId));
     if (subscribers.length === 0) {
       this.frameBuffer.bufferFrame(threadId, frame, receivedAt);
@@ -135159,21 +135167,25 @@ var PluginControlRuntime = class {
     const value = record12(payload);
     if (value.debugLogging !== void 0 && typeof value.debugLogging !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The debug logging switch must be a boolean.");
     if (value.remoteToolsEnabled !== void 0 && typeof value.remoteToolsEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Remote Tools switch must be a boolean.");
+    if (value.goOwnerWatch !== void 0 && typeof value.goOwnerWatch !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Go watch switch must be a boolean.");
     if (value.hiveEnabled !== void 0 && typeof value.hiveEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Hive switch must be a boolean.");
     if (value.terminalEnabled !== void 0 && typeof value.terminalEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The terminal switch must be a boolean.");
     if (value.ports !== void 0 && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError("INVALID_MESSAGE", "Loopback ports must be integers.");
-    if (value.hiveEnabled === void 0 && value.terminalEnabled === void 0 && value.remoteToolsEnabled === void 0 && value.ports === void 0 && value.debugLogging === void 0) throw new ClientModeError("INVALID_MESSAGE", "A development setting is required.");
+    if (value.hiveEnabled === void 0 && value.goOwnerWatch === void 0 && value.terminalEnabled === void 0 && value.remoteToolsEnabled === void 0 && value.ports === void 0 && value.debugLogging === void 0) throw new ClientModeError("INVALID_MESSAGE", "A development setting is required.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     const next = resolveConfig({
       ...current,
       logLevel: value.debugLogging === void 0 ? current.logLevel : value.debugLogging ? "debug" : "info",
-      hive: { enabled: value.hiveEnabled ?? current.hive?.enabled ?? false },
+      hive: {
+        enabled: value.hiveEnabled ?? current.hive?.enabled ?? false,
+        goOwnerWatch: value.goOwnerWatch ?? current.hive?.goOwnerWatch ?? false
+      },
       terminal: { enabled: value.terminalEnabled === void 0 ? current.terminal?.enabled ?? true : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === void 0 ? current.remoteTools?.enabled ?? true : value.remoteToolsEnabled },
       loopback: { ports: value.ports === void 0 ? current.loopback?.ports ?? [] : value.ports }
     });
     await this.settings.replace(editableConfig(next));
-    if (value.hiveEnabled !== void 0) this.host?.setHiveEnabled?.(value.hiveEnabled);
+    if (next.hive && (value.hiveEnabled !== void 0 || value.goOwnerWatch !== void 0)) this.host?.setHiveConfig?.(next.hive);
     if (value.terminalEnabled !== void 0) this.host?.setTerminalEnabled?.(value.terminalEnabled);
     if (value.ports !== void 0) this.host?.setLoopbackPorts?.(value.ports);
     return this.refreshSettingsView();
@@ -145305,6 +145317,16 @@ var HiveFeeds = class {
   guests = /* @__PURE__ */ new Set();
   directNode;
   sequence = 0;
+  goOwnerWatch = false;
+  setGoOwnerWatch(enabled) {
+    this.goOwnerWatch = enabled;
+    if (!enabled) {
+      for (const link3 of this.links.values()) {
+        for (const reader2 of link3.readers.values()) reader2.deadline = void 0;
+        link3.wake?.();
+      }
+    }
+  }
   findRemoteAgent(host, agent) {
     const matches = Array.from(this.links.values()).flatMap((link3) => link3.peers.lookup(host, agent) ?? []);
     return matches.length === 1 ? matches[0] : void 0;
@@ -145585,7 +145607,7 @@ var HiveFeeds = class {
           frames.push(["data", ch, entries, { head: feed.head, ...reset ? { epoch: feed.epoch, floor } : {} }]);
           reader2.first = false;
           reader2.waiting = entries.length > 0;
-          if (process.env.DSH_GO_OWNER_WATCH === "1" && reader2.waiting && !link3.hiveOnly && reader2.name.startsWith(this.id + "/s/codex/")) {
+          if (this.goOwnerWatch && reader2.waiting && !link3.hiveOnly && reader2.name.startsWith(this.id + "/s/codex/")) {
             reader2.deadline ??= now + 45e3;
           }
           reader2.sent = entries.at(-1)?.[0] ?? feed.head;
@@ -147131,7 +147153,7 @@ var Session2 = class {
   }
 };
 var HiveHost = class {
-  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => [], submissions = new CodexSubmissions(), peerDeviceId = "local") {
+  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => [], submissions = new CodexSubmissions(), peerDeviceId = "local", goOwnerWatch = false) {
     this.peer = peer;
     this.available = available;
     this.acp = acp;
@@ -147140,6 +147162,7 @@ var HiveHost = class {
     this.codexRoots = codexRoots;
     this.submissions = submissions;
     this.peerDeviceId = peerDeviceId;
+    this.goOwnerWatch = goOwnerWatch;
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
       (room, host, body) => {
@@ -147153,12 +147176,8 @@ var HiveHost = class {
       (host) => this.guests.disconnected(host)
     );
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text));
-    this.observers = new CodexObservers(
-      this.feeds,
-      (id7, cwd2, check2) => this.codexHistory(id7, cwd2, void 0, false, false, check2),
-      (threadId) => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }),
-      this.peer.probeHiveDesktop?.bind(this.peer)
-    );
+    this.feeds.setGoOwnerWatch(goOwnerWatch);
+    this.observers = this.createObservers();
   }
   feeds;
   guests;
@@ -147171,6 +147190,14 @@ var HiveHost = class {
   lifetime = new AbortController();
   opening = false;
   closed = false;
+  createObservers() {
+    return new CodexObservers(
+      this.feeds,
+      (id7, cwd2, check2) => this.codexHistory(id7, cwd2, void 0, false, false, check2),
+      (threadId) => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }),
+      this.peer.probeHiveDesktop?.bind(this.peer)
+    );
+  }
   async guestRoots(agent) {
     if (agent.id === "codex") return this.codexRoots();
     const rows = agent.acp ? array2(await this.acp.call({ method: "dsh/workspaceList", params: { backend: agent.acp } })).map(record5) : await dshWorkspaces(this.dsh, this.lifetime.signal);
@@ -147311,8 +147338,20 @@ var HiveHost = class {
     })();
   }
   ownerLifetime = new AbortController();
+  setGoOwnerWatch(enabled) {
+    if (this.closed || enabled === this.goOwnerWatch) return;
+    this.goOwnerWatch = enabled;
+    this.feeds.setGoOwnerWatch(enabled);
+    if (!enabled) {
+      this.ownerLifetime.abort();
+      this.observers.close();
+    } else if (this.feeds.directRole() !== "restricted") {
+      this.ownerLifetime = new AbortController();
+      this.observers = this.createObservers();
+    }
+  }
   get directGo() {
-    return process.env.DSH_GO_OWNER_WATCH === "1" && !!this.peerDeviceId && this.peerDeviceId !== "local" && !this.ownerLifetime.signal.aborted && this.feeds.directRole() !== "restricted";
+    return this.goOwnerWatch && !!this.peerDeviceId && this.peerDeviceId !== "local" && !this.ownerLifetime.signal.aborted && this.feeds.directRole() !== "restricted";
   }
   // Only the opt-in compatibility mode negotiates Go's native per-session protocol, on
   // the authenticated owner RPC. Guest frames cannot create this iterator.
@@ -148928,6 +148967,7 @@ var HostPluginRuntime = class {
       this.turnDiff,
       this.probeCache
     );
+    this.codex.setGoOwnerWatch(config2.hive?.enabled === true && config2.hive.goOwnerWatch);
     this.acp = new AcpRemoteGateway(
       config2.acp ?? { enabled: false, backends: [] },
       logger2,
@@ -149062,7 +149102,10 @@ var HostPluginRuntime = class {
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === "v3" ? { bridge: harnessRemote, gateway: peerGateway } : void 0;
         const toggle = (enabled) => {
-          if (enabled === Boolean(hive)) return;
+          if (enabled === Boolean(hive)) {
+            hive?.setGoOwnerWatch(this.config.hive?.goOwnerWatch === true);
+            return;
+          }
           hive = enabled ? new HiveHost(
             codex,
             () => this.codex.isAvailable(),
@@ -149071,7 +149114,8 @@ var HostPluginRuntime = class {
             dsh,
             () => this.codex.hiveWorkspaceRoots(context.connectionId),
             this.codexSubmissions,
-            context.peerDeviceId
+            context.peerDeviceId,
+            this.config.hive?.goOwnerWatch
           ) : void 0;
           harnessRemote.setHive(hive);
         };
@@ -149252,9 +149296,10 @@ var HostPluginRuntime = class {
     }
     return false;
   }
-  setHiveEnabled(enabled) {
-    this.config.hive = { enabled };
-    for (const toggle of this.hivePeers.keys()) toggle(enabled);
+  setHiveConfig(config2) {
+    this.config.hive = config2;
+    this.codex.setGoOwnerWatch(config2.enabled && config2.goOwnerWatch);
+    for (const toggle of this.hivePeers.keys()) toggle(config2.enabled);
   }
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;

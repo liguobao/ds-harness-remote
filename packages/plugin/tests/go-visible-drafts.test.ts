@@ -7,7 +7,7 @@ const ids = { threadId: 'chat', turnId: 'cycle' }
 const start = { ...ids, item: { id: 'answer', type: 'agentMessage', text: '' } }
 const delta = (text: string) => ({ ...ids, itemId: 'answer', delta: text })
 const method = 'item/agentMessage/delta'
-afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
+afterEach(() => { vi.useRealTimers() })
 
 describe('live text on a separate authorized Go reader', () => {
   it('isolates readers, checks each access and never streams tools, control replies or withheld text', () => {
@@ -83,7 +83,6 @@ describe('live text on a separate authorized Go reader', () => {
 
   it('restores only the current draft on reattach, then commits it once without ever claiming a writer', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-    vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
     const drafts = new CodexDrafts()
     let completed = false
     const peer = {
@@ -98,7 +97,7 @@ describe('live text on a separate authorized Go reader', () => {
       call: vi.fn(async () => ({ thread: { id: 'chat', cwd: '/work' } })),
       openStream: vi.fn(), closeStream: vi.fn(), respond: vi.fn(),
     }
-    const host = new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired')
+    const host = new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired', true)
     const watch = (signal: AbortSignal) => host.pairedWatch({ args: { request: { key: 'codex/chat' } } }, signal)[Symbol.asyncIterator]()
     const a = new AbortController()
     const b = new AbortController()

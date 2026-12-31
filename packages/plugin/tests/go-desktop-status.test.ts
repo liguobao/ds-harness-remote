@@ -4,12 +4,10 @@ import { goCodexThreadHistory, type GoCodexHistory } from '../src/hive/history.j
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.unstubAllEnvs()
 })
 
 it('keeps a stock Go desktop reader running across commentary and closes it once without a control target', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   const cursor = { turnId: 'private-turn', itemId: 'private-cursor', until: Date.now() + 60_000 }
   const page = (count: number, complete = false): GoCodexHistory => {
     const history = goCodexThreadHistory({
@@ -27,7 +25,7 @@ it('keeps a stock Go desktop reader running across commentary and closes it once
     probeHiveDesktop: vi.fn(async () => undefined as typeof cursor | undefined).mockResolvedValueOnce(cursor),
     call: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(), respond: vi.fn(),
   }
-  const host = new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired')
+  const host = new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired', true)
   const key = 'codex/chat'
   const wrap = (request: unknown) => ({ args: { request } })
   const controller = new AbortController()
