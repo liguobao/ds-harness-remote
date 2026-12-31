@@ -4,7 +4,7 @@ const ptBR = {
   grindUnavailable: 'Não foi possível conectar ao DSH Grind. Ative o DSH Grind e um plugin Remote compatível no host.',
   grindDescription: 'Um tutor interativo para o DeepSeek Harness. Planeje seus estudos, tire dúvidas nas aulas com quadro e pratique com exercícios.',
   grindLicenses: 'Licenças e avisos',
-  modules: 'Módulos',
+  modules: 'Central de aplicativos',
   bots: {
     btw: "Pergunta paralela",
     btwEmpty: "Escreva uma pergunta após /btw.",

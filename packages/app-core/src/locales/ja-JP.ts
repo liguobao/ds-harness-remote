@@ -4,7 +4,7 @@ const jaJP = {
   grindUnavailable: 'DSH Grind に接続できません。ホストで DSH Grind と対応する Remote プラグインを有効にしてください。',
   grindDescription: 'DeepSeek Harness 用の対話型学習プラグイン。学習計画を立て、板書の途中で質問し、クイズで復習できます。',
   grindLicenses: 'ライセンスと表記',
-  modules: '機能一覧',
+  modules: 'アプリセンター',
   bots: {
     btw: "補足の質問",
     btwEmpty: "/btw の後に質問を入力してください。",
