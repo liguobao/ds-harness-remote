@@ -36,6 +36,20 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 [data-dt2-tts="dialog"] .dt2-tabs,[data-dt2-tts="dialog"] .dt2-tabs ~ *,[data-dt2-tts="fix-voice-dsh"],
 [data-dt2-action="put-folder"],[data-dt2-action="web-open"],[data-dt2-action="erase"],
 [data-dt2-book-choice="3"],[data-dt2-book-choice="4"]{display:none!important}
+/* Touch WebViews draw a rectangular tap flash and may retain desktop :hover after release. */
+@media (hover:none), (pointer:coarse) {
+  .dt2-wb-dock .dt2-wb-bar button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  .dt2-wb-dock .dt2-wb-bar .dt2-wb-main > .dt2-wb-round:not(:disabled):not([data-synthesizing]){
+    background:var(--dt2-accent);color:white;box-shadow:none}
+  .dt2-wb-dock .dt2-wb-bar .dt2-wb-main > .dt2-wb-round:active:not(:disabled):not([data-synthesizing]){
+    background:var(--dt2-fill-hover);transform:scale(.94)}
+  .dt2-wb-dock .dt2-wb-bar .dt2-btn-quiet:is([aria-label],.dt2-btn-icon):not(:disabled){
+    border-radius:50%;transition:background-color 100ms,color 100ms,transform 100ms}
+  .dt2-wb-dock .dt2-wb-bar .dt2-btn-quiet:hover:not(:active):not(:disabled):not([aria-pressed=true]):not([aria-expanded=true]):not([data-hint]){
+    background:transparent;color:var(--dt2-muted)}
+  .dt2-wb-dock .dt2-wb-bar .dt2-btn-quiet:active:not(:disabled){
+    color:var(--dt2-accent-ink);background:var(--dt2-tint-2);transform:scale(.94)}
+}
 @media(max-width:600px){
   .dt2-bar-right{gap:2px!important}
   .dt2-bar-right button{padding-inline:6px!important}
