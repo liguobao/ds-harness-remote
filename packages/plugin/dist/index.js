@@ -64913,7 +64913,7 @@ function encodeBinaryWorkspaceRead(message) {
     ...message,
     payload: { ...message.payload, result: metadata }
   }));
-  if (header.byteLength > MAX_HEADER_BYTES || data2.byteLength < 1 || data2.byteLength > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
+  if (header.byteLength > MAX_HEADER_BYTES || data2.byteLength < 1 || data2.byteLength > WORKSPACE_DOWNLOAD_4M_BYTES) {
     throw new Error("Invalid binary workspace chunk bounds");
   }
   const frame = new Uint8Array(PREFIX_BYTES + header.byteLength + data2.byteLength);
@@ -64932,7 +64932,7 @@ function decodeBinaryWorkspaceRead(data2) {
   const headerBytes = new DataView(data2.buffer, data2.byteOffset, data2.byteLength).getUint32(8);
   const chunkStart = PREFIX_BYTES + headerBytes;
   const chunkBytes2 = data2.byteLength - chunkStart;
-  if (headerBytes < 1 || headerBytes > MAX_HEADER_BYTES || chunkBytes2 < 1 || chunkBytes2 > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
+  if (headerBytes < 1 || headerBytes > MAX_HEADER_BYTES || chunkBytes2 < 1 || chunkBytes2 > WORKSPACE_DOWNLOAD_4M_BYTES) {
     throw new Error("Invalid binary workspace chunk bounds");
   }
   const message = parseWireJson(data2.subarray(PREFIX_BYTES, chunkStart));
@@ -65873,13 +65873,17 @@ var WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = "workspace.download.office.v1";
 var WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY = "workspace.download.window.4.v1";
 var WORKSPACE_DOWNLOAD_WINDOW = 4;
 var WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = "workspace.download.chunk.1m.v1";
+var WORKSPACE_DOWNLOAD_2M_CAPABILITY = "workspace.download.chunk.2m.v1";
+var WORKSPACE_DOWNLOAD_2M_BYTES = 2 * 1024 * 1024;
+var WORKSPACE_DOWNLOAD_4M_CAPABILITY = "workspace.download.chunk.4m.v1";
+var WORKSPACE_DOWNLOAD_4M_BYTES = 4 * 1024 * 1024;
 var WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024;
 var workspaceDownloadFileSchema = external_exports.object({
   sessionId: external_exports.string().min(1).max(512),
   path: external_exports.string().min(1).max(4096).refine((path) => !path.includes("\0"))
 }).strict();
 var workspaceDownloadOpenSchema = workspaceDownloadFileSchema.extend({
-  chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  chunkBytes: external_exports.union([external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES), external_exports.literal(WORKSPACE_DOWNLOAD_2M_BYTES), external_exports.literal(WORKSPACE_DOWNLOAD_4M_BYTES)]).optional(),
   window: external_exports.literal(WORKSPACE_DOWNLOAD_WINDOW).optional(),
   office: external_exports.enum(["officeKit", "officeToPdf"]).optional()
 });
@@ -65892,7 +65896,7 @@ var workspaceOfficeMetadataSchema = external_exports.object({
 var workspaceDownloadDescriptorSchema = external_exports.object({
   transferId: external_exports.string().uuid(),
   totalBytes: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  chunkBytes: external_exports.union([external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES), external_exports.literal(WORKSPACE_DOWNLOAD_2M_BYTES), external_exports.literal(WORKSPACE_DOWNLOAD_4M_BYTES)]).optional(),
   window: external_exports.literal(WORKSPACE_DOWNLOAD_WINDOW).optional(),
   office: workspaceOfficeMetadataSchema.strict().optional()
 }).strict();
@@ -82083,6 +82087,11 @@ var WorkspaceDownloadPeer = class {
       this.opening -= 1;
     }
   }
+  async readWindow(download, offset2, length) {
+    const chunk = fileChunk.parse(unwrap(await this.read("readBytes", { ...download.args, range: { offset: offset2, length } })));
+    if (!sameFile(download.file, chunk) || chunk.offset !== offset2 || chunk.data.byteLength !== length || chunk.eof !== (offset2 + length === download.file.bytes)) throw changedFile();
+    return chunk.data;
+  }
   async chunk(input4) {
     const { transferId: transferId2, index } = chunkRequest.parse(input4);
     this.prune();
@@ -82111,11 +82120,17 @@ var WorkspaceDownloadPeer = class {
       if (download.pdf) {
         data2 = download.pdf.subarray(offset2, offset2 + length);
       } else {
-        const chunk = fileChunk.parse(unwrap(await this.read("readBytes", { ...download.args, range: { offset: offset2, length } })));
-        if (!sameFile(download.file, chunk) || chunk.offset !== offset2 || chunk.data.byteLength !== length || chunk.eof !== last) {
-          throw changedFile();
+        const block = length > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES ? new Uint8Array(length) : void 0;
+        data2 = await this.readWindow(download, offset2, Math.min(length, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES));
+        if (block) {
+          block.set(data2);
+          for (let pos = data2.length; pos < length; pos += WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
+            if (this.active.get(transferId2) !== download) throw new RpcError("TRANSFER_NOT_FOUND", "The workspace download was closed.");
+            this.checkSize(total);
+            block.set(await this.readWindow(download, offset2 + pos, Math.min(length - pos, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES)), pos);
+          }
+          data2 = block;
         }
-        data2 = chunk.data;
       }
       if ((download.pdf || last) && !sameFile(download.file, fileIdentity.parse(unwrap(await this.read("stat", download.args))))) {
         throw changedFile();
@@ -84206,8 +84221,12 @@ var WorkspaceDownloads = class {
   member;
   maxUploadBytes;
   chunkBytes;
+  direct2m;
+  direct4m;
   constructor(client, capabilities) {
     this.client = client;
+    this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
+    this.direct2m = capabilities.includes(WORKSPACE_DOWNLOAD_2M_CAPABILITY);
     this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY);
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY);
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities);
@@ -84250,11 +84269,16 @@ var WorkspaceDownloads = class {
       return mode2 === "LAN" || mode2 === "P2P";
     };
     const window2 = this.windowed && direct() ? WORKSPACE_DOWNLOAD_WINDOW : void 0;
+    let requestedBytes = this.chunkBytes;
+    if (direct() && this.direct2m)
+      requestedBytes = WORKSPACE_DOWNLOAD_2M_BYTES;
+    if (direct() && this.direct4m && this.client.largeMessagesNegotiated)
+      requestedBytes = WORKSPACE_DOWNLOAD_4M_BYTES;
     const opened = await this.client.rpc("workspace.download.open", {
       sessionId,
       path,
       ...window2 && { window: window2 },
-      ...this.chunkBytes && { chunkBytes: this.chunkBytes },
+      ...requestedBytes && { chunkBytes: requestedBytes },
       ...render && { office: render.office }
     }, signal, render && { timeoutMs: render.timeoutMs });
     const id7 = workspaceDownloadDescriptorSchema.shape.transferId.safeParse(opened?.transferId);
@@ -84269,7 +84293,7 @@ var WorkspaceDownloads = class {
       if (!parsed.success)
         throw invalid();
       const { totalBytes, chunkBytes: chunkBytes2, office } = parsed.data;
-      if (parsed.data.window !== window2 || chunkBytes2 !== this.chunkBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
+      if (parsed.data.window !== window2 || chunkBytes2 !== requestedBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
         throw invalid();
       const step = chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES;
       check2(totalBytes);
@@ -84335,6 +84359,9 @@ var RemoteClientCore = class {
       this.unsubscribeClose = void 0;
       throw error62;
     }
+  }
+  get largeMessagesNegotiated() {
+    return this.largeSecureMessages;
   }
   async negotiateSecureMessageLimit(signal) {
     if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages)
@@ -137337,6 +137364,9 @@ function buildHarnessRoutes(deps) {
       if (!bridge.supportsBinaryWorkspaceRead()) {
         throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace downloads are unavailable.");
       }
+      if (!deps.largeMessagesNegotiated && workspaceDownloadOpenSchema.parse(params).chunkBytes === WORKSPACE_DOWNLOAD_4M_BYTES) {
+        throw new RpcError("FEATURE_NOT_SUPPORTED", "Negotiate large secure messages before requesting 4 MiB chunks.");
+      }
       return bridge.workspaceDownloads.open(params);
     }],
     ["workspace.download.chunk", (params) => requireRemoteGateway(deps).workspaceDownloads.chunk(params)],
@@ -137637,6 +137667,8 @@ var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
   WORKSPACE_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  WORKSPACE_DOWNLOAD_2M_CAPABILITY,
+  WORKSPACE_DOWNLOAD_4M_CAPABILITY,
   WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY
 ]);
@@ -137652,7 +137684,8 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
-    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
+    if (deps.enableLargeSecureMessages) extras.push(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
+    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
   }
   if (deps.compaction !== void 0) extras.push(REMOTE_COMPACTION_CAPABILITY);
   extras.push(...collectUploadCapabilities(deps, hostCapabilities));
@@ -137730,6 +137763,7 @@ function buildTransportRoutes(deps) {
       secureNegotiateSchema.parse(params);
       const enable = requireFeature(deps.enableLargeSecureMessages, "This channel uses the default secure message limit.");
       enable();
+      deps.largeMessagesNegotiated = true;
       return { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES };
     }],
     ["remote.history.configure", (params) => {

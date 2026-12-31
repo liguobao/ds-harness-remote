@@ -163,3 +163,19 @@ it('bounds prefetch by completed writes and drains on leaving a direct path', as
     expect(rpc.mock.calls.at(-1)?.[0]).toBe('workspace.download.close')
   } })))
 })
+
+it('selects direct chunks only after both capability and limit negotiation', async () => {
+  for (const [mode, negotiated, size] of [['P2P', true, 4], ['LAN', false, 2], ['TURN', true, 1]] as const) {
+    const rpc = vi.fn(async (method: string, options: { chunkBytes?: number }) => {
+      if (method === 'workspace.download.open') {
+        expect(options.chunkBytes).toBe(size * mib)
+        return { transferId, chunkBytes: options.chunkBytes, totalBytes: 0 }
+      }
+      return {}
+    })
+    const downloads = new WorkspaceDownloads({ rpc, getStats: () => ({ mode }), largeMessagesNegotiated: negotiated } as unknown as RemoteClientCore,
+      [WORKSPACE_DOWNLOAD_CAPABILITY, 'workspace.download.chunk.1m.v1', 'workspace.download.chunk.2m.v1', 'workspace.download.chunk.4m.v1'])
+    await downloads.stream(request, () => {})
+    expect(rpc).toHaveBeenCalledTimes(2)
+  }
+})

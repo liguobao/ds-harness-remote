@@ -1,4 +1,4 @@
-import { WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, type RemoteMessage } from './index.js'
+import { WORKSPACE_DOWNLOAD_4M_BYTES, type RemoteMessage } from './index.js'
 import { parseWireJson } from './wire-json.js'
 
 export const BINARY_WORKSPACE_READ_CAPABILITY = 'workspace.read.binary.v1' as const
@@ -23,7 +23,7 @@ export function encodeBinaryWorkspaceRead(message: RemoteMessage): Uint8Array | 
   const header = new TextEncoder().encode(JSON.stringify({
     ...message, payload: { ...message.payload as object, result: metadata },
   }))
-  if (header.byteLength > MAX_HEADER_BYTES || data.byteLength < 1 || data.byteLength > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
+  if (header.byteLength > MAX_HEADER_BYTES || data.byteLength < 1 || data.byteLength > WORKSPACE_DOWNLOAD_4M_BYTES) {
     throw new Error('Invalid binary workspace chunk bounds')
   }
   const frame = new Uint8Array(PREFIX_BYTES + header.byteLength + data.byteLength)
@@ -42,7 +42,7 @@ export function decodeBinaryWorkspaceRead(data: Uint8Array | string): unknown | 
   const headerBytes = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(8)
   const chunkStart = PREFIX_BYTES + headerBytes
   const chunkBytes = data.byteLength - chunkStart
-  if (headerBytes < 1 || headerBytes > MAX_HEADER_BYTES || chunkBytes < 1 || chunkBytes > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
+  if (headerBytes < 1 || headerBytes > MAX_HEADER_BYTES || chunkBytes < 1 || chunkBytes > WORKSPACE_DOWNLOAD_4M_BYTES) {
     throw new Error('Invalid binary workspace chunk bounds')
   }
   const message = parseWireJson(data.subarray(PREFIX_BYTES, chunkStart))

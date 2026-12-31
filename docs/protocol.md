@@ -669,7 +669,7 @@ Noise transport 单消息最大为 65,535 bytes（包含 AEAD tag）。编码后
 channel 内按 messageId 重组，默认最多接受 4 MiB 的完整消息和 8 个并行重组；重复、乱序、
 长度不一致或超限必须关闭 secure channel。不超过 48 KiB 的消息按原编码直接加密，普通消息使用 JSON，协商的工作区二进制消息保留其二进制头与负载。
 
-新版桌面和 Android/iOS Client 在加密的 `harness.transport.describe` 中读到
+新版 Web、桌面和 Android/iOS Client 在加密的 `harness.transport.describe` 中读到
 `remote.secure.16m.v1` 后可发送
 `remote.secure.negotiate { maxMessageBytes: 16777216 }`。支持的 Host 返回相同字段，Client
 收到确认后将该连接的收发上限提高到 16 MiB。旧 Host 返回 `METHOD_NOT_FOUND` 或
@@ -1473,7 +1473,7 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
   用 `harness.remote.transfer.close` 释放。Client 校验每块长度和顺序后还原 `Uint8Array`。
 - 二进制响应编码为 8 字节前缀 `44 53 48 52 44 01 00 00`、4 字节大端 JSON 头长度、
   UTF-8 JSON 头和原始文件字节。JSON 头是去除 `result.data` 的普通 `rpc.response`，
-  最多 4 KiB。原始负载至少 1 字节。共享编解码器允许已协商的原文件下载块最大 1 MiB，
+  最多 4 KiB。原始负载至少 1 字节。共享编解码器允许已协商的原文件下载块最大 4 MiB，
   整图预览仍使用 512 KiB。整个响应仍由既有 Noise 加密和 48 KiB secure fragments
   承载。固定向量见 [binary-read.json](../packages/protocol/fixtures/protocol/v1/workspace/binary-read.json)。
 
@@ -1488,10 +1488,13 @@ Host 不写入文件。
 - `workspace.download.open` 接收 `{sessionId,path}`，绑定当前加密连接和当时的文件标识，
   返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
   `chunkBytes:1048576` 并验证 Host 在描述符中确认该值。未请求时使用 512 KiB，描述符维持原格式。
-  每连接最多两个下载。空文件无需读块。
+  LAN/P2P 在 Host 额外声明 `workspace.download.chunk.2m.v1` 时可请求 `chunkBytes:2097152`，
+  同样要求描述符原样确认。只有 Host 声明 `workspace.download.chunk.4m.v1` 且本连接已成功协商
+  `remote.secure.16m.v1` 时，直连客户端才可请求 `chunkBytes:4194304`。Host 将大块拆成最多
+  1 MiB 的授权读取，逐次核对文件标识和范围。TURN/Relay 沿用原分块。每连接最多两个下载。空文件无需读块。
 - Host 声明 `workspace.download.window.4.v1` 时，LAN/P2P 客户端可在 open 请求中增加
   `window:4`，描述符必须原样确认。未协商时保持单块串行。协商后客户端按递增索引
-  连续请求最多四块（含等待写入的块，最多 4 MiB 原始数据），按序写完一块再补一块。
+  连续请求最多四块（含等待写入的块，最多 16 MiB 原始数据），按序写完一块再补一块。
   离开直连时停止预取，排空后串行读取。Host 每个下载最多接受四个未完成读取，
   超窗拒绝，按序逐块访问网关，关闭或失败后丢弃排队请求。失败不重开下载。
 - `workspace.download.chunk` 接收 `{transferId,index}`，顺序读取不超过已协商块大小的原始
@@ -2288,7 +2291,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 | Harness business transfer chunk（解码后） | 512 KiB |
 | Harness Typert Remote transfer | 288 MiB；每连接输入/输出各 2 个；2 min idle |
 | Codex App Server / Agent ACP transfer | 512 KiB chunk；288 MiB；每连接输入/输出各 2 个；2 min idle |
-| 工作区二进制下载 | 默认每块 512 KiB，协商后可用 1 MiB；每连接最多同时下载 2 个文件 |
+| 工作区二进制下载 | 默认每块 512 KiB，协商后可用 1、2 或 4 MiB；每连接最多同时下载 2 个文件 |
 | RPC text input | 64 KiB |
 | Workspace upload file | LAN / direct P2P：1 GiB；TURN / Relay：Server 下发 `maxUploadBytes` 时以该值为准（≤1 GiB），否则普通 20 MiB、会员 100 MiB；未知：同上；允许零字节 |
 | Workspace upload chunk（解码后） | JSON 为 64 KiB，协商 binary-v1 后为 256 KiB，以 open 返回的 chunkBytes 为准 |

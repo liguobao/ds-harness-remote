@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
-  HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS,
+  WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS,
   workspaceDownloadOpenSchema, workspaceOfficeMetadataSchema,
 } from '@ds-harness-remote/protocol'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
@@ -99,6 +99,13 @@ export class WorkspaceDownloadPeer {
     }
   }
 
+  private async readWindow(download: Download, offset: number, length: number) {
+    const chunk = fileChunk.parse(unwrap(await this.read('readBytes', { ...download.args, range: { offset, length } })))
+    if (!sameFile(download.file, chunk) || chunk.offset !== offset || chunk.data.byteLength !== length
+      || chunk.eof !== (offset + length === download.file.bytes)) throw changedFile()
+    return chunk.data
+  }
+
   async chunk(input: unknown) {
     const { transferId, index } = chunkRequest.parse(input)
     this.prune()
@@ -126,11 +133,18 @@ export class WorkspaceDownloadPeer {
       if (download.pdf) {
         data = download.pdf.subarray(offset, offset + length)
       } else {
-        const chunk = fileChunk.parse(unwrap(await this.read('readBytes', { ...download.args, range: { offset, length } })))
-        if (!sameFile(download.file, chunk) || chunk.offset !== offset || chunk.data.byteLength !== length || chunk.eof !== last) {
-          throw changedFile()
+        // A negotiated wire block may exceed the underlying gateway's read window.
+        const block = length > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES ? new Uint8Array(length) : undefined
+        data = await this.readWindow(download, offset, Math.min(length, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES))
+        if (block) {
+          block.set(data)
+          for (let pos = data.length; pos < length; pos += WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
+            if (this.active.get(transferId) !== download) throw new RpcError('TRANSFER_NOT_FOUND', 'The workspace download was closed.')
+            this.checkSize(total)
+            block.set(await this.readWindow(download, offset + pos, Math.min(length - pos, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES)), pos)
+          }
+          data = block
         }
-        data = chunk.data
       }
       if ((download.pdf || last) && !sameFile(download.file, fileIdentity.parse(unwrap(await this.read('stat', download.args))))) {
         throw changedFile()
