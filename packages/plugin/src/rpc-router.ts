@@ -40,6 +40,7 @@ export class RpcRouter {
     // Buffered borrower streams die with the connection.
     this.deps.modelShare?.closeAll()
     this.deps.pluginStream?.closeAll()
+    this.deps.grindRoute?.closeAll()
     await Promise.all([
       this.deps.harnessRemote?.closeAll(),
       this.deps.codex?.closeAll(),

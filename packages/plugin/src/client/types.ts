@@ -225,6 +225,7 @@ interface PluginSettings {
   serverUrl?: string
   terminal?: { enabled?: boolean }
   hive?: { enabled?: boolean }
+  grind?: { enabled?: boolean }
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   remoteTools?: { enabled?: boolean }

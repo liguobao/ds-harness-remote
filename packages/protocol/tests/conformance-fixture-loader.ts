@@ -19,6 +19,8 @@ export type FixtureOperation =
   | 'encodeControlFrameWithLimits'
   | 'decodeControlFrameWithLimits'
   | 'decodeRelayDataFrameWithLimits'
+  | 'parseHarnessTransportDescription'
+  | 'parseGrindRouteCallParams'
 
 export interface ProtocolFixtureCase {
   name: string
@@ -60,6 +62,8 @@ const operations = new Set<FixtureOperation>([
   'encodeControlFrameWithLimits',
   'decodeControlFrameWithLimits',
   'decodeRelayDataFrameWithLimits',
+  'parseHarnessTransportDescription',
+  'parseGrindRouteCallParams',
 ])
 
 export async function loadProtocolFixtures(): Promise<ProtocolFixtureSuite[]> {

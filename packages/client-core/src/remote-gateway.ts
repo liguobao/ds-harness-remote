@@ -3,6 +3,7 @@ import {
   DSH_GO_AGENTS_CAPABILITY,
   DSH_GO_AGENTS_ONLY_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY,
+  PLUGIN_GRIND_CAPABILITY,
   base64ToBytes as decodeCanonicalBase64,
   bytesToBase64,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
@@ -10,6 +11,7 @@ import {
   MAX_REMOTE_CAPABILITY_ENTRIES,
   REMOTE_SESSION_EVENTS_CAPABILITY,
   REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY,
+  parseRemotePluginAccess,
   parseRemoteWorkspaceTypes,
   parseWorkspaceUploadRelayMaxBytes,
   type SessionListArchivedFilter,
@@ -19,6 +21,7 @@ import {
   type HarnessTransportDescription,
   type HarnessApiTransferCommitResult,
   type HarnessApiTransferReadResult,
+  type RemotePluginAccessSummary,
   type RemoteWorkspaceTypeDescription,
   type RemoteCompactionStatusParams,
   type RemoteCompactionStatusResult,
@@ -90,12 +93,14 @@ export interface RemoteHostFeatures {
   sessionEvents: boolean
   sessionListArchiveFilter: boolean
   pluginRoute: boolean
+  grindPlugin?: boolean
   agentBackends?: true
   agentsOnly?: true
   capabilities: readonly string[]
   /** Server-provided TURN/Relay file-transfer limit advertised by the Host. */
   maxUploadBytes?: number
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
+  pluginAccess?: RemotePluginAccessSummary
   sameLinkIpv6Endpoints?: readonly string[]
   sameLinkIpv6PairProbe?: true
 }
@@ -202,6 +207,7 @@ export async function probeRemoteHostFeatures(
     throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'The remote Host exposes no supported Harness transport.')
   }
   const workspaceTypes = isRecord(value) && 'workspaceTypes' in value ? parseRemoteWorkspaceTypes(value.workspaceTypes) : undefined
+  const pluginAccess = isRecord(value) && 'pluginAccess' in value ? parseRemotePluginAccess(value.pluginAccess) : undefined
   const endpoints = value.sameLinkIpv6Endpoints
   const sameLinkIpv6Endpoints = Array.isArray(endpoints) && endpoints.length <= 8
     ? endpoints.filter((endpoint): endpoint is string => typeof endpoint === 'string' &&
@@ -221,6 +227,7 @@ export async function probeRemoteHostFeatures(
     sessionEvents: capabilities.has(REMOTE_SESSION_EVENTS_CAPABILITY),
     sessionListArchiveFilter: capabilities.has(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY),
     pluginRoute: capabilities.has('plugin.route.v1'),
+    ...(capabilities.has(PLUGIN_GRIND_CAPABILITY) ? { grindPlugin: true } : {}),
     ...(agentBackends ? { agentBackends: true as const } : {}),
     ...(agentsOnly || agentsOnlyCap ? { agentsOnly: true as const } : {}),
     capabilities: description.capabilities,
@@ -228,6 +235,7 @@ export async function probeRemoteHostFeatures(
     ...(sameLinkIpv6Endpoints?.length ? { sameLinkIpv6Endpoints } : {}),
     ...(description.sameLinkIpv6PairProbe === true ? { sameLinkIpv6PairProbe: true } : {}),
     ...(workspaceTypes === undefined ? {} : { workspaceTypes }),
+    ...(pluginAccess === undefined ? {} : { pluginAccess }),
   }
 }
 

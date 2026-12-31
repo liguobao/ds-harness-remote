@@ -3,6 +3,7 @@ import type { Animated, View } from 'react-native'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import type { strings } from '../../locales/i18n'
 import type { StoreGate } from '../../lib/gated-store'
+import type { WorkspacePluginId } from '../../plugins/types'
 import { spacing } from '../../ui/theme'
 import type { createStyles } from './styles'
 
@@ -73,9 +74,10 @@ export interface HostSessionsDrawerProps {
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
-  botMode?: boolean
-  onBotModeChange?: (botMode: boolean) => void
-  onSelectBot?: (botId: string) => void
+  activePluginId?: WorkspacePluginId
+  onActivePluginChange?: (pluginId?: WorkspacePluginId) => void
+  onSelectPluginItem?: (itemId: string, pluginId: WorkspacePluginId) => void
+  onOpenPluginSettings?: (pluginId: WorkspacePluginId) => void
   inline?: boolean
   open?: boolean
   /** 宿主页面是否处于顶层活跃状态（被设置/浮层覆盖时为 false，用于暂停行内循环动画）。 */
@@ -134,7 +136,7 @@ export interface HostSessionsDrawerBodyProps {
   insetsLeft: number
   insetsRight: number
   topInset: number
-  botMode?: boolean
+  activePluginId?: WorkspacePluginId
   onClose: () => void
   onOpenDeviceInfo?: () => void
   onHandoffSession?: HostSessionsDrawerProps['onHandoffSession']
@@ -145,12 +147,13 @@ export interface HostSessionsDrawerBodyProps {
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
-  onBotModeChange?: (botMode: boolean) => void
-  onSelectBot?: (botId: string) => void
+  onActivePluginChange?: (pluginId?: WorkspacePluginId) => void
+  onSelectPluginItem?: (itemId: string, pluginId: WorkspacePluginId) => void
+  onOpenPluginSettings?: (pluginId: WorkspacePluginId) => void
   smoothClose: (force?: boolean, unlockOnComplete?: boolean) => void
   releaseFreeze: () => void
   resetRef: RefObject<(() => void) | undefined>
   backOverlayRef: RefObject<(() => boolean) | undefined>
   dragActiveRef: RefObject<boolean>
-  onBotTabActiveChange: (active: boolean) => void
+  onActiveDrawerPluginChange: (pluginId?: WorkspacePluginId) => void
 }

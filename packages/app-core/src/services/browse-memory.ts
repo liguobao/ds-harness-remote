@@ -2,12 +2,19 @@ import { strings } from '../locales/i18n'
 import { create } from 'zustand'
 const filesystem = () => import('expo-file-system/legacy')
 import { encryptFrame, decryptFrame, fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
+import { parseRemotePluginAccess, type RemotePluginAccessSummary } from '@ds-harness-remote/protocol'
 import { parseHandoffMessage, parseHandoffMeta, type PendingHandoffDraft } from '../lib/handoff-context'
 import { firstLineSnippet, isHandoffRawText, type SessionHandoffOrigin } from '../lib/handoff-preview'
 import { acpWorkspaceSuppressionKey, isAcpManagedBackend, isDeletedAcpWorkspace } from '../lib/workspace-key'
+import {
+  hostModeForPlugin,
+  parseHostWorkspaceMode,
+  pluginIdFromHostMode,
+  type HostWorkspaceMode,
+} from '../plugins/types'
 import type { AgentBackend, ChatImage, ChatItem, PromptImage, RemoteDevice, RemoteSession, ServerConfig, WorkspaceView } from '../types'
 
-export { isDeletedAcpWorkspace }
+export { hostModeForPlugin, isDeletedAcpWorkspace, parseHostWorkspaceMode, pluginIdFromHostMode, type HostWorkspaceMode }
 
 export type ReadingPosition = { key?: string; windowStartKey?: string; offset: number; atBottom: boolean }
 export type BrowseEntry = {
@@ -29,13 +36,14 @@ type Snapshot = {
   catalogs: Record<string, CatalogSnapshot>
   deletedWorkspaces: Record<string, string[]>
   hiddenHosts: Record<string, string[]>
-  hostModes: Record<string, 'agent' | 'bot'>
+  hostModes: Record<string, HostWorkspaceMode>
+  pluginAccessSnapshots: Record<string, RemotePluginAccessSummary>
   handoffOrigins: Record<string, Record<string, SessionHandoffOrigin>>
   resume: boolean; notifications: boolean; autoConnectHost: boolean
   last?: { scope: string; deviceId: string; sessionId: string }
 }
 type Memory = Snapshot & { ready: boolean; error?: string }
-const empty = (): Snapshot => ({ pendingCamera: undefined, entries: {}, catalogs: {}, deletedWorkspaces: {}, hiddenHosts: {}, hostModes: {}, handoffOrigins: {}, resume: false, notifications: true, autoConnectHost: true })
+const empty = (): Snapshot => ({ pendingCamera: undefined, entries: {}, catalogs: {}, deletedWorkspaces: {}, hiddenHosts: {}, hostModes: {}, pluginAccessSnapshots: {}, handoffOrigins: {}, resume: false, notifications: true, autoConnectHost: true })
 export const useBrowseMemory = create<Memory>(() => ({ ...empty(), ready: false }))
 export const browseScope = (state: {config?: ServerConfig; selectedDevice?: RemoteDevice}): string => JSON.stringify([
   state.config?.baseUrl, state.config?.account, state.selectedDevice?.deviceId, state.selectedDevice?.identityKey,
@@ -243,6 +251,27 @@ function sanitizeHiddenHosts(value: unknown): Record<string, string[]> {
   return sanitizeScopedStringLists(value, MAX_HIDDEN_HOSTS_PER_SCOPE)
 }
 
+export function sanitizeHostModes(value: unknown): Record<string, HostWorkspaceMode> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: Record<string, HostWorkspaceMode> = {}
+  for (const [scope, rawMode] of Object.entries(value)) {
+    if (!scope || scope === '__proto__' || scope === 'constructor' || scope === 'prototype') continue
+    result[scope] = parseHostWorkspaceMode(rawMode)
+  }
+  return result
+}
+
+function sanitizePluginAccessSnapshots(value: unknown): Record<string, RemotePluginAccessSummary> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: Record<string, RemotePluginAccessSummary> = {}
+  for (const [scope, rawSummary] of Object.entries(value)) {
+    if (!scope || scope === '__proto__' || scope === 'constructor' || scope === 'prototype') continue
+    const parsed = parseRemotePluginAccess(rawSummary)
+    if (parsed !== undefined) result[scope] = parsed
+  }
+  return result
+}
+
 function sanitizeCatalogSessionIds(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined
   return [...new Set(value.filter((item): item is string => typeof item === 'string' && item.length > 0))]
@@ -401,7 +430,8 @@ function snapshot(): Snapshot {
     catalogs: state.catalogs,
     deletedWorkspaces: sanitizeDeletedWorkspaces(state.deletedWorkspaces),
     hiddenHosts: sanitizeHiddenHosts(state.hiddenHosts),
-    hostModes: state.hostModes,
+    hostModes: sanitizeHostModes(state.hostModes),
+    pluginAccessSnapshots: sanitizePluginAccessSnapshots(state.pluginAccessSnapshots),
     handoffOrigins: sanitizeHandoffOrigins(state.handoffOrigins),
     resume: state.resume,
     notifications: state.notifications,
@@ -511,6 +541,8 @@ async function readBrowseMemory(): Promise<void> {
       const data = JSON.parse(new TextDecoder().decode(decryptFrame(key, encrypted, aad))) as Snapshot
       const deletedWorkspaces = sanitizeDeletedWorkspaces(data.deletedWorkspaces)
       const hiddenHosts = sanitizeHiddenHosts(data.hiddenHosts)
+      const hostModes = sanitizeHostModes(data.hostModes)
+      const pluginAccessSnapshots = sanitizePluginAccessSnapshots(data.pluginAccessSnapshots)
       const handoffOrigins = sanitizeHandoffOrigins(data.handoffOrigins)
       const catalogs = Object.fromEntries(
         Object.entries(data.catalogs ?? {}).map(([scope, catalog]) => [
@@ -528,6 +560,8 @@ async function readBrowseMemory(): Promise<void> {
         catalogs,
         deletedWorkspaces,
         hiddenHosts,
+        hostModes,
+        pluginAccessSnapshots,
         handoffOrigins,
         ready: true,
       })
@@ -684,9 +718,26 @@ export async function clearBrowseMemory(): Promise<void> {
 }
 
 /** Local display preference, isolated by server, account, device and pinned identity. */
-export function saveHostMode(scope: string, mode: 'agent' | 'bot'): void {
-  useBrowseMemory.setState(state => ({hostModes: {...state.hostModes, [scope]: mode}}))
+export function saveHostMode(scope: string, mode: HostWorkspaceMode | 'bot'): void {
+  const normalized = parseHostWorkspaceMode(mode)
+  useBrowseMemory.setState(state => ({hostModes: {...state.hostModes, [scope]: normalized}}))
   void flushBrowseMemory()
+}
+
+export function savePluginAccessSnapshot(scope: string, summary: RemotePluginAccessSummary): void {
+  if (!scope) return
+  const parsed = parseRemotePluginAccess(summary)
+  if (parsed === undefined) return
+  const existing = useBrowseMemory.getState().pluginAccessSnapshots?.[scope]
+  if (JSON.stringify(existing) === JSON.stringify(parsed)) return
+  useBrowseMemory.setState(state => ({
+    pluginAccessSnapshots: { ...state.pluginAccessSnapshots, [scope]: parsed },
+  }))
+  schedule()
+}
+
+export function getCachedPluginAccess(scope: string): RemotePluginAccessSummary | undefined {
+  return useBrowseMemory.getState().pluginAccessSnapshots?.[scope]
 }
 
 export function getHandoffOrigin(scope: string, sessionId: string): SessionHandoffOrigin | undefined {

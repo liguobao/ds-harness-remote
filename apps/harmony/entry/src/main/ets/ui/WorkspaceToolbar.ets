@@ -1,3 +1,4 @@
+import { parseWorkspaceMode, pluginIdFromWorkspaceMode } from '../net/PluginCatalog';
 import { t } from '../services/I18n';
 import { lightPalette, Palette } from '../services/Theme';
 
@@ -42,16 +43,39 @@ struct WorkspaceTab {
 export struct WorkspaceToolbar {
   @Prop palette: Palette = lightPalette();
   @Prop connected: boolean = false;
+  /** Legacy boolean kept for backward compatibility; superseded by `workspaceMode`. */
   @Prop botMode: boolean = false;
+  /** Unified workspace mode: `'agent' | 'plugin:ds-bot' | 'plugin:grind'`. */
+  @Prop workspaceMode: string = '';
   @Prop platformLabel: string = 'DeepSeek';
   @Prop searchOpen: boolean = false;
   onAgents: () => void = () => {};
   onBots: () => void = () => {};
+  onSelectMode: ((mode: string) => void) | undefined = undefined;
   onSearch: () => void = () => {};
   onOptions: () => void = () => {};
   onCreate: () => void = () => {};
   /** 直接新建会话（先选工作区），不用先点进某个会话。 */
   onNewSession: () => void = () => {};
+
+  private effectiveMode(): string {
+    if (this.workspaceMode.length > 0) {
+      return parseWorkspaceMode(this.workspaceMode);
+    }
+    return this.botMode ? 'plugin:ds-bot' : 'agent';
+  }
+
+  private selectMode(mode: string): void {
+    if (this.onSelectMode !== undefined) {
+      this.onSelectMode(mode);
+      return;
+    }
+    if (mode === 'agent') {
+      this.onAgents();
+    } else {
+      this.onBots();
+    }
+  }
 
   @Builder
   Action(icon: Resource, label: string, active: boolean, action: () => void) {
@@ -64,6 +88,22 @@ export struct WorkspaceToolbar {
     .onClick(action)
   }
 
+  @Builder
+  PluginPill(id: string, label: string, active: boolean) {
+    Button(label)
+      .height(30)
+      .fontSize(13)
+      .fontWeight(active ? FontWeight.Bold : FontWeight.Medium)
+      .fontColor(active ? this.palette.primary : this.palette.text2)
+      .backgroundColor(active ? this.palette.chip : Color.Transparent)
+      .border({ width: 1, color: active ? this.palette.primary : this.palette.border })
+      .borderRadius(15)
+      .padding({ left: 12, right: 12 })
+      .onClick(() => {
+        this.selectMode('plugin:' + id);
+      })
+  }
+
   build() {
     Column() {
       Row() {
@@ -71,15 +111,18 @@ export struct WorkspaceToolbar {
           palette: this.palette,
           icon: $r('app.media.ic_agents_tab'),
           label: t('智能体'),
-          selected: !this.botMode,
-          action: this.onAgents
+          selected: this.effectiveMode() === 'agent',
+          action: () => { this.selectMode('agent'); }
         })
         WorkspaceTab({
           palette: this.palette,
           icon: $r('app.media.ic_bots_tab'),
-          label: 'DS-Bot',
-          selected: this.botMode,
-          action: this.onBots
+          label: t('第三方插件'),
+          selected: this.effectiveMode() !== 'agent',
+          action: () => {
+            const currentPlugin: string = pluginIdFromWorkspaceMode(this.effectiveMode());
+            this.selectMode(currentPlugin.length > 0 ? 'plugin:' + currentPlugin : 'plugin:ds-bot');
+          }
         })
       }
       // Match the Android drawer tabs: both choices share the full available
@@ -88,7 +131,14 @@ export struct WorkspaceToolbar {
       .height(42)
       .margin({ left: 16, right: 16, bottom: 8 })
       .border({ width: { bottom: 0.5 }, color: this.palette.border })
-      if (!this.botMode) {
+      if (this.effectiveMode() !== 'agent') {
+        Row({ space: 8 }) {
+          this.PluginPill('ds-bot', 'DS-Bot', pluginIdFromWorkspaceMode(this.effectiveMode()) === 'ds-bot')
+          this.PluginPill('grind', 'Grind', pluginIdFromWorkspaceMode(this.effectiveMode()) === 'grind')
+        }
+        .width('100%')
+        .padding({ left: 20, right: 16, top: 4, bottom: 8 })
+      } else {
         Row({ space: 8 }) {
           Text(t('工作区'))
             .fontSize(18)

@@ -167,7 +167,9 @@ import { useChatMentions } from './chat/use-chat-mentions'
 import { useChatPrompts } from './chat/use-chat-prompts'
 import { useChatScroll } from './chat/use-chat-scroll'
 import { useChatTranscript } from './chat/use-chat-transcript'
-import { BotModeScreen } from './bot-mode-screen'
+import { resolvePluginReadiness } from '../plugins/readiness'
+import { getWorkspacePlugin } from '../plugins/registry'
+import type { WorkspacePluginId } from '../plugins/types'
 import { useLiveSessionStatus } from './device-screens'
 import { HostSessionsDrawer } from './host-sessions-drawer'
 import { useOverlayDrawerMotionController } from './host-sessions-drawer/use-drawer-overlay-motion'
@@ -177,7 +179,7 @@ import type { ReferenceChatCandidate } from './bot/at-menu'
 import { SessionToolsPanel, type SessionToolsMode } from './session-tools-panel'
 import { FileViewerModal } from './workspace-file-viewer'
 
-import { browseKey, browseScope, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
+import { browseKey, browseScope, getCachedPluginAccess, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import { setConversationDetailVisible } from '../services/browse-tracking'
 import { formatQuoteText, QuotePreview } from '../ui/quote-preview'
 import { hasInlineSelection, TextSelectionAskAgentContext } from '../ui/selectable-text'
@@ -347,13 +349,13 @@ export function ChatScreen({
   onOpenAttentionInbox,
   onOpenSettings,
   onOpenAbout,
-  botMode = false,
+  activePluginId,
   externalOpenRevision,
   inboundSharePickRevision,
   inboundSharePickPhase = 'idle',
-  botConversationId,
-  onBotModeChange,
-  onSelectBot,
+  pluginItemId,
+  onActivePluginChange,
+  onSelectPluginItem,
 }: {
   active?: boolean
   suppressAutoSelect?: boolean
@@ -366,13 +368,13 @@ export function ChatScreen({
   onOpenAttentionInbox?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
-  botMode?: boolean
+  activePluginId?: WorkspacePluginId
   externalOpenRevision?: number
   inboundSharePickRevision?: number
   inboundSharePickPhase?: InboundSharePickPhase
-  botConversationId?: string
-  onBotModeChange?: (botMode: boolean) => void
-  onSelectBot?: (id?: string) => void
+  pluginItemId?: string
+  onActivePluginChange?: (pluginId?: WorkspacePluginId) => void
+  onSelectPluginItem?: (itemId?: string, pluginId?: WorkspacePluginId) => void
 }) {
   const styles = useThemedStyles(createStyles)
   const { splitNav, width } = useResponsiveLayout()
@@ -380,7 +382,11 @@ export function ChatScreen({
   const reduceMotionRef = useRef(reduceMotion)
   reduceMotionRef.current = reduceMotion
   const hostId = useAppStore(state => state.selectedDevice?.deviceId)
+  const hostScope = useAppStore(browseScope)
   const pluginsAvailable = useAppStore(state => state.connection.phase === 'connected')
+  const hostPluginAccess = useAppStore(state => state.hostPluginAccess)
+  const hostPluginRouteSupported = useAppStore(state => state.hostPluginRouteSupported)
+  const botStateLoaded = useBotTeamStore(state => state.state !== undefined)
 
   const [sessionsOpen, setSessionsOpen] = useState(true)
   const [drawerEntrance, setDrawerEntrance] = useState<'immediate' | 'slide'>('immediate')
@@ -402,6 +408,7 @@ export function ChatScreen({
     [drawerMotion.progress, overlayDrawerWidth],
   )
   const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [pluginSettingsId, setPluginSettingsId] = useState<WorkspacePluginId>()
   const [automationTasksOpen, setAutomationTasksOpen] = useState(false)
   const [handoffTarget, setHandoffTarget] = useState<{ session: RemoteSession; workspace?: WorkspaceView } | undefined>(undefined)
 
@@ -432,10 +439,10 @@ export function ChatScreen({
   onOpenSettingsRef.current = onOpenSettings
   const onOpenAboutRef = useRef(onOpenAbout)
   onOpenAboutRef.current = onOpenAbout
-  const onBotModeChangeRef = useRef(onBotModeChange)
-  onBotModeChangeRef.current = onBotModeChange
-  const onSelectBotRef = useRef(onSelectBot)
-  onSelectBotRef.current = onSelectBot
+  const onActivePluginChangeRef = useRef(onActivePluginChange)
+  onActivePluginChangeRef.current = onActivePluginChange
+  const onSelectPluginItemRef = useRef(onSelectPluginItem)
+  onSelectPluginItemRef.current = onSelectPluginItem
 
   const markConversationChosen = useCallback(() => setDrawerSwipeUnlocked(true), [])
   const forceCloseOverlayDrawer = useCallback(() => {
@@ -530,15 +537,19 @@ export function ChatScreen({
   const stableOnOpenWorkspaces = useCallback((focusWorkspaceKey?: string) => onOpenWorkspacesRef.current?.(focusWorkspaceKey), [])
   const stableOnOpenHostSwitcher = useCallback(() => onOpenHostSwitcherRef.current?.(), [])
   const stableOnOpenAbout = useCallback(() => onOpenAboutRef.current?.(), [])
-  const stableOnBotModeChange = useCallback((nextBotMode: boolean) => onBotModeChangeRef.current?.(nextBotMode), [])
-  const handleBotSelect = useCallback((id?: string) => onSelectBotRef.current?.(id), [])
+  const stableOnActivePluginChange = useCallback((nextPluginId?: WorkspacePluginId) => onActivePluginChangeRef.current?.(nextPluginId), [])
+  const handlePluginItemSelect = useCallback((id?: string) => onSelectPluginItemRef.current?.(id, activePluginId), [activePluginId])
   const handleBotDeviceInfo = useCallback(() => onOpenDeviceInfoRef.current?.(), [])
   const handleBotMore = useCallback(() => onOpenSettingsRef.current?.(), [])
 
-  const handleDrawerSelectBot = useCallback((id: string) => {
+  const handleDrawerSelectPluginItem = useCallback((id: string, pluginId: WorkspacePluginId) => {
     markConversationChosen()
-    onSelectBotRef.current?.(id)
+    onSelectPluginItemRef.current?.(id, pluginId)
   }, [markConversationChosen])
+  const handleDrawerOpenPluginSettings = useCallback((pluginId: WorkspacePluginId) => {
+    Keyboard.dismiss()
+    setPluginSettingsId(pluginId)
+  }, [])
   const handleDrawerOpenDeviceInfo = useCallback(() => {
     Keyboard.dismiss()
     onOpenDeviceInfoRef.current?.()
@@ -608,7 +619,7 @@ export function ChatScreen({
       confirmShareSessionTarget(next.sessionId)
     }
     const pending = useAppStore.getState().openSession(next)
-    onBotModeChangeRef.current?.(false)
+    onActivePluginChangeRef.current?.(undefined)
     const visible = useAppStore.getState().selectedSession?.sessionId === next.sessionId
     if (!splitNavRef.current && visible) {
       scheduleOverlayDrawerClose(seq)
@@ -634,8 +645,8 @@ export function ChatScreen({
     if (targetSessionId !== undefined) {
       const matchedBot = useBotTeamStore.getState().state?.bots.find(entry => entry.sessionId === targetSessionId)
       if (matchedBot !== undefined) {
-        onBotModeChangeRef.current?.(true)
-        onSelectBotRef.current?.(matchedBot.id)
+        onActivePluginChangeRef.current?.('ds-bot')
+        onSelectPluginItemRef.current?.(matchedBot.id, 'ds-bot')
         return
       }
       const storeState = useAppStore.getState()
@@ -673,10 +684,11 @@ export function ChatScreen({
     } else if (storeState.selectedSession !== undefined && isKnownBotSessionId(storeState.selectedSession.sessionId, botTeamState, memoryScope)) {
       useAppStore.setState({ selectedSession: undefined })
     }
-    onBotModeChangeRef.current?.(false)
+    onActivePluginChangeRef.current?.(undefined)
   }, [])
 
   const closePluginsModal = useCallback(() => setPluginsOpen(false), [])
+  const closePluginSettingsModal = useCallback(() => setPluginSettingsId(undefined), [])
   const closeAutomationTasksModal = useCallback(() => setAutomationTasksOpen(false), [])
   const handleOpenHandoff = useCallback((target: RemoteSession, workspace?: WorkspaceView) => {
     Keyboard.dismiss()
@@ -686,12 +698,12 @@ export function ChatScreen({
   const handleHandoffCompleted = useCallback(() => {
     markConversationChosen()
     if (!splitNavRef.current) forceCloseOverlayDrawer()
-    onBotModeChangeRef.current?.(false)
+    onActivePluginChangeRef.current?.(undefined)
   }, [markConversationChosen, forceCloseOverlayDrawer])
   const handleAutomationOpenSession = useCallback(async (targetSession: RemoteSession) => {
     markConversationChosen()
     const opened = await useAppStore.getState().openSession(targetSession)
-    onBotModeChangeRef.current?.(false)
+    onActivePluginChangeRef.current?.(undefined)
     if (opened && !splitNavRef.current) forceCloseOverlayDrawer()
     setAutomationTasksOpen(false)
   }, [markConversationChosen, forceCloseOverlayDrawer])
@@ -705,7 +717,7 @@ export function ChatScreen({
         : storeState.workspaces.find(w => w.sessionIds.includes(currentSession.sessionId))?.workspaceId)
       ?? storeState.workspaces[0]?.workspaceId
     const created = await storeState.createSession(defaultTaskWorkspaceId)
-    onBotModeChangeRef.current?.(false)
+    onActivePluginChangeRef.current?.(undefined)
     if (created && !splitNavRef.current) forceCloseOverlayDrawer()
     setAutomationTasksOpen(false)
   }, [markConversationChosen, forceCloseOverlayDrawer])
@@ -806,7 +818,19 @@ export function ChatScreen({
   const hasOpenHostSwitcher = onOpenHostSwitcher !== undefined
   const hasOpenAbout = onOpenAbout !== undefined
   const hasNewSession = onNewSession !== undefined
-  const hasBotModeChange = onBotModeChange !== undefined
+  const hasActivePluginChange = onActivePluginChange !== undefined
+  const activePluginDef = activePluginId !== undefined ? getWorkspacePlugin(activePluginId) : undefined
+  const activePluginReadiness = useMemo(() => {
+    if (activePluginDef === undefined) return undefined
+    return resolvePluginReadiness(activePluginDef, {
+      connected: pluginsAvailable,
+      pluginAccess: hostPluginAccess,
+      cachedPluginAccess: hostScope ? getCachedPluginAccess(hostScope) : undefined,
+      pluginRouteSupported: hostPluginRouteSupported,
+      botStateLoaded,
+    })
+  }, [activePluginDef, pluginsAvailable, hostPluginAccess, hostScope, hostPluginRouteSupported, botStateLoaded])
+  const pluginSettingsDef = pluginSettingsId !== undefined ? getWorkspacePlugin(pluginSettingsId) : undefined
 
   const openAttentionInbox = useCallback(() => {
     Keyboard.dismiss()
@@ -832,9 +856,10 @@ export function ChatScreen({
       backRef={inlineMode ? undefined : drawerBackRef}
       closeRef={inlineMode ? undefined : drawerCloseRef}
       onUnlockDismissible={inlineMode ? undefined : markConversationChosen}
-      botMode={botMode}
-      onBotModeChange={hasBotModeChange ? stableOnBotModeChange : undefined}
-      onSelectBot={handleDrawerSelectBot}
+      activePluginId={activePluginId}
+      onActivePluginChange={hasActivePluginChange ? stableOnActivePluginChange : undefined}
+      onSelectPluginItem={handleDrawerSelectPluginItem}
+      onOpenPluginSettings={handleDrawerOpenPluginSettings}
       dismissible={inlineMode || drawerSwipeUnlocked}
       onOpenDeviceInfo={handleDrawerOpenDeviceInfo}
       onOpenWorkspaces={handleDrawerOpenWorkspaces}
@@ -873,30 +898,42 @@ export function ChatScreen({
               importantForAccessibility={sessionsOpen && !splitNav ? 'no-hide-descendants' : 'auto'}
             >
               {splitNav && <View style={[styles.splitSidebar, width >= 1000 && styles.splitSidebarWide]}>{renderDrawer(true)}</View>}
-              {botMode ? (
-                <BotChatImageProvider hostId={hostId} connected={pluginsAvailable}>
-                  <BotModeBackHandler
-                    active={active}
-                    splitNav={splitNav}
-                    drawerOpenRef={drawerOpenRef}
-                    drawerBackRef={drawerBackRef}
-                    onOpenSessionsDrawer={openSessionsDrawer}
-                    onBack={stableOnBack}
-                  />
-                  <View style={styles.splitMain} {...botSwipeRightTouchProps}>
-                    <BotModeScreen
-                      selectedId={botConversationId}
-                      onSelect={handleBotSelect}
-                      onAgentMode={switchToAgentMode}
-                      onOpenDrawer={openSessionsDrawer}
-                      onDeviceInfo={handleBotDeviceInfo}
-                      onMore={handleBotMore}
-                      splitView={splitNav}
-                      drawerOpen={sessionsOpen || splitNav}
-                      screenActive={active && (!sessionsOpen || splitNav)}
-                    />
-                  </View>
-                </BotChatImageProvider>
+              {activePluginDef !== undefined && activePluginReadiness !== undefined ? (
+                (() => {
+                  const mainPane = (
+                    <>
+                      <BotModeBackHandler
+                        active={active}
+                        splitNav={splitNav}
+                        drawerOpenRef={drawerOpenRef}
+                        drawerBackRef={drawerBackRef}
+                        onOpenSessionsDrawer={openSessionsDrawer}
+                        onBack={stableOnBack}
+                      />
+                      <View style={styles.splitMain} {...botSwipeRightTouchProps}>
+                        {activePluginDef.renderMainPane({
+                          readiness: activePluginReadiness,
+                          selectedItemId: pluginItemId,
+                          onSelectItem: handlePluginItemSelect,
+                          onBackToAgent: switchToAgentMode,
+                          onOpenDrawer: openSessionsDrawer,
+                          onDeviceInfo: handleBotDeviceInfo,
+                          onMore: handleBotMore,
+                          onOpenSettings: () => setPluginSettingsId(activePluginDef.id),
+                          onOpenPlugins: pluginsAvailable ? handleDrawerOpenPlugins : undefined,
+                          splitView: splitNav,
+                          drawerOpen: sessionsOpen || splitNav,
+                          screenActive: active && (!sessionsOpen || splitNav),
+                        })}
+                      </View>
+                    </>
+                  )
+                  return activePluginDef.id === 'ds-bot' ? (
+                    <BotChatImageProvider hostId={hostId} connected={pluginsAvailable}>
+                      {mainPane}
+                    </BotChatImageProvider>
+                  ) : mainPane
+                })()
               ) : (
                 <ChatConversationPane
                   bodySearchTarget={bodySearchTarget}
@@ -948,6 +985,11 @@ export function ChatScreen({
             onCompleted={handleHandoffCompleted}
           />
         )}
+        {pluginSettingsDef?.renderSettingsModal?.({
+          visible: pluginSettingsId !== undefined,
+          onClose: closePluginSettingsModal,
+          active: active && pluginSettingsId !== undefined,
+        })}
       </View>
     </MarkdownLinkProvider>
   )

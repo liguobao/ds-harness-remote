@@ -1,4 +1,4 @@
-import { browseScope, useBrowseMemory } from '../services/browse-memory'
+import { browseScope, savePluginAccessSnapshot, useBrowseMemory } from '../services/browse-memory'
 import { friendlyError, isSessionAuthError } from '../lib/errors'
 import { initialProbeTransports, resumeProbeTimeoutMs } from '../lib/network-route'
 import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-backend'
@@ -91,6 +91,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
         hostSessionEvents: false,
         hostWorkspaceGit: false,
         hostWorkspaceGitTurns: false,
+        hostPluginRouteSupported: false,
+        hostGrindPluginSupported: false,
+        hostPluginAccess: undefined,
         acpMessageForkSupported: false,
         codexAvailable: false,
         cursorAvailable: false,
@@ -233,6 +236,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
                   hostSessionEvents: false,
                   hostWorkspaceGit: false,
                   hostWorkspaceGitTurns: false,
+                  hostPluginRouteSupported: false,
+                  hostGrindPluginSupported: false,
+                  hostPluginAccess: undefined,
                   acpMessageForkSupported: false,
                   codexAvailable: false,
                   cursorAvailable: false,
@@ -262,11 +268,15 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
         const connectionNetworkDetails = runtime.connection.getInitialNetworkDetails?.()
         if (generation !== runtime.connectionGeneration) return false
         const connectedStats = runtime.connection.getStats() ?? { mode: 'Relay', connected: true }
+        const hostPluginAccess = runtime.connection.getPluginAccess?.()
         set({
           agentsOnly,
           hostSessionEvents: runtime.connection.hasSessionEvents(),
           hostWorkspaceGit: runtime.connection.hasWorkspaceGit?.() ?? false,
           hostWorkspaceGitTurns: runtime.connection.hasWorkspaceGitTurns?.() ?? false,
+          hostPluginRouteSupported: runtime.connection.hasPluginRoute?.() ?? false,
+          hostGrindPluginSupported: runtime.connection.hasGrindPlugin?.() ?? false,
+          hostPluginAccess,
           acpMessageForkSupported: runtime.connection.hasAcpMessageFork?.() ?? false,
           codexAvailable: runtime.connection.hasCodex(),
           cursorAvailable: runtime.connection.hasCursor(),
@@ -285,6 +295,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
           connection: { phase: 'connected', stats: connectedStats },
         })
         runtime.connectionStartedAt = Date.now()
+        if (hostPluginAccess !== undefined) {
+          savePluginAccessSnapshot(scope, hostPluginAccess)
+        }
         connectionLog('route', { generation, phase: 'ready', transport: connectedStats.mode, durationMs: Date.now() - startedAt },
           { gateway, relay: connectedStats.mode === 'Relay' ? connectionNetworkDetails?.relay : undefined })
         // IPv6 pair verification can take a separate RPC. Only enrich after publishing readiness.
@@ -352,6 +365,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
           connectionStage: undefined,
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
+          hostPluginRouteSupported: false,
+          hostGrindPluginSupported: false,
+          hostPluginAccess: undefined,
           acpMessageForkSupported: false,
           codexAvailable: false,
           cursorAvailable: false,
@@ -501,6 +517,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
         hostSessionEvents: false,
         hostWorkspaceGit: false,
         hostWorkspaceGitTurns: false,
+        hostPluginRouteSupported: false,
+        hostGrindPluginSupported: false,
+        hostPluginAccess: undefined,
         acpMessageForkSupported: false,
         codexAvailable: false,
         cursorAvailable: false,
@@ -565,6 +584,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
           hostSessionEvents: false,
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
+          hostPluginRouteSupported: false,
+          hostGrindPluginSupported: false,
+          hostPluginAccess: undefined,
           acpMessageForkSupported: false,
           codexAvailable: false,
           archivedSessionsLoading: false,

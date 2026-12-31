@@ -5,6 +5,7 @@ import { AttentionDeepLinkBuffer, type ParsedAttentionDeepLink } from '../lib/at
 import { resolveStartupAutoConnect } from '../lib/auto-connect'
 import type { AppRoute } from '../lib/navigation'
 import { strings as zhCN } from '../locales/i18n'
+import { pluginIdFromHostMode } from '../plugins/types'
 import { browseScope, saveHostMode, useBrowseMemory } from '../services/browse-memory'
 import {
   advanceInboundSharePickToSession,
@@ -107,7 +108,7 @@ export function useDeepLinksAndShare({
     const connected = state.connection.phase === 'connected' && state.selectedDevice !== undefined
     useAttentionStore.getState().setInboxOpen(false)
     actionsRef.current.setHomeMenuOpen(false)
-    if (useBrowseMemory.getState().hostModes[browseScope(state)] === 'bot') {
+    if (pluginIdFromHostMode(useBrowseMemory.getState().hostModes[browseScope(state)]) !== undefined) {
       saveHostMode(browseScope(state), 'agent')
     }
     if (connected) {

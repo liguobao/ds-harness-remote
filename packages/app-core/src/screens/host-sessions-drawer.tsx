@@ -6,6 +6,7 @@ import { useTheme } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { WINDOW_SIZE_MEDIUM, resolveOverlayDrawerWidth, resolveTopInset, useResponsiveLayout } from '../ui/responsive'
 import { createStoreGate, type StoreGate } from '../lib/gated-store'
+import type { WorkspacePluginId } from '../plugins/types'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate } from './bot-sidebar-section'
 import { BotTeamLoadBridge } from './host-sessions-drawer/harness-picker-modal'
@@ -30,9 +31,10 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   onOpenAttentionInbox,
   onOpenSettings,
   onOpenAbout,
-  botMode,
-  onBotModeChange,
-  onSelectBot,
+  activePluginId,
+  onActivePluginChange,
+  onSelectPluginItem,
+  onOpenPluginSettings,
   inline = false,
   open = true,
   active = true,
@@ -73,7 +75,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const bodyResetRef = useRef<(() => void) | undefined>(undefined)
   const bodyBackRef = useRef<(() => boolean) | undefined>(undefined)
   const dragActiveRef = useRef(false)
-  const [botTabActive, setBotTabActive] = useState(Boolean(botMode))
+  const [activeDrawerPlugin, setActiveDrawerPlugin] = useState<WorkspacePluginId | undefined>(activePluginId)
 
   const layout = useResponsiveLayout()
   const { scheme } = useTheme()
@@ -123,7 +125,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       insetsLeft={insets.left}
       insetsRight={insets.right}
       topInset={topInset}
-      botMode={botMode}
+      activePluginId={activePluginId}
       onClose={motion.stableOnClose}
       onOpenDeviceInfo={onOpenDeviceInfo}
       onHandoffSession={onHandoffSession}
@@ -134,14 +136,15 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       onOpenAttentionInbox={onOpenAttentionInbox}
       onOpenSettings={onOpenSettings}
       onOpenAbout={onOpenAbout}
-      onBotModeChange={onBotModeChange}
-      onSelectBot={onSelectBot}
+      onActivePluginChange={onActivePluginChange}
+      onSelectPluginItem={onSelectPluginItem}
+      onOpenPluginSettings={onOpenPluginSettings}
       smoothClose={motion.smoothClose}
       releaseFreeze={motion.releaseFreeze}
       resetRef={bodyResetRef}
       backOverlayRef={bodyBackRef}
       dragActiveRef={dragActiveRef}
-      onBotTabActiveChange={setBotTabActive}
+      onActiveDrawerPluginChange={setActiveDrawerPlugin}
     />
   )
 
@@ -149,7 +152,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
     return (
       <View style={[styles.drawer, styles.inlineDrawer, { paddingTop: topInset, paddingBottom: insets.bottom }]}>
         {body}
-        <BotTeamLoadBridge enabled={visible && botTabActive} />
+        <BotTeamLoadBridge enabled={visible && activeDrawerPlugin === 'ds-bot'} />
         <BotModalsGate visible={visible} />
       </View>
     )
@@ -213,7 +216,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
           </View>
         </Animated.View>
       </View>
-      <BotTeamLoadBridge enabled={visible && botTabActive} />
+      <BotTeamLoadBridge enabled={visible && activeDrawerPlugin === 'ds-bot'} />
       <BotModalsGate visible={visible} />
     </Animated.View>
   )

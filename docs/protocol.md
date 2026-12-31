@@ -2729,3 +2729,32 @@ A Host that exposes read-only Git change inspection advertises `workspace.git.re
 - **`workspace.git.diff`**: `{ sessionId, path?, scope?: 'all' | 'staged' | 'unstaged', contextLines?: 0..20, turnId?: string }` (default `scope: 'all'`, `contextLines: 3`). Validates `path` lexically (POSIX relative path without `..`, drive/ADS colons, backslashes, control chars, or leading `-`) and physically (non-symlink ancestor chain and non-symlink target inside the canonical root). Untracked non-ignored regular files are bounded-read directly without following symlinks and returned as standard Unified Diff text (or `isBinary: true`); ignored files return an empty diff. Responses are capped at 256 KiB (`WORKSPACE_GIT_MAX_DIFF_BYTES`) and 2,500 lines (`WORKSPACE_GIT_MAX_DIFF_LINES`) with `truncated: true` and `truncatedReason: 'max-bytes' | 'max-lines'`. When `turnId` is provided, computes the bounded unified diff for that turn without mutating `.git` or writing workspace temporary files.
 - **`workspace.git.turns`** (`workspace.git.turn.v1`): `{ sessionId }`. Returns `{ isGitRepo, branch?, headShortSha?, turns }` listing Host-captured per-turn change summaries (`turnId`, optional `nativeTurnId`, `turnIndex`, `startedAt`, `endedAt`, `outcome`, `files`, `totalFiles`, `truncated`, `totalAdditions`, `totalDeletions`), capped at 32 turns (`WORKSPACE_GIT_MAX_TURNS`).
 - **Execution & error boundaries**: Per-connection concurrency is bounded to 4 (`RATE_LIMITED`, `retryable: true`). Each RPC invocation shares a single 10 s call-level deadline (`RPC_TIMEOUT`, `retryable: true`) and active child processes are killed on peer disconnect (`WORKSPACE_GIT_CLOSED`). Errors use stable sanitized codes (`WORKSPACE_UNAVAILABLE`, `WORKSPACE_PATH_DENIED`, `WORKSPACE_GIT_UNAVAILABLE`, `WORKSPACE_GIT_UNSAFE_REPO`, `WORKSPACE_GIT_FAILED`, `WORKSPACE_GIT_CLOSED`, `RPC_TIMEOUT`, `RATE_LIMITED`) and never echo host paths or raw Git stderr.
+
+### 第三方插件可用性摘要与 Grind 原生桥接（`pluginAccess` / `plugin.grind.v1`）
+
+#### `harness.transport.describe` 可选 `pluginAccess` 字段
+
+新版 Host 在已认证 Noise 加密隧道的 `harness.transport.describe` 响应中附加只读可选字段 `pluginAccess: { plugins: RemotePluginAccessEntry[] }`（最多 32 项），用于向远端客户端（如 DSH Go）报告第三方插件的本机安装与远程授权状态，且绝不暴露可被远端改写的配置写口：
+
+- `id`：稳定插件标识（如 `'ds-bot'`、`'grind'`）。
+- `installed` / `enabled` / `remoteEnabled`：布尔值，分别表示本机已安装、本机插件已启用、Host 本地远端访问开关已开启。
+- `status`：枚举 `'ready' | 'not-installed' | 'disabled' | 'host-auth-required' | 'host-upgrade-required'`。
+- `capability`（可选）：对应的远程能力标识（如 `'plugin.route.v1'`、`'plugin.grind.v1'`）。
+- **旧 Host 向后兼容**：未返回 `pluginAccess` 的旧版 Host 仍完全合法；`client-core` 侧将其统一映射为 `'host-upgrade-required'`，不破坏既有连接与能力协商。
+
+#### `plugin.grind.call`（capability `plugin.grind.v1`）
+
+当 Host 注入 `GrindRouteBridge` 时在 `harness.transport.describe` 中宣告 `plugin.grind.v1`，并在已认证 Noise 通道注册 `plugin.grind.call`：
+
+- **请求参数**（严格校验，禁止额外顶层字段与 `args.request` 嵌套别名遮蔽）：`{ method: 'GET' | 'POST', path: string, query?: Record<string, string>, body?: Record<string, unknown> | null }`，整包不超过 `MAX_SECURE_MESSAGE_BYTES`。
+- **响应格式**：`{ status: number, json?: unknown, data?: string, contentType?: string }`。
+- **fail-closed 边界**：
+  - Host 本地开关 `grind.enabled` 默认 `false`，仅可在本机设置页修改（经 `settings.development.set` 的 `grindEnabled`），远端无法打开。
+  - 实时校验 Cordis `webServer` `kind: 'prefix'` 路由表中的真实 fiber 归属（`webPrefixOwners` 必须指向活跃的 `dsh-grind` / `dsh-diagnostic-tutor` / `diagnostic-tutor`），未注册、已销毁或被其他插件占用时返回 `PERMISSION_DENIED`。
+  - 仅放行经审计的 `/diagnostic-tutor/*` 白名单路由，包含课程/白板/复习主流程，以及严格校验参数的导出/导入（`course/share`、`course/import`、`course/import/level`、`course/import/books`、`share/lesson`、`share/notes`）、教材预检/扫描与纯内存分片上传（`book/check`、`book/scan`、`book/chunk`）与安全语音播报（`voice/speak`）。
+  - 明确移除并拒绝 `POST /study/erase`（`study/remove` 与 `study/restore` 仅接受 `{ sessionId }` 并拒绝 `permanent: true`）；`study/model` 仅接受 `{ own: { provider, model, reasoningEffort?, answerEffort? } | null }`，拒绝 `apiKey`、`baseUrl` 与未知键；继续拒绝 `POST /study/update`、`POST /course/notes/save`、`POST /book/add|photos|import`（上传仅经 `book/chunk` 由 Host 侧纯内存拼装后内部转发）、TTS 配置写接口、`POST /hear/text`、`POST /web/search|add`、`/obsidian/*`、路径穿越与方法错配。
+  - 纯内存有界分片上传（`POST /diagnostic-tutor/book/chunk`）：单分片解码上限 768 KiB、整文件上限 32 MiB、单认证连接最多 1 个活跃上传、60 秒空闲超时自动销毁、严禁落盘；绑定当前连接与调用级 `AbortSignal`，连接断开或取消时立即释放内存缓冲区并中止在途转发，且转发前后复检 `AbortSignal`、本地 `grindEnabled` 开关与路由归属。
+  - `/diagnostic-tutor/picture/one` 线性时间校验 `PICK`（允许 `sessionId`、`topic`、`PICK`、`pick` 查询键）并禁止任意 URL 透传，响应硬上限 2 MiB（`RESPONSE_TOO_LARGE`）；`/diagnostic-tutor/book/page` 单页 base64 硬上限 3 MiB；`/diagnostic-tutor/voice/state` 采用严格白名单清洗，仅透传 `{ ok, ready, deepseek?: { ready }, openai?: [{ id, name, voices: [{ id, name }] }], gptsovits?: { version?, voices: [{ id, name }] } }`，绝不暴露 API Key、Token、URL、本地目录或参考音频路径。
+  - 仅经 `127.0.0.1` loopback + `browserCookie` 转发，每次 `await` 后复检 `AbortSignal`、本地开关与路由归属；`GET` 遇 401 最多刷新一次 cookie，`POST` 绝不重放。
+  - 客户端（`app-core` 与 HarmonyOS）消费 `pluginAccess` 决定插件就绪态，不主动探测未授权路由；Grind 客户端统一使用 `sessionId`（新建主题自动附带当前活跃 Harness `workspaceId`），课堂跳转原生 Harness 会话前经 `GET /study/topic?sessionId=<id>`（确认未软删除）与 `proxy.sessionList()`（确认存在且未归档、同 Host 同连接代次）双重校验；对所有 `POST` 变更保持单次提交（不自动重试），白板仅使用原生视图（Tier 1 原生渲染，Tier 2 交互仿真降级为只读概要与桌面提示卡，不引入 WebView）。
+

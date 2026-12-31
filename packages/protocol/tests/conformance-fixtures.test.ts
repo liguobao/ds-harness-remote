@@ -11,6 +11,8 @@ import {
   decodeMessage,
   decodeRelayDataFrame,
   encodeControlFrame,
+  grindRouteCallParamsSchema,
+  harnessTransportDescriptionSchema,
   hostRegistrationCodeRequestSchema,
   parseControlFrame,
   rpcErrorPayloadSchema,
@@ -89,6 +91,8 @@ function executeFixture(testCase: ProtocolFixtureCase): unknown {
     return decodeMessage(Buffer.concat([prefix, length, header, body]))
   }
   if (testCase.operation === 'parseRpcErrorPayload') return rpcErrorPayloadSchema.parse(testCase.input)
+  if (testCase.operation === 'parseHarnessTransportDescription') return harnessTransportDescriptionSchema.parse(testCase.input)
+  if (testCase.operation === 'parseGrindRouteCallParams') return grindRouteCallParamsSchema.parse(testCase.input)
   if (testCase.operation === 'parseModelShareRequest') {
     const method = requiredString(input.method, 'method')
     const schemas = { list: listRequestSchema, open: openRequestSchema, chunk: chunkRequestSchema, close: closeRequestSchema, attach: attachRequestSchema }

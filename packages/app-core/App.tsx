@@ -15,6 +15,7 @@ import { resolveDeviceForRoute as findDeviceForRoute, useSessionRouting } from '
 import { isRouteActiveScreen, isSettingsDetailSubpage, isSheetConnectionRoute, resolveErrorBannerOwner, shouldSuppressAutoSessionSelect, type AppRoute } from './src/lib/navigation'
 import { SettingsReadsContext, useSettingsReadsForStack } from './src/screens/settings/settings-reads'
 import { strings as zhCN } from './src/locales/i18n'
+import { pluginIdFromHostMode } from './src/plugins/types'
 import { browseScope, useBrowseMemory } from './src/services/browse-memory'
 import { useAttentionStore } from './src/state/attention-store'
 import { useAppStore } from './src/state/store'
@@ -94,7 +95,7 @@ function AppNavigator() {
   const { systemHighContrastResolved } = useTheme()
   const highContrastPreference = useAppStore(state => state.highContrastPreference)
   const hostScope = browseScope({ config, selectedDevice })
-  const botMode = useBrowseMemory(state => state.hostModes[hostScope] === 'bot')
+  const activePluginId = useBrowseMemory(state => pluginIdFromHostMode(state.hostModes[hostScope]))
   const autoConnectHost = useBrowseMemory(state => state.autoConnectHost)
 
   const [signingOut, setSigningOut] = useState(false)
@@ -172,7 +173,7 @@ function AppNavigator() {
     splitNav, sessionsOpen: false, deviceErrorMatchesConnection,
   })
   const suppressAutoSelect = shouldSuppressAutoSessionSelect({
-    botMode, routeName: nav.route.name, connectionPhase,
+    activePluginId, routeName: nav.route.name, connectionPhase,
     resolvingKnownSession: routing.resolvingKnownSession || deepLinks.pendingDeepLink !== undefined,
     inboundSharePickSession: deepLinks.inboundSharePickPhase === 'pick-session' || deepLinks.inboundSharePickPhase === 'pick-device',
   })
@@ -209,7 +210,7 @@ function AppNavigator() {
             <SettingsReadsContext.Provider value={settingsReads}>
               {renderRouteScreen({
                 entry: layer.route, index: layer.index, active, exiting: layer.exiting, nav, routing, deepLinks,
-                serverEditorOpen, setServerEditorOpen, autoConnectHost, botMode, hostScope, selectedDevice,
+                serverEditorOpen, setServerEditorOpen, autoConnectHost, activePluginId, hostScope, selectedDevice,
                 suppressAutoSelect, resolveDeviceForRoute, renderMissingRoute: onBack => <MissingRoute onBack={onBack} />,
                 openHomeMenu: () => setHomeMenuOpen(true), setHostSwitcherOpen, setAttentionInboxOpen, setSigningOut,
               })}

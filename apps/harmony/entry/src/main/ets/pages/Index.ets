@@ -357,6 +357,7 @@ struct Index {
   @State workspaceOptionsOpen: boolean = false;
   @State workspaceSearchOpen: boolean = false;
   @State botTabOpen: boolean = false;
+  @State workspaceMode: string = 'agent';
   @State botCatalog: BotCatalogRow[] = [];
   @State botCatalogLoading: boolean = false;
   @State botCatalogError: string = '';
@@ -5736,6 +5737,55 @@ struct Index {
   }
 
   @Builder
+  GrindPluginPage() {
+    Column({ space: 12 }) {
+      Text('Grind')
+        .fontSize(this.fs(18))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.pal().text)
+      Text(this.grindStatusDescription())
+        .fontSize(this.fs(13))
+        .fontColor(this.pal().text2)
+        .lineHeight(20)
+      Text(this.tr('主机插件包名：dsh-grind'))
+        .fontSize(this.fs(12))
+        .fontColor(this.pal().text3)
+      Button(this.tr('返回智能体'))
+        .height(38)
+        .borderRadius(10)
+        .backgroundColor(this.pal().chip)
+        .fontColor(this.pal().text)
+        .onClick(() => {
+          this.workspaceMode = 'agent';
+          this.botTabOpen = false;
+        })
+    }
+    .width('100%')
+    .padding(20)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  private grindStatusDescription(): string {
+    const status: string = this.runtime.getPluginReadiness('grind');
+    if (status === 'ready') {
+      return this.tr('Grind 远程桥接已就绪，可通过已认证加密通道访问。');
+    }
+    if (status === 'host-auth-required') {
+      return this.tr('需在电脑端 DSH Remote 插件设置中开启 Grind 远程授权。');
+    }
+    if (status === 'disabled') {
+      return this.tr('Grind 插件已在电脑端停用，请在主机插件管理中启用。');
+    }
+    if (status === 'host-upgrade-required') {
+      return this.tr('当前主机插件版本较旧，请升级电脑端 DSH Remote 插件。');
+    }
+    if (status === 'offline') {
+      return this.tr('连接主机后可查看 Grind 状态。');
+    }
+    return this.tr('当前主机尚未安装 dsh-grind 插件。');
+  }
+
+  @Builder
   BotCatalogPage() {
     Scroll() {
       Column({ space: 12 }) {
@@ -5828,14 +5878,31 @@ struct Index {
         palette: this.pal(),
         connected: connected,
         botMode: this.botTabOpen,
+        workspaceMode: this.workspaceMode,
         platformLabel: this.currentAgentPlatformLabel(),
         searchOpen: this.workspaceSearchOpen,
-        onAgents: () => { this.botTabOpen = false; },
+        onAgents: () => {
+          this.workspaceMode = 'agent';
+          this.botTabOpen = false;
+        },
         onBots: () => {
+          this.workspaceMode = 'plugin:ds-bot';
           this.botTabOpen = true;
           this.workspaceSearchOpen = false;
           this.clearWorkspaceSearch();
           this.loadBotCatalog();
+        },
+        onSelectMode: (mode: string) => {
+          this.workspaceMode = mode;
+          this.botTabOpen = mode !== 'agent';
+          if (mode === 'plugin:ds-bot') {
+            this.workspaceSearchOpen = false;
+            this.clearWorkspaceSearch();
+            this.loadBotCatalog();
+          } else if (mode === 'plugin:grind') {
+            this.workspaceSearchOpen = false;
+            this.clearWorkspaceSearch();
+          }
         },
         onSearch: () => {
           this.workspaceSearchOpen = !this.workspaceSearchOpen;
@@ -5854,7 +5921,9 @@ struct Index {
           this.workspaceCreateOpen = true;
         }
       })
-      if (this.botTabOpen) {
+      if (this.workspaceMode === 'plugin:grind') {
+        this.GrindPluginPage()
+      } else if (this.botTabOpen) {
         this.BotCatalogPage()
       } else {
       if (connected && this.workspaceSearchOpen) {

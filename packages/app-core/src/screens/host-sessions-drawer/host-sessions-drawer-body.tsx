@@ -5,6 +5,7 @@ import { Star, X } from 'lucide-react-native'
 import { useAppStore } from '../../state/store'
 import { dispatchSessionCatalogCommand } from '../../state/session-catalog-commands'
 import { isKnownBotSessionId, useBotTeamStore } from '../../state/bot-store'
+import { useGrindStore } from '../../state/grind-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { Alert } from '../../ui/alert'
@@ -18,11 +19,14 @@ import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { browseStatus } from '../../lib/backend-groups'
 import { harnessDisplayName } from '../../lib/handoff-preview'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
-import { browseScope, saveHostMode } from '../../services/browse-memory'
+import { browseScope, getCachedPluginAccess, saveHostMode } from '../../services/browse-memory'
 import { confirmInboundShareSessionIfPicking } from '../../services/inbound-share'
 import { saveWorkspaceBackend } from '../../services/storage'
+import { ExtensionsLauncherSheet } from '../../plugins/extensions-launcher-sheet'
+import { resolvePluginReadiness, type PluginSwitchOutcome } from '../../plugins/readiness'
+import { getAggregatedPendingCount, getWorkspacePlugin } from '../../plugins/registry'
+import { hostModeForPlugin, type DrawerMode, type WorkspacePluginId } from '../../plugins/types'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
-import { BotSidebarSection } from '../bot-sidebar-section'
 import { DrawerBrandHeader, DrawerHostFooter, DrawerWorkspacesToolbar } from './drawer-chrome'
 import { DrawerModals } from './drawer-modals'
 import { buildDrawerSections, filterDrawerSessions, formatRelativeTime } from './drawer-sections'
@@ -58,7 +62,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   insetsLeft,
   insetsRight,
   topInset,
-  botMode,
+  activePluginId,
   onClose,
   onOpenDeviceInfo,
   onSelect,
@@ -69,14 +73,15 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onOpenAttentionInbox,
   onOpenSettings,
   onOpenAbout,
-  onBotModeChange,
-  onSelectBot,
+  onActivePluginChange,
+  onSelectPluginItem,
+  onOpenPluginSettings,
   smoothClose,
   releaseFreeze,
   resetRef,
   backOverlayRef,
   dragActiveRef,
-  onBotTabActiveChange,
+  onActiveDrawerPluginChange,
 }: HostSessionsDrawerBodyProps) {
   const [backend, setBackend] = useState<AgentBackend>(
     () => useAppStore.getState().selectedSession?.backend ?? useAppStore.getState().workspaceCatalog?.backend ?? 'harness',
@@ -92,8 +97,9 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   } = store
   const { markWorkspaceExpanded } = prefs
 
-  const activeBotMode = botMode ?? store.persistedBotMode
-  const [drawerMode, setDrawerMode] = useState<'agent' | 'bot'>(activeBotMode ? 'bot' : 'agent')
+  const effectiveActivePluginId = activePluginId ?? store.persistedPluginId
+  const [drawerMode, setDrawerMode] = useState<DrawerMode>(effectiveActivePluginId ?? 'agent')
+  const [extensionsOpen, setExtensionsOpen] = useState(false)
   const reduceMotion = useReduceMotion()
   const [refreshing, setRefreshing] = useState(false)
   const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({})
@@ -128,12 +134,12 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const styles = useThemedStyles(createStyles)
 
   useEffect(() => {
-    setDrawerMode(activeBotMode ? 'bot' : 'agent')
-  }, [activeBotMode, store.hostScope])
+    setDrawerMode(effectiveActivePluginId ?? 'agent')
+  }, [effectiveActivePluginId, store.hostScope])
 
   useEffect(() => {
-    onBotTabActiveChange(drawerMode === 'bot')
-  }, [drawerMode, onBotTabActiveChange])
+    onActiveDrawerPluginChange(drawerMode === 'agent' ? undefined : drawerMode)
+  }, [drawerMode, onActiveDrawerPluginChange])
 
   useEffect(() => {
     setBackend(store.selected?.backend ?? useAppStore.getState().workspaceCatalog?.backend ?? 'harness')
@@ -155,22 +161,41 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
   }, [store.connected, store.agentsOnly, backend, prefs.filterMode, store.archivedIds, loadArchivedSessions])
 
-  // The header toggle only browses the other roster. In single-pane phone
-  // overlay mode the underlying conversation stays untouched until an item is
-  // chosen; wide inline layouts commit the shell mode right away.
-  const handleSwitchMode = useCallback((nextMode: 'agent' | 'bot') => {
-    setDrawerMode(nextMode)
+  const handleBackToAgent = useCallback(() => {
+    setDrawerMode('agent')
     if (inline) {
-      saveHostMode(store.hostScope, nextMode)
-      onBotModeChange?.(nextMode === 'bot')
+      saveHostMode(store.hostScope, 'agent')
+      onActivePluginChange?.(undefined)
     }
-  }, [inline, store.hostScope, onBotModeChange])
+  }, [inline, store.hostScope, onActivePluginChange])
 
   const activateAgentMode = useCallback(() => {
     setDrawerMode('agent')
     saveHostMode(store.hostScope, 'agent')
-    onBotModeChange?.(false)
-  }, [store.hostScope, onBotModeChange])
+    onActivePluginChange?.(undefined)
+  }, [store.hostScope, onActivePluginChange])
+
+  const handlePluginSwitchOutcome = useCallback((outcome: PluginSwitchOutcome) => {
+    if (outcome.kind === 'commit-split') {
+      setDrawerMode(outcome.drawerMode)
+      saveHostMode(store.hostScope, hostModeForPlugin(outcome.activePluginId))
+      onActivePluginChange?.(outcome.activePluginId)
+      return
+    }
+    if (outcome.kind === 'commit-and-close-drawer') {
+      setDrawerMode(outcome.drawerMode)
+      saveHostMode(store.hostScope, hostModeForPlugin(outcome.activePluginId))
+      onActivePluginChange?.(outcome.activePluginId)
+      if (!inline) {
+        overlays.clearTransientOverlays()
+        smoothClose(true, true)
+      }
+      return
+    }
+    if (outcome.kind === 'switch-drawer-only') {
+      setDrawerMode(outcome.drawerMode)
+    }
+  }, [inline, overlays, smoothClose, store.hostScope, onActivePluginChange])
 
   const body = useBodySearch(
     overlays.showSearch && drawerMode === 'agent' && backend === 'harness' ? overlays.searchQuery : '',
@@ -309,8 +334,10 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
     setRefreshing(true)
     try {
-      if (drawerMode === 'bot') {
+      if (drawerMode === 'ds-bot') {
         await useBotTeamStore.getState().refresh(true)
+      } else if (drawerMode !== 'agent') {
+        await useAppStore.getState().refreshPluginAccess()
       } else {
         await dispatchSessionCatalogCommand({ type: 'refresh-catalog', backend })
       }
@@ -438,7 +465,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   const actionCallbacksRef = useRef({
     dragState,
-    botMode,
+    activePluginId,
     onSelect,
     toggleWorkspace: prefs.toggleWorkspace,
     handleCreateSessionInWorkspace,
@@ -448,7 +475,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   })
   actionCallbacksRef.current = {
     dragState,
-    botMode,
+    activePluginId,
     onSelect,
     toggleWorkspace: prefs.toggleWorkspace,
     handleCreateSessionInWorkspace,
@@ -460,7 +487,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const handleRowPress = useCallback((item: RemoteSession, isSelected: boolean, bodyMatch?: { query: string; snippet: string }) => {
     const ctx = actionCallbacksRef.current
     if (justDraggedRef.current || ctx.dragState !== null) return
-    if (!bodyMatch && isSelected && !ctx.botMode) {
+    if (!bodyMatch && isSelected && ctx.activePluginId === undefined) {
       if (inline) {
         closeDrawer()
       } else {
@@ -758,19 +785,61 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     ),
   )
 
+  const pendingPluginCount = useMemo(
+    () => getAggregatedPendingCount(),
+    // Recompute whenever bot team or Grind state updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [store.botTeamState, store.grindPendingCount],
+  )
+  const activeDrawerPluginDef = drawerMode === 'agent' ? undefined : getWorkspacePlugin(drawerMode)
+  const activeDrawerPluginReadiness = useMemo(() => {
+    if (activeDrawerPluginDef === undefined) return undefined
+    return resolvePluginReadiness(activeDrawerPluginDef, {
+      connected: store.connected,
+      pluginAccess: store.hostPluginAccess,
+      cachedPluginAccess: store.hostScope ? getCachedPluginAccess(store.hostScope) : undefined,
+      pluginRouteSupported: store.hostPluginRouteSupported,
+      botStateLoaded: store.botTeamState !== undefined,
+    })
+  }, [activeDrawerPluginDef, store.connected, store.hostPluginAccess, store.hostScope, store.hostPluginRouteSupported, store.botTeamState])
+
+  const handleSelectPluginDrawerItem = useCallback((pluginId: WorkspacePluginId, itemId: string) => {
+    saveHostMode(store.hostScope, hostModeForPlugin(pluginId))
+    onActivePluginChange?.(pluginId)
+    if (!inline) gate.setActive(false)
+    try {
+      if (pluginId === 'ds-bot') {
+        useBotTeamStore.getState().setSelectedId(itemId)
+      } else if (pluginId === 'grind') {
+        useGrindStore.getState().setSelectedItemId(itemId)
+      }
+      onSelectPluginItem?.(itemId, pluginId)
+      if (inline) {
+        closeDrawer()
+      } else {
+        overlays.clearTransientOverlays()
+        smoothClose(true, true)
+      }
+    } finally {
+      if (!inline) releaseFreeze()
+    }
+  }, [store.hostScope, onActivePluginChange, inline, gate, onSelectPluginItem, closeDrawer, overlays, smoothClose, releaseFreeze])
+
   return (
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
         <DrawerBrandHeader
           inline={inline}
           drawerMode={drawerMode}
+          pendingPluginCount={pendingPluginCount}
           membershipLinkHidden={store.membershipLinkHidden}
           hasSettings={onOpenSettings !== undefined}
           colors={colors}
           styles={styles}
           onLayoutHeight={nextHeight => setBrandHeaderHeight(prev => (prev === nextHeight ? prev : nextHeight))}
           onDismissMembership={() => void useAppStore.getState().hideMembershipLink().catch(() => prefs.setGroupStorageError(strings.comfort.cacheSaveFailed))}
-          onSwitchMode={handleSwitchMode}
+          onBackToAgent={handleBackToAgent}
+          onOpenExtensions={() => setExtensionsOpen(true)}
           onOpenAppMenu={() => overlays.setAppMenuOpen(true)}
         />
 
@@ -791,30 +860,17 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           />
         )}
 
-        {drawerMode === 'bot' ? (
-          <BotSidebarSection
-            refreshing={isListRefreshing}
-            onRefresh={handleRefreshStable}
-            searchQuery={overlays.botSearchQuery}
-            onSearchChange={overlays.setBotSearchQuery}
-            onSelectBot={id => {
-              saveHostMode(store.hostScope, 'bot')
-              onBotModeChange?.(true)
-              if (!inline) gate.setActive(false)
-              try {
-                useBotTeamStore.getState().setSelectedId(id)
-                onSelectBot?.(id)
-                if (inline) {
-                  closeDrawer()
-                } else {
-                  overlays.clearTransientOverlays()
-                  smoothClose(true, true)
-                }
-              } finally {
-                if (!inline) releaseFreeze()
-              }
-            }}
-          />
+        {activeDrawerPluginDef !== undefined && activeDrawerPluginReadiness !== undefined ? (
+          activeDrawerPluginDef.renderDrawerBody?.({
+            readiness: activeDrawerPluginReadiness,
+            refreshing: isListRefreshing,
+            onRefresh: handleRefreshStable,
+            searchQuery: overlays.botSearchQuery,
+            onSearchChange: overlays.setBotSearchQuery,
+            onSelectItem: itemId => handleSelectPluginDrawerItem(activeDrawerPluginDef.id, itemId),
+            onOpenSettings: onOpenPluginSettings ? () => onOpenPluginSettings(activeDrawerPluginDef.id) : undefined,
+            onOpenPlugins,
+          })
         ) : (
           <>
             <DrawerWorkspacesToolbar
@@ -991,6 +1047,18 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         onOpenAutomationTasks={onOpenAutomationTasks}
         onOpenSettings={onOpenSettings}
         onOpenAbout={onOpenAbout}
+      />
+
+      <ExtensionsLauncherSheet
+        visible={extensionsOpen}
+        onClose={() => setExtensionsOpen(false)}
+        activeDrawerMode={drawerMode}
+        activePluginId={effectiveActivePluginId}
+        splitNav={inline}
+        onSwitchOutcome={handlePluginSwitchOutcome}
+        onBackToAgent={activateAgentMode}
+        onOpenPluginSettings={pluginId => onOpenPluginSettings?.(pluginId)}
+        onOpenHostPlugins={() => onOpenPlugins?.()}
       />
     </View>
   )

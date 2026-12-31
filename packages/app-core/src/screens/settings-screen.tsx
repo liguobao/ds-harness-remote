@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as Application from 'expo-application'
 import { StyleSheet, View } from 'react-native'
-import { Bell, Bot, Database, Info, Languages, MessageSquare, Network, Palette, Server, type LucideIcon } from 'lucide-react-native'
+import { Bell, Bot, Database, Info, Languages, MessageSquare, Network, Palette, Puzzle, Server, type LucideIcon } from 'lucide-react-native'
 import {
   isSettingsDetailSubpage,
   sectionForSettingsPage,
@@ -9,6 +9,8 @@ import {
   type SettingsSectionId,
 } from '../lib/navigation'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
+import { getAllWorkspacePlugins } from '../plugins/registry'
+import { PluginSettingsIndexScreen } from '../plugins/plugin-settings-index-screen'
 import { useUpdateCheck } from '../services/app-update'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 import { useBotTeamStore } from '../state/bot-store'
@@ -42,7 +44,7 @@ import {
 import { StorageSettingsScreen } from './settings/storage-screen'
 
 const SIDEBAR_GROUPS: ReadonlyArray<{ key: string; title: () => string; ids: readonly SettingsSectionId[] }> = [
-  { key: 'remote', title: () => zhCN.settings.sectionRemoteAndConnection, ids: ['account', 'connection', 'bots'] },
+  { key: 'remote', title: () => zhCN.settings.sectionRemoteAndConnection, ids: ['account', 'connection', 'extensions'] },
   { key: 'prefs', title: () => zhCN.settings.sectionPreferences, ids: ['appearance', 'picker:language', 'chat', 'notifications'] },
   { key: 'data', title: () => zhCN.settings.sectionDataAndAbout, ids: ['storage', 'about'] },
 ]
@@ -120,6 +122,10 @@ export function SettingsScreen({
   const botSummary = botTeamState
     ? zhCN.bots.dsBotSettingsSummary(mainBotName, botTeamState.bots.length)
     : zhCN.bots.dsBotSettingsDisconnected
+  const connectionPhase = useAppStore(s => s.connection.phase)
+  const extensionsSummary = connectionPhase === 'connected'
+    ? zhCN.extensions.settingsSummary(getAllWorkspacePlugins().length)
+    : zhCN.extensions.settingsSummaryOffline
   const aboutSummary = latestVersion !== null
     ? `${zhCN.settings.updateFoundTitle} v${latestVersion}`
     : versionLabel
@@ -234,6 +240,15 @@ export function SettingsScreen({
           <NetworkDetailsScreen
             embedded={embedded}
             onBack={onBackPage}
+          />
+        )
+      case 'extensions':
+        return (
+          <PluginSettingsIndexScreen
+            visible
+            embeddedTitle={embedded ? zhCN.extensions.title : undefined}
+            active={activePage}
+            onClose={onBackPage ?? onBack}
           />
         )
       case 'bots':
@@ -434,6 +449,7 @@ export function SettingsScreen({
   const indexItems: Record<SettingsSectionId, { label: string; icon: LucideIcon; value?: string }> = {
     account: { label: zhCN.settings.accountAndServer, icon: Server, value: hostLabel },
     connection: { label: zhCN.settings.connectionAndSecurity, icon: Network, value: currentTransportLabel },
+    extensions: { label: zhCN.extensions.title, icon: Puzzle, value: extensionsSummary },
     bots: { label: zhCN.bots.dsBotSettings, icon: Bot, value: botSummary },
     appearance: { label: zhCN.settings.appearance, icon: Palette, value: themeLabel },
     'picker:language': { label: zhCN.settings.language, icon: Languages, value: currentLanguageLabel },

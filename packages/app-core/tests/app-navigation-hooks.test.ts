@@ -270,7 +270,13 @@ describe('useNavigationStack', () => {
     // updateChatBotConversation updates only chat entries.
     nav.updateChatBotConversation('bot-42')
     nav = hookHarness.flush(() => useNavigationStack())
-    expect(nav.route).toEqual({ name: 'chat', externalOpenRevision: 2, botConversationId: 'bot-42' })
+    expect(nav.route).toEqual({
+      name: 'chat',
+      externalOpenRevision: 2,
+      activePluginId: 'ds-bot',
+      pluginItemId: 'bot-42',
+      botConversationId: 'bot-42',
+    })
 
     // backFromRemoteHosts pops when nested, resets to chat when at root.
     nav.reset({ name: 'remote-hosts' })
@@ -778,9 +784,15 @@ describe('useSessionRouting', () => {
       }
     })
     await routing.openKnownSession('bot-sess-9', 'bot')
-    expect(mocks.saveHostMode).toHaveBeenCalledWith('https://relay.example.com::host-1', 'bot')
+    expect(mocks.saveHostMode).toHaveBeenCalledWith('https://relay.example.com::host-1', 'plugin:ds-bot')
     expect(mocks.botTeamState.setSelectedId).toHaveBeenCalledWith('room-9')
-    expect(reset).toHaveBeenCalledWith({ name: 'chat', botConversationId: 'room-9', externalOpenRevision: 3 })
+    expect(reset).toHaveBeenCalledWith({
+      name: 'chat',
+      activePluginId: 'ds-bot',
+      pluginItemId: 'room-9',
+      botConversationId: 'room-9',
+      externalOpenRevision: 3,
+    })
   })
 
   it('resolves attention token to session with ackUnread or falls back to inbox', async () => {
