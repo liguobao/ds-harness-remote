@@ -2,6 +2,7 @@ import React from 'react'
 import * as dom from 'react-dom'
 import * as jsx from 'react/jsx-runtime'
 import { createRoot } from 'react-dom/client'
+import { installGrindSpeech } from './grind-speech.js'
 
 const send = message => window.ReactNativeWebView.postMessage(JSON.stringify(message))
 // Only the board settings may cross the document boundary. Never persist
@@ -236,46 +237,7 @@ window.__ModuleLoader__ = { load({ factory }) {
   }
 } }
 
-// Install before Grind reads voices. WKWebView exposes a read-only speechSynthesis
-// without the lesson lookahead hook, so shadow it on this isolated document.
-window.grindVoices = (voices, force = false) => {
-  if (!force && (!voices.length || window.speechSynthesis)) return
-  // Mobile Safari enables :active on touch when the document observes touchstart.
-  if (force) document.addEventListener('touchstart', () => {}, { passive: true })
-  let current
-  let serial = 0
-  class Utterance {
-    constructor(text) { this.text = text; this.volume = 1; this.rate = 1 }
-  }
-  const synth = new EventTarget()
-  const installed = voices.map(voice => ({ ...voice, localService: true, voiceURI: voice.name }))
-  Object.assign(synth, {
-    getVoices: () => installed, speaking: false, pending: false,
-    cancel() {
-      current = undefined
-      synth.speaking = false
-      send({ speech: 'stop' })
-    },
-    grindPrepare(lines) {
-      if (current && lines.length) send({ speech: 'prepare', id: String(serial), lines: lines.slice(0, 2) })
-    },
-    speak(word) {
-      if (!word.volume) { word.onend?.(); return }
-      current = word
-      synth.speaking = true
-      send({ speech: 'speak', id: String(++serial), name: word.voice.name, text: word.text, rate: word.rate })
-    },
-  })
-  Object.defineProperties(window, {
-    speechSynthesis: { configurable: true, value: synth },
-    SpeechSynthesisUtterance: { configurable: true, value: Utterance },
-  })
-  window.grindSpeechEvent = ({ id, event }) => {
-    if (!current || id !== String(serial)) return
-    const word = current
-    if (event !== 'start') { current = undefined; synth.speaking = false }
-    word['on' + event]?.()
-    // Native engines may not provide word ranges.
-    if (event === 'start') word.onboundary?.({ charIndex: 0 })
-  }
-}
+// The panel subscribes at mount, before Android finishes discovering voices.
+installGrindSpeech(window, send)
+// Mobile Safari enables :active on touch when the document observes touchstart.
+document.addEventListener('touchstart', () => {}, { passive: true })

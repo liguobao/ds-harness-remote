@@ -56,6 +56,29 @@ final class GrindSpeech {
   private let player = AVAudioPlayerNode()
   private var releaseAudio: DispatchWorkItem?
   private var previousCategory: AVAudioSession.Category?
+  private var observers: [NSObjectProtocol] = []
+
+  // A stopped audio graph can discard scheduled buffers without a playback
+  // callback. End the utterance so the lesson clock never waits indefinitely.
+  private func observeAudio() {
+    let center = NotificationCenter.default
+    observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification,
+      object: AVAudioSession.sharedInstance(), queue: nil) { [weak self] event in
+      guard let type = event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+            type == AVAudioSession.InterruptionType.began.rawValue else { return }
+      GrindSpeech.queue.async { [weak self] in
+        guard let self, let clip = self.current else { return }
+        self.fail(clip)
+      }
+    })
+    observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange,
+      object: engine, queue: nil) { [weak self] _ in
+      GrindSpeech.queue.async { [weak self] in
+        guard let self, let clip = self.current, clip.started, !self.engine.isRunning else { return }
+        self.fail(clip)
+      }
+    })
+  }
 
   // Ambient audio is muted by the iPhone silent switch. Only take ownership
   // of the default ambient session, never an active recording or call.
@@ -99,6 +122,7 @@ final class GrindSpeech {
   func open(_ notify: @escaping (String, String) -> Void) -> [[String: String]] {
     close()
     self.notify = notify
+    observeAudio()
     for voice in AVSpeechSynthesisVoice.speechVoices() {
       guard voice.identifier.hasPrefix("com.apple."),
             voice.language.hasPrefix("en-") || voice.language.hasPrefix("zh-") else { continue }
@@ -122,19 +146,25 @@ final class GrindSpeech {
   }
 
   func close() {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    observers.removeAll()
     stop()
     stopAudio()
     voices.removeAll()
     notify = nil
   }
 
+  private func cancelRendering() {
+    rendering = nil
+    synthesizer?.stopSpeaking(at: .immediate)
+    synthesizer = nil
+  }
+
   func stop() {
     current = nil
     upcoming.removeAll()
-    rendering = nil
     stopPlayback()
-    synthesizer?.stopSpeaking(at: .immediate)
-    synthesizer = nil
+    cancelRendering()
     voice = nil
   }
 
@@ -172,6 +202,9 @@ final class GrindSpeech {
     upcoming = lines.prefix(2).enumerated().compactMap { index, text in
       guard !text.isEmpty, text.utf16.count <= 1000 else { return nil }
       return index < previous.count && previous[index].text == text ? previous[index] : Clip(text)
+    }
+    if let rendering, rendering !== current, !upcoming.contains(where: { $0 === rendering }) {
+      cancelRendering()
     }
     if current?.finished == true { renderNext() }
   }
@@ -262,6 +295,10 @@ final class GrindSpeech {
       notify?(id, "error")
     } else {
       upcoming.removeAll { $0 === clip }
+      if rendering === clip {
+        cancelRendering()
+        renderNext()
+      }
     }
   }
 }

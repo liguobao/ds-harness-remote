@@ -14,6 +14,7 @@ import {
   hostRegistrationCodeRequestSchema,
   parseControlFrame,
   rpcErrorPayloadSchema,
+  grindRequestSchema,
   rpcRequestPayloadSchema,
   attachRequestSchema,
   attachResponseSchema,
@@ -79,6 +80,7 @@ function executeFixture(testCase: ProtocolFixtureCase): unknown {
   if (testCase.operation === 'parseBrowserAuthorizationExchangeResponse') {
     return browserAuthorizationExchangeResponseSchema.parse(testCase.input)
   }
+  if (testCase.operation === 'parseGrindRequest') return grindRequestSchema.parse(testCase.input)
   if (testCase.operation === 'parseRpcRequestPayload') return rpcRequestPayloadSchema.parse(testCase.input)
   if (testCase.operation === 'decodeBinaryWorkspaceFrame') {
     const prefix = Buffer.from(requiredString(input.prefixHex, 'prefixHex'), 'hex')

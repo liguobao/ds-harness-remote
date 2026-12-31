@@ -188,7 +188,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
             last.current = 0
             setAttempt(n => n + 1)
             setFailed(false)
-          }} /> : initialPrefs !== undefined && <WebView key={attempt} ref={web} source={source} injectedJavaScript={Platform.OS === 'ios' ? undefined : start}
+          }} /> : initialPrefs !== undefined && <WebView key={attempt} ref={web} source={source}
             automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
             {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const, allowsLinkPreview: false } : {})}
             containerStyle={page !== 'class' ? { display: 'none' } : undefined}
@@ -197,14 +197,11 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
             onOpenWindow={() => {}} incognito domStorageEnabled={false} mixedContentMode="never"
             onLoad={() => {
               const controller = abort.current
-              if (Platform.OS === 'ios') {
-                void (iosSpeech?.open() ?? Promise.resolve([])).catch(() => []).then(voices => {
-                  if (!controller.signal.aborted) web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)},true);${start}`)
-                })
-                return
-              }
-              void speech?.open().then((voices: unknown) => {
-                if (!controller.signal.aborted) web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)});true;`)
+              web.current?.injectJavaScript(start)
+              void speech?.open().then(voices => {
+                if (!controller.signal.aborted && generation === getConnectionGeneration()) {
+                  web.current?.injectJavaScript(`window.grindVoices(${JSON.stringify(voices)});true;`)
+                }
               }).catch(() => {})
             }}
             onMessage={event => void receive(event.nativeEvent.data)} onError={() => setFailed(true)}

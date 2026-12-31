@@ -45,6 +45,7 @@ class GrindSpeechModule(private val context: ReactApplicationContext) : ReactCon
       current = null
       utterance = null
     }
+    if (!context.hasActiveReactInstance()) return
     context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
       .emit("grindSpeech", Arguments.createMap().apply {
         putString("id", id)

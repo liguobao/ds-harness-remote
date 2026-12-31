@@ -5,9 +5,20 @@ type Chunk = Extract<GrindRequest, { operation: 'book/chunk' }>['payload']
 
 // One bounded in-memory transfer per authenticated dispatcher. No Host paths or temp files.
 export class GrindUpload {
-  private active?: { key: string; offset: number; chunks: Buffer[]; timer: NodeJS.Timeout } | undefined
+  private active?: { registration: object; key: string; offset: number; chunks: Buffer[]; timer: NodeJS.Timeout } | undefined
 
-  accept({ id, name, size, sizes, offset, data }: Chunk): Buffer[] | undefined {
+  constructor(lifetime: AbortSignal) {
+    lifetime.addEventListener('abort', () => this.clear(), { once: true })
+  }
+
+  private clear() {
+    clearTimeout(this.active?.timer)
+    this.active = undefined
+  }
+
+  accept({ id, name, size, sizes, offset, data }: Chunk, registration: object): Buffer[] | undefined {
+    // A reloaded plugin must never inherit bytes from its previous registration.
+    if (this.active && this.active.registration !== registration) this.clear()
     const key = JSON.stringify([id, name, size, sizes])
     const bytes = Buffer.from(data, 'base64')
     if (bytes.toString('base64') !== data || offset + bytes.length > size
@@ -16,9 +27,9 @@ export class GrindUpload {
       throw new RpcError('INVALID_MESSAGE', 'Invalid Grind chunk.')
     }
     if (offset === 0 && this.active?.key !== key) {
-      clearTimeout(this.active?.timer)
+      this.clear()
       const timer = setTimeout(() => { this.active = undefined }, 60_000).unref()
-      this.active = { key, offset: 0, chunks: [], timer }
+      this.active = { registration, key, offset: 0, chunks: [], timer }
     }
     const current = this.active
     if (!current || current.key !== key || offset !== current.offset) {
@@ -30,8 +41,7 @@ export class GrindUpload {
       current.timer.refresh()
       return undefined
     }
-    clearTimeout(current.timer)
-    this.active = undefined
+    this.clear()
     return current.chunks
   }
 }

@@ -8,9 +8,8 @@ const reads = [
   'lecture/jots', 'lecture/lab-art', 'api/goal', 'api/blueprint',
 ] as const
 const writes = [
-  'study/room', 'study/open', 'study/arrange', 'study/recall',
-  'course/import', 'course/import/level', 'course/import/books', 'book/progress', 'book/scan', 'book/halt',
-  'course/start', 'course/basics', 'course/way', 'course/intake/skip', 'course/answers',
+  'study/open', 'study/arrange', 'study/recall',
+  'course/basics', 'course/way', 'course/intake/skip', 'course/answers',
   'course/textbooks', 'course/textbooks/search', 'course/gauge/answer', 'course/gauge/move',
   'course/gauge/pace', 'course/gauge/settle', 'course/gauge/skip', 'course/quiz/skip',
   'course/plan/edit', 'course/plan/ask', 'course/plan/keep', 'course/freshen',
@@ -33,14 +32,48 @@ const bookId = z.string().regex(/^b[0-9a-f]{10}$/)
 export const GRIND_UPLOAD_LIMIT = 32 * 1024 * 1024
 const chunk = z.object({
   id: z.string().regex(/^[0-9a-f]{32}$/),
-  name: z.string().min(1).max(255).regex(/^[^/\\\x00-\x1f]+$/),
+  name: z.string().min(1).max(255).regex(/^(?!\.{1,2}$)[^/\\\x00-\x1f\x7f]+$/),
   sizes: z.array(z.number().int().positive().max(GRIND_UPLOAD_LIMIT)).min(1).max(40).optional(),
   size: z.number().int().positive().max(GRIND_UPLOAD_LIMIT),
   offset: z.number().int().nonnegative().lt(GRIND_UPLOAD_LIMIT),
   data: z.string().min(4).max(1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict()
 const lessonKey = session.shape.sessionId
+const page = z.number().int().positive()
+const picks = z.array(z.tuple([page, page]).refine(([from, to]) => from <= to)).min(1).max(300)
+const label = z.string().trim().min(1).max(200)
+const reader = z.union([z.literal('mac'), z.object({ provider: label, model: label, name: label }).strict()])
+const courseStart = session.extend({
+  kind: z.enum(['review', 'long', 'short', 'paper']), topic: z.string().trim().min(1).max(300),
+  locale: z.enum(['zh', 'en']), textbooks: z.boolean().optional(),
+  // Desktop file sources ask the tutor to read a Host path. Mobile sends text or book IDs only.
+  source: z.object({ kind: z.literal('chat'), name: label, text: z.string().trim().min(1).max(12_000) }).strict().optional(),
+  books: z.array(z.object({ id: bookId, picks, article: z.literal(true).optional() }).strict()).min(1).max(24).optional(),
+  exams: z.array(bookId).min(1).max(24).optional(),
+}).strict()
 export const grindRequestSchema = z.union([
+  z.object({ method: z.literal('POST'), operation: z.literal('study/room'), payload: z.object({ workspaceId: z.string().min(1).max(200) }).strict() }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('course/start'), payload: courseStart }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('course/import'), payload: session.extend({
+    file: z.object({
+      format: z.literal('dsh-grind-course'), v: z.literal(1), topic: courseStart.shape.topic, kind: courseStart.shape.kind,
+      locale: courseStart.shape.locale, lessons: z.array(z.record(z.string(), z.unknown())).min(1).max(300),
+      books: z.array(z.record(z.string(), z.unknown())).max(24).optional(),
+    }).strict(),
+  }).strict() }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('course/import/books'), payload: session.extend({
+    ids: z.array(bookId).max(24).optional(),
+  }).strict() }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('course/import/level'), payload: session.extend({
+    question: label, answer: z.string().trim().min(1).max(300),
+  }).strict() }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('book/scan'), payload: z.object({
+    id: bookId, from: page, to: page, by: reader, picks: picks.optional(),
+  }).strict().refine(({ from, to }) => from <= to) }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('book/progress'), payload: z.object({
+    id: bookId, state: z.enum(['reading', 'paused']), picks: picks.optional(),
+  }).strict() }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('book/halt'), payload: z.object({ id: bookId }).strict() }).strict(),
   z.object({ method: z.literal('POST'), operation: z.literal('voice/speak'), payload: z.object({
     text: z.string().trim().min(1).max(1000),
     voice: z.string().max(160).regex(/^(?:(?:deepseek:)?(?:stella|tide)|sapi:[^\r\n]+|openai:[\w.-]+:[\w.-]+|gptsovits:[\w.-]+)$/),

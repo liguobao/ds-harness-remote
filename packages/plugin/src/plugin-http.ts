@@ -7,6 +7,7 @@ import { MAX_SECURE_MESSAGE_BYTES, type PluginHttpCall } from '@ds-harness-remot
 import { browserCookie, resolvePluginWebRuntime } from './dsh-web-upstream.js'
 import { BOT_ENDPOINT, isBuiltInPluginPackage, parseHttpEndpointKey, validHttpEndpoint, type ParsedHttpEndpoint } from './plugin-http-policy.js'
 import { withSignal } from './plugin-route-dispatcher.js'
+import type { OwnerPeerLike } from './owner-peer.js'
 import { RpcError } from './safe-error.js'
 
 type Fiber = Context['fiber']
@@ -362,7 +363,7 @@ function refused(): never {
 }
 
 export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], peer: unknown, allowed: () => boolean, signal: AbortSignal) {
-  const owner = peer as { principal?: { kind?: string }; signal?: AbortSignal } | undefined
+  const owner = peer as OwnerPeerLike | undefined
   if (owner?.principal?.kind !== 'owner' || !owner.signal || body.endpoint === BOT_ENDPOINT
     || !validHttpEndpoint(body.endpoint) || !allowed()) refused()
   signal = AbortSignal.any([signal, owner.signal])
@@ -420,18 +421,25 @@ export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], p
 // Invoke only the installed Grind handler, in process. No HTTP listener, browser
 // credentials, navigating WebView or fallback to an unowned prefix.
 export function createGrindDispatcher(ctx: Context, peer: unknown) {
-  const upload = new GrindUpload()
-  return (body: unknown, signal: AbortSignal) => dispatchGrind(ctx, peer, body, signal, upload)
+  const owner = peer as OwnerPeerLike | undefined
+  const lifetime = owner?.signal
+  let upload: GrindUpload | undefined
+  return async (body: unknown, signal: AbortSignal) => {
+    if (owner?.principal?.kind !== 'owner' || !lifetime || owner.signal !== lifetime) refused()
+    const active = AbortSignal.any([signal, lifetime])
+    active.throwIfAborted()
+    upload ??= new GrindUpload(lifetime)
+    return dispatchGrind(ctx, owner, body, active, upload)
+  }
 }
 
-async function dispatchGrind(ctx: Context, peer: unknown, body: unknown, signal: AbortSignal, upload: GrindUpload) {
-  signal.throwIfAborted()
+async function dispatchGrind(ctx: Context, peer: OwnerPeerLike, body: unknown, signal: AbortSignal, upload: GrindUpload) {
   const request = grindRequestSchema.parse(body)
   const server = ctx.reflect._getImpl('webServer')?.value as WebServer | undefined
   const prefix = '/diagnostic-tutor/' + request.operation.split('/')[0]
   const route = server?.prefixes instanceof Map ? server.prefixes.get(prefix) : undefined
   const owner = route && webOwners.get(route)
-  if (!peer || !route || route.kind !== 'prefix' || route.path !== prefix || route.auth !== 'required'
+  if (!route || route.kind !== 'prefix' || route.path !== prefix || route.auth !== 'required'
     || !owner || owner.handler !== route.handler || typeof route.handler !== 'function'
     || loaderName(ctx, owner.fiber) !== 'dsh-grind') {
     throw new RpcError('CAPABILITY_NOT_SUPPORTED', 'Grind is unavailable.')
@@ -440,7 +448,7 @@ async function dispatchGrind(ctx: Context, peer: unknown, body: unknown, signal:
   const query = new URLSearchParams(request.method === 'GET' ? request.query as Record<string, string> : {})
   let chunks: Buffer[] = []
   if (request.operation === 'book/chunk') {
-    const ready = upload.accept(request.payload)
+    const ready = upload.accept(request.payload, owner)
     if (!ready) return { status: 200, json: { ok: true, pending: true } }
     chunks = ready
     operation = request.payload.sizes ? 'book/photos' : 'book/add'
@@ -473,7 +481,11 @@ async function dispatchGrind(ctx: Context, peer: unknown, body: unknown, signal:
       }
     },
   }
-  await withSignal(Promise.resolve(route.handler(req, res, peer)), signal)
+  try {
+    await withSignal(Promise.resolve(route.handler(req, res, peer)), signal)
+  } finally {
+    req.destroy()
+  }
   if (res.statusCode !== 200 || !json || typeof json !== 'object') {
     return { status: res.statusCode || 500, json: { ok: false, error: { code: grindErrorCode(json) } } }
   }

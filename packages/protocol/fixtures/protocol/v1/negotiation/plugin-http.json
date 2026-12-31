@@ -2,6 +2,18 @@
   "name": "plugin-http",
   "cases": [
     {
+      "name": "grind-course-books",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "course/start", "payload": { "sessionId": "s", "kind": "short", "locale": "zh", "topic": "sample", "books": [{ "id": "b0123456789", "picks": [[1, 3]] }] } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-course-host-file",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "course/start", "payload": { "sessionId": "s", "kind": "short", "locale": "zh", "topic": "sample", "source": { "kind": "file", "name": "file", "path": "/file" } } },
+      "expect": { "accepted": false }
+    },
+    {
       "name": "grind-audio",
       "operation": "parseRpcRequestPayload",
       "input": {

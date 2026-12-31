@@ -56,7 +56,7 @@ it('binds uploads and model/course changes to a live authenticated Grind owner',
   try {
     await fiber.await()
     const client = () => {
-      const dispatch = createGrindDispatcher(ctx, {})
+      const dispatch = createGrindDispatcher(ctx, { principal: { kind: 'owner' }, signal: new AbortController().signal })
       const bridge = new PluginRouteBridge((_route, body, signal) => dispatch(body, signal))
       return (operation: string, payload: unknown) => bridge.call({ route: 'grind', body: operation === 'voice/state' ? { method: 'GET', operation, query: {} } : { method: 'POST', operation, payload } })
     }
@@ -85,7 +85,7 @@ it('binds uploads and model/course changes to a live authenticated Grind owner',
     const voices = [{ id: 'v', name: 'sample' }]
     await expect(call('voice/state', undefined)).resolves.toEqual({ status: 200, json: { ok: true, ready: true,
       gptsovits: { version: 'v2', voices }, openai: [{ id: 'e', name: 'service', voices }] } })
-    await expect(call('voice/speak', { text: 'test', voice: 'openai:e:v' })).resolves.toMatchObject({ json: { mime: 'audio/mpeg', audio: 'AQID' } })
+    await expect(call('voice/speak', { text: 'test', voice: 'openai:e.1:v.2' })).resolves.toMatchObject({ json: { mime: 'audio/mpeg', audio: 'AQID' } })
     await expect(call('share/lesson', { key: 'test' })).resolves.toMatchObject({ json: { html: '<html></html>' } })
     options.disabled = true
     await expect(call('study/model', { own: null })).rejects.toMatchObject({ code: 'CAPABILITY_NOT_SUPPORTED' })
@@ -102,6 +102,14 @@ it('rejects paths, credentials and malformed upload envelopes before dispatch', 
     ['voice/speak', { text: 'test', voice: 'deepseek:tide', baseUrl: 'https://example.org' }],
     ['book/import', { path: '/tmp/file' }],
     ['book/chunk', { ...part, name: '../a.pdf' }],
+    ['book/check', { name: '.', size: 1 }],
+    ['book/chunk', { ...part, name: '..' }],
+    ['book/chunk', { ...part, name: 'a\x7f.pdf' }],
+    ['study/room', { workspaceId: 'w', path: '/file' }],
+    ['book/scan', { id: 'b0123456789', from: 2, to: 1, by: 'mac' }],
+    ['book/scan', { id: 'b0123456789', from: 1, to: 2, by: { provider: 'p', model: 'm', name: 'n', baseUrl: 'https://example.org' } }],
+    ['course/import', { sessionId: 's', path: '/file' }],
+    ['course/start', { sessionId: 's', kind: 'short', locale: 'zh', topic: 'sample', source: { kind: 'file', name: 'file', path: '/file' } }],
     ['book/chunk', { ...part, size: 32 * 1024 * 1024 + 1 }],
     ['study/model', { own: { provider: 'p', model: 'm', apiKey: 'test' } }],
     ['study/remove', { sessionId: 's', permanent: true }],
@@ -111,4 +119,62 @@ it('rejects paths, credentials and malformed upload envelopes before dispatch', 
     },
   })))
   expect(dispatch).not.toHaveBeenCalled()
+})
+
+it('rejects missing or revoked owners, cancels in-flight calls and releases uploads on disconnect', async () => {
+  const ctx = new Context()
+  ctx.provide('loader', { locate: () => 'entry', resolve: () => ({ options: { name: 'dsh-grind' } }) })
+  new Server(ctx)
+  observeWebRoutes(ctx)
+  let finish!: () => void
+  const handler = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const fiber = ctx.plugin((c: Context) => {
+    c.effect(() => (c.get('webServer') as unknown as Server).register({
+      path: '/diagnostic-tutor/book', kind: 'prefix', auth: 'required', handler,
+    }), 'book')
+  })
+  try {
+    await fiber.await()
+    const controller = new AbortController()
+    const peer = { principal: { kind: 'owner' }, signal: controller.signal }
+    const call = { method: 'GET', operation: 'book/list', query: {} }
+    const signal = new AbortController().signal
+    await runScenarios([undefined, {}, { principal: peer.principal }, { ...peer, principal: { kind: 'guest' } }].map((value, i) => ({
+      name: String(i), run: async () => {
+        await expect(createGrindDispatcher(ctx, value)(call, signal)).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      },
+    })))
+    const dispatch = createGrindDispatcher(ctx, peer)
+    const cancelled = AbortSignal.abort()
+    await expect(dispatch(call, cancelled)).rejects.toBe(cancelled.reason)
+    expect(handler).not.toHaveBeenCalled()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const part = Buffer.alloc(768 * 1024)
+    const payload = { name: 'book.pdf', id: 'a'.repeat(32), offset: 0, size: part.length + 1, data: part.toString('base64') }
+    await dispatch({ method: 'POST', operation: 'book/chunk', payload }, signal)
+    expect(vi.getTimerCount()).toBe(1)
+    const replacement = ctx.plugin((c: Context) => {
+      c.effect(() => (c.get('webServer') as unknown as Server).register({
+        path: '/diagnostic-tutor/book', kind: 'prefix', auth: 'required', handler,
+      }), 'replacement')
+    })
+    await replacement.await()
+    const last = { ...payload, offset: part.length, data: 'WA==' }
+    await expect(dispatch({ method: 'POST', operation: 'book/chunk', payload: last }, signal))
+      .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    expect(vi.getTimerCount()).toBe(0)
+    await dispatch({ method: 'POST', operation: 'book/chunk', payload }, signal)
+    expect(vi.getTimerCount()).toBe(1)
+    const pending = dispatch(call, signal)
+    expect(handler).toHaveBeenCalledTimes(1)
+    controller.abort()
+    expect(vi.getTimerCount()).toBe(0)
+    await expect(pending).rejects.toBe(peer.signal.reason)
+    finish()
+    await expect(dispatch(call, signal)).rejects.toBe(peer.signal.reason)
+    expect(handler).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+    await ctx.fiber.dispose()
+  }
 })
