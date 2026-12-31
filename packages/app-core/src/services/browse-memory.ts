@@ -36,7 +36,7 @@ function freshQuotas(cache: QuotaCache = {}, now = Date.now()): QuotaCache {
 
 type Snapshot = {
   quotas: QuotaCache
-  quotaListView: boolean
+  quotaChartView: boolean
   pendingCamera?: { key: string; id: string } | undefined
   entries: Record<string, BrowseEntry>
   catalogs: Record<string, CatalogSnapshot>
@@ -48,7 +48,7 @@ type Snapshot = {
   last?: { scope: string; deviceId: string; sessionId: string }
 }
 type Memory = Snapshot & { ready: boolean; error?: string }
-const empty = (): Snapshot => ({ quotas: {}, quotaListView: false, pendingCamera: undefined, entries: {}, catalogs: {}, deletedWorkspaces: {}, hiddenHosts: {}, hostModes: {}, handoffOrigins: {}, resume: false, notifications: true, autoConnectHost: true })
+const empty = (): Snapshot => ({ quotas: {}, quotaChartView: false, pendingCamera: undefined, entries: {}, catalogs: {}, deletedWorkspaces: {}, hiddenHosts: {}, hostModes: {}, handoffOrigins: {}, resume: false, notifications: true, autoConnectHost: true })
 export const useBrowseMemory = create<Memory>(() => ({ ...empty(), ready: false }))
 export const browseScope = (state: {config?: ServerConfig; selectedDevice?: RemoteDevice}): string => JSON.stringify([
   state.config?.baseUrl, state.config?.account, state.selectedDevice?.deviceId, state.selectedDevice?.identityKey,
@@ -413,7 +413,7 @@ function snapshot(): Snapshot {
     pendingCamera: state.pendingCamera,
     catalogs: state.catalogs,
     quotas: freshQuotas(state.quotas),
-    quotaListView: state.quotaListView,
+    quotaChartView: state.quotaChartView,
     deletedWorkspaces: sanitizeDeletedWorkspaces(state.deletedWorkspaces),
     hiddenHosts: sanitizeHiddenHosts(state.hiddenHosts),
     hostModes: state.hostModes,
@@ -565,7 +565,7 @@ async function readBrowseMemory(): Promise<void> {
         ...empty(),
         ...data,
         quotas: freshQuotas(data.quotas),
-        quotaListView: data.quotaListView === true,
+        quotaChartView: data.quotaChartView === true,
         autoConnectHost: typeof data.autoConnectHost === 'boolean' ? data.autoConnectHost : true,
         entries: limitedEntries,
         catalogs,
@@ -707,7 +707,7 @@ export function saveSessionMessagesSnapshot(scope: string, id: string, messages:
 export function getCachedSessionMessages(scope: string, id: string): ChatItem[] | undefined {
   return useBrowseMemory.getState().entries[browseKey(scope, id)]?.messages
 }
-export function browsePreference(patch: Partial<Pick<Snapshot, 'quotaListView' | 'resume' | 'autoConnectHost' | 'notifications' | 'last'>>): void {
+export function browsePreference(patch: Partial<Pick<Snapshot, 'quotaChartView' | 'resume' | 'autoConnectHost' | 'notifications' | 'last'>>): void {
   useBrowseMemory.setState(patch); schedule()
 }
 export async function clearBrowseMemory(): Promise<void> {

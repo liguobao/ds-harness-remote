@@ -66,12 +66,12 @@ it('restores encrypted quotas only for the same scope and expires them using loc
   const snapshot = { fetchedAt: 1, sources: [{
     id: 'codex', provider: 'codex', name: 'Private plan', kind: 'subscription', status: 'ready',
   }] } as const
-  memory.browsePreference({ quotaListView: true })
+  memory.browsePreference({ quotaChartView: true })
   memory.saveUsageQuota('scope-a', 'host', { ...snapshot, sources: [...snapshot.sources] })
   await memory.flushBrowseMemory()
   expect(files.get('file:///app/remote-browse.enc')).not.toContain('Private plan')
   const restored = await load()
-  expect(restored.useBrowseMemory.getState().quotaListView).toBe(true)
+  expect(restored.useBrowseMemory.getState().quotaChartView).toBe(true)
   expect(restored.cachedUsageQuota('scope-a', 'host')).toEqual(snapshot)
   expect(restored.cachedUsageQuota('scope-b', 'host')).toBeUndefined()
   expect(restored.cachedUsageQuota('scope-a', 'other')).toBeUndefined()

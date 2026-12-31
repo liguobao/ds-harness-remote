@@ -54,7 +54,7 @@ export function UsageQuotaScreen({
   const stale = useUsageQuotaStore(state => state.stale)
   const refresh = useUsageQuotaStore(state => state.refresh)
 
-  const listView = useBrowseMemory(state => state.quotaListView)
+  const chartView = useBrowseMemory(state => state.quotaChartView)
   const [selectedSourceId, setSelectedSourceId] = useState<string | undefined>(undefined)
   const [now, setNow] = useState(Date.now)
 
@@ -87,7 +87,7 @@ export function UsageQuotaScreen({
     [sources],
   )
 
-  const details = listView
+  const details = !chartView
     ? readySubscriptions
     : readySubscriptions.filter(source => source.id === selectedSourceId)
 
@@ -160,17 +160,17 @@ export function UsageQuotaScreen({
                     {readySubscriptions.length > 0 && (
                       <IconButton
                         dense
-                        icon={listView ? ChartColumn : ChartBar}
-                        label={listView ? strings.usageQuota.showChart : strings.usageQuota.showList}
+                        icon={chartView ? ChartBar : ChartColumn}
+                        label={chartView ? strings.usageQuota.showList : strings.usageQuota.showChart}
                         onPress={() => {
                           setSelectedSourceId(undefined)
-                          browsePreference({ quotaListView: !listView })
+                          browsePreference({ quotaChartView: !chartView })
                         }}
                       />
                     )}
                   </View>
 
-                  {!listView && readySubscriptions.length > 0 && (
+                  {chartView && readySubscriptions.length > 0 && (
                     <>
                       <UsageQuotaColumns
                         sources={readySubscriptions}
