@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, DeviceEventEmitter, Modal, NativeModules, Platform, ScrollView, Text, View } from 'react-native'
 import WebView from 'react-native-webview'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
-import { ExternalLink, FileText, Info, UserRound } from 'lucide-react-native'
+import { ExternalLink, FileText, Info, MessageSquare, Share, UserRound } from 'lucide-react-native'
 import { grindRequestSchema, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { grindHtml, grindInfo, grindNotices } from '../generated/grind-html'
 import { getActiveLanguage, strings } from '../locales/i18n'
@@ -27,6 +27,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
   const { colors } = useTheme()
   const web = useRef<WebView>(null)
   const [page, setPage] = useState<'class' | 'about' | 'licenses'>('class')
+  const [navigation, setNavigation] = useState<{ title: string; back: string; share: string; chat: string } | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [rpc] = useState(() => requireConnectionRpc())
@@ -52,6 +53,12 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
     if (data.length > MAX_SECURE_MESSAGE_BYTES || controller.signal.aborted || generation !== getConnectionGeneration()) return
     let message
     try { message = JSON.parse(data) } catch { return }
+    if (message?.navigation === null) { setNavigation(null); return }
+    const nav = message?.navigation
+    if (nav && [nav.title, nav.back, nav.share, nav.chat].every(value => typeof value === 'string' && value.length <= 512)) {
+      setNavigation({ title: nav.title, back: nav.back, share: nav.share, chat: nav.chat })
+      return
+    }
     if (typeof message?.chat === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(message.chat)) {
       const id: string = message.chat
       try {
@@ -122,9 +129,14 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
     const value = JSON.stringify([id, status, json]).replaceAll('<', '\\u003c')
     web.current?.injectJavaScript(`window.grindReply(...JSON.parse(${JSON.stringify(value)}));true;`)
   }
+  const bar = page === 'class' && !failed ? navigation : null
+  const navigate = (action: 'back' | 'share' | 'chat') => {
+    web.current?.injectJavaScript(`window.grindNavigate?.('${action}');true;`)
+  }
   const back = () => {
     if (page === 'licenses') setPage('about')
     else if (page === 'about') setPage('class')
+    else if (bar && generation === getConnectionGeneration()) navigate('back')
     else onClose()
   }
   return (
@@ -132,9 +144,15 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       <SafeAreaProvider>
         <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
           <TopBar
-            title={page === 'licenses' ? strings.grindLicenses : page === 'about' ? strings.settings.about : 'DSH Grind'}
+            title={page === 'licenses' ? strings.grindLicenses : page === 'about' ? strings.settings.about : bar?.title || 'DSH Grind'}
+            titleAlign={bar ? 'left' : 'center'}
+            backLabel={bar?.back || undefined}
             onBack={back}
-            action={page === 'class' ? <IconButton label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} /> : undefined}
+            action={page === 'class' ? <>
+              {bar?.share ? <IconButton dense label={bar.share} icon={Share} onPress={() => navigate('share')} /> : null}
+              {bar?.chat ? <IconButton dense label={bar.chat} icon={MessageSquare} onPress={() => navigate('chat')} /> : null}
+              <IconButton dense={!!bar} label={`${strings.settings.about} DSH Grind`} icon={Info} onPress={() => setPage('about')} />
+            </> : undefined}
           />
           {page === 'about' && (
             <ScrollView contentContainerStyle={{ padding: spacing.lg, maxWidth: SETTINGS_DETAIL_MAX_WIDTH, width: '100%', alignSelf: 'center' }}>
@@ -153,6 +171,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
           )}
           {page === 'licenses' && <ScrollView contentContainerStyle={{ padding: spacing.lg }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
           {failed ? page === 'class' && <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
+            setNavigation(null)
             last.current = 0
             setAttempt(n => n + 1)
             setFailed(false)

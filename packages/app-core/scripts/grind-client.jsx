@@ -108,9 +108,46 @@ function MobileEffort(props) {
   </div>
 }
 
+// Project Grind's localized navigation into the native bar. Keep the original
+// buttons mounted so navigation and the export menu still belong to Grind.
+function MobileBar(props) {
+  const ref = React.useRef(null)
+  React.useLayoutEffect(() => {
+    const bar = ref.current
+    let previous
+    const sync = () => {
+      const heading = bar.querySelector('.dt2-bar-title')
+      const back = bar.querySelector('.dt2-bar-left > button[data-dt2-action]')
+      if (!heading || !back) return
+      const course = bar.querySelector('[data-dt2-crumb="route"]')?.title
+      const section = heading.title || heading.textContent
+      const title = course && !bar.querySelector('[data-dt2-mode]') ? course + ' · ' + section : section
+      const share = bar.querySelector('[data-dt2-action="give-course"]')
+      const chat = bar.querySelector('[data-dt2-action="show-chat"],[data-dt2-action="toggle-chat"]')
+      const navigation = {
+        title: title.slice(0, 512), back: back.getAttribute('aria-label')?.slice(0, 512) || '',
+        share: share?.getAttribute('aria-label') || '', chat: chat?.textContent || '',
+      }
+      const key = JSON.stringify(navigation)
+      if (key !== previous) send({ navigation })
+      previous = key
+      bar.dataset.nativeBar = ''
+    }
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(bar, { childList: true, subtree: true, characterData: true, attributeFilter: ['title', 'aria-label'] })
+    return () => { observer.disconnect(); send({ navigation: null }) }
+  }, [])
+  return <header {...props} ref={ref} />
+}
+
 const mobileJsx = {
   ...jsx,
+  jsx(type, props, key) {
+    return jsx.jsx(type === 'header' && props.className === 'dt2-bar' ? MobileBar : type, props, key)
+  },
   jsxs(type, props, key) {
+    if (type === 'header' && props.className === 'dt2-bar') return jsx.jsx(MobileBar, props, key)
     return type === 'label' && props.className === 'dt2-wb-effort'
       ? jsx.jsx(MobileEffort, props, key) : jsx.jsxs(type, props, key)
   },
@@ -124,15 +161,18 @@ window.__ModuleLoader__ = { load({ factory }) {
     const panels = new Map()
     const noop = () => {}
     let sessionId
-    // A compact screen uses Remote's native Harness conversation for the current lesson.
-    document.addEventListener('click', event => {
-      const button = event.target.closest?.('[data-dt2-action="show-chat"],[data-dt2-action="toggle-chat"]')
-      if (!button) return
-      event.preventDefault()
-      event.stopPropagation()
-      const current = button.closest('[data-dt2-session]')?.dataset.dt2Session
-      if (event.isTrusted && current && current === sessionId) send({ chat: current })
-    }, true)
+    window.grindNavigate = action => {
+      const bar = document.querySelector('header[data-native-bar]')
+      const share = bar?.querySelector('[data-dt2-action="give-course"]')
+      if (action === 'back') {
+        if (share?.getAttribute('aria-expanded') === 'true') share.click()
+        else bar?.querySelector('.dt2-bar-left > button[data-dt2-action]')?.click()
+      } else if (action === 'share') share?.click()
+      else if (action === 'chat') {
+        const current = bar?.closest('[data-dt2-session]')?.dataset.dt2Session
+        if (current && current === sessionId) send({ chat: current })
+      }
+    }
     const sessions = {
       retain(id) { sessionId = id; return { sessionId, binding: id, release: noop } },
       binding: id => id,

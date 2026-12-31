@@ -38,6 +38,12 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 [data-dt2-action="put-folder"],[data-dt2-action="web-open"],[data-dt2-action="erase"],
 [data-dt2-book-choice="3"],[data-dt2-book-choice="4"]{display:none!important}
 @supports (-webkit-touch-callout:none){input,textarea,select{font-size:16px!important}}
+/* Native navigation replaces only the title row. Keep the lesson tabs and share popup. */
+header.dt2-bar[data-native-bar]{display:block;min-height:0;padding:0;border:0}
+header[data-native-bar] > .dt2-bar-left,header[data-native-bar] > .dt2-bar-right > button,
+header[data-native-bar] .dt2-give > button{display:none}
+header[data-native-bar] > .dt2-seg{display:grid;margin:4px 14px 8px}
+header[data-native-bar] .dt2-give > .dt2-menu{position:fixed;right:14px;top:6px;max-width:calc(100vw - 28px);z-index:20}
 /* Touch WebViews draw a rectangular tap flash and may retain desktop :hover after release. */
 @media (hover:none), (pointer:coarse) {
   /* The isolated document includes dialogs mounted outside #root. Leave canvas gestures alone. */
@@ -92,19 +98,6 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
 
   .dt2-seg > .dt2-seg-item,.dt2-quiz-steps > button.dt2-btn,button.dt2-sel-opt,.dt2-sel > button.dt2-sel-btn,
   .dt2-sel[data-compact] > button.dt2-sel-btn{min-height:38px}
-  /* Align the course toolbar with the native navigation above it. Keep menu actions full size. */
-  .dt2-shell .dt2-bar{padding:4px 14px 6px;gap:4px 6px}
-  .dt2-bar .dt2-bar-left,.dt2-bar .dt2-bar-right{gap:2px}
-  .dt2-bar .dt2-bar-left > .dt2-art{display:none}
-  .dt2-bar .dt2-bar-title{font-size:16px}
-  .dt2-bar :is(.dt2-bar-left,.dt2-bar-right,.dt2-give) > button.dt2-btn{
-    flex:none;width:44px;height:44px;padding:0;gap:0;border-radius:50%;background:transparent;color:var(--dt2-text)}
-  .dt2-bar :is(.dt2-bar-left,.dt2-bar-right,.dt2-give) > button.dt2-btn > svg{width:22px;height:22px}
-  /* Keep the localized text as the accessible name of the icon. */
-  .dt2-bar .dt2-bar-right > button.dt2-btn{font-size:0}
-  .dt2-bar :is(.dt2-bar-left,.dt2-bar-right,.dt2-give) > button.dt2-btn:is(:active,[aria-expanded=true]){
-    background:var(--dt2-tint-2);color:var(--dt2-accent-ink)}
-  .dt2-bar .dt2-give > .dt2-menu{right:-46px;max-width:calc(100vw - 32px)}
   .dt2-about-open:has(.dt2-model-open){
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 42px;width:100%;margin-bottom:4px;gap:4px}
   .dt2-about-open > button.dt2-btn{min-height:42px;padding-inline:5px;gap:5px}
