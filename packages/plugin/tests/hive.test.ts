@@ -100,6 +100,46 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('asks for a workspace before creating a session and accepts an explicit selection once', async () => {
+    const cwd = '/private/project'
+    const roots = [{ path: cwd }, { path: '/other' }]
+    await runScenarios([
+      { name: 'multiple projects', backend: 'codex', page: { data: [{ roots }] } },
+      { name: 'more projects', backend: 'codex', page: { data: [{ roots: roots.slice(0, 1) }], nextCursor: 'next' } },
+      { name: 'no projects', backend: 'codex', page: { data: [] } },
+      { name: 'multiple ACP roots', backend: 'claude', page: roots },
+      { name: 'no ACP roots', backend: 'claude', page: [] },
+    ].map(({ name, backend, page }) => ({ name, run: async () => {
+      const { hive, codex, acp } = fixture()
+      const logger = new SafeLogger({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() })
+      const warn = vi.spyOn(logger, 'warn')
+      const open = (path?: string) => hive.call(envelope({ op: 'open', backend, feed: true, target: { kind: 'create', cwd: path } }), logger)
+      const peer = backend === 'codex' ? codex : acp
+      peer.call.mockResolvedValueOnce(page)
+      const reply = await open(backend === 'codex' ? undefined : '~')
+      expect(reply).toMatchObject({ ok: false, error: { code: 'choose-workspace' } })
+      expect(warn).toHaveBeenCalledOnce()
+      expect(JSON.stringify([reply, warn.mock.calls])).not.toContain(cwd)
+      expect(peer.call).toHaveBeenCalledOnce()
+      expect(acp.callHive).not.toHaveBeenCalled()
+      codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd } })
+      acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({})
+      expect((await open(cwd)).ok).toBe(true)
+      const calls = [...codex.call.mock.calls, ...acp.callHive.mock.calls]
+      expect(calls.filter(([req]) => req.method === 'thread/start' || req.method === 'session/new'))
+        .toMatchObject([[{ params: { cwd } }]])
+      hive.close()
+    } })))
+  })
+
+  it('does not trust backend exception text as a workspace decision', async () => {
+    const { hive, codex } = fixture()
+    codex.call.mockRejectedValueOnce(new Error('choose-workspace'))
+    const reply = await hive.call(envelope({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create' } }))
+    expect(reply).toMatchObject({ ok: false, error: { code: 'failed' } })
+    hive.close()
+  })
+
   it('omits the Codex directory filter when Go has not selected a workspace', async () => {
     await runScenarios([
       { name: 'home placeholder', target: { cwd: '~' } },
@@ -387,6 +427,54 @@ describe('DSH Go Hive', () => {
       expect(acp.closeStream).not.toHaveBeenCalled()
       hive.close()
     } })))
+  })
+
+  it('finds later ACP history pages and never asks for a workspace on a catalog miss', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => ({ conversationId: String(i), cwd: i ? '/other' : '' }))
+    await runScenarios(['preview', 'resume'].flatMap(op => [true, false].map(found => ({
+      name: op + (found ? ' page two' : ' expired'),
+      run: async () => {
+        const { hive, acp } = fixture()
+        acp.call.mockResolvedValueOnce({ items: first, hasMore: true })
+          .mockResolvedValueOnce({ items: [{ conversationId: found ? 'target' : 'other', cwd: '/saved' }], hasMore: found })
+          .mockResolvedValueOnce({ events: [], running: false, hasMore: false })
+          .mockResolvedValueOnce({ sessionId: 'target' })
+        acp.callHive.mockResolvedValueOnce({})
+        const result = await hive.call(envelope(op === 'preview'
+          ? { op, backend: 'claude', sessionId: 'target' }
+          : { op: 'open', backend: 'claude', feed: true, target: { kind: 'resume', sessionId: 'target', cwd: '~' } }))
+        if (found) {
+          expect(result.ok).toBe(true)
+          expect(acp.call).toHaveBeenNthCalledWith(3, { method: 'dsh/sessionHistory', params: {
+            backend: 'claude', sessionId: 'claude:target', workspacePath: '/saved', maxMessages: 100,
+          } })
+          expect(acp.call).toHaveBeenCalledTimes(op === 'preview' ? 3 : 4)
+        } else {
+          expect(result).toMatchObject({ ok: false, error: { code: 'failed' } })
+          expect(acp.call).toHaveBeenCalledTimes(2)
+          expect(acp.openStream).not.toHaveBeenCalled()
+        }
+        expect(acp.call).toHaveBeenNthCalledWith(2, { method: 'dsh/sessionList', params: {
+          backend: 'claude', path: '', offset: 100, limit: 100, prewarm: false,
+        } })
+        hive.close()
+      },
+    }))))
+  })
+
+  it('stops ACP history lookup on empty or repeated pages even if hasMore stays true', async () => {
+    await runScenarios([false, true].map(empty => ({
+      name: empty ? 'empty' : 'repeated',
+      run: async () => {
+        const { hive, acp } = fixture()
+        const page = { items: empty ? [] : [{ conversationId: 'stale', cwd: '/old' }], hasMore: true }
+        acp.call.mockResolvedValueOnce(page).mockResolvedValueOnce(page)
+        const result = await hive.call(envelope({ op: 'preview', backend: 'claude', sessionId: 'expired' }))
+        expect(result).toMatchObject({ ok: false, error: { code: 'failed' } })
+        expect(acp.call).toHaveBeenCalledTimes(empty ? 1 : 2)
+        hive.close()
+      },
+    })))
   })
 
   it('uses only the selected ACP session catalog and requires the adapter to confirm the mode', async () => {
