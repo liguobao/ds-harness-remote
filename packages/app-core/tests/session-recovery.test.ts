@@ -323,16 +323,32 @@ describe('Host-confirmed Harness archive recovery', () => {
   })
 })
 
+it('routes drawer archives to the confirmed native backend and rejects stale targets', async () => {
+  const thread = { ...session, backend: 'codex' as const, sessionId: 'codex:thread-1', nativeId: 'thread-1' }
+  const open = { ...session, backend: 'opencode' as const, sessionId: 'opencode:ses_1', acpSessionId: 'ses_1' }
+  useAppStore.setState({ sessions: [session, thread, open], opencodeArchiveSupported: false })
+  const { archiveSession } = useAppStore.getState()
+  expect(await archiveSession('missing', 'codex')).toBe(false)
+  expect(await archiveSession(session.sessionId, 'codex')).toBe(false)
+  expect(await archiveSession(open.sessionId, 'opencode')).toBe(false)
+  expect(acp.archiveSession).not.toHaveBeenCalled()
+  expect(proxy.workspaceArchiveSession).not.toHaveBeenCalled()
+  codex.request.mockResolvedValueOnce({})
+  expect(await archiveSession(thread.sessionId, 'codex')).toBe(true)
+  expect(codex.request).toHaveBeenCalledWith('thread/archive', { threadId: 'thread-1' })
+  expect(useAppStore.getState().sessions).toEqual([session, open])
+})
+
 describe('OpenCode native archive confirmation', () => {
   it('updates only after native success and preserves state on rejection or retired connections', async () => {
     await runScenarios(['success', 'rejected', 'late-success', 'late-error'].map(name => ({ name, run: async () => {
       const current = { ...session, backend: 'opencode' as const, sessionId: 'opencode:ses_1', acpSessionId: 'ses_1' }
       const workspace = { workspaceId: 'opencode:cwd:fixture', title: 'Project', path: '/project', backend: 'opencode' as const,
         sessionIds: [current.sessionId], createdAt: '', updatedAt: '' }
-      useAppStore.setState({ sessions: [current], selectedSession: current, workspaces: [workspace], messages: { [current.sessionId]: [] } })
+      useAppStore.setState({ sessions: [current], selectedSession: current, workspaces: [workspace], opencodeArchiveSupported: true, messages: { [current.sessionId]: [] } })
       let resolve!: () => void, reject!: (error: Error) => void
       acp.archiveSession.mockImplementation(() => new Promise<void>((yes, no) => { resolve = yes; reject = no }))
-      const pending = useAppStore.getState().archiveSession(current.sessionId)
+      const pending = useAppStore.getState().archiveSession(current.sessionId, 'opencode')
       expect(acp.archiveSession).toHaveBeenCalledWith('ses_1', 'opencode')
       expect(useAppStore.getState().sessions).toEqual([current])
       if (name.startsWith('late')) {
@@ -1509,13 +1525,53 @@ describe('session restore state machine', () => {
     }
   })
 
+  it('restores a conversation before an unrelated account network operation completes without stale Host writes', async () => {
+    await runScenarios([false, true].map(disconnect => ({ name: disconnect ? 'retired route' : 'current route', run: async () => {
+      const baseUrl = 'https://primary.example'
+      useAppStore.setState({ config: { baseUrl } as never, identity: {} as never })
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const removeAccountDevice = vi.fn(async () => {
+        await gate
+        throw new Error('unrelated Host removal failed')
+      })
+      authenticate.mockResolvedValue({
+        api: { removeAccountDevice, discoverHostGateway: vi.fn(async () => 'https://remote.example.com') },
+        credentials: { accessToken: 'synthetic' },
+      })
+      const forgetting = useAppStore.getState().forgetDevice('unrelated')
+      await vi.waitFor(() => expect(removeAccountDevice).toHaveBeenCalledOnce())
+      let outcome: boolean | undefined
+      const reconnecting = useAppStore.getState().reconnect().then(value => { outcome = value; return value })
+      try {
+        // Session recovery must finish while the account queue still owns a network request.
+        await vi.waitFor(() => expect(outcome).toBe(true))
+        expect(proxy.sessionHistory).toHaveBeenCalledOnce()
+        expect(useAppStore.getState().connection.phase).toBe('connected')
+        expect(storage.saveLastConnectedDeviceId).not.toHaveBeenCalled()
+        if (disconnect) await useAppStore.getState().disconnect()
+      } finally {
+        release()
+        await Promise.all([forgetting, reconnecting])
+      }
+      // Drain the queue through its public API before checking deferred side effects.
+      await useAppStore.getState().forgetDevice('another-unrelated')
+      if (disconnect) expect(storage.saveLastConnectedDeviceId).not.toHaveBeenCalled()
+      else {
+        expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledOnce()
+        expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledWith('host')
+        expect(useAppStore.getState().lastConnectedDeviceId).toBe('host')
+      }
+    } })), prepareScenario1)
+  })
+
   it('does not reopen a conversation when disconnect wins the final reconnect await', async () => {
     useAppStore.setState({ config: { baseUrl: 'https://primary.example' } as never, identity: {} as never })
     let finish!: () => void
     const saving = new Promise<void>(resolve => { finish = resolve })
-    storage.saveLastConnectedDeviceId.mockReturnValueOnce(saving)
+    storage.saveLanSuccess.mockReturnValueOnce(saving)
     const reconnecting = useAppStore.getState().reconnect()
-    await vi.waitFor(() => expect(storage.saveLastConnectedDeviceId).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(storage.saveLanSuccess).toHaveBeenCalledOnce())
     const disconnecting = useAppStore.getState().disconnect()
     expect(useAppStore.getState().selectedDevice).toBeUndefined()
     finish()

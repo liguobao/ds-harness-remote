@@ -4,6 +4,8 @@ import type { LocalTypertGateway } from '../typert-gateway-contract.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
 
+export class ChooseWorkspace extends Error {}
+
 export interface DshCarrier {
   bridge: Pick<HarnessRemoteBridge, 'call'>
   gateway: Pick<LocalTypertGateway, 'open'>
@@ -37,7 +39,7 @@ export async function dshWorkspaces(carrier: DshCarrier, lifetime: AbortSignal) 
 export async function createDsh(carrier: DshCarrier, requested: string | undefined, lifetime: AbortSignal) {
   const matches = (await dshWorkspaces(carrier, lifetime))
     .filter(row => !requested || requested === '~' || row.path === requested)
-  if (matches.length !== 1) throw new Error('choose-workspace')
+  if (matches.length !== 1) throw new ChooseWorkspace()
   const cwd = string(matches[0]!.path)
   const workspaceId = string(matches[0]!.workspaceId)
   if (!cwd || !workspaceId) throw new Error('invalid-workspace')

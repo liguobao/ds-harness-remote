@@ -810,6 +810,265 @@ describe('HostSessionListCache', () => {
       },
     ])
   })
+
+  it('keeps durable workspace roots across TTL expiry and metadata invalidation, coalesces invalidated active scans, evicts removals, and aborts orphaned superseded scans (#1287)', async () => {
+    await runScenarios([
+      {
+        name: 'workspace roots survive TTL expiry and metadata invalidate while session/list refreshes normally',
+        run: async () => {
+          let now = 1_000
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: { items: [{ sessionId: 's1', cwd: '/ws/one', updatedAt: now }] },
+          }))
+          const cache = new HostSessionListCache(gateway({ dispatch }), { ttlMs: 30_000, now: () => now })
+          try {
+            await cache.get({ args: { _request: {} } }, new AbortController().signal)
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Past 30s TTL + repeated metadata invalidations (session/prompt, api-session/status, etc.)
+            now += 120_000
+            cache.invalidate()
+            cache.invalidate()
+            await expect(cache.resolveWorkspaceRoot('s1', new AbortController().signal)).resolves.toBe('/ws/one')
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // session/list itself still refreshes metadata on miss.
+            const refreshed = await cache.get({ args: { _request: {} } }, new AbortController().signal)
+            expect(refreshed.cache).toBe('miss')
+            expect(dispatch).toHaveBeenCalledTimes(2)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'resolveWorkspaceRoot coalesces onto an already-running scan even after metadata invalidate, and rescans once only if a newly created session is absent',
+        run: async () => {
+          let call = 0
+          let releaseFirst!: (value: TypertRpcResult) => void
+          const dispatch = vi.fn(() => {
+            call += 1
+            if (call === 1) return new Promise<TypertRpcResult>(resolve => { releaseFirst = resolve })
+            return Promise.resolve({
+              ok: true as const,
+              value: {
+                items: [
+                  { sessionId: 's1', cwd: '/ws/one' },
+                  { sessionId: 's-new', cwd: '/ws/new' },
+                ],
+              },
+            })
+          })
+          const cache = new HostSessionListCache(gateway({ dispatch }))
+          try {
+            const listPromise = cache.get({ args: { _request: {} } }, new AbortController().signal)
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Metadata invalidation clears inFlight, but activeScans still holds scan #1.
+            cache.invalidate()
+            const existingRootPromise = cache.resolveWorkspaceRoot('s1', new AbortController().signal)
+            const newRootPromise = cache.resolveWorkspaceRoot('s-new', new AbortController().signal)
+            // Neither workspace lookup spawned a second overlapping scan while scan #1 is running.
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            releaseFirst({ ok: true, value: { items: [{ sessionId: 's1', cwd: '/ws/one' }] } })
+            await expect(listPromise).resolves.toMatchObject({ cache: 'miss' })
+            await expect(existingRootPromise).resolves.toBe('/ws/one')
+            // s-new was absent from the invalidated scan #1, so it performs one fresh scan #2.
+            await expect(newRootPromise).resolves.toBe('/ws/new')
+            expect(dispatch).toHaveBeenCalledTimes(2)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'evicts removed sessions, clears roots on workspace/delete, blocks pre-removal scans from resurrecting deleted roots, and prunes stale roots on fresh complete scans',
+        run: async () => {
+          let call = 0
+          let releaseFirst!: (value: TypertRpcResult) => void
+          const dispatch = vi.fn(() => {
+            call += 1
+            if (call === 1) return new Promise<TypertRpcResult>(resolve => { releaseFirst = resolve })
+            if (call === 2) {
+              return Promise.resolve({
+                ok: true as const,
+                value: { items: [{ sessionId: 's-keep', cwd: '/ws/keep' }] },
+              })
+            }
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cache = new HostSessionListCache(gateway({ dispatch }))
+          try {
+            // Seed s-removed and s-keep via live event warming + prototype-safe guard check.
+            cache.recordWorkspaceRoot('s-removed', '/ws/removed')
+            cache.recordWorkspaceRoot('s-keep', '/ws/keep')
+            cache.recordWorkspaceRoot('constructor', '/ws/proto-safe')
+            cache.recordWorkspaceRoot('', '/ws/ignored')
+            await expect(cache.resolveWorkspaceRoot('constructor', new AbortController().signal)).resolves.toBe('/ws/proto-safe')
+            expect(dispatch).toHaveBeenCalledTimes(0)
+
+            // Start scan #1 before s-removed is deleted.
+            const firstList = cache.get({ args: { _request: {} } }, new AbortController().signal)
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Delete s-removed while scan #1 is still in flight.
+            cache.invalidate({ removedSessionId: 's-removed' })
+            releaseFirst({
+              ok: true,
+              value: {
+                items: [
+                  { sessionId: 's-removed', cwd: '/ws/removed' },
+                  { sessionId: 's-keep', cwd: '/ws/keep' },
+                ],
+              },
+            })
+            await firstList
+
+            // s-keep remains warm; s-removed was NOT resurrected and falls back to scan #2 (returning undefined).
+            await expect(cache.resolveWorkspaceRoot('s-keep', new AbortController().signal)).resolves.toBe('/ws/keep')
+            expect(dispatch).toHaveBeenCalledTimes(1)
+            await expect(cache.resolveWorkspaceRoot('s-removed', new AbortController().signal)).resolves.toBeUndefined()
+            expect(dispatch).toHaveBeenCalledTimes(2)
+
+            // Fresh complete scan #2 pruned 'constructor' because it was absent from the complete list.
+            await expect(cache.resolveWorkspaceRoot('constructor', new AbortController().signal)).resolves.toBeUndefined()
+            expect(dispatch).toHaveBeenCalledTimes(3)
+
+            // clearWorkspaceRoots (workspace/delete) evicts s-keep immediately.
+            cache.recordWorkspaceRoot('s-keep', '/ws/keep')
+            cache.invalidate({ clearWorkspaceRoots: true })
+            await expect(cache.resolveWorkspaceRoot('s-keep', new AbortController().signal)).resolves.toBeUndefined()
+            expect(dispatch).toHaveBeenCalledTimes(4)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'aborts an invalidated in-flight scan once all its waiters have aborted',
+        run: async () => {
+          let capturedSignal!: AbortSignal
+          const dispatch = vi.fn((_endpoint: string, _payload: unknown, signal: AbortSignal) => {
+            capturedSignal = signal
+            return new Promise<TypertRpcResult>((_resolve, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), { once: true })
+            })
+          })
+          const cache = new HostSessionListCache(gateway({ dispatch }))
+          try {
+            const caller = new AbortController()
+            const pending = cache.get({ args: { _request: {} } }, caller.signal)
+            cache.invalidate()
+            // Waiter is still attached -> must NOT abort yet.
+            expect(capturedSignal.aborted).toBe(false)
+
+            caller.abort(new DOMException('caller timed out', 'TimeoutError'))
+            await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' })
+            // Zero waiters remain on an invalidated scan -> abort immediately to free Host CPU.
+            expect(capturedSignal.aborted).toBe(true)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'prevents older in-flight scans from overriding newer authoritative absence, newer live workspace roots, or >1024 removals',
+        run: async () => {
+          // Case A: newer authoritative scan #2 confirms s-gone absent before older scan #1 finishes.
+          let call = 0
+          let releaseOld!: (value: TypertRpcResult) => void
+          let releaseNew!: (value: TypertRpcResult) => void
+          const dispatchA = vi.fn(() => {
+            call += 1
+            if (call === 1) return new Promise<TypertRpcResult>(resolve => { releaseOld = resolve })
+            if (call === 2) return new Promise<TypertRpcResult>(resolve => { releaseNew = resolve })
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cacheA = new HostSessionListCache(gateway({ dispatch: dispatchA }))
+          try {
+            cacheA.recordWorkspaceRoot('s-gone', '/old')
+            const oldList = cacheA.get({ args: { _request: {} } }, new AbortController().signal)
+            cacheA.invalidate()
+            const newList = cacheA.get({ args: { _request: {} } }, new AbortController().signal)
+
+            // Newer scan #2 finishes first and proves s-gone no longer exists.
+            releaseNew({ ok: true, value: { items: [] } })
+            await newList
+
+            // Older scan #1 finishes later still carrying /old -> must not resurrect s-gone.
+            releaseOld({ ok: true, value: { items: [{ sessionId: 's-gone', cwd: '/old' }] } })
+            await oldList
+            await expect(cacheA.resolveWorkspaceRoot('s-gone', new AbortController().signal)).resolves.toBeUndefined()
+          } finally {
+            await cacheA.close()
+          }
+
+          // Case B: live event records /new while an older scan carrying /old is still awaited.
+          let releaseSlow!: (value: TypertRpcResult) => void
+          const dispatchB = vi.fn(() => new Promise<TypertRpcResult>(resolve => { releaseSlow = resolve }))
+          const cacheB = new HostSessionListCache(gateway({ dispatch: dispatchB }))
+          try {
+            const slowRoot = cacheB.resolveWorkspaceRoot('s-moved', new AbortController().signal)
+            expect(dispatchB).toHaveBeenCalledTimes(1)
+
+            // Newer live event records /new before the older scan completes.
+            cacheB.recordWorkspaceRoot('s-moved', '/new')
+            releaseSlow({ ok: true, value: { items: [{ sessionId: 's-moved', cwd: '/old' }] } })
+            await expect(slowRoot).resolves.toBe('/new')
+            await expect(cacheB.resolveWorkspaceRoot('s-moved', new AbortController().signal)).resolves.toBe('/new')
+          } finally {
+            await cacheB.close()
+          }
+
+          // Case C: single-session in-flight removal (without overflow) must not return the removed root to an awaiting resolveWorkspaceRoot.
+          let cSingleCall = 0
+          let releaseSingleOld!: (value: TypertRpcResult) => void
+          const dispatchSingle = vi.fn(() => {
+            cSingleCall += 1
+            if (cSingleCall === 1) return new Promise<TypertRpcResult>(resolve => { releaseSingleOld = resolve })
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cacheSingle = new HostSessionListCache(gateway({ dispatch: dispatchSingle }))
+          try {
+            const singleRoot = cacheSingle.resolveWorkspaceRoot('s-removed', new AbortController().signal)
+            expect(dispatchSingle).toHaveBeenCalledTimes(1)
+
+            cacheSingle.invalidate({ removedSessionId: 's-removed' })
+            releaseSingleOld({ ok: true, value: { items: [{ sessionId: 's-removed', cwd: '/ws/secret' }] } })
+            await expect(singleRoot).resolves.toBeUndefined()
+            await expect(cacheSingle.resolveWorkspaceRoot('s-removed', new AbortController().signal)).resolves.toBeUndefined()
+          } finally {
+            await cacheSingle.close()
+          }
+
+          // Case D: >1024 removals while an older scan is in flight must still fence that scan fail-closed.
+          let cCall = 0
+          let releaseOverflowOld!: (value: TypertRpcResult) => void
+          const dispatchC = vi.fn(() => {
+            cCall += 1
+            if (cCall === 1) return new Promise<TypertRpcResult>(resolve => { releaseOverflowOld = resolve })
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cacheC = new HostSessionListCache(gateway({ dispatch: dispatchC }))
+          try {
+            const oldRoot = cacheC.resolveWorkspaceRoot('s-del-0', new AbortController().signal)
+            expect(dispatchC).toHaveBeenCalledTimes(1)
+
+            for (let i = 0; i < 1_050; i += 1) {
+              cacheC.invalidate({ removedSessionId: `s-del-${i}` })
+            }
+            releaseOverflowOld({ ok: true, value: { items: [{ sessionId: 's-del-0', cwd: '/old' }] } })
+            await expect(oldRoot).resolves.toBeUndefined()
+            await expect(cacheC.resolveWorkspaceRoot('s-del-0', new AbortController().signal)).resolves.toBeUndefined()
+          } finally {
+            await cacheC.close()
+          }
+        },
+      },
+    ])
+  })
 })
 
 function gateway(overrides: Partial<LocalTypertGateway> = {}): LocalTypertGateway {

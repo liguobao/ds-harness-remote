@@ -5,13 +5,13 @@ import { strings as t } from '../../locales/i18n'
 import { sanitizeOpenFileName } from '../../services/workspace-file-preview'
 import { dismissDownload, markDownloadsRead, type DownloadTask } from '../../state/download-tasks'
 import { Alert } from '../../ui/alert'
-import { findSavedPreview, type LocalDownload } from '../../services/download-cache'
+import { findSavedDownload, findSavedPreview, type LocalDownload } from '../../services/download-cache'
 import { MenuActionRow } from '../../ui/menu-row'
 import { SheetModal } from '../../ui/sheet'
 import { FileViewerModal } from '../workspace-file-viewer'
 import { IconButton } from '../../ui/components'
 import { useTheme } from '../../ui/theme-context'
-import { openAndroidDownload, saveAndroidDownload } from '../android-download'
+import { openAndroidDownload, saveWorkspaceDownload } from '../workspace-download'
 import type { AttentionInboxStyles } from './styles'
 
 export function DownloadRow({ task, first, styles }: {
@@ -21,23 +21,32 @@ export function DownloadRow({ task, first, styles }: {
 }) {
   const { colors } = useTheme()
   const running = task.state === 'running'
-  const Status = task.uri ? CheckCircle2 : Download
-  const [panel, setPanel] = useState<{ local: LocalDownload; uri: string } | 'menu' | null>(null)
+  const finished = task.state === 'finished'
+  const Status = finished ? CheckCircle2 : Download
+  const [panel, setPanel] = useState<{ local: LocalDownload; uri?: string } | 'menu' | null>(null)
   const opening = useRef(false)
   const close = () => setPanel(null)
   const open = async (action: 'open' | 'choose' | 'share') => {
     close()
-    if (!task.uri || opening.current) return
+    if (!finished || opening.current) return
     opening.current = true
     markDownloadsRead(task)
     try {
       if (action === 'open') {
-        const local = await findSavedPreview(task.ref, task.path, task.stat)
+        const local = task.uri ? await findSavedPreview(task.ref, task.path, task.stat)
+          : await findSavedDownload(task.ref, task.stat)
         if (task.controller.signal.aborted) return
         if (local) {
           setPanel({ local, uri: task.uri })
           return
         }
+      }
+      if (!task.uri) {
+        Alert.alert(t.tools.openDownload, t.tools.noLocalCopy, [
+          { text: t.common.cancel, style: 'cancel' },
+          { text: t.tools.redownload, onPress: () => void saveWorkspaceDownload(task) },
+        ])
+        return
       }
       await openAndroidDownload(task.uri, sanitizeOpenFileName(task.filename), task.controller.signal, action)
     } catch {
@@ -51,22 +60,23 @@ export function DownloadRow({ task, first, styles }: {
     <View style={[styles.row, !first && styles.rowBorder]}>
       <Pressable
         style={({ pressed }) => [styles.downloadBody, pressed && styles.pressed]}
-        accessibilityRole={task.uri ? 'button' : undefined}
-        disabled={!task.uri}
-        accessibilityLabel={task.uri ? t.tools.openDownload + ' ' + task.filename : undefined}
+        accessibilityRole={finished ? 'button' : undefined}
+        disabled={!finished}
+        accessibilityLabel={finished ? t.tools.openDownload + ' ' + task.filename : undefined}
         onPress={() => void open('open')}
       >
         <Status size={20} color={task.read ? colors.muted : colors.primary} />
         <View style={styles.rowBody}>
           <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="middle">{task.filename}</Text>
           {running ? <DownloadProgress task={task} styles={styles} /> : (
-            <Text style={styles.rowSummary} numberOfLines={2}>{task.error ?? t.tools.savedToDownloads}</Text>
+            <Text style={styles.rowSummary} numberOfLines={2}>{task.error ?? (task.uri ? t.tools.savedToDownloads : t.tools.localCopy)}</Text>
           )}
         </View>
       </Pressable>
-      {task.uri && (
+      {finished && (
         <>
-          <IconButton label={t.settings.more} icon={MoreHorizontal} onPress={() => setPanel('menu')} />
+          {task.uri ? <IconButton label={t.settings.more} icon={MoreHorizontal} onPress={() => setPanel('menu')} />
+            : <IconButton label={t.tools.removeDownloadRecord} icon={Trash2} onPress={() => dismissDownload(task)} />}
           {panel && panel !== 'menu' && (
             <FileViewerModal visible sessionId={task.sessionId} file={task.path} offline
               savedFile={panel} onClose={close} />
@@ -83,8 +93,8 @@ export function DownloadRow({ task, first, styles }: {
           </SheetModal>
         </>
       )}
-      {task.state === 'attention' && <IconButton label={t.common.retry} icon={RefreshCw} onPress={() => void saveAndroidDownload(task)} />}
-      {!task.uri && <IconButton disabled={task.publishing} label={running ? t.common.cancel : t.common.close} icon={X} onPress={() => dismissDownload(task)} />}
+      {task.state === 'attention' && <IconButton label={t.common.retry} icon={RefreshCw} onPress={() => void saveWorkspaceDownload(task)} />}
+      {!finished && <IconButton disabled={task.publishing} label={running ? t.common.cancel : t.common.close} icon={X} onPress={() => dismissDownload(task)} />}
     </View>
   )
 }

@@ -447,7 +447,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   icon?: LucideIcon
   variant?: 'primary' | 'secondary' | 'tinted' | 'danger' | 'quiet' | 'inverse'
   loading?: boolean
-  /** Show this label with animated dots in place of the spinner. */
+  /** Show this label in place of the spinner. Keep iOS text fixed while progress updates. */
   loadingLabel?: string
   disabled?: boolean
 }) {
@@ -491,7 +491,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       {showLoadingLabel && (
         <View style={styles.loadingLabel}>
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.buttonText, { color: foregroundColor }]}>
-            <AnimatedEllipsisLabel label={loadingLabel} />
+            {Platform.OS === 'ios' ? loadingLabel : <AnimatedEllipsisLabel label={loadingLabel} />}
           </Text>
         </View>
       )}
@@ -629,6 +629,11 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   const styles = useThemedStyles(createStyles)
   return <View style={styles.sectionTitleRow}><Text style={styles.sectionTitle}>{children}</Text>{action}</View>
+}
+
+export function SectionFooter({ children }: { children: ReactNode }) {
+  const styles = useThemedStyles(createStyles)
+  return <Text style={styles.sectionFooter}>{children}</Text>
 }
 
 export function KeyValue({ label, value, mono = false, onPress, expanded }: { label: string; value: string; mono?: boolean; onPress?: () => void; expanded?: boolean }) {
@@ -872,6 +877,7 @@ function createStyles(colors: ThemeColors) {
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted },
+    sectionFooter: { ...type.caption, fontSize: 13, lineHeight: 18, color: colors.muted, marginTop: spacing.xs, paddingHorizontal: spacing.md },
     keyValue: { paddingVertical: spacing.sm, flexDirection: 'row', gap: spacing.md, borderBottomWidth: boundaryWidth, borderBottomColor: boundaryColor },
     keyLabel: { ...type.small, color: colors.muted, maxWidth: '40%' },
     keyValueText: { ...type.smallStrong, color: colors.ink, flex: 1, textAlign: 'right' },

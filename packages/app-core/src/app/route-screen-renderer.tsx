@@ -8,6 +8,7 @@ import { DiagnosticsScreen } from '../screens/diagnostics-screen'
 import { RemoteHostsScreen } from '../screens/remote-hosts-screen'
 import { SettingsScreen } from '../screens/settings-screen'
 import { ServerSetupScreen } from '../screens/setup-screens'
+import { UsageQuotaScreen } from '../screens/usage-quota/usage-quota-screen'
 import { browsePreference, saveHostMode } from '../services/browse-memory'
 import { openMembershipPlan } from '../services/membership'
 import type { RemoteDevice } from '../types'
@@ -145,6 +146,7 @@ export function renderRouteScreen({
           onBack={nav.pop}
           onOpenHostSwitcher={() => setHostSwitcherOpen(true)}
           onOpenAttentionInbox={() => setAttentionInboxOpen(true)}
+          onOpenUsageQuota={() => nav.push({ name: 'usage-quota' })}
           onOpenSettings={() => nav.push({ name: 'settings' })}
           onOpenAbout={() => nav.push({ name: 'about' })}
           onOpenDeviceInfo={() => {
@@ -157,16 +159,27 @@ export function renderRouteScreen({
       return (
         <SettingsScreen
           active={active}
+          page={entry.page ?? 'root'}
+          botGroup={entry.botGroup}
+          botTab={entry.botTab}
+          onNavigate={(page, botTab, botGroup) => nav.push({ name: 'settings', page, botTab, botGroup })}
+          onSelectSection={nav.replaceSettingsSection}
+          onExitSettings={nav.exitSettings}
           onBack={nav.pop}
           onSigningOutChange={setSigningOut}
           onReset={() => nav.reset({ name: 'server' })}
-          onOpenAppearance={() => nav.push({ name: 'appearance' })}
-          onOpenDiagnostics={() => nav.push({ name: 'diagnostics' })}
-          onOpenAbout={() => nav.push({ name: 'about' })}
         />
       )
+    case 'usage-quota':
+      return <UsageQuotaScreen active={active} onBack={nav.pop} />
     case 'appearance':
-      return <ChatAppearanceScreen active={active} onBack={nav.pop} />
+      return (
+        <ChatAppearanceScreen
+          active={active}
+          onBack={nav.pop}
+          onOpenPicker={picker => nav.push({ name: 'settings', page: `picker:${picker}` })}
+        />
+      )
     case 'diagnostics':
       return <DiagnosticsScreen onBack={nav.pop} />
     case 'about':

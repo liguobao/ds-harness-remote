@@ -58,6 +58,7 @@ interface CodexDirectoryListing {
 }
 
 export interface CatalogState {
+  nativeProjects: boolean
   threads: JsonRecord[]
   sessions: DisplaySession[]
   projects: CodexProject[]
@@ -160,6 +161,7 @@ export async function loadCatalog(
     .filter(session => visibleSessionIds.has(session.id))
 
   return {
+    nativeProjects: projectsResult.length > 0,
     threads: visibleThreads,
     sessions,
     projects,

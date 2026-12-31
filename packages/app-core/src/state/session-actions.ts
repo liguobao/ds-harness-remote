@@ -5,7 +5,7 @@ import { firstLineSnippet } from '../lib/handoff-preview'
 import { isSessionInTargetWorkspace } from '../lib/handoff-workspace'
 import { mergeHarnessActiveSessions, mergeHarnessArchivedSessions } from '../lib/workspace-sessions'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
-import { isSubagentSession } from '../lib/session-kind'
+import { isSubagentSession, supportsSessionArchive } from '../lib/session-kind'
 import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
 import { readAcpBackendHistory } from '../services/acp-backends'
 import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
@@ -1906,12 +1906,15 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       }
     },
 
-    async archiveSession(sessionId) {
-      if (get().connection.phase !== 'connected') return false
+    async archiveSession(sessionId, expectedBackend) {
+      const state = get()
+      if (state.connection.phase !== 'connected') return false
+      const session = state.sessions.find(item => item.sessionId === sessionId)
+      if (expectedBackend !== undefined && (!session || (session.backend ?? 'harness') !== expectedBackend
+        || !supportsSessionArchive(session, state.opencodeArchiveSupported))) return false
       const generation = runtime.connectionGeneration
       set({ busyAction: `archive:${sessionId}`, error: undefined })
       try {
-        const session = get().sessions.find(item => item.sessionId === sessionId)
         if (session?.backend === 'codex') {
           await runtime.connection.requireCodex().request('thread/archive', { threadId: codexThreadId(session) })
           if (generation !== runtime.connectionGeneration) return false

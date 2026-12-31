@@ -4,6 +4,7 @@ import {
   type AttentionDigest,
   type AttentionFollowEvent,
   type AttentionItem,
+  type AttentionListResult,
   type AttentionStatus,
   type AttentionTarget,
 } from '@ds-harness-remote/protocol'
@@ -20,6 +21,7 @@ import {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  selectViewingUnreadItemIds,
   totalAttentionDigestCount,
   type AttentionCounts,
   type AttentionGroups,
@@ -38,6 +40,7 @@ export {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  selectViewingUnreadItemIds,
   totalAttentionDigestCount,
   type AttentionCounts,
   type AttentionGroups,
@@ -91,6 +94,8 @@ type AttentionStoreSetter = (
 
 const PROBE_FOLLOW_TIMEOUT_MS = 5_000
 const MAX_CACHED_HOSTS = 16
+const MAX_PENDING_FOLLOW_EVENTS = 512
+const MAX_SNAPSHOT_RESYNC_ATTEMPTS = 3
 const UNREAD_STATUSES: ReadonlySet<AttentionStatus> = new Set(['completed_unread', 'failed_unread'])
 
 let activeGeneration = 0
@@ -151,6 +156,7 @@ function applyLiveFollowEvent(
   event: AttentionFollowEvent,
 ): AttentionStoreState | Partial<AttentionStoreState> {
   if (current.connectionGeneration !== generation) return current
+  if (event.revision < current.revision) return current
   const next = applyAttentionFollowEvent(
     {
       revision: current.revision,
@@ -181,33 +187,43 @@ function commitInitialSnapshot(
   set: AttentionStoreSetter,
   hostId: string,
   generation: number,
-  subscription: AttentionFollowSubscription,
+  initial: AttentionListResult,
+  pendingEvents: readonly AttentionFollowEvent[],
 ): void {
-  const initialState = applyAttentionFollowEvent(createEmptyAttentionInboxState(), {
+  let reconciled = applyAttentionFollowEvent(createEmptyAttentionInboxState(), {
     type: 'snapshot',
-    revision: subscription.initial.revision,
-    digest: subscription.initial.digest,
-    items: subscription.initial.items,
+    revision: initial.revision,
+    digest: initial.digest,
+    items: initial.items,
   })
-  const cleanInitialItems = sanitizeAttentionItems(initialState.items)
+  for (const event of pendingEvents) {
+    if (event.revision > initial.revision) {
+      reconciled = applyAttentionFollowEvent(reconciled, event)
+    }
+  }
+  const cleanItems = sanitizeAttentionItems(reconciled.items)
 
-  set(current => ({
-    hostId,
-    connectionGeneration: generation,
-    revision: initialState.revision,
-    digest: initialState.digest,
-    items: cleanInitialItems,
-    supported: true,
-    loading: false,
-    cachedByHost: withHostCache(current.cachedByHost, {
+  set(current => {
+    if (current.connectionGeneration !== generation) return current
+    if (reconciled.revision < current.revision) return current
+    return {
       hostId,
-      items: cleanInitialItems,
-      digest: initialState.digest,
-      revision: initialState.revision,
+      connectionGeneration: generation,
+      revision: reconciled.revision,
+      digest: reconciled.digest,
+      items: cleanItems,
       supported: true,
-      syncedAt: Date.now(),
-    }),
-  }))
+      loading: false,
+      cachedByHost: withHostCache(current.cachedByHost, {
+        hostId,
+        items: cleanItems,
+        digest: reconciled.digest,
+        revision: reconciled.revision,
+        supported: true,
+        syncedAt: Date.now(),
+      }),
+    }
+  })
 }
 
 async function runAttachFollowTask(params: {
@@ -219,31 +235,95 @@ async function runAttachFollowTask(params: {
   set: AttentionStoreSetter
 }): Promise<void> {
   const { hostId, generation, advertisedSupported, client, abort, set } = params
+  const pendingEvents: AttentionFollowEvent[] = []
+  let pendingOverflowed = false
+  let live = false
+  let subscription: AttentionFollowSubscription | undefined
+  const callOptions = {
+    signal: abort.signal,
+    ...(advertisedSupported ? {} : { timeoutMs: PROBE_FOLLOW_TIMEOUT_MS }),
+  }
   try {
-    const subscription = await client.follow(
+    subscription = await client.follow(
       {
         onEvent: event => {
-          if (generation !== activeGeneration) return
+          if (generation !== activeGeneration || abort.signal.aborted) return
+          if (!live) {
+            if (pendingOverflowed) return
+            if (pendingEvents.length >= MAX_PENDING_FOLLOW_EVENTS) {
+              pendingEvents.length = 0
+              pendingOverflowed = true
+              return
+            }
+            pendingEvents.push(event)
+            return
+          }
           set(current => applyLiveFollowEvent(current, hostId, generation, event))
         },
         onError: () => {
           // Keep last validated snapshot; never throw into transport receive path.
         },
       },
-      {
-        signal: abort.signal,
-        ...(advertisedSupported ? {} : { timeoutMs: PROBE_FOLLOW_TIMEOUT_MS }),
-      },
+      callOptions,
     )
 
     if (generation !== activeGeneration || abort.signal.aborted) {
+      pendingEvents.length = 0
       await subscription.stop().catch(() => undefined)
       return
     }
 
     activeSubscription = subscription
-    commitInitialSnapshot(set, hostId, generation, subscription)
+    let snapshot: AttentionListResult = subscription.initial
+    let resyncAttempts = 0
+
+    while (true) {
+      while (pendingOverflowed) {
+        if (resyncAttempts >= MAX_SNAPSHOT_RESYNC_ATTEMPTS) {
+          throw new Error('Attention follow pending buffer overflowed repeatedly.')
+        }
+        resyncAttempts += 1
+        pendingEvents.length = 0
+        pendingOverflowed = false
+        snapshot = await client.list(callOptions)
+        if (generation !== activeGeneration || abort.signal.aborted) {
+          pendingEvents.length = 0
+          if (activeSubscription === subscription) activeSubscription = undefined
+          await subscription.stop().catch(() => undefined)
+          return
+        }
+      }
+
+      const initialBatch = pendingEvents.splice(0, pendingEvents.length)
+      commitInitialSnapshot(set, hostId, generation, snapshot, initialBatch)
+      if (generation !== activeGeneration || abort.signal.aborted) {
+        pendingEvents.length = 0
+        return
+      }
+
+      while (!pendingOverflowed && pendingEvents.length > 0) {
+        if (generation !== activeGeneration || abort.signal.aborted) {
+          pendingEvents.length = 0
+          return
+        }
+        const reentrant = pendingEvents.splice(0, pendingEvents.length)
+        for (const event of reentrant) {
+          if (generation !== activeGeneration || abort.signal.aborted) return
+          if (pendingOverflowed) break
+          set(current => applyLiveFollowEvent(current, hostId, generation, event))
+        }
+      }
+
+      if (!pendingOverflowed) break
+    }
+
+    live = true
   } catch {
+    pendingEvents.length = 0
+    if (subscription !== undefined) {
+      if (activeSubscription === subscription) activeSubscription = undefined
+      await subscription.stop().catch(() => undefined)
+    }
     if (generation !== activeGeneration) return
     if (activeAbort === abort) activeAbort = undefined
     set({
@@ -313,9 +393,9 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
     client,
     probeIfUnadvertised = true,
   }) {
-    await stopActiveSubscription(false)
     activeGeneration = generation
     activeClient = client
+    void stopActiveSubscription(false)
 
     const sameHost = get().hostId === hostId
     const shouldTryFollow = client !== undefined && (advertisedSupported || probeIfUnadvertised)
@@ -377,21 +457,40 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
   syncLegacyFallback(sources: LegacyAttentionSources) {
     const state = get()
     if (state.supported || state.loading) return
-    const ackedSet = new Set<string>(state.localAckedIds)
+    const localAcked = new Set<string>(state.localAckedIds)
+    const ackedSet = new Set<string>(localAcked)
     if (sources.ackedIds !== undefined) {
       for (const id of sources.ackedIds) ackedSet.add(id)
+    }
+    // Legacy completed/failed item ids are static per session, so an acked id
+    // would suppress that session's unread items forever. Once a session is
+    // running again (a new turn), drop its legacy finished ids so the next
+    // finished turn can surface as unread again.
+    let ackedPruned = false
+    for (const session of sources.sessions ?? []) {
+      const running = Boolean(sources.sessionLifecycles?.[session.sessionId]?.running ?? session.running)
+      if (!running) continue
+      for (const prefix of ['legacy:completed:', 'legacy:failed:']) {
+        const legacyId = `${prefix}${session.sessionId}`
+        ackedSet.delete(legacyId)
+        if (localAcked.delete(legacyId)) ackedPruned = true
+      }
     }
     const nextItems = deriveLegacyAttentionItems({
       ...sources,
       ackedIds: ackedSet,
     })
-    if (itemsEqual(state.items, nextItems) && state.digest !== null) return
+    if (itemsEqual(state.items, nextItems) && state.digest !== null) {
+      if (ackedPruned) set({ localAckedIds: [...localAcked] })
+      return
+    }
     const nextRevision = state.revision + 1
     const nextDigest = deriveAttentionDigest(nextItems, nextRevision, sources.now)
     set(current => ({
       items: nextItems,
       digest: nextDigest,
       revision: nextRevision,
+      ...(ackedPruned ? { localAckedIds: [...localAcked] } : {}),
       ...(current.hostId !== undefined
         ? {
             cachedByHost: withHostCache(current.cachedByHost, {
@@ -412,7 +511,6 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
     if (ids.length === 0) return
 
     const idSet = new Set(ids)
-    const generation = activeGeneration
     const client = activeClient
     const supported = get().supported
 
@@ -420,15 +518,9 @@ export const useAttentionStore = create<AttentionStoreState>((set, get) => ({
 
     if (supported && client !== undefined) {
       try {
-        const result = await client.ackUnread(ids)
-        if (generation !== activeGeneration) return
-        set(current => (
-          current.connectionGeneration === generation && result.revision > current.revision
-            ? { revision: result.revision }
-            : current
-        ))
+        await client.ackUnread(ids)
       } catch {
-        // Optimistic local ack already cleared unread items; server snapshot will reconcile.
+        // Optimistic local ack already cleared unread items; server follow stream will reconcile.
       }
     }
   },

@@ -263,6 +263,26 @@ describe('Issue #469 ACP parity (plugin)', () => {
     expect(byokFailure?.guidance).not.toContain('/Users/alice')
   })
 
+  it('rolls back a failed order before concurrent workspace writes are persisted', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-store-'))
+    try {
+      const store = AcpWorkspaceStore.inDirectory(dir)
+      await store.upsertWorkspace('cursor', '/a')
+      await store.upsertWorkspace('cursor', '/b')
+      vi.spyOn(store as unknown as { persist(): Promise<void> }, 'persist').mockRejectedValueOnce(new Error('disk full'))
+      await Promise.all([
+        expect(store.reorderWorkspaces('cursor', ['/b', '/a'])).rejects.toThrow('disk full'),
+        store.upsertWorkspace('cursor', '/c'),
+        store.renameWorkspace('cursor', '/a', 'Renamed'),
+      ])
+      for (const reader of [store, AcpWorkspaceStore.inDirectory(dir)]) {
+        expect(await reader.listWorkspaces('cursor')).toMatchObject({
+          manualOrder: false, workspaces: [{ path: '/a', title: 'Renamed' }, { path: '/b' }, { path: '/c' }],
+        })
+      }
+    } finally { await rm(dir, { recursive: true, force: true }) }
+  })
+
   it('persists ACP workspaces, delete tombstones, pinned sessions, and permission presets across store reloads', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-store-'))
     try {
@@ -279,6 +299,8 @@ describe('Issue #469 ACP parity (plugin)', () => {
 
       const store2 = AcpWorkspaceStore.inDirectory(dir)
       const list = await store2.listWorkspaces('cursor')
+      expect(list.manualOrder).toBe(true)
+      expect((await store2.listWorkspaces('claude')).manualOrder).toBe(false)
       expect(list.workspaces.map(w => ({ path: w.path, title: w.title }))).toEqual([
         { path: '/srv/app-b', title: 'Renamed B' },
       ])

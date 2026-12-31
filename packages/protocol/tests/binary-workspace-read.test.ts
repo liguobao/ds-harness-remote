@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { workspaceDownloadOpenSchema, workspaceDownloadDescriptorSchema, decodeMessage, encodeMessage, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '../src/index.js'
+import { workspaceDownloadOpenSchema, workspaceDownloadDescriptorSchema, decodeMessage, encodeMessage, WORKSPACE_DOWNLOAD_4M_BYTES } from '../src/index.js'
 
 const fixture = JSON.parse(readFileSync(new URL(
   '../fixtures/protocol/v1/workspace/binary-read.json', import.meta.url,
@@ -26,7 +26,7 @@ it('rejects invalid binary workspace response frames', () => {
   const badHeader = frame.slice()
   new DataView(badHeader.buffer).setUint32(8, 4097)
   expect(() => decodeMessage(badHeader)).toThrow()
-  const tooLarge = new Uint8Array(frame.length + WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES)
+  const tooLarge = new Uint8Array(frame.length + WORKSPACE_DOWNLOAD_4M_BYTES)
   tooLarge.set(frame)
   expect(() => decodeMessage(tooLarge)).toThrow()
 })
@@ -45,4 +45,14 @@ it('requires the fixed download window on both sides of negotiation when supplie
   expect(workspaceDownloadDescriptorSchema.parse(windowDescriptor)).toEqual(windowDescriptor)
   expect(workspaceDownloadOpenSchema.safeParse({ ...windowOpen, window: 5 }).success).toBe(false)
   expect(workspaceDownloadDescriptorSchema.safeParse({ ...windowDescriptor, window: 0 }).success).toBe(false)
+})
+
+it('accepts only explicit 1, 2 and 4 MiB block sizes', () => {
+  for (const name of ['direct', 'large']) {
+    const open = fixture[name + 'Open']
+    const descriptor = fixture[name + 'Descriptor']
+    expect(workspaceDownloadOpenSchema.parse(open)).toEqual(open)
+    expect(workspaceDownloadDescriptorSchema.parse(descriptor)).toEqual(descriptor)
+    expect(workspaceDownloadOpenSchema.safeParse({ ...open, chunkBytes: open.chunkBytes + 1 }).success).toBe(false)
+  }
 })

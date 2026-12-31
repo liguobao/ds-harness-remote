@@ -5,8 +5,8 @@
 | 组件 | 范围 |
 | --- | --- |
 | Remote | 见[源码版本](../package.json)、[Android versionCode](../apps/android/app.json) 与 [iOS buildNumber](../apps/ios/app.json) |
-| Harness 开发基线 | 0.4.0-rc.1，Node.js `^24.22.3 || >=26.13.1` |
-| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4、0.4.0-alpha.1、0.4.0-rc.1 的 npm Gateway 契约，已验证 0.3.0-rc.5 与 0.4.0-alpha.2 的桌面端双向连接 |
+| Harness 开发基线 | 0.4.1-alpha.1，Node.js `^24.22.3 || >=26.13.1` |
+| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时及 0.3.0-rc.4、0.4.0-alpha.1、0.4.0-rc.1、0.4.1-alpha.1 的 npm Gateway 契约，已验证 0.3.0-rc.5 与 0.4.0-alpha.2 的桌面端双向连接 |
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
 | peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3、0.3.0-alpha.1 起的 0.3.0 预发布版、0.4.0-alpha.1 起的 0.4.0 预发布版、0.4.1 至 0.4.9 的预发布版及 0.3.0 起的正式版（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包复用 DSH 安装中的官方 Host API；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
@@ -27,7 +27,8 @@ Host 从已安装的 `@deepseek-ai/dsh` 元包读取 Harness 版本。bundle 或
 Host、随包 Remote Client 和 Android 只使用官方 Typert carrier。缺少 capability discovery 或仅提供早期 ApiProxy 的 Host 会被拒绝；不恢复 `sessions.*`、`session.send`、`permissions.respond` 或 `sync.from` 自定义业务协议。
 
 - 新版 Desktop 连接旧 Host 时，Remote 在内存中为旧工作区记录补齐默认 Environment 与订阅首帧，保留工作区和会话归属；新增、更新与移除沿用同一订阅，不写入本机或 Host 的环境存储。
-- Harness 0.4.0-alpha.2 的文件接口使用 `location`，Office 预览使用绝对路径。Remote 校验本地会话工作区后转换路径，拒绝带执行主机 `hostId` 的坐标。0.3 和 0.4.0-alpha.1 仍使用原有文件参数，文件搜索仅支持整个工作区。
+- Harness 0.4.0-alpha.2 的文件接口使用 `location`，Office 预览使用绝对路径。Remote 通过 `workspaceFiles.scopeOf` 解析会话的执行主机与工作区根：本地会话校验后转换路径；执行主机（exec-host）会话按该主机的路径语法校验包含关系，并把作用域中的 `hostId` 写入 `location`，客户端自带的 `hostId` 只作匹配校验、不直接信任。0.3 和 0.4.0-alpha.1 仍使用原有文件参数，文件搜索仅支持整个工作区。
+- Harness 0.4 的 exec-host 会话中，workspace Git（status/diff/turn diff）与 workspace 上传通过 `execHosts.define()` 在执行主机上运行和写入；本地会话保持原有本地路径逻辑。exec-host 会话在缺少 `execHosts` 服务时不会回退本地路径：workspace Git 报 `WORKSPACE_UNAVAILABLE`、上传报 `UPLOAD_FAILED`，turn diff 没有快照。DSH 0.4 的 OfficeKit 目前明确拒绝 exec-host 预览（`Remote execution-host Office rendering is not supported yet.`），Remote 透传该错误；exec-host 的 `workspaceFiles/changes` 同样由 DSH 返回不支持。
 - 新 Host 将 `session/searchStream` 首批结果合并给旧客户端，保留已归档会话。新版 Desktop 连接旧 Host 时使用 `session/search`，按归档状态过滤，受旧接口单页上限约束。0.3 Web 默认关闭全文索引，可在 `session-query-sqlite` 配置中保留 `path: ':memory:'` 并设置 `openAt: first-search`。
 - Harness 0.4.0-alpha.1 移除了 `session/page`。Remote 保留旧分页请求，0.4 Host 改用 `session/events` 读取历史与附件引用。恢复待处理队列使用 `session/resumeQueue`，失败不重放。远程不开放 `workspace/updateEnvironment`、`execHostOption` 和 `worktreeUi`。
 - Harness 0.3.0-rc.4 的限时提问支持倒计时。手机端选择选项或聚焦输入框时会请求取消本次倒计时，Host 确认后生效。Computer Use 可查询本会话应用、图标和动画、预览能力。应用访问和系统输入需要在 Host 上授权。

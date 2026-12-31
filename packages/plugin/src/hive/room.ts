@@ -10,12 +10,28 @@ const roomIdSchema = z.string().min(1).max(64)
 const roomTextSchema = z.string().trim().min(1).max(16384)
 const roomTitleSchema = z.string().trim().min(1).max(512)
 const roomToSchema = z.string().min(1).max(64)
+// DSH Go 2.3.x switches from agents[] to members[] once a seat carries a
+// per-seat override or one backend fills several seats. This Host builds
+// seats from agent, mode, cwd and first; name, model, effort and session are
+// accepted without being applied yet.
+const roomMember = z.object({
+  agent: roomAgent,
+  name: z.string().min(1).max(64).optional(),
+  cwd: z.string().min(1).max(4096).optional(),
+  mode: directMode.optional(),
+  model: z.string().min(1).max(256).optional(),
+  effort: z.string().min(1).max(64).optional(),
+  first: z.boolean().optional(),
+  session: z.string().min(1).max(1024).optional(),
+}).strict()
 export const roomRequests = [
-  z.object({ op: z.literal('room-open'), agents: z.array(roomAgent).min(1).max(maxRoomMembers), text: roomTextSchema,
+  z.object({ op: z.literal('room-open'), agents: z.array(roomAgent).min(1).max(maxRoomMembers).optional(),
+    members: z.array(roomMember).min(1).max(maxRoomMembers).optional(), text: roomTextSchema,
     title: roomTitleSchema.optional(), cwd: z.string().min(1).max(4096).optional(), each: z.boolean().optional(),
     modes: z.record(roomAgent, directMode).optional(),
     folders: z.record(z.string(), z.string().min(1).max(4096)).optional(),
-    first: z.array(roomAgent).min(1).max(maxRoomMembers).optional() }).strict(),
+    first: z.array(roomAgent).min(1).max(maxRoomMembers).optional() }).strict()
+    .refine(room => (room.agents !== undefined) !== (room.members !== undefined), { message: 'provide agents or members' }),
   z.object({ op: z.literal('room-seat-mode'), room: roomIdSchema, seat: roomToSchema, mode: directMode }).strict(),
   z.object({ op: z.literal('room-say'), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-add'), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
@@ -77,6 +93,9 @@ export class Room {
   private paused = false
   private readonly seats = new Map<string, Member>()
   private readonly guests = new Map<string, Guest>()
+  // Seat ids in constructor order, so an opening can name seats when several
+  // seats share one backend address.
+  readonly seatOrder: string[] = []
   private readonly remoteTasks = new Map<string, string>()
   private readonly seen = new Set<string>()
   private readonly tasks = new Map<string, Task>()
@@ -98,6 +117,7 @@ export class Room {
       const base = member.agent.id.replace(/^acp:/, '')
       let id = base
       for (let n = 2; this.seats.has(id) || this.guests.has(id) || id === 'you'; n++) id = base + '-' + n
+      this.seatOrder.push(id)
       const node = 'host' in member ? member.host : feeds.id
       if ('host' in member) {
         this.guests.set(id, member)
@@ -304,12 +324,13 @@ export class Room {
     }
   }
 
-  async say(text: string, to?: string, start = false, first?: string[]) {
+  async say(text: string, to?: string, start = false, first?: string[], starters?: string[]) {
     if (this.deleted) throw new Error('deleted')
     const locals = Array.from(this.seats.keys()).filter(id => !first || first.includes(this.seats.get(id)!.agent.id))
     const guests = Array.from(this.guests).filter(([, guest]) => !first || first.includes(guest.agent.id + '@' + guest.host))
-    const ids = to ? [to] : start && !this.each && !first
-      ? locals.slice(0, 1) : [...locals, ...guests.map(([id]) => id)]
+    const chosen = [...locals, ...guests.map(([id]) => id)]
+    const ids = to ? [to] : starters ? chosen.filter(id => starters.includes(id))
+      : start && !this.each && !first ? locals.slice(0, 1) : chosen
     if (!ids.length) throw new Error('no-recipients')
     const members: Member[] = []
     for (const id of ids) {

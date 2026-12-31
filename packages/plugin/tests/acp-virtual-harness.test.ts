@@ -39,6 +39,62 @@ function fakeAcp() {
 }
 
 describe('AcpVirtualHarness', () => {
+  it('keeps confirmed workspace and session moves across refreshes for every ACP backend', async () => {
+    await runScenarios([...ACP_CATALOG_BACKENDS, 'custom-test'].map(backend => ({
+      name: backend,
+      run: async () => {
+        const client = {
+          ...fakeAcp(),
+          listWorkspaces: vi.fn(async () => [{ path: '/a' }, { path: '/b' }]),
+          listSessions: vi.fn(async (_path: string) => [
+            { conversationId: 'older', title: 'A', createdAt: 1, updatedAt: 2 },
+            { conversationId: 'newer', title: 'B', createdAt: 2, updatedAt: 3 },
+          ]),
+          reorderWorkspaces: vi.fn(async (_backend: string, paths: string[]) => paths),
+        }
+        const orders = new Map<string, string[]>()
+        const create = () => new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, backend, undefined, undefined, orders)
+        const target = create()
+        const signal = new AbortController().signal
+        const a = acpCwdWorkspaceId('/a', backend)
+        const b = acpCwdWorkspaceId('/b', backend)
+        const move = (beforeWorkspaceId?: string) => target.dispatch('workspace/insertBefore',
+          { args: { request: { workspaceId: b, beforeWorkspaceId } } }, signal)
+        try {
+          const selected = await target.selectWorkspace(b)
+          const [newer, older] = selected.sessionIds
+          const feed = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+          await expect(feed.next()).resolves.toMatchObject({ value: { type: 'baseline', value: { items: [{ workspaceId: a }, { workspaceId: b }] } } })
+          await expect(move('absent')).resolves.toMatchObject({ ok: false })
+          await expect(move(b)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [a, b] } })
+          expect(client.reorderWorkspaces).not.toHaveBeenCalled()
+          client.reorderWorkspaces.mockRejectedValueOnce(new Error('refused'))
+          await expect(move(a)).resolves.toMatchObject({ ok: false })
+          client.reorderWorkspaces.mockResolvedValueOnce(['/a', '/b'])
+          await expect(move(a)).resolves.toMatchObject({ ok: false })
+          expect((await target.workspaces()).map(item => item.workspaceId)).toEqual([a, b])
+          await expect(move(a)).resolves.toMatchObject({ ok: true, value: { workspaceIds: [b, a] } })
+          expect(client.reorderWorkspaces).toHaveBeenLastCalledWith(backend, ['/b', '/a'], signal)
+          await expect(feed.next()).resolves.toMatchObject({ value: { type: 'order', workspaceIds: [b, a] } })
+          const sessionMove = (workspaceId: string) => target.dispatch('workspace/insertSessionBefore', {
+            args: { request: { workspaceId, sessionId: older, beforeSessionId: newer } },
+          }, signal)
+          await expect(sessionMove(a)).resolves.toMatchObject({ ok: false })
+          await expect(sessionMove(b)).resolves.toMatchObject({ ok: true, value: { workspace: { sessionIds: [older, newer] } } })
+          await target.dispatch('session/list', { args: {} }, signal)
+          expect((await target.workspaces())[0]).toMatchObject({ workspaceId: b, sessionIds: [older, newer] })
+          expect(client.createSession).not.toHaveBeenCalled()
+          expect(client.listSessions.mock.calls.every(([path]) => path === '/b')).toBe(true)
+          await target.close()
+          const reopened = create()
+          try {
+            expect((await reopened.selectWorkspace(b)).sessionIds).toEqual([older, newer])
+          } finally { await reopened.close() }
+        } finally { await target.close() }
+      },
+    })))
+  })
+
   it('recovers delayed ACP titles without stale catalog reads replacing newer metadata', async () => {
     await runScenarios(['delayed catalog', 'live rename', 'workspace refresh', 'manual rename', 'closed projection', 'retry exhausted', 'read timeout'].map(name => ({ name, run: async () => {
       vi.useFakeTimers()
@@ -1277,7 +1333,7 @@ describe('AcpVirtualHarness', () => {
       })
 
       const commands = await target.dispatch('commands/list', { args: { request } }, signal)
-      expect(commands).toMatchObject({ ok: true, value: [{ name: 'permission' }] })
+      expect(commands).toMatchObject({ ok: true, value: [{ name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets' }] })
 
       client.selectPermission.mockResolvedValueOnce({})
       expect(await target.dispatch('session/selectPermission', { args: { request: { sessionId, preset: 'danger-full-access' } } }, signal))

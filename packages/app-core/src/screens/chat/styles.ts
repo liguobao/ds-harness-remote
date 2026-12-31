@@ -83,11 +83,15 @@ export function createStyles(
     pickerHint: { ...t.caption, color: colors.muted, marginBottom: spacing.sm },
     pickerEmpty: { paddingVertical: spacing.md, gap: spacing.sm, alignItems: 'flex-start' },
     modelGroupBlock: { marginBottom: spacing.md },
-    modelGroupTitle: { ...t.caption, color: colors.muted, textTransform: 'uppercase', marginBottom: spacing.xs },
+    modelGroupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
+    modelGroupTitle: { ...t.caption, color: colors.muted, textTransform: 'uppercase' },
+    modelBalanceTag: { ...t.caption, color: colors.muted, fontWeight: '600', fontVariant: ['tabular-nums'] },
     modelOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.grouped, marginBottom: spacing.xs },
     modelOptionCurrent: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
     modelOptionCopy: { minWidth: 0, flex: 1 },
     modelOptionName: { ...t.small, color: colors.ink },
+    modelQuotaBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    modelQuotaText: { ...t.caption, color: colors.muted, fontWeight: '600', fontVariant: ['tabular-nums'], minWidth: 32, textAlign: 'right' },
     permissionOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.grouped, marginBottom: spacing.xs },
     permissionOptionCopy: { flex: 1 },
     permissionOptionName: { ...t.small, color: colors.ink },
@@ -799,11 +803,7 @@ export function createStyles(
     runningComposerPrompt: { flex: 1, minHeight: 36, justifyContent: 'center', minWidth: 0, paddingHorizontal: 4 },
     runningComposerText: { ...t.small, color: colors.muted },
     composerActionsOverlay: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: 36,
+      ...StyleSheet.absoluteFill,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -968,23 +968,23 @@ export function createStyles(
     composerInput: {
       ...t.body,
       fontSize: 16,
-      lineHeight: 22,
       color: colors.ink,
       minHeight: 36,
       maxHeight: 136,
-      paddingTop: 7,
-      paddingBottom: 7,
       paddingHorizontal: 0,
       includeFontPadding: false,
       textAlignVertical: 'center',
+      // iOS starts at the top inset. Android centers the native line before
+      // applying the font-specific offset for the inline composer.
+      ...(Platform.OS === 'ios'
+        ? { lineHeight: 22, paddingTop: 5.5, paddingBottom: 8.5 }
+        : { lineHeight: undefined, paddingTop: 0, paddingBottom: 0 }),
     },
     composerInputStacked: {
+      lineHeight: 22,
+      paddingTop: 7,
+      paddingBottom: 7,
       textAlignVertical: 'top',
-    },
-    composerInputEmpty: {
-      height: 36,
-      // The iPad's multiline placeholder starts at the top text inset.
-      ...(Platform.OS === 'ios' && Platform.isPad ? {} : { paddingTop: 0, paddingBottom: 0 }),
     },
 
     sendButton: {

@@ -3,7 +3,7 @@ import { ACP_TOOL_STREAM_ENDPOINTS } from '@ds-harness-remote/protocol'
 import { AcpSessionHistoryCache } from '../session-history-cache.js'
 import type { RemoteTypertGatewayTarget, TypertGatewayRequest, TypertRpcResult } from '../typert-gateway-contract.js'
 import type { AcpCatalogBackend, AcpModelSelection, AcpVirtualWorkspaceView } from './virtual-catalog.js'
-import { acpBackendLabel, nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
+import { acpBackendLabel, discoverAcpVirtualWorkspaces, nativeWorkspace, nativeEnvironment } from './virtual-catalog.js'
 import type {
   AcpClientLike,
   AcpPermissionPreset,
@@ -74,6 +74,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
      */
     private readonly hostCarrier?: RemoteTypertGatewayTarget,
     private readonly historyCache: AcpSessionHistoryCache = new AcpSessionHistoryCache(),
+    sessionOrders = new Map<string, string[]>(),
   ) {
     const owner = this
     const backendLabel = () => acpBackendLabel(this.backend)
@@ -115,6 +116,10 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     })
 
     this.workspaceSessions = new AcpWorkspaceSessions({
+      sessionOrders,
+      publishOrder: workspaceIds => {
+        for (const queue of this.workspaceStreams) queue.push({ type: 'order', workspaceIds })
+      },
       client: this.client,
       backend: this.backend,
       workspaceById: this.workspaceById,
@@ -214,8 +219,9 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     capabilities: readonly string[] = [],
     hostCarrier?: RemoteTypertGatewayTarget,
     historyCache?: AcpSessionHistoryCache,
+    sessionOrders?: Map<string, string[]>,
   ): AcpVirtualHarness {
-    return new AcpVirtualHarness(new AgentAcpClient(core, capabilities), host, backend, hostCarrier, historyCache)
+    return new AcpVirtualHarness(new AgentAcpClient(core, capabilities), host, backend, hostCarrier, historyCache, sessionOrders)
   }
 
   get openedSessionId(): string | undefined {
@@ -226,15 +232,24 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     return this.workspaceSessions.openedSessions
   }
 
+  private async loadWorkspaceCatalog(signal?: AbortSignal): Promise<void> {
+    if (this.workspaceById.size > 0) return
+    const items = await discoverAcpVirtualWorkspaces(this.client, this.backend, signal)
+    signal?.throwIfAborted()
+    for (const item of items) this.workspaceSessions.rememberWorkspace(item)
+  }
+
   workspaces(): Promise<AcpVirtualWorkspaceView[]> {
     return this.workspaceSessions.workspaces()
   }
 
-  selectWorkspace(workspaceId: string): Promise<AcpVirtualWorkspaceView> {
+  async selectWorkspace(workspaceId: string, signal?: AbortSignal): Promise<AcpVirtualWorkspaceView> {
+    await this.loadWorkspaceCatalog(signal)
     return this.workspaceSessions.selectWorkspace(workspaceId)
   }
 
-  selectOrCreateWorkspace(path: string, title?: string): Promise<AcpVirtualWorkspaceView> {
+  async selectOrCreateWorkspace(path: string, title?: string, signal?: AbortSignal): Promise<AcpVirtualWorkspaceView> {
+    await this.loadWorkspaceCatalog(signal)
     return this.workspaceSessions.selectOrCreateWorkspace(path, title)
   }
 

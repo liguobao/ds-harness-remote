@@ -795,7 +795,7 @@ export class AcpRemoteGateway {
 
     if (call.method === 'dsh/workspaceList') {
       const requestedBackend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
-      const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend)
+      const { workspaces: persisted, deletedPaths, manualOrder } = await this.workspaceStore.listWorkspaces(requestedBackend)
       assertCurrent()
       // Keep activity local to the Host. Older clients consume the same rows.
       const activity = new Map<string, number>()
@@ -811,6 +811,17 @@ export class AcpRemoteGateway {
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend)
+        if (requestedBackend === 'cursor') {
+          const paths = await this.requireAcp(requestedBackend).listWorkspaces?.() ?? []
+          assertCurrent()
+          for (const path of paths) {
+            const canonical = await this.requireAllowedWorkspaceDirectory(path).catch(() => undefined)
+            assertCurrent()
+            if (canonical && !deletedPaths.has(canonical) && !merged.has(canonical)) {
+              merged.set(canonical, { path: canonical, title: basename(canonical) || 'workspace' })
+            }
+          }
+        }
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue
           const updatedAt = Date.parse(item.updatedAt ?? '') || 0
@@ -829,7 +840,8 @@ export class AcpRemoteGateway {
           }
           return [...defaultCandidates].map(path => ({ path, title: basename(path) || 'workspace' }))
         }
-        return [...merged.values()].sort(byActivity)
+        const items = [...merged.values()]
+        return manualOrder ? items : items.sort(byActivity)
       }
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
@@ -872,7 +884,7 @@ export class AcpRemoteGateway {
           ...(sessionCount > 0 ? { sessionCount } : {}),
         }
       }))
-      return results.sort(byActivity)
+      return manualOrder ? results : results.sort(byActivity)
     }
 
     if (call.method === 'dsh/sessionList') {
@@ -3121,7 +3133,8 @@ export class AcpRemoteGateway {
         result = await client.call('session/list', { ...(queryCwd ? { cwd: queryCwd } : {}), ...(cursor ? { cursor } : {}) })
       } catch (error) {
         // Older Cursor CLI releases or minimal mock adapters may not implement session/list.
-        if (backend === 'cursor' && !(error instanceof CursorAcpError && (error.code === 'ACP_AUTH_REQUIRED' || error.authDiagnostic?.authStatus === 'auth_required'))) {
+        if (backend === 'cursor' && readSessionUpstreamFailure(error)?.code === -32601) {
+          assertCurrent()
           return items
         }
         throw error

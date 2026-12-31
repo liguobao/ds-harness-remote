@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { shouldHideSplashScreen, shouldSuppressAutoSessionSelect } from '../src/lib/navigation'
+import {
+  isSameAppRoute,
+  isSettingsDetailSubpage,
+  resolveErrorBannerOwner,
+  sectionForSettingsPage,
+  shouldHideSplashScreen,
+  shouldSuppressAutoSessionSelect,
+} from '../src/lib/navigation'
 
 describe('top-level navigation state decisions', () => {
   it('suppresses automatic session selection while connecting, restoring a known session, or in bot mode', () => {
@@ -88,4 +95,84 @@ describe('top-level navigation state decisions', () => {
     expect(failures).toEqual([])
   })
 
+  it('suppresses the global error banner on diagnostics routes including nested settings diagnostics', () => {
+    const base = {
+      overlayVisible: false,
+      hostSwitcherVisible: false,
+      hostSwitcherConnecting: false,
+      splitNav: false,
+      sessionsOpen: false,
+    }
+    expect(resolveErrorBannerOwner({ ...base, routeName: 'diagnostics' })).toBe('none')
+    expect(resolveErrorBannerOwner({ ...base, routeName: 'settings', settingsPage: 'diagnostics' })).toBe('none')
+    expect(resolveErrorBannerOwner({ ...base, splitNav: true, routeName: 'settings', settingsPage: 'diagnostics' })).toBe('none')
+    expect(resolveErrorBannerOwner({ ...base, routeName: 'settings', settingsPage: 'connection' })).toBe('global')
+    expect(resolveErrorBannerOwner({ ...base, routeName: 'settings', settingsPage: 'root' })).toBe('global')
+    expect(resolveErrorBannerOwner({ ...base, routeName: 'settings' })).toBe('global')
+  })
+
+  it('maps settings pages consistently to sidebar sections and detail subpage flags', () => {
+    expect(sectionForSettingsPage(undefined)).toBe('account')
+    expect(sectionForSettingsPage('root')).toBe('account')
+    expect(sectionForSettingsPage('network-details')).toBe('connection')
+    expect(sectionForSettingsPage('diagnostics')).toBe('connection')
+    expect(sectionForSettingsPage('picker:transport')).toBe('connection')
+    expect(sectionForSettingsPage('picker:accent')).toBe('appearance')
+    expect(sectionForSettingsPage('picker:fontScale')).toBe('appearance')
+    expect(sectionForSettingsPage('picker:permission')).toBe('chat')
+    expect(sectionForSettingsPage('picker:language')).toBe('picker:language')
+
+    expect(isSettingsDetailSubpage('root')).toBe(false)
+    expect(isSettingsDetailSubpage('account')).toBe(false)
+    expect(isSettingsDetailSubpage('picker:language')).toBe(false)
+    expect(isSettingsDetailSubpage('network-details')).toBe(true)
+    expect(isSettingsDetailSubpage('diagnostics')).toBe(true)
+    expect(isSettingsDetailSubpage('picker:permission')).toBe(true)
+    expect(isSettingsDetailSubpage('bots')).toBe(false)
+    expect(isSettingsDetailSubpage('bots', undefined, 'basics')).toBe(true)
+    expect(isSettingsDetailSubpage('bots', 'models', 'basics')).toBe(true)
+    expect(isSettingsDetailSubpage('bots', 'models')).toBe(true)
+  })
+
+  it('compares routes structurally for consecutive push deduplication', () => {
+    expect(isSameAppRoute({ name: 'server' }, { name: 'server' })).toBe(true)
+    expect(isSameAppRoute({ name: 'remote-hosts' }, { name: 'remote-hosts' })).toBe(true)
+    expect(isSameAppRoute({ name: 'about' }, { name: 'about' })).toBe(true)
+    expect(isSameAppRoute({ name: 'appearance' }, { name: 'appearance' })).toBe(true)
+    expect(isSameAppRoute({ name: 'diagnostics' }, { name: 'diagnostics' })).toBe(true)
+    expect(isSameAppRoute({ name: 'about' }, { name: 'diagnostics' })).toBe(false)
+
+    expect(isSameAppRoute({ name: 'settings' }, { name: 'settings' })).toBe(true)
+    expect(isSameAppRoute({ name: 'settings' }, { name: 'settings', page: 'root' })).toBe(true)
+    expect(isSameAppRoute({ name: 'settings', page: 'chat' }, { name: 'settings', page: 'chat' })).toBe(true)
+    expect(isSameAppRoute({ name: 'settings', page: 'chat' }, { name: 'settings', page: 'storage' })).toBe(false)
+    expect(isSameAppRoute({ name: 'settings', page: 'bots', botGroup: 'basics' }, { name: 'settings', page: 'bots', botGroup: 'basics' })).toBe(true)
+    expect(isSameAppRoute({ name: 'settings', page: 'bots', botGroup: 'basics' }, { name: 'settings', page: 'bots', botGroup: 'team' })).toBe(false)
+    expect(isSameAppRoute({ name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'models' }, { name: 'settings', page: 'bots', botGroup: 'basics', botTab: 'general' })).toBe(false)
+
+    expect(isSameAppRoute({ name: 'device', deviceId: 'host-1' }, { name: 'device', deviceId: 'host-1' })).toBe(true)
+    expect(isSameAppRoute({ name: 'device', deviceId: 'host-1' }, { name: 'device', deviceId: 'host-2' })).toBe(false)
+
+    expect(
+      isSameAppRoute(
+        { name: 'connecting', deviceId: 'host-1', manual: true },
+        { name: 'connecting', deviceId: 'host-1', manual: true, sheet: false, openAttentionInbox: false },
+      ),
+    ).toBe(true)
+    expect(
+      isSameAppRoute(
+        { name: 'connecting', deviceId: 'host-1', manual: true },
+        { name: 'connecting', deviceId: 'host-1', manual: false },
+      ),
+    ).toBe(false)
+    expect(
+      isSameAppRoute(
+        { name: 'connecting', deviceId: 'host-1', sessionId: 's-1' },
+        { name: 'connecting', deviceId: 'host-1', sessionId: 's-2' },
+      ),
+    ).toBe(false)
+
+    expect(isSameAppRoute({ name: 'chat', botConversationId: 'b-1' }, { name: 'chat', botConversationId: 'b-1' })).toBe(true)
+    expect(isSameAppRoute({ name: 'chat', botConversationId: 'b-1', externalOpenRevision: 1 }, { name: 'chat', botConversationId: 'b-1', externalOpenRevision: 2 })).toBe(false)
+  })
 })

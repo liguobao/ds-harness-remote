@@ -9,9 +9,12 @@ import {
   LAN_UPLOAD_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY,
   REMOTE_COMPACTION_CAPABILITY,
+  USAGE_QUOTA_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  WORKSPACE_DOWNLOAD_2M_CAPABILITY,
+  WORKSPACE_DOWNLOAD_4M_CAPABILITY,
   WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_TURN_CAPABILITY,
@@ -35,6 +38,8 @@ const STRIPPED_HOST_CAPABILITIES = new Set<string>([
   WORKSPACE_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  WORKSPACE_DOWNLOAD_2M_CAPABILITY,
+  WORKSPACE_DOWNLOAD_4M_CAPABILITY,
   WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY,
 ])
@@ -58,7 +63,8 @@ function collectGatewayCapabilities(
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY)
   if (deps.harnessRemote !== undefined && remoteAvailable) extras.push('harness.remote.stream.transfer.v1', 'harness.remote.core03.v1')
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
-    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
+    if (deps.enableLargeSecureMessages) extras.push(WORKSPACE_DOWNLOAD_4M_CAPABILITY)
+    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
   }
   if (deps.compaction !== undefined) extras.push(REMOTE_COMPACTION_CAPABILITY)
   extras.push(...collectUploadCapabilities(deps, hostCapabilities))
@@ -82,6 +88,7 @@ function collectPeerFeatureCapabilities(deps: NormalizedRpcRouterDeps): string[]
   if (deps.pluginStream) extras.push('plugin.stream.v1')
   // Clients gate the whole feature on this flag. Only advertise lending when this Host can serve it.
   if (deps.modelShare !== undefined) extras.push(MODEL_SHARE_CAPABILITY)
+  if (deps.usageQuota !== undefined) extras.push(USAGE_QUOTA_CAPABILITY)
   return extras
 }
 

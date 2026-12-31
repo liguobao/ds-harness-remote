@@ -295,6 +295,7 @@ A maior parte da documentação técnica está em inglês ou chinês.
 
 - Link parceiro: [DSH Go](https://github.com/ccch1mneyyy/dsh-go): o DeepSeek Harness no bolso, para rodar localmente no celular ou controlar seu computador à distância. Tem integração com o Remote.
 - Link parceiro: [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI): cliente do Harness pensado para o terminal; a integração como Host do Remote usa o pacote independente `ds-harness-remote-tui`.
+- Link parceiro: [Agent Share](https://github.com/AkaraChen/agent-share) — Use o Claude Code ou o Codex de outro computador no seu espaço de trabalho local do DSH.
 - Link parceiro: [akazwz/hostc](https://github.com/akazwz/hostc): expõe um servidor de desenvolvimento local em uma URL HTTPS pública com um único comando. Suporta WebSockets e hot reload. É gratuito no Cloudflare Workers e não precisa de conta.
 - Link parceiro: [LINUX DO](https://linux.do/)
 - Link parceiro: [Cyber Liu Kanshan](https://kanshan.r2049.cn/)

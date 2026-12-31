@@ -1,4 +1,93 @@
 import type { AttentionMode } from '@ds-harness-remote/protocol'
+import type { DsBotSettingsGroup, DsBotSettingsTab } from '../screens/bot/ds-bot-settings-screen'
+
+export type SettingsPageId =
+  | 'root'
+  | 'account'
+  | 'connection'
+  | 'network-details'
+  | 'bots'
+  | 'appearance'
+  | 'chat'
+  | 'notifications'
+  | 'storage'
+  | 'about'
+  | 'diagnostics'
+  | 'picker:language'
+  | 'picker:permission'
+  | 'picker:busySend'
+  | 'picker:quickPrompt'
+  | 'picker:activityDock'
+  | 'picker:transport'
+  | 'picker:contrast'
+  | 'picker:accent'
+  | 'picker:bubble'
+  | 'picker:codeTheme'
+  | 'picker:fontScale'
+
+export type SettingsSectionId =
+  | 'account'
+  | 'connection'
+  | 'bots'
+  | 'appearance'
+  | 'picker:language'
+  | 'chat'
+  | 'notifications'
+  | 'storage'
+  | 'about'
+
+export function sectionForSettingsPage(page?: SettingsPageId): SettingsSectionId {
+  switch (page) {
+    case undefined:
+    case 'root':
+    case 'account':
+      return 'account'
+    case 'connection':
+    case 'network-details':
+    case 'diagnostics':
+    case 'picker:transport':
+      return 'connection'
+    case 'bots':
+      return 'bots'
+    case 'appearance':
+    case 'picker:contrast':
+    case 'picker:accent':
+    case 'picker:bubble':
+    case 'picker:codeTheme':
+    case 'picker:fontScale':
+      return 'appearance'
+    case 'picker:language':
+      return 'picker:language'
+    case 'chat':
+    case 'picker:permission':
+    case 'picker:busySend':
+    case 'picker:quickPrompt':
+    case 'picker:activityDock':
+      return 'chat'
+    case 'notifications':
+      return 'notifications'
+    case 'storage':
+      return 'storage'
+    case 'about':
+      return 'about'
+  }
+}
+
+export function isSettingsDetailSubpage(page?: SettingsPageId, botTab?: string, botGroup?: string): boolean {
+  if (page === 'bots') return botTab !== undefined || botGroup !== undefined
+  return page === 'network-details'
+    || page === 'diagnostics'
+    || page === 'picker:permission'
+    || page === 'picker:busySend'
+    || page === 'picker:quickPrompt'
+    || page === 'picker:activityDock'
+    || page === 'picker:transport'
+    || page === 'picker:contrast'
+    || page === 'picker:accent'
+    || page === 'picker:bubble'
+    || page === 'picker:codeTheme'
+    || page === 'picker:fontScale'
+}
 
 export type AppRoute =
   | { name: 'server' }
@@ -16,12 +105,51 @@ export type AppRoute =
       openAttentionInbox?: boolean
     }
   | { name: 'chat'; botConversationId?: string; externalOpenRevision?: number }
-  | { name: 'settings' }
+  | { name: 'settings'; page?: SettingsPageId; botGroup?: DsBotSettingsGroup; botTab?: DsBotSettingsTab }
+  | { name: 'usage-quota' }
   | { name: 'appearance' }
   | { name: 'diagnostics' }
   | { name: 'about' }
 
 export type ConnectionPhaseLike = 'offline' | 'disconnected' | 'connecting' | 'reconnecting' | 'connected'
+
+/**
+ * Structural equality for consecutive route deduplication so rapid double-taps
+ * never stack two identical route layers.
+ */
+export function isSameAppRoute(a: AppRoute, b: AppRoute): boolean {
+  if (a.name !== b.name) return false
+  switch (a.name) {
+    case 'server':
+    case 'remote-hosts':
+    case 'appearance':
+    case 'diagnostics':
+    case 'usage-quota':
+    case 'about':
+      return true
+    case 'device':
+      return b.name === 'device' && a.deviceId === b.deviceId
+    case 'connecting':
+      return b.name === 'connecting'
+        && a.deviceId === b.deviceId
+        && Boolean(a.manual) === Boolean(b.manual)
+        && Boolean(a.sheet) === Boolean(b.sheet)
+        && a.focusWorkspaceKey === b.focusWorkspaceKey
+        && a.sessionId === b.sessionId
+        && a.sessionMode === b.sessionMode
+        && a.attentionToken === b.attentionToken
+        && Boolean(a.openAttentionInbox) === Boolean(b.openAttentionInbox)
+    case 'chat':
+      return b.name === 'chat'
+        && a.botConversationId === b.botConversationId
+        && a.externalOpenRevision === b.externalOpenRevision
+    case 'settings':
+      return b.name === 'settings'
+        && (a.page ?? 'root') === (b.page ?? 'root')
+        && a.botGroup === b.botGroup
+        && a.botTab === b.botTab
+  }
+}
 
 /**
  * Sheet-style startup/auto-connect overlays (`sheet: true`) keep the underlying
@@ -137,6 +265,7 @@ export type ErrorBannerOwner = 'global' | 'host-switcher' | 'drawer' | 'chat-pan
  */
 export function resolveErrorBannerOwner(params: {
   routeName: AppRoute['name']
+  settingsPage?: SettingsPageId
   overlayVisible: boolean
   hostSwitcherVisible: boolean
   hostSwitcherConnecting: boolean
@@ -146,7 +275,11 @@ export function resolveErrorBannerOwner(params: {
 }): ErrorBannerOwner {
   if (params.hostSwitcherVisible && !params.hostSwitcherConnecting) return 'host-switcher'
   if (params.overlayVisible) return 'none'
-  if (params.routeName === 'connecting' || params.routeName === 'diagnostics') return 'none'
+  if (
+    params.routeName === 'connecting'
+    || params.routeName === 'diagnostics'
+    || (params.routeName === 'settings' && params.settingsPage === 'diagnostics')
+  ) return 'none'
   if (params.routeName === 'device' && params.deviceErrorMatchesConnection) return 'none'
   if (params.routeName === 'chat') {
     return params.splitNav || params.sessionsOpen ? 'drawer' : 'chat-pane'

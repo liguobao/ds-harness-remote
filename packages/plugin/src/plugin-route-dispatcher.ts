@@ -23,10 +23,15 @@ export function createPluginRouteDispatcher(
   readConnection: () => PluginRouteConnectionLike | undefined,
   readPort: () => number | undefined,
   peer?: unknown,
+  grind?: (body: unknown, signal: AbortSignal) => Promise<{ status: number; json: unknown }>,
 ): PluginRouteDispatcher {
   let cookie: string | undefined
   return async (route, body, signal) => {
     signal.throwIfAborted()
+    if (route === 'grind') {
+      if (!grind) return { status: 503, json: { ok: false } }
+      return grind(body, signal)
+    }
     const connection = readConnection()
     const handler = connection?.createSharedFetchHandler?.('/api')
     const upload = route === 'api/session/uploadFileBinary'

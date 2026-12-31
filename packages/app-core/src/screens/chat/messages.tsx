@@ -1,3 +1,4 @@
+import { editAnswer, type QuestionDraft } from './question-draft'
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
 import { workspaceImageKey } from '../../services/chat-image-loader'
@@ -1169,6 +1170,7 @@ export const ChatItemView = memo(function ChatItemView({ item, busyAction, compa
   if (item.kind === 'question') {
     return (
       <QuestionCard
+        key={item.id}
         item={item}
         busy={busyAction !== undefined ? busyAction === `question:${item.id}` : undefined}
         onRespond={onQuestion}
@@ -2013,8 +2015,6 @@ function QuestionCard({ item, busy, onRespond }: {
   const storeBusy = useAppStore(state =>
     busy === undefined && item.outcome === undefined && state.busyAction === `question:${item.id}`)
   const isBusy = busy ?? storeBusy
-  const [selected, setSelected] = useState<Record<string, string[]>>({})
-  const [custom, setCustom] = useState<Record<string, string>>({})
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     if (item.deadline === undefined || item.outcome !== undefined) return
@@ -2036,26 +2036,10 @@ function QuestionCard({ item, busy, onRespond }: {
   const attend = () => {
     if (item.questionState === 'open' && item.callId === undefined) useAppStore.getState().holdQuestionTimeout(item.id)
   }
-  const toggle = (questionId: string, label: string, multi: boolean) => {
-    attend()
-    triggerSelectionHaptic()
-    const values = selected[questionId] ?? []
-    const next = multi
-      ? (values.includes(label) ? values.filter(value => value !== label) : [...values, label])
-      : values.includes(label) ? [] : [label]
-    // Custom text is mutually exclusive with a selection: clear it only when an
-    // option becomes selected, never when the user merely deselects.
-    if (!multi && next.length > 0) {
-      setCustom(current => (current[questionId] ?? '') === '' ? current : { ...current, [questionId]: '' })
-    }
-    setSelected(current => ({ ...current, [questionId]: next }))
-  }
-
-  const allAnswered = item.questions.every(question => (selected[question.id] ?? []).length > 0
-    || (custom[question.id] ?? '').trim().length > 0)
-
   return (
-    <View style={styles.questionCard} accessibilityRole="alert">
+    <QuestionForm questions={item.questions} busy={isBusy} onAttend={attend}
+      disabled={item.questionState === 'open' && remaining === 0}
+      onAnswer={(selected, custom) => onRespond(item.id, selected, custom)}>
       <View style={styles.permissionHeader}>
         <View style={styles.permissionIcon}><HelpCircle size={18} color={colors.ink} strokeWidth={1.9} /></View>
         <View style={styles.permissionHeaderCopy}>
@@ -2063,50 +2047,106 @@ function QuestionCard({ item, busy, onRespond }: {
           <Text style={styles.permissionKind}>{item.questionState === 'continued' ? zhCN.chat.questionContinued : remaining === undefined ? zhCN.chat.answerToContinue : zhCN.chat.questionRemaining(remaining)}</Text>
         </View>
       </View>
-      {item.questions.map(question => (
-        <View key={question.id} style={styles.questionBlock}>
-          <Text style={styles.questionText}>{question.question}</Text>
-          {question.detail !== undefined && question.detail.trim().length > 0 && <SelectableText selectionText={question.detail} selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.questionDetail}>{question.detail}</SelectableText>}
-          {(question.options ?? []).map(option => {
-            const chosen = (selected[question.id] ?? []).includes(option.label)
-            return (
-              <Pressable
-                key={option.label}
-                accessibilityRole="button"
-                accessibilityState={{ selected: chosen }}
-                onPress={() => toggle(question.id, option.label, question.multiSelect === true)}
-                style={[styles.optionRow, chosen && styles.optionChosen]}
-              >
-                <View style={[styles.optionDot, chosen && styles.optionDotChosen]}>{chosen && <Check size={11} color={colors.onPrimary ?? colors.white} strokeWidth={2.5} />}</View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.optionLabel}>{option.label}</Text>
-                  {option.description !== undefined && option.description.trim().length > 0 && (
-                    <Text style={styles.optionDescription}>{option.description}</Text>
-                  )}
-                </View>
-              </Pressable>
-            )
-          })}
-          <ThemedTextInput
-            onFocus={attend}
-            style={styles.questionCustom}
-            accessibilityLabel={zhCN.chat.questionCustomPlaceholder}
-            placeholder={zhCN.chat.questionCustomPlaceholder}
-            placeholderTextColor={colors.muted}
-            value={custom[question.id] ?? ''}
-            onChangeText={text => {
-              // Official semantics: a single-select question keeps selection and
-              // custom text mutually exclusive; multi-select allows both.
-              if (question.multiSelect !== true && text.trim().length > 0) {
-                setSelected(current => ({ ...current, [question.id]: [] }))
-              }
-              setCustom(current => ({ ...current, [question.id]: text }))
-            }}
-            multiline
-          />
+    </QuestionForm>
+  )
+}
+
+export function QuestionForm({ questions, busy, disabled, onAttend, onAnswer, children, onClose }: {
+  questions: QuestionActivity['questions']
+  busy?: boolean
+  disabled?: boolean
+  onAttend?: () => void
+  onAnswer: (selected: Record<string, string[]>, custom: Record<string, string>) => Promise<void>
+  children?: ReactNode
+  onClose?: () => void
+}) {
+  const { colors } = useTheme()
+  const styles = useThemedStyles(createStyles)
+  const [draft, setDraft] = useState<QuestionDraft>({ page: 0, selected: {}, custom: {} })
+  const { page, selected, custom } = draft
+  const setPage = (page: number) => setDraft({ ...draft, page })
+  const submitting = useRef(false)
+  const index = Math.min(page, questions.length - 1)
+  const question = questions[index]
+  if (!question) return null
+  const last = index === questions.length - 1
+  const locked = Boolean(busy || disabled)
+  const answered = ({ id }: typeof question) => Boolean(selected[id]?.length || custom[id]?.trim())
+  const ready = last ? questions.every(answered) : answered(question)
+  const advance = async () => {
+    if (locked || !ready || submitting.current) return
+    if (!last) {
+      setPage(index + 1)
+      return
+    }
+    submitting.current = true
+    try {
+      await onAnswer(selected, custom)
+    } finally {
+      submitting.current = false
+    }
+  }
+  const choose = (label: string) => {
+    onAttend?.()
+    triggerSelectionHaptic()
+    setDraft(editAnswer(draft, questions, { label }))
+  }
+
+  return (
+    <View style={styles.questionCard} accessibilityRole="alert">
+      {children}
+      <View key={question.id} style={styles.questionBlock}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[styles.questionText, { flex: 1 }]}>{question.question}</Text>
+          {onClose && <IconButton dense label={zhCN.common.close} icon={X} onPress={onClose} />}
         </View>
-      ))}
-      <Button label={zhCN.chat.submitAnswer} onPress={() => void onRespond(item.id, selected, custom)} loading={isBusy} disabled={!allAnswered || (item.questionState === 'open' && remaining === 0)} />
+        {question.detail !== undefined && question.detail.trim().length > 0 && <SelectableText selectionText={question.detail} selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.questionDetail}>{question.detail}</SelectableText>}
+        {(question.options ?? []).map(option => {
+          const chosen = (selected[question.id] ?? []).includes(option.label)
+          return (
+            <Pressable
+              key={option.label}
+              accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
+              disabled={locked}
+              accessibilityState={{ checked: chosen, disabled: locked }}
+              onPress={() => choose(option.label)}
+              style={[styles.optionRow, chosen && styles.optionChosen]}
+            >
+              <View style={[styles.optionDot, question.multiSelect && { borderRadius: 4 }, chosen && styles.optionDotChosen]}>{chosen && <Check size={11} color={colors.onPrimary ?? colors.white} strokeWidth={2.5} />}</View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionLabel}>{option.label}</Text>
+                {option.description !== undefined && option.description.trim().length > 0 && (
+                  <Text style={styles.optionDescription}>{option.description}</Text>
+                )}
+              </View>
+            </Pressable>
+          )
+        })}
+        <ThemedTextInput
+          editable={!locked}
+          onFocus={onAttend}
+          submitBehavior="submit"
+          returnKeyType={last ? 'send' : 'next'}
+          onSubmitEditing={advance}
+          style={styles.questionCustom}
+          accessibilityLabel={zhCN.chat.questionCustomPlaceholder}
+          placeholder={zhCN.chat.questionCustomPlaceholder}
+          placeholderTextColor={colors.muted}
+          value={custom[question.id] ?? ''}
+          onChangeText={text => setDraft(current => current.page === index
+            ? editAnswer(current, questions, { text }) : current)}
+          multiline
+        />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {questions.length > 1 && <>
+          <IconButton dense label={zhCN.tools.previous} icon={ChevronLeft} disabled={index === 0 || locked} onPress={() => setPage(index - 1)} />
+          <Text style={styles.optionLabel}>{index + 1} / {questions.length}</Text>
+        </>}
+        <View style={{ flex: 1 }}>
+          <Button label={last ? zhCN.chat.submitAnswer : zhCN.tools.next} onPress={() => void advance()} loading={busy} disabled={locked || !ready} />
+        </View>
+      </View>
     </View>
   )
 }

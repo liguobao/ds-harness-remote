@@ -2404,7 +2404,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryCompact: "\u7B80\u6D01",
     sidebarEntrySaved: "\u4FA7\u680F\u5165\u53E3\u6837\u5F0F\u5DF2\u4FDD\u5B58\u3002",
     taskNotifications: "\u684C\u9762\u4EFB\u52A1\u63D0\u9192",
-    taskNotificationsHint: "\u4EFB\u52A1\u5F85\u786E\u8BA4\u6216\u7ED3\u675F\u65F6\u63D0\u9192\u3002\u8FDC\u7A0B\u4EFB\u52A1\u9700\u4FDD\u6301\u8FDE\u63A5\u3002",
+    taskNotificationsHint: "\u5F85\u786E\u8BA4\u6216\u7ED3\u675F\u65F6\u63D0\u9192\uFF0C\u8FDC\u7A0B\u9700\u4FDD\u6301\u8FDE\u63A5\u3002",
     taskNotificationsSaved: "\u4EFB\u52A1\u63D0\u9192\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     taskNotifyCompleted: "\u4EFB\u52A1\u5DF2\u5B8C\u6210",
     taskNotifyFailed: "\u4EFB\u52A1\u6267\u884C\u5931\u8D25",
@@ -2712,7 +2712,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpAvailable: "ACP \u53EF\u7528",
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
     hiveTitle: "\u8702\u7A9D\u6A21\u5F0F",
-    hiveHint: "\u9002\u914D DSH Go \u8702\u7A9D Agent\u3002\u5F00\u542F\u540E\u8BF7\u5728\u624B\u673A\u4E0A\u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    hiveHint: "\u5F00\u542F\u540E\u8BF7\u5728 DSH Go \u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
     hiveList: "\u5F53\u524D\u8702\u7A9D\u5217\u8868",
     hiveMembers: "{count} \u4F4D\u6210\u5458",
     hiveRemote: "\u8FDC\u7AEF\u6210\u5458",
@@ -5701,6 +5701,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
   // packages/plugin/src/plugin-http-policy.ts
   var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
+  var staticPathPattern = /^\/(?:assets|static|node_modules)\//, staticFilePattern = /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i;
+  function isLocalOnlyBypassPath(path, method = "GET", controlPrefix = "/ds-harness-remote") {
+    return path === controlPrefix || path.startsWith(`${controlPrefix}/`) || path === "/__remote" || path.startsWith("/__remote/") || path === "/connect" ? !0 : method !== "GET" && method !== "HEAD" || path.startsWith("/api/") ? !1 : path === "/" || staticPathPattern.test(path) || staticFilePattern.test(path);
+  }
   function validHttpEndpoint(key) {
     if (key === BOT_ENDPOINT) return !0;
     if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return !1;
@@ -8575,6 +8579,29 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/codex-command-locale.ts
+  init_page_globals();
+  function followCodexLocale(locale, status, send) {
+    let applied, sending = !1, disposed = !1, current = () => status.getSnapshot()?.backend === "codex" ? locale.getLocale().active : void 0, sync = () => {
+      if (disposed || sending) return;
+      let language = current();
+      if (!language) {
+        applied = void 0;
+        return;
+      }
+      language !== applied && (sending = !0, send(language).then(() => {
+        applied = language;
+      }, () => {
+        applied = void 0;
+      }).finally(() => {
+        sending = !1, !disposed && current() !== language && sync();
+      }));
+    }, offStatus = status.subscribe(sync), offLocale = locale.subscribe?.(sync);
+    return sync(), () => {
+      disposed = !0, offLocale?.(), offStatus();
+    };
+  }
+
   // packages/plugin/src/client/workspaces.ts
   init_page_globals();
 
@@ -10859,8 +10886,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function isAbortFailure(error, signal) {
     return signal?.aborted === !0 ? !0 : typeof error == "object" && error !== null && error.name === "AbortError";
   }
+  var MAX_KNOWN_ROUTES = 512;
+  function isBuiltInResolution(value) {
+    return isRecord(value) && value.kind === "builtin";
+  }
   function createPluginRouteFetch(original, baseUrl, options = {}) {
-    let routeUrl = new URL("api/bot", baseUrl), root = new URL(".", baseUrl), knownRoutes = /* @__PURE__ */ new Set(), nextRpcId = 0, control = async (method, payload, signal) => {
+    let routeUrl = new URL("api/bot", baseUrl), root = new URL(".", baseUrl), knownRoutes = /* @__PURE__ */ new Set(), knownRoutesSaturated = !1, nextRpcId = 0, control = async (method, payload, signal) => {
       let rpcId = `plugin-route-${++nextRpcId}`, response;
       try {
         response = await original(new URL(`${CONTROL_RPC_PREFIX.slice(1)}/${method}`, baseUrl), {
@@ -10893,27 +10924,31 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       return envelope.result.value;
     };
     return async (input, init) => {
-      let requestUrl = new URL(input instanceof Request ? input.url : String(input), baseUrl), verb = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), bot = verb === "POST" && requestUrl.href === routeUrl.href, path = "/" + requestUrl.pathname.slice(root.pathname.length), key = `${path.startsWith("/api/") ? "fetch" : "web"} ${verb} ${path}`;
-      if (!bot && (requestUrl.protocol !== root.protocol || requestUrl.host !== root.host || requestUrl.username || requestUrl.password || !requestUrl.pathname.startsWith(root.pathname) || !validHttpEndpoint(key) || /^\/(?:assets|static|node_modules)\//.test(path) || /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i.test(path))) return original(input, init);
-      let lifetime = (init?.signal !== void 0 ? init.signal ?? void 0 : input instanceof Request ? input.signal : void 0) ?? AbortSignal.timeout(45e3);
+      let requestUrl = new URL(input instanceof Request ? input.url : String(input), baseUrl), verb = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), bot = verb === "POST" && requestUrl.href === routeUrl.href;
+      if (!bot && (requestUrl.protocol !== root.protocol || requestUrl.host !== root.host || requestUrl.username || requestUrl.password || !requestUrl.pathname.startsWith(root.pathname)))
+        return original(input, init);
+      let path = "/" + requestUrl.pathname.slice(root.pathname.length);
+      if (!bot && isLocalOnlyBypassPath(path, verb, CONTROL_RPC_PREFIX)) return original(input, init);
+      let key = `${path.startsWith("/api/") ? "fetch" : "web"} ${verb} ${path}`, lifetime = (init?.signal !== void 0 ? init.signal ?? void 0 : input instanceof Request ? input.signal : void 0) ?? AbortSignal.timeout(45e3);
       try {
         if (lifetime.throwIfAborted(), options.isLanWeb && await options.isLanWeb(lifetime)) return original(input, init);
-        let packageName;
+        let packageName, forwardable = !1;
         if (!bot) {
-          if (packageName = await control("plugin.route.resolve", { key }, lifetime), packageName === null)
-            return knownRoutes.has(key) ? new Response(null, { status: 403 }) : original(input, init);
-          if (typeof packageName != "string" || !packageName) return new Response(null, { status: 403 });
-          knownRoutes.add(key);
+          let resolved = await control("plugin.route.resolve", { key }, lifetime);
+          if (isBuiltInResolution(resolved)) return original(input, init);
+          if (resolved === null) {
+            if (!knownRoutes.has(key) && !knownRoutesSaturated) return original(input, init);
+          } else typeof resolved == "string" && (knownRoutes.has(key) || (knownRoutes.size < MAX_KNOWN_ROUTES ? knownRoutes.add(key) : knownRoutesSaturated = !0), resolved.length > 0 && key !== BOT_ENDPOINT && validHttpEndpoint(key) && (packageName = resolved, forwardable = !0));
         }
         let status, probeTimeout = AbortSignal.timeout(1e4), probeSignal = AbortSignal.any([lifetime, probeTimeout]);
         try {
-          status = await control("status", {}, probeSignal);
+          status = await control("status", { view: "plugin-route" }, probeSignal);
         } catch (error) {
-          throw error instanceof PluginRouteFailure ? error : (lifetime.throwIfAborted(), probeTimeout.aborted ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control probe timed out. Reload the Remote plugin.", {
+          throw error instanceof PluginRouteFailure ? error : (lifetime.throwIfAborted(), probeTimeout.aborted ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control probe timed out. Check the Remote connection and try again.", {
             stage: "status",
             timeoutMs: 1e4,
             errorName: sanitizeErrorName(error)
-          }) : isTimeoutError(error) ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control request timed out. Reload the Remote plugin.", {
+          }) : isTimeoutError(error) ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control request timed out. Check the Remote connection and try again.", {
             stage: "transport",
             method: "status",
             errorName: sanitizeErrorName(error)
@@ -10922,6 +10957,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (lifetime.throwIfAborted(), !isRecord(status)) throw new PluginRouteFailure("remote-plugin/authority-unavailable", "The Remote plugin route authority is unavailable.");
         if (status.mode === "local") return original(input, init);
         if (status.mode !== "remote") throw new PluginRouteFailure("remote-plugin/authority-unavailable", "The Remote plugin route authority is unavailable.");
+        if (!bot && !forwardable) return new Response(null, { status: 403 });
         if (status.connected !== !0) throw new PluginRouteFailure("remote-plugin/disconnected", "The Remote Host is disconnected. Reconnect to load DS Bot.");
         if (!isRecord(status.remoteFeatures) || status.remoteFeatures.pluginRoute !== !0) throw new PluginRouteFailure("remote-plugin/host-unsupported", "The selected Host does not support plugin route forwarding. Update and reload Remote on the Host, then reconnect.");
         if (status.backend !== void 0 && status.backend !== "harness") throw new PluginRouteFailure("remote-plugin/backend-unsupported", "DS Bot requires the Remote Harness catalog. Select a Harness workspace on this Host.");
@@ -11587,7 +11623,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             console.warn("ds-harness-remote: status event stream unavailable, polling status instead:", reason);
           }
         });
-        ctx.inject(["fileUpload"], (uploadContext) => {
+        isHostcTunnel || ctx.effect(
+          () => followCodexLocale(ctx.locale, statusFeed, (locale) => control("codex.commands.locale", { locale })),
+          "ds-harness-remote: Codex command language"
+        ), ctx.inject(["fileUpload"], (uploadContext) => {
           let service = uploadContext.get("fileUpload");
           service === void 0 || isHostcTunnel || typeof originalPluginFetch != "function" || uploadContext.effect(
             () => installRemoteUploadCarrier(service, statusFeed, originalPluginFetch.bind(page), pageDocument.baseURI, t),

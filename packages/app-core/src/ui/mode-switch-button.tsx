@@ -1,73 +1,81 @@
-import Svg, { Path } from 'react-native-svg'
+import { useRef, useState } from 'react'
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Gauge, LayoutGrid, X } from 'lucide-react-native'
+import { GrindIcon } from './grind-icon'
+import { SheetModal } from './sheet'
+import { radius, spacing, type } from './theme'
+import { useTheme } from './theme-context'
 import { strings } from '../locales/i18n'
 import { BotAvatar } from '../screens/bot/avatar'
 import { IconButton } from './components'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from './fish-logo'
 
-/** Same prop shape lucide icons get from `IconButton`, so both glyphs share one container. */
-interface ModeIconProps {
-  size?: number
-  color?: string
-  fill?: string
-  strokeWidth?: number
-}
-
-/**
- * DS Bot's brand whale, rendered by the same character renderer the Bot roster
- * uses (`screens/bot/avatar.tsx`) from the vendored DeepSeek-Bot character
- * sheet, so the mark is the project's own asset rather than a redrawn glyph.
- * It keeps the brand ink in both schemes instead of following `colors.ink`.
- */
 const DS_BOT_BRAND = { id: '', avatar: { shape: 'whale' }, color: 'deepseek' }
 
-function DsBotModeIcon({ size = 20 }: ModeIconProps) {
-  // The character sheet leaves vertical padding around the whale, so it is
-  // drawn larger than the box to match the DeepSeek mark's optical weight.
-  return <BotAvatar bot={DS_BOT_BRAND} size={size + 6} />
-}
-
-/**
- * DeepSeek whale silhouette from `fish-logo.ts`, drawn wider than the Bot
- * outline so the two marks carry the same optical weight inside one button.
- */
-function DeepSeekWhaleModeIcon({ size = 20, color = 'currentColor' }: ModeIconProps) {
-  const width = size + 4
-  return (
-    <Svg
-      width={width}
-      height={(width * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-      viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-      accessible={false}
-    >
-      <Path d={FISH_LOGO_PATH} fill={color} />
-    </Svg>
-  )
-}
-
-/**
- * Header toggle between the ordinary view and DS Bot.
- *
- * The glyph always shows the page the press switches *to*, and both directions
- * render through the same `IconButton` container so the control keeps one size
- * and one trailing slot in every header that hosts it.
- */
 export function ModeSwitchButton({
-  target,
   onPress,
   round = false,
+  onGrind,
+  onOpenUsageQuota,
 }: {
-  target: 'bot' | 'agent'
   onPress: () => void
+  onGrind?: () => void
+  onOpenUsageQuota?: () => void
   /** Draws the control on an elevated circular surface, for standalone header slots. */
   round?: boolean
 }) {
+  const pending = useRef<(() => void) | undefined>(undefined)
+  const [visible, setVisible] = useState(false)
+  const { colors } = useTheme()
+  const modules = [
+    { name: 'DS Bot', icon: <BotAvatar bot={DS_BOT_BRAND} size={44} />, open: onPress },
+    ...(onGrind ? [{ name: 'DSH Grind', icon: <GrindIcon size={34} color={colors.primary} />, open: onGrind }] : []),
+    ...(onOpenUsageQuota ? [{ name: strings.usageQuota.nav, icon: <Gauge size={32} color={colors.primary} />, open: onOpenUsageQuota }] : []),
+  ]
+  const close = () => setVisible(false)
+  const openAfterDismiss = () => {
+    const open = pending.current
+    pending.current = undefined
+    open?.()
+  }
   return (
-    <IconButton
-      dense
-      round={round}
-      label={target === 'bot' ? strings.bots.mode : strings.bots.agent}
-      icon={target === 'bot' ? DsBotModeIcon : DeepSeekWhaleModeIcon}
-      onPress={onPress}
-    />
+    <>
+      <IconButton
+        dense
+        round={round}
+        label={strings.modules}
+        icon={LayoutGrid}
+        onPress={() => { Keyboard.dismiss(); setVisible(true) }}
+      />
+      <SheetModal presentation="top" visible={visible} onClose={close} onClosed={openAfterDismiss}>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{strings.modules}</Text>
+          <IconButton dense label={strings.common.close} icon={X} onPress={close} />
+        </View>
+        <ScrollView contentContainerStyle={styles.grid}>
+          {modules.map(module => (
+            <Pressable
+              key={module.name}
+              accessibilityRole="button"
+              accessibilityLabel={module.name}
+              onPress={() => { pending.current = module.open; close() }}
+              style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+            >
+              <View style={[styles.icon, { backgroundColor: colors.primarySoft }]}>{module.icon}</View>
+              <Text style={[styles.label, { color: colors.ink }]}>{module.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </SheetModal>
+    </>
   )
 }
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
+  title: { ...type.heading, flex: 1 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.md },
+  item: { width: '25%', minWidth: 84, alignItems: 'center', gap: spacing.xs },
+  icon: { width: 56, height: 56, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center' },
+  label: { ...type.smallStrong, textAlign: 'center' },
+  pressed: { opacity: 0.6 },
+})

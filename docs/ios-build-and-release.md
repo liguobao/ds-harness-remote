@@ -20,12 +20,12 @@ because Xcode Cloud builds the workspace straight from the repository. `Pods/`,
 `expo prebuild --platform ios` deletes `ci_scripts/` and resets the team and
 version settings.
 
-## Signing is Xcode Cloud's job; Actions only verifies
+## Native iOS builds run locally and in Xcode Cloud
 
-GitHub Actions never signs and never uploads. The unsigned `ios-build` job
-proves the app compiles on every relevant push, and Xcode Cloud — configured in
-App Store Connect against `apps/ios/ios/DSHRemote.xcworkspace` — owns signing,
-archiving and TestFlight distribution. Its bootstrap is
+GitHub Actions does not run native iOS builds (`ios-build` was removed from
+`ci.yml`) and never signs or uploads. Xcode Cloud — configured in App Store
+Connect against `apps/ios/ios/DSHRemote.xcworkspace` — owns signing, archiving
+and TestFlight distribution. Its bootstrap is
 `apps/ios/ios/ci_scripts/ci_post_clone.sh`; see
 [ios-xcode-cloud.md](ios-xcode-cloud.md).
 
@@ -38,25 +38,18 @@ one is ever reintroduced.
 never secrets. `EXPO_PUBLIC_DSH_REMOTE_SERVER` overrides the default server for
 a build; the in-app default stays user-editable.
 
-Forks build without any configuration: the compile-verification job disables
-code signing, and `app.config.js` omits `appleTeamId` when `APPLE_TEAM_ID` is
-unset.
+Forks can still build locally without signing configuration: `app.config.js`
+omits `appleTeamId` when `APPLE_TEAM_ID` is unset.
 
 ## Workflows
 
-**`ci.yml` → `ios-build`** compiles the app unsigned on every pull request or
-branch push that touches `apps/ios`, `packages/app-core`, the shared packages,
-`patches/` or the lockfile. It needs no Apple credentials, so it runs for fork
-pull requests and fork branches alike. It proves the app still builds; it
-cannot produce an installable artifact.
+**`ci.yml`** runs TypeScript type checking, linting and repository contract
+checks covering `apps/ios` via `quality`, and does not invoke a macOS runner or
+Xcode build.
 
-A `v*` tag does **not** run this workflow: a tag is the release signal consumed
-by Xcode Cloud (signed archive and TestFlight) and, on the upstream repository,
-by `release.yml`. Documentation-only changes skip CI entirely via
-`paths-ignore`.
-
-macOS runners bill at ten times the Linux rate, which is why the job stays
-behind a path filter.
+A `v*` tag is the release signal consumed by Xcode Cloud (signed archive and
+TestFlight) and, on the upstream repository, by `release.yml`. Documentation-only
+changes skip `ci.yml` via `paths-ignore`.
 
 ## Version coupling
 
@@ -159,6 +152,9 @@ render.
 pnpm --filter @ds-harness-remote/app-core check   # renderers + data planes + tsc
 pnpm --filter @ds-harness-remote/app-core test
 pnpm --dir apps/ios check                  # tsc over the shell
+# macOS only: verify CryptoKit X25519 against RFC 7748
+xcrun swiftc apps/ios/modules/remote-native/apple/RemoteX25519.swift \
+  apps/ios/tests/X25519Checks.swift -o /tmp/x25519-checks && /tmp/x25519-checks
 ```
 
 ## Xcode Cloud

@@ -1,3 +1,4 @@
+import { WORKSPACE_DOWNLOAD_4M_BYTES, workspaceDownloadOpenSchema } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { RpcError } from '../safe-error.js'
 import { requireFeature, type NormalizedRpcRouterDeps, type RouteEntries } from './types.js'
@@ -43,6 +44,9 @@ export function buildHarnessRoutes(deps: NormalizedRpcRouterDeps): RouteEntries 
       const bridge = requireRemoteGateway(deps)
       if (!bridge.supportsBinaryWorkspaceRead()) {
         throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace downloads are unavailable.')
+      }
+      if (!deps.largeMessagesNegotiated && workspaceDownloadOpenSchema.parse(params).chunkBytes === WORKSPACE_DOWNLOAD_4M_BYTES) {
+        throw new RpcError('FEATURE_NOT_SUPPORTED', 'Negotiate large secure messages before requesting 4 MiB chunks.')
       }
       return bridge.workspaceDownloads.open(params)
     }],

@@ -637,7 +637,7 @@ describe('HostServerConnection', () => {
     })))
   })
 
-  async function openAssignedRelay(handshakeFirst: boolean) {
+  async function openAssignedRelay(handshakeFirst: boolean, log = logger()) {
     const hostKeys = generateKeyPair(new Uint8Array(32).fill(71))
     const clientKeys = generateKeyPair(new Uint8Array(32).fill(72))
     const identity: HostIdentity = {
@@ -689,7 +689,7 @@ describe('HostServerConnection', () => {
       { trustedPeer: vi.fn(() => undefined), trustPeer: vi.fn(async (input: Omit<TrustedPeer, 'fingerprint' | 'trustedAt'>) => ({ ...input, fingerprint: 'CLIENT', trustedAt: 1 })) } as unknown as IdentityStore,
       api,
       connections,
-      logger(),
+      log,
       createWebSocket,
     )
     server.start()
@@ -781,6 +781,51 @@ describe('HostServerConnection', () => {
     expect(outgoing).toMatchObject({ type: 'relay', payload: { connectionId: 'connection-relay', targetDeviceId: peer.deviceId, counter: 0 } })
     expect(control.sent.filter(frame => JSON.parse(frame).type === 'relay')).toHaveLength(0)
     await server.stop()
+  })
+
+  it('records the reason for an active Relay data failure without logging raw wire data', async () => {
+    const sensitive = 'example-secret-not-for-logs'
+    const frame = (type: string) => ({ v: 1, id: 'test', type, timestamp: Date.now(), payload: { reason: sensitive } })
+    const rows = [
+      { name: 'socket close', trigger: (data: FakeWebSocket) => data.close(1006, sensitive), reasonCode: 'relay_socket_closed', closeCode: 1006 },
+      { name: 'relay detach', trigger: (data: FakeWebSocket) => data.receive(frame('relay.detach')), reasonCode: 'relay_detached' },
+      { name: 'invalid frame', trigger: (data: FakeWebSocket) => data.onmessage?.({ data: sensitive }), reasonCode: 'relay_invalid_frame' },
+      { name: 'unsupported frame', trigger: (data: FakeWebSocket) => data.receive(frame(sensitive)), reasonCode: 'relay_frame_handler_failed' },
+    ]
+    await runScenarios(rows.map(row => ({
+      name: row.name,
+      async run() {
+        const warn = vi.fn<(message: string) => void>()
+        const log = new SafeLogger({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }, 'debug')
+        const { server, connections, data, control, clientNoise } = await openAssignedRelay(false, log)
+        try {
+          row.trigger(data)
+          await flush()
+          expect(connections.closeConnection).toHaveBeenCalledTimes(1)
+          expect(connections.closeConnection).toHaveBeenCalledWith('connection-relay', 'CONNECTION_FAILED')
+          expect(control.readyState).toBe(1)
+          const failures = warn.mock.calls.map(([line]) => line).filter(line => line.includes('relay data connection failed; disconnecting peer'))
+          expect(failures).toHaveLength(1)
+          const fields = JSON.parse(failures[0]!.slice(failures[0]!.indexOf('{')))
+          expect(fields).toMatchObject({ connectionId: 'connecti…elay', transport: 'relay', reasonCode: row.reasonCode })
+          if (row.closeCode !== undefined) expect(fields).toMatchObject({ closeCode: row.closeCode, reason: 'abnormal_closure' })
+          expect(failures[0]).not.toContain(sensitive)
+        } finally {
+          clientNoise.destroy()
+          await server.stop()
+        }
+      },
+    })))
+  })
+
+  it('does not report intentional Relay teardown as a transport failure', async () => {
+    const log = logger()
+    const { server, connections, control, clientNoise } = await openAssignedRelay(false, log)
+    clientNoise.destroy()
+    await server.stop()
+    expect(control.readyState).toBe(3)
+    expect(connections.close).toHaveBeenCalled()
+    expect(log.warn).not.toHaveBeenCalledWith('relay data connection failed; disconnecting peer', expect.anything())
   })
 
   it('keeps the active Relay channel when a second attach is cancelled before relay.ready', async () => {
@@ -2840,13 +2885,14 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
       return pc as unknown as ReturnType<RtcPeerConnectionFactory['create']>
     },
   }
+  const log = logger()
   const server = new HostServerConnection(
     { ...config(), forceRelay: false },
     identity,
     { trustedPeer: () => peer } as unknown as IdentityStore,
     api,
     connections,
-    logger(),
+    log,
     createWebSocket,
     async () => rtcFactory,
   )
@@ -2934,6 +2980,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     expect(oldDataSocket.onclose).toBeNull()
     expect(oldDataSocket.onerror).toBeNull()
     expect(closeConnection).not.toHaveBeenCalled()
+    expect(log.warn).not.toHaveBeenCalledWith('relay data connection failed; disconnecting peer', expect.anything())
     expect((server as unknown as { tunnels: Map<string, unknown> }).tunnels.has('conn-retire-ds')).toBe(true)
 
     await upgrader.closeAll()
@@ -4983,6 +5030,174 @@ describe('HostServerConnection close and failure observability', () => {
               await server.stop()
             }
           } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
+  })
+
+  it('supports cancellable cold-start connection delay across unattended boot, manual reconnect, resume, stop, and duplicate start', async () => {
+    const setup = () => {
+      const keys = generateKeyPair(new Uint8Array(32).fill(41))
+      const sockets: FakeWebSocket[] = []
+      const discoverHostGateway = vi.fn(async () => undefined)
+      const authenticate = vi.fn(async () => ({ accessToken: 'host-access-token' }))
+      const createWebSocket = vi.fn(() => {
+        const socket = new FakeWebSocket()
+        sockets.push(socket)
+        return socket
+      })
+      const api = {
+        baseUrl: 'https://dsh.r2049.cn',
+        forgetHostGateway: async () => undefined,
+        discoverHostGateway,
+        authenticate,
+        clearAuthorization: vi.fn(async () => true),
+      } as unknown as HostServerApi
+      const server = new HostServerConnection(
+        { ...config(), reconnect: { ...config().reconnect, enabled: true } },
+        { schemaVersion: 1, deviceId: 'host-startup-delay', name: 'Host', fingerprint: 'HOST', ...keys },
+        { trustedPeer: vi.fn() } as unknown as IdentityStore,
+        api,
+        { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
+        logger(),
+        createWebSocket,
+      )
+      return { server, sockets, discoverHostGateway, authenticate, createWebSocket }
+    }
+
+    await runScenarios([
+      {
+        name: 'unattended startup waits for delayMs then connects and comes online automatically',
+        async run() {
+          vi.useFakeTimers()
+          const { server, sockets, discoverHostGateway, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 3_000 })
+            await vi.advanceTimersByTimeAsync(2_999)
+            expect(discoverHostGateway).not.toHaveBeenCalled()
+            expect(authenticate).not.toHaveBeenCalled()
+            expect(createWebSocket).not.toHaveBeenCalled()
+            expect(server.isOnline()).toBe(false)
+            expect(server.isReconnecting()).toBe(true)
+
+            await vi.advanceTimersByTimeAsync(1)
+            expect(discoverHostGateway).toHaveBeenCalledTimes(1)
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('startup-session-1')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'manual reconnect skips startup delay immediately without duplicate connects',
+        async run() {
+          vi.useFakeTimers()
+          const { server, sockets, discoverHostGateway, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 10_000 })
+            await vi.advanceTimersByTimeAsync(500)
+            expect(createWebSocket).not.toHaveBeenCalled()
+
+            server.reconnect()
+            server.reconnect()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(discoverHostGateway).toHaveBeenCalledTimes(1)
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('manual-session-1')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+
+            // Advancing past the original delay must not trigger a second connection.
+            await vi.advanceTimersByTimeAsync(15_000)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'consecutive resume calls skip startup delay immediately without queuing an extra restart',
+        async run() {
+          vi.useFakeTimers()
+          const { server, sockets, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 10_000 })
+            await vi.advanceTimersByTimeAsync(200)
+            expect(createWebSocket).not.toHaveBeenCalled()
+
+            // Two synchronous resume() calls before run() resumes must both
+            // take the startup-delay wake path without arming resumeQueued.
+            server.resume()
+            server.resume()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('resume-session-1')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+
+            // A terminal close must end the loop without a queued extra start.
+            sockets[0]!.close(4004, 'device revoked')
+            await vi.advanceTimersByTimeAsync(15_000)
+            expect(server.lastError()).toBe('DEVICE_REVOKED')
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'stop during startup delay cancels timer and never triggers a late connection',
+        async run() {
+          vi.useFakeTimers()
+          const { server, discoverHostGateway, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 3_000 })
+            await vi.advanceTimersByTimeAsync(500)
+            await server.stop()
+            await vi.advanceTimersByTimeAsync(10_000)
+            expect(discoverHostGateway).not.toHaveBeenCalled()
+            expect(authenticate).not.toHaveBeenCalled()
+            expect(createWebSocket).not.toHaveBeenCalled()
+            expect(server.isOnline()).toBe(false)
+            expect(server.isReconnecting()).toBe(false)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'repeated start calls do not create multiple timers or duplicate connections',
+        async run() {
+          vi.useFakeTimers()
+          const { server, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 3_000 })
+            server.start({ delayMs: 3_000 })
+            server.start({ delayMs: 100 })
+            expect(vi.getTimerCount()).toBe(1)
+
+            await vi.advanceTimersByTimeAsync(2_999)
+            expect(createWebSocket).not.toHaveBeenCalled()
+
+            await vi.advanceTimersByTimeAsync(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+          } finally {
+            await server.stop()
             vi.useRealTimers()
           }
         },

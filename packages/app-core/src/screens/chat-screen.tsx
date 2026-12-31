@@ -1,3 +1,4 @@
+import { textReplyOptions } from './chat/text-reply-options'
 import { useAttentionStore } from '../state/attention-store'
 import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
@@ -35,7 +36,7 @@ import {
 import { isAndroidModalVisible, useAndroidModalBack } from '../ui/android-modal-back'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { codexParentSession } from '../services/codex-subagents'
-import { isSubagentSession } from '../lib/session-kind'
+import { isSubagentSession, supportsSessionArchive } from '../lib/session-kind'
 import { applyChangeQuoteDraft, type DiffReviewComment } from '../lib/unified-diff'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { fetchWorkspaceGitTurns } from '../services/workspace-git'
@@ -130,6 +131,7 @@ import {
   ApprovalCard,
   ChatImages,
   ChatItemView,
+  QuestionForm,
   ChatProcessGroup,
   isActiveChatItem,
   MarkdownChunkRow,
@@ -190,6 +192,7 @@ import { SessionToolsPanel, type SessionToolsMode } from './session-tools-panel'
 import { FileViewerModal } from './workspace-file-viewer'
 
 import { browseKey, browseScope, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
+import { setConversationDetailVisible } from '../services/browse-tracking'
 import { formatQuoteText, QuotePreview } from '../ui/quote-preview'
 import { hasInlineSelection, TextSelectionAskAgentContext } from '../ui/selectable-text'
 const EMPTY_QUOTES: string[] = []
@@ -219,59 +222,64 @@ function useEdgeSwipeOpen(
 ) {
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
-  const draggingRef = useRef(false)
+  const dragPhase = useRef<'idle' | 'dragging' | 'rejected'>('idle')
   const touchStartXRef = useRef<number | undefined>(undefined)
   const preGrantDxRef = useRef(0)
+  const cancelDrag = useCallback((phase: 'idle' | 'rejected') => {
+    if (dragPhase.current !== 'dragging') return
+    dragPhase.current = phase
+    touchStartXRef.current = undefined
+    preGrantDxRef.current = 0
+    handlersRef.current.onDragCancel()
+  }, [])
   const edgeSwipeResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: evt => {
+          if (dragPhase.current === 'rejected') dragPhase.current = 'idle'
           const pageX = evt.nativeEvent?.pageX
           touchStartXRef.current = Number.isFinite(pageX) ? pageX : undefined
           preGrantDxRef.current = 0
           return false
         },
         onMoveShouldSetPanResponder: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
+          if (dragPhase.current === 'rejected' || splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
           const startX = resolveSwipeStartX(touchStartXRef.current, evt.nativeEvent?.pageX, g.dx)
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: startX }, trajectoryRef.current)
         },
         onMoveShouldSetPanResponderCapture: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
+          if (dragPhase.current === 'rejected' || splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return false
           const startX = resolveSwipeStartX(touchStartXRef.current, evt.nativeEvent?.pageX, g.dx)
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: startX }, trajectoryRef.current)
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return
-          draggingRef.current = true
+          if (dragPhase.current === 'rejected' || splitNav || drawerOpenRef.current || isAndroidModalVisible() || hasInlineSelection()) return
+          dragPhase.current = 'dragging'
           const grantX = Number.isFinite(g.x0) && g.x0 !== 0 ? g.x0 : evt.nativeEvent?.pageX
           const preGrantDx = computePreGrantDx(touchStartXRef.current, grantX, g.dx)
           preGrantDxRef.current = preGrantDx
           handlersRef.current.onDragStart(preGrantDx)
         },
         onPanResponderMove: (_evt, g) => {
-          if (!draggingRef.current) return
+          if (dragPhase.current !== 'dragging') return
           handlersRef.current.onDragMove(preGrantDxRef.current + g.dx)
         },
         onPanResponderRelease: (_evt, g) => {
-          if (!draggingRef.current) return
-          draggingRef.current = false
+          if (dragPhase.current !== 'dragging') return
+          dragPhase.current = 'idle'
           const totalDx = preGrantDxRef.current + g.dx
           touchStartXRef.current = undefined
           preGrantDxRef.current = 0
           handlersRef.current.onDragEnd(totalDx, g.vx)
         },
-        onPanResponderTerminate: () => {
-          if (!draggingRef.current) return
-          draggingRef.current = false
-          touchStartXRef.current = undefined
-          preGrantDxRef.current = 0
-          handlersRef.current.onDragCancel()
-        },
+        // RN grants before asking the scroll view to yield. A rejected swipe
+        // gets no release and can otherwise claim the same touch on every move.
+        onPanResponderReject: () => cancelDrag('rejected'),
+        onPanResponderTerminate: () => cancelDrag('idle'),
       }),
-    [splitNav, drawerOpenRef, trajectoryRef],
+    [splitNav, drawerOpenRef, trajectoryRef, cancelDrag],
   )
   return edgeSwipeResponder.panHandlers
 }
@@ -351,6 +359,7 @@ export function ChatScreen({
   onOpenDeviceInfo,
   onOpenHostSwitcher,
   onOpenAttentionInbox,
+  onOpenUsageQuota,
   onOpenSettings,
   onOpenAbout,
   botMode = false,
@@ -370,6 +379,7 @@ export function ChatScreen({
   onOpenDeviceInfo?: () => void
   onOpenHostSwitcher?: () => void
   onOpenAttentionInbox?: () => void
+  onOpenUsageQuota?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
   botMode?: boolean
@@ -434,6 +444,8 @@ export function ChatScreen({
   onOpenDeviceInfoRef.current = onOpenDeviceInfo
   const onOpenHostSwitcherRef = useRef(onOpenHostSwitcher)
   onOpenHostSwitcherRef.current = onOpenHostSwitcher
+  const onOpenUsageQuotaRef = useRef(onOpenUsageQuota)
+  onOpenUsageQuotaRef.current = onOpenUsageQuota
   const onOpenSettingsRef = useRef(onOpenSettings)
   onOpenSettingsRef.current = onOpenSettings
   const onOpenAboutRef = useRef(onOpenAbout)
@@ -512,6 +524,14 @@ export function ChatScreen({
     }
   }, [sessionsOpen, splitNav])
 
+  // Report whether the conversation detail is actually on screen so
+  // browse-tracking only marks finished turns read while the reply ending
+  // is visible in the detail, not while the session list covers it.
+  useEffect(() => {
+    setConversationDetailVisible(active === true && (!sessionsOpen || splitNav))
+    return () => setConversationDetailVisible(false)
+  }, [active, sessionsOpen, splitNav])
+
   const openSessionsDrawer = useCallback(() => {
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
     closeMentionRef.current?.()
@@ -579,6 +599,10 @@ export function ChatScreen({
   const handleDrawerOpenSettings = useCallback(() => {
     Keyboard.dismiss()
     onOpenSettingsRef.current?.()
+  }, [])
+  const handleDrawerOpenUsageQuota = useCallback(() => {
+    Keyboard.dismiss()
+    onOpenUsageQuotaRef.current?.()
   }, [])
 
   const scheduleOverlayDrawerClose = useCallback((seq: number) => {
@@ -808,6 +832,7 @@ export function ChatScreen({
 
   const hasOpenWorkspaces = onOpenWorkspaces !== undefined
   const hasOpenHostSwitcher = onOpenHostSwitcher !== undefined
+  const hasOpenUsageQuota = onOpenUsageQuota !== undefined
   const hasOpenAbout = onOpenAbout !== undefined
   const hasNewSession = onNewSession !== undefined
   const hasBotModeChange = onBotModeChange !== undefined
@@ -845,6 +870,7 @@ export function ChatScreen({
       onClose={inlineMode ? handleInlineDrawerClose : handleOverlayDrawerClose}
       onOpenAutomationTasks={handleDrawerOpenAutomationTasks}
       onOpenPlugins={pluginsAvailable ? handleDrawerOpenPlugins : undefined}
+      onOpenUsageQuota={hasOpenUsageQuota ? handleDrawerOpenUsageQuota : undefined}
       onOpenHostSwitcher={hasOpenHostSwitcher ? handleDrawerOpenHostSwitcher : undefined}
       onOpenAbout={hasOpenAbout ? stableOnOpenAbout : undefined}
       onOpenAttentionInbox={openAttentionInbox}
@@ -928,6 +954,7 @@ export function ChatScreen({
                   composerFocusRevision={composerFocusRevision}
                   onOpenWorkspaces={hasOpenWorkspaces ? stableOnOpenWorkspaces : undefined}
                   onOpenHostSwitcher={hasOpenHostSwitcher ? stableOnOpenHostSwitcher : undefined}
+                  onOpenUsageQuota={hasOpenUsageQuota ? handleDrawerOpenUsageQuota : undefined}
                 />
               )}
             </Animated.View>
@@ -992,6 +1019,7 @@ interface ChatConversationPaneProps {
   composerFocusRevision?: number
   onOpenWorkspaces?: (focusWorkspaceKey?: string) => void
   onOpenHostSwitcher?: () => void
+  onOpenUsageQuota?: () => void
 }
 
 const ChatConversationPane = memo(function ChatConversationPane({
@@ -1019,6 +1047,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   composerFocusRevision = 0,
   onOpenWorkspaces,
   onOpenHostSwitcher,
+  onOpenUsageQuota,
 }: ChatConversationPaneProps) {
   const reduceMotion = useReduceMotion()
   const session = useAppStore(state => state.selectedSession)
@@ -1486,6 +1515,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return { transcript, approval, approvalCount: messages.length - transcript.length }
   }, [messages, session?.sessionId])
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
+  const [dismissedQuestion, setDismissedQuestion] = useState<string>()
+  const replyQuestion = useMemo(
+    () => acpReadOnly ? undefined : textReplyOptions(messages),
+    [messages, acpReadOnly],
+  )
+  const replyKey = replyQuestion && JSON.stringify([memoryKey, replyQuestion])
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || newSessionAgentPickerOpen || newSessionProjectPickerOpen || newSessionCreateWorkspaceOpen
@@ -2171,11 +2206,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     )
   }
 
-  const submit = async () => {
+  const submit = async (answer?: string) => {
     if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
     // typed right before the tap, silently dropping the tail of the message.
-    const submittedDraft = draftRef.current
+    if (answer !== undefined && (draftRef.current.length > 0 || hasComposerContent)) return
+    const submittedDraft = answer ?? draftRef.current
     const rawText = submittedDraft.trim()
     const submittedReferences = stagedReferences
     const refPrefix = submittedReferences.map(item => item.mentionText.trim()).join(' ')
@@ -2690,8 +2726,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const canPinCurrentSession = !isSubagentSession(session)
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
   const sessionPinned = canPinCurrentSession && pinnedSessionIds.includes(session.sessionId)
-  const canArchiveSession = !isSubagentSession(session)
-    && (sessionBackend === 'harness' || sessionBackend === 'codex' || (sessionBackend === 'opencode' && opencodeArchiveSupported))
+  const canArchiveSession = supportsSessionArchive(session, opencodeArchiveSupported)
   const sessionArchived = sessionBackend === 'harness' && archivedSessionIds.includes(session.sessionId)
 
   const runAfterHeaderPopover = (action: () => void) => {
@@ -2738,7 +2773,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     const archive = async () => {
       const state = useAppStore.getState()
       if (state.busyAction !== undefined || browseScope(state) !== memoryScope) return
-      const ok = await archiveSession(targetId)
+      const ok = await archiveSession(targetId, sessionBackend)
       const current = useAppStore.getState()
       if (browseScope(current) !== memoryScope) return
       if (ok) {
@@ -2917,7 +2952,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
           backIcon={showBackArrow ? ArrowLeft : Menu}
-          backAccessory={showBackArrow ? undefined : <ChatInboxButton onPress={onOpenAttentionInbox} />}
+          backAccessory={showBackArrow ? undefined : <ChatInboxButton sessionId={session.sessionId} onPress={onOpenAttentionInbox} />}
           backLabel={showBackArrow ? strings.common.back : strings.chat.openHostSessions}
           action={<>
             {trajectory
@@ -3140,6 +3175,21 @@ const ChatConversationPane = memo(function ChatConversationPane({
               onPressAgent={() => setNewSessionAgentPickerOpen(true)}
               onPressProject={() => setNewSessionProjectPickerOpen(true)}
             />
+          )}
+          {replyQuestion && replyKey !== dismissedQuestion && !hasComposerContent && draft === '' && !trajectory && (
+            <ScrollView key={replyKey} keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: 0, maxHeight: height * 0.42 }}>
+              <QuestionForm questions={[replyQuestion]} onClose={() => setDismissedQuestion(replyKey)}
+                disabled={!sendReady || !inputEditable}
+                onAnswer={async (selected, custom) => {
+                  const live = useAppStore.getState()
+                  if (live.selectedSession?.sessionId !== session.sessionId) return
+                  const latest = textReplyOptions(live.messages[session.sessionId] ?? [])
+                  if (!latest || JSON.stringify([memoryKey, latest]) !== replyKey) return
+                  const answer = custom[replyQuestion.id]?.trim() || selected[replyQuestion.id]?.[0]
+                  if (answer) await submit(answer)
+                }} />
+            </ScrollView>
           )}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
@@ -3423,6 +3473,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               else onOpenSessionsDrawer()
             }}
             onOpenSession={target => { void openSession(target) }}
+            onOpenUsageQuota={onOpenUsageQuota}
           />
         )}
       />

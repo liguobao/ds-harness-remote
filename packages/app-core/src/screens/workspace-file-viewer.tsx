@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import { checkExport, downloads, openAndroidDownload, saveAndroidDownload } from './android-download'
+import { checkExport, downloads, openAndroidDownload, saveWorkspaceDownload } from './workspace-download'
 import { useDownloadTasks } from '../state/download-tasks'
 import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
@@ -59,7 +59,7 @@ import { Alert } from '../ui/alert'
 import { AnimatedEllipsisLabel } from '../ui/animated-ellipsis'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
-import { MarkdownLinkProvider, NativeMarkdown, markdownPlainText } from '../ui/markdown'
+import { MarkdownLinkProvider, NativeMarkdown, markdownFilePath, markdownPlainText, openSafeExternalUrl } from '../ui/markdown'
 import { SelectableText, TextSelectionScopeProvider, clearActiveAndroidSelectionScope } from '../ui/selectable-text'
 import { IosFileActions, iosFileActionLabel } from '../ui/ios-file-actions'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
@@ -133,7 +133,7 @@ async function sweepStaleOpenTempFiles(maxAgeMs = STALE_OPEN_CACHE_MS): Promise<
 
 type FileSourceProps = {
   offline?: boolean
-  savedFile?: { local: LocalDownload; uri: string }
+  savedFile?: { local: LocalDownload; uri?: string }
   botFile?: { ref: DownloadRef; onRefresh?: () => void }
 }
 
@@ -145,6 +145,7 @@ export function WorkspaceFileViewer({
   botFile,
   leadingMode,
   onLeadingPress,
+  onOpenFile,
   onOpenDirectory,
   menuOpen: controlledMenuOpen,
   onMenuOpenChange,
@@ -155,6 +156,7 @@ export function WorkspaceFileViewer({
   file: string
   leadingMode: 'close' | 'back'
   onLeadingPress: () => void
+  onOpenFile?: (path: string) => void
   onOpenDirectory?: (dirPath: string) => void
   menuOpen?: boolean
   onMenuOpenChange?: (open: boolean) => void
@@ -185,8 +187,8 @@ export function WorkspaceFileViewer({
   const [opening, setOpening] = useState<'open' | 'choose' | 'video'>()
   const [videoFailed, setVideoFailed] = useState(false)
   const stagedVideo = useRef<StagedVideo | undefined>(undefined)
-  const sharing = opening !== undefined
   const [iosDestination, setIosDestination] = useState<IosFileDestination>()
+  const sharing = opening !== undefined || iosDestination !== undefined
   const [localProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
   const transferProgress = activeDownload ?? localProgress
   const [uncontrolledMenuOpen, setUncontrolledMenuOpen] = useState(false)
@@ -232,6 +234,14 @@ export function WorkspaceFileViewer({
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload, stats.maxUploadBytes))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
+  const openLinkedFile = useCallback((path: string) => {
+    if (path !== file) onOpenFile?.(path)
+  }, [file, onOpenFile])
+  const openMarkdownLink = useCallback((href: string) => {
+    if (openSafeExternalUrl(href)) return
+    const path = markdownFilePath(href, file)
+    if (path) openLinkedFile(path)
+  }, [file, openLinkedFile])
   const botRef = botFile?.ref
   const forceRefresh = useRef(false)
   const source = useCallback(async (signal: AbortSignal, refresh = false) => {
@@ -275,6 +285,22 @@ export function WorkspaceFileViewer({
       setNotice(undefined)
     }, NOTICE_DISMISS_MS)
   }, [])
+
+  // Observe terminal transitions even when a small download finishes between renders.
+  useEffect(() => {
+    if (!ios || !downloadKey || savedFile || botFile) return
+    return useDownloadTasks.subscribe(({ tasks }, previous) => {
+      const task = tasks.find(item => item.ref.key === downloadKey)
+      if (!task || task.state === 'running' || !previous.tasks.some(item =>
+        item.controller === task.controller && item.state === 'running')) return
+      if (task.state === 'finished') {
+        setCopyStatus('localCopy')
+        showNotice(t.tools.savedToInbox)
+      } else {
+        showNotice(task.error ?? t.tools.fileReadFailed)
+      }
+    })
+  }, [ios, downloadKey, savedFile, botFile, showNotice])
 
   useEffect(() => {
     void sweepStaleOpenTempFiles()
@@ -501,20 +527,21 @@ export function WorkspaceFileViewer({
   }
 
   const download = async () => {
-    if (Platform.OS !== 'android' || tooLargeToSave || downloading || downloadController.current || shareController.current) return
-    if (pendingCopy.current) {
+    if ((!ios && Platform.OS !== 'android') || iosDestination || tooLargeToSave || downloading || downloadController.current || shareController.current) return
+    if (!ios && pendingCopy.current) {
       showNotice(t.tools.downloaded)
       return
     }
     const ref = workspaceDownloadRef(scope, sessionId, file)
-    if (downloads?.supported && ref && !offline && !botRef && !stagedVideo.current) {
+    if (ref && !offline && !botFile && (ios || (downloads?.supported && !stagedVideo.current))) {
       const session = useAppStore.getState().sessions.find(item => item.sessionId === sessionId)
-      void saveAndroidDownload({
+      void saveWorkspaceDownload({
         ref, sessionId, path: file, filename, totalBytes: fileBytes,
         backend: session?.backend ?? (sessionId.startsWith('codex:') ? 'codex' : 'harness'),
       }, source, officeCopy.current)
       return
     }
+    if (ios) return
     const controller = new AbortController()
     downloadController.current = controller
     setDownloading(true)
@@ -615,7 +642,7 @@ export function WorkspaceFileViewer({
         if (!controller.signal.aborted) setVideoFailed(false)
         return
       }
-      if (savedFile) {
+      if (savedFile?.uri) {
         await openAndroidDownload(savedFile.uri, safeName, controller.signal, action)
         return
       }
@@ -688,7 +715,8 @@ export function WorkspaceFileViewer({
   }
 
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
-  const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
+  const canDownloadToInbox = ios && !!downloadKey && !offline && !botFile && !savedFile
+  const refreshDisabled = loading || downloading || sharing || (!!botFile && !botFile.onRefresh)
   const showFileActions = !loading && error === undefined && (kind === 'unsupported' || kind === 'video' || originalOnly)
   const defaultAction = kind === 'unsupported' ? 'open' : 'choose'
   const externalAction = Platform.OS === 'android' && !tooLargeToSave && (
@@ -710,8 +738,9 @@ export function WorkspaceFileViewer({
               : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
         ) : showFileActions && copyNotice}
       </View>
-      {(activeDownload || (showFileActions && !ios)) && (
+      {(canDownloadToInbox || activeDownload || (showFileActions && !ios)) && (
         <Text
+          accessibilityElementsHidden={!activeDownload}
           importantForAccessibility={activeDownload ? 'auto' : 'no'}
           style={[styles.downloadHint, { color: colors.muted, opacity: activeDownload ? 1 : 0 }]}
         >
@@ -785,7 +814,7 @@ export function WorkspaceFileViewer({
                   <View style={Platform.OS === 'android' ? styles.androidFileActions : undefined}>
                     {canPlay && !tooLargeToSave && (
                       <Button label={t.tools.playVideo} icon={Play}
-                        disabled={downloading || sharing || iosDestination !== undefined}
+                        disabled={downloading || sharing}
                         loading={opening === 'video'}
                         onPress={() => void openFile('video')} />
                     )}
@@ -876,9 +905,12 @@ export function WorkspaceFileViewer({
                   ]}
                 >
                   {markdown ? (
-                    <MarkdownLinkProvider>
+                    <MarkdownLinkProvider
+                      onLinkPress={onOpenFile ? openMarkdownLink : undefined}
+                      onFilePress={onOpenFile ? openLinkedFile : undefined}
+                    >
                       <TextSelectionScopeProvider rawText={text} getPlainText={markdownPlainText}>
-                        <NativeMarkdown text={text} sourceFile={file} />
+                        <NativeMarkdown text={text} sourceFile={file} suppressReferencedFiles={!onOpenFile} />
                       </TextSelectionScopeProvider>
                     </MarkdownLinkProvider>
                   ) : (
@@ -930,10 +962,11 @@ export function WorkspaceFileViewer({
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{t.tools.downloadTooLarge}</Text>
                 )}
                 {ios && (
-                  <IosFileActions image={kind === 'image'} busy={iosDestination} disabled={tooLargeToSave || sharing}
+                  <IosFileActions image={kind === 'image'} busy={iosDestination} downloading={downloading} disabled={tooLargeToSave || sharing || downloading}
+                    onDownload={canDownloadToInbox ? () => void download() : undefined}
                     onExport={destination => void exportFile(destination)} />
                 )}
-                {downloading && (
+                {!ios && downloading && (
                   <Text style={[styles.unsupportedBody, { color: colors.ink }]}>
                     <AnimatedEllipsisLabel label={t.tools.downloading} />
                   </Text>
@@ -1143,15 +1176,19 @@ export function FileViewerModal({
   onDismiss?: () => void
   onOpenDirectory?: (dirPath: string) => void
 }) {
+  const [linkedFiles, setLinkedFiles] = useState<string[]>([])
+  const openFile = useCallback((next: string) => setLinkedFiles(stack => [...stack, next]), [])
+  const goBack = linkedFiles.length ? () => setLinkedFiles(stack => stack.slice(0, -1)) : onClose
   const [menuOpen, setMenuOpen] = useState(false)
   const [railOpen, setRailOpen] = useState(false)
 
   useEffect(() => {
+    setLinkedFiles([])
     if (!visible) {
       setMenuOpen(false)
       setRailOpen(false)
     }
-  }, [visible, file])
+  }, [visible, file, sessionId])
 
   const showing = visible && Boolean(file)
   const hadShownRef = useRef(false)
@@ -1167,7 +1204,7 @@ export function FileViewerModal({
       setRailOpen(false)
       return
     }
-    onClose()
+    goBack()
   }
 
   return (
@@ -1193,9 +1230,10 @@ export function FileViewerModal({
             offline={offline}
             savedFile={savedFile}
             botFile={botFile}
-            file={file}
-            leadingMode="close"
-            onLeadingPress={onClose}
+            file={linkedFiles.at(-1) ?? file}
+            onOpenFile={offline || savedFile || botFile ? undefined : openFile}
+            leadingMode={linkedFiles.length ? 'back' : 'close'}
+            onLeadingPress={goBack}
             onOpenDirectory={onOpenDirectory}
             menuOpen={menuOpen}
             onMenuOpenChange={setMenuOpen}

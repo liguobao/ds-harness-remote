@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { clearDownloadTasks, dismissDownload, useDownloadTasks } from '../src/state/download-tasks'
-import { openAndroidDownload, saveAndroidDownload } from '../src/screens/android-download'
+import { openAndroidDownload, saveWorkspaceDownload } from '../src/screens/workspace-download'
 
 const mocks = vi.hoisted(() => ({
+  platform: { OS: 'android' },
+  cache: vi.fn(async () => true),
+  toast: vi.fn(),
   openDownload: vi.fn(),
   chooseFileViewer: vi.fn(),
   shareDownload: vi.fn(),
@@ -13,9 +16,9 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(async () => ({ bytes: 10 })),
 }))
 vi.mock('react-native', () => ({
-  Platform: { OS: 'android' },
+  Platform: mocks.platform,
   NativeModules: { DshRemoteDownloads: { supported: true, ...mocks } },
-  ToastAndroid: { show: vi.fn() },
+  ToastAndroid: { show: mocks.toast },
 }))
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'id' }))
 vi.mock('expo-file-system', () => ({
@@ -35,7 +38,8 @@ vi.mock('../src/state/store', () => ({
 vi.mock('../src/services/download-cache', () => ({
   downloadScope: () => 'host',
   currentAndroidExport: async () => undefined,
-  cacheDownload: async () => true,
+  cacheDownload: mocks.cache,
+  DownloadUnavailable: class extends Error {},
   recordAndroidExport: mocks.record,
 }))
 vi.mock('../src/services/workspace-file-preview', () => ({
@@ -43,7 +47,7 @@ vi.mock('../src/services/workspace-file-preview', () => ({
   sanitizeOpenFileName: (name: string) => name,
   loadWorkspaceDownload: mocks.read,
 }))
-vi.mock('../src/locales/i18n', () => ({ strings: { tools: {} } }))
+vi.mock('../src/locales/i18n', () => ({ strings: { tools: { inboxSaveFailed: 'storage' } } }))
 vi.mock('../src/ui/alert', () => ({ Alert: {} }))
 vi.mock('../src/screens/session-tools-error', () => ({ sessionToolsError: () => 'failed' }))
 
@@ -52,6 +56,7 @@ const request = {
   sessionId: 's', path: 'f', filename: 'f', backend: 'codex',
 }
 afterEach(() => {
+  mocks.platform.OS = 'android'
   clearDownloadTasks()
   vi.clearAllMocks()
 })
@@ -61,7 +66,7 @@ it('discards an unpublished Android export if cancelled during the native copy',
     dismissDownload(useDownloadTasks.getState().tasks[0]!)
     return 'content://pending'
   })
-  await saveAndroidDownload(request)
+  await saveWorkspaceDownload(request)
   expect(mocks.finish).toHaveBeenCalledWith('content://pending', false)
   expect(mocks.record).not.toHaveBeenCalled()
   expect(mocks.remove).toHaveBeenCalledOnce()
@@ -70,11 +75,11 @@ it('discards an unpublished Android export if cancelled during the native copy',
 
 it('requires explicit retry after a failed read and publishes exactly once', async () => {
   mocks.read.mockRejectedValueOnce(new Error())
-  await saveAndroidDownload(request)
+  await saveWorkspaceDownload(request)
   const failed = useDownloadTasks.getState().tasks[0]!
   expect(failed.state).toBe('attention')
   expect(mocks.prepare).not.toHaveBeenCalled()
-  await saveAndroidDownload(failed)
+  await saveWorkspaceDownload(failed)
   expect(mocks.finish).toHaveBeenCalledOnce()
   expect(mocks.finish).toHaveBeenCalledWith('content://file', true)
   expect(mocks.record).toHaveBeenCalledOnce()
@@ -98,4 +103,30 @@ it('keeps direct open, explicit chooser and share separate and refuses non-conte
   await launch('share')
   expect(mocks.shareDownload).toHaveBeenCalledOnce()
   expect(mocks.openDownload).toHaveBeenCalledOnce()
+})
+
+it('finishes iOS downloads only after encrypted storage succeeds and permits explicit retry', async () => {
+  mocks.platform.OS = 'ios'
+  mocks.cache.mockResolvedValueOnce(false)
+  await saveWorkspaceDownload(request)
+  const failed = useDownloadTasks.getState().tasks[0]!
+  expect(failed).toMatchObject({ state: 'attention', error: 'storage' })
+  await saveWorkspaceDownload(failed)
+  const task = useDownloadTasks.getState().tasks[0]!
+  expect(task).toMatchObject({ state: 'finished', stat: { bytes: 10 } })
+  expect(task.uri).toBeUndefined()
+  expect(mocks.prepare).not.toHaveBeenCalled()
+  expect(mocks.toast).not.toHaveBeenCalled()
+  expect(mocks.remove).toHaveBeenCalledTimes(2)
+})
+
+it('does not resurrect a cancelled iOS download when storage resolves', async () => {
+  mocks.platform.OS = 'ios'
+  mocks.cache.mockImplementationOnce(async () => {
+    dismissDownload(useDownloadTasks.getState().tasks[0]!)
+    return true
+  })
+  await saveWorkspaceDownload(request)
+  expect(useDownloadTasks.getState().tasks).toEqual([])
+  expect(mocks.remove).toHaveBeenCalledOnce()
 })

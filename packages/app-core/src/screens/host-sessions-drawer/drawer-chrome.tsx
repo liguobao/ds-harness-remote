@@ -1,6 +1,8 @@
 import { useEffect, type RefObject } from 'react'
-import { ActivityIndicator, Animated, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Animated, Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import {
+  ArrowLeft,
+  ChevronLeft,
   ListFilter,
   MoreVertical,
   Plus,
@@ -9,6 +11,7 @@ import {
   X,
 } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
+import { IconButton } from '../../ui/components'
 import { ModeSwitchButton } from '../../ui/mode-switch-button'
 import { useInputFocus } from '../../ui/themed-text-input'
 import type { ThemeColors } from '../../ui/theme-context'
@@ -27,6 +30,8 @@ export interface DrawerTopDeviceBarProps {
   colors: ThemeColors
   styles: DrawerStyles
   onLayoutHeight: (height: number) => void
+  onGrind?: () => void
+  onOpenUsageQuota?: () => void
   onLayoutAnchor?: () => void
   onSwitchMode: (nextMode: 'agent' | 'bot') => void
   onOpenAttentionInbox?: () => void
@@ -47,6 +52,8 @@ export function DrawerTopDeviceBar({
   colors,
   styles,
   onLayoutHeight,
+  onGrind,
+  onOpenUsageQuota,
   onLayoutAnchor,
   onSwitchMode,
   onOpenAttentionInbox,
@@ -84,14 +91,22 @@ export function DrawerTopDeviceBar({
             }}
           />
         )}
-        <ModeSwitchButton
-          round
-          target={drawerMode === 'bot' ? 'agent' : 'bot'}
-          onPress={() => {
-            Keyboard.dismiss()
-            onSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot')
-          }}
-        />
+        {drawerMode === 'bot' ? (
+          <IconButton
+            dense
+            round
+            label={strings.common.back}
+            icon={Platform.OS === 'ios' ? ChevronLeft : ArrowLeft}
+            onPress={() => { Keyboard.dismiss(); onSwitchMode('agent') }}
+          />
+        ) : (
+          <ModeSwitchButton
+            round
+            onGrind={onGrind}
+            onOpenUsageQuota={onOpenUsageQuota}
+            onPress={() => { Keyboard.dismiss(); onSwitchMode('bot') }}
+          />
+        )}
         <View
           ref={actionsPillRef}
           collapsable={false}

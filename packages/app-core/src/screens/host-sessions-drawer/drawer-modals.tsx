@@ -2,7 +2,7 @@ import { Modal, Text, View } from 'react-native'
 import { copyText } from '../../ui/copy-text'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
-import { isSubagentSession } from '../../lib/session-kind'
+import { isSubagentSession, supportsSessionArchive } from '../../lib/session-kind'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
 import type { SessionHandoffOrigin } from '../../lib/handoff-preview'
 import type { ThemeColors } from '../../ui/theme-context'
@@ -76,6 +76,7 @@ export interface DrawerModalsProps {
   backendWorkspaces: readonly WorkspaceView[]
   pinnedSet: ReadonlySet<string>
   archivedSet: ReadonlySet<string>
+  opencodeArchiveSupported: boolean
   handoffOrigins?: Readonly<Record<string, SessionHandoffOrigin>>
   menuSession: RemoteSession | null
   menuActions: ModalActionQueue
@@ -125,7 +126,7 @@ export interface DrawerModalsProps {
   onPinSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onUnpinSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onForkSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<RemoteSession | undefined>
-  onArchiveSession: (sessionId: string) => Promise<boolean>
+  onArchiveSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onUnarchiveSession: (sessionId: string, backend?: RemoteSession['backend']) => Promise<boolean>
   onOpenPlugins?: () => void
   onOpenAutomationTasks?: () => void
@@ -155,6 +156,7 @@ export function DrawerModals({
   backendWorkspaces,
   pinnedSet,
   archivedSet,
+  opencodeArchiveSupported,
   handoffOrigins,
   menuSession,
   menuActions,
@@ -227,6 +229,7 @@ export function DrawerModals({
         sessionTitle={menuFlags.sessionTitle}
         isPinned={menuFlags.isPinned}
         isArchived={menuFlags.isArchived}
+        canArchive={menuSession !== null && supportsSessionArchive(menuSession, opencodeArchiveSupported)}
         canHandoff={menuFlags.canHandoff}
         onClose={onCloseMenu}
         onDismiss={menuActions.onDismiss}
@@ -261,19 +264,24 @@ export function DrawerModals({
         }}
         onToggleArchive={(target, wasArchived) => {
           const isCurrent = target.sessionId === selected?.sessionId
-          void (async () => {
+          const archive = async () => {
             if (wasArchived) {
               const ok = await onUnarchiveSession(target.sessionId, target.backend)
               if (!ok) onSetToastMessage(strings.sessions.unarchiveFailed)
             } else {
-              const ok = await onArchiveSession(target.sessionId)
+              const ok = await onArchiveSession(target.sessionId, target.backend ?? 'harness')
               if (!ok) {
                 onSetToastMessage(strings.sessions.archiveFailed)
               } else if (isCurrent) {
                 onCloseDrawer()
               }
             }
-          })()
+          }
+          if ((target.backend ?? 'harness') === 'harness') void archive()
+          else Alert.alert(strings.sessions.archiveTitle, strings.sessions.archiveBody, [
+            { text: strings.common.cancel, style: 'cancel' },
+            { text: strings.sessions.archive, style: 'destructive', onPress: () => void archive() },
+          ])
         }}
         onCopySessionId={target => {
           void (async () => {
