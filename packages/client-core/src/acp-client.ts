@@ -56,7 +56,7 @@ export interface AcpStream {
   close(): Promise<void>
 }
 
-const STRICT_CATALOG_BACKENDS = new Set<string>(['antigravity', 'pi', 'claude', 'hermes', 'kimi', 'copilot'])
+const STRICT_CATALOG_BACKENDS = new Set<string>(['cursor', 'antigravity', 'pi', 'claude', 'hermes', 'kimi', 'copilot'])
 
 /** Shared Web/Android client for the generic Agent ACP domain in Remote. */
 export class AgentAcpClient {

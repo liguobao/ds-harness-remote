@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { discoverCursorWorkspaces } from '../cursor-workspaces.js'
 import type { AcpAuthDiagnostic, AcpAuthMethod } from '@ds-harness-remote/protocol'
 import { CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpLike, type CursorAcpInbound, type CursorAcpInboundHandler, type CursorAcpUnavailableHandler } from './cursor-process.js'
 import type { SafeLogger } from '../../logging.js'
@@ -44,6 +45,10 @@ export class IsolatedAcpClient implements CursorAcpLike {
 
   private get backend(): 'pi' | 'cursor' { return this.options.backend ?? 'pi' }
   private get label(): string { return this.backend === 'cursor' ? 'Cursor' : 'Pi' }
+
+  async listWorkspaces(): Promise<string[]> {
+    return this.backend === 'cursor' ? discoverCursorWorkspaces() : []
+  }
 
   async start(): Promise<void> {
     this.catalog = await this.create()

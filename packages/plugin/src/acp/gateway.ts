@@ -811,6 +811,17 @@ export class AcpRemoteGateway {
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend)
+        if (requestedBackend === 'cursor') {
+          const paths = await this.requireAcp(requestedBackend).listWorkspaces?.() ?? []
+          assertCurrent()
+          for (const path of paths) {
+            const canonical = await this.requireAllowedWorkspaceDirectory(path).catch(() => undefined)
+            assertCurrent()
+            if (canonical && !deletedPaths.has(canonical) && !merged.has(canonical)) {
+              merged.set(canonical, { path: canonical, title: basename(canonical) || 'workspace' })
+            }
+          }
+        }
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue
           const updatedAt = Date.parse(item.updatedAt ?? '') || 0
@@ -3122,7 +3133,8 @@ export class AcpRemoteGateway {
         result = await client.call('session/list', { ...(queryCwd ? { cwd: queryCwd } : {}), ...(cursor ? { cursor } : {}) })
       } catch (error) {
         // Older Cursor CLI releases or minimal mock adapters may not implement session/list.
-        if (backend === 'cursor' && !(error instanceof CursorAcpError && (error.code === 'ACP_AUTH_REQUIRED' || error.authDiagnostic?.authStatus === 'auth_required'))) {
+        if (backend === 'cursor' && readSessionUpstreamFailure(error)?.code === -32601) {
+          assertCurrent()
           return items
         }
         throw error

@@ -100,6 +100,46 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
+  it('discovers Cursor desktop-only workspaces and respects deleted workspace tombstones', async () => {
+    const cwd = await realpath(process.cwd())
+    const adapter = readyAcp()
+    let catalogUnsupported = false
+    adapter.call = vi.fn(async () => {
+      if (catalogUnsupported) {
+        const error = new CursorAcpError('CURSOR_UPSTREAM_ERROR', 'Method not found')
+        attachSessionUpstreamFailure(error, { code: -32601, message: 'Method not found' })
+        throw error
+      }
+      return { sessions: [] }
+    })
+    adapter.listWorkspaces = vi.fn(async () => [cwd, cwd, join(cwd, 'missing')])
+    const store = new AcpWorkspaceStore()
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'fixture', args: ['acp'] }] },
+      silentLogger(), () => adapter, undefined, undefined, undefined, store)
+    await gateway.start()
+    try {
+      const list = () => gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'cursor' } })
+      expect(await list()).toEqual([{ path: cwd, title: cwd.split(/[\\/]/).at(-1) }])
+      catalogUnsupported = true
+      expect(await list()).toEqual([{ path: cwd, title: cwd.split(/[\\/]/).at(-1) }])
+      await store.deleteWorkspace('cursor', cwd)
+      expect(await list()).toEqual([])
+    } finally { await gateway.close() }
+  })
+
+  it('does not turn Cursor catalog failures into successful empty workspace lists', async () => {
+    await runScenarios(['CURSOR_REQUEST_TIMEOUT', 'CURSOR_EXITED', 'CURSOR_UPSTREAM_ERROR'].map(code => ({ name: code, run: async () => {
+      const adapter = readyAcp()
+      adapter.call = vi.fn(async () => { throw new CursorAcpError(code, 'Catalog failed') })
+      const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'fixture', args: ['acp'] }] },
+        silentLogger(), () => adapter)
+      await gateway.start()
+      try {
+        await expect(gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'cursor' } })).rejects.toMatchObject({ code })
+      } finally { await gateway.close() }
+    } })))
+  })
+
   it('routes ACP session tools across temporary peers with workspace checks and one dispatch per operation', async () => {
     const cwd = await realpath(process.cwd())
     const backend = 'claude'

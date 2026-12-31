@@ -53,6 +53,7 @@ describe('ACP image transfer', () => {
   })
   it('preserves authoritative ACP catalog/history failures instead of returning an empty successful baseline', async () => {
     const reads = [
+      { backend: 'cursor', kind: 'workspaces' }, { backend: 'cursor', kind: 'catalog' },
       { backend: 'pi', kind: 'workspaces' }, { backend: 'pi', kind: 'catalog' },
       { backend: 'antigravity', kind: 'workspaces' }, { backend: 'antigravity', kind: 'catalog' },
       ...['pi', 'claude', 'opencode', 'antigravity', 'custom-cli'].map(backend => ({ backend, kind: 'history' })),

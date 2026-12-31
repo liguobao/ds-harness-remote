@@ -119,7 +119,7 @@ export async function discoverAcpVirtualWorkspaces(
           })
       }
     } catch (error) {
-      if (backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi' || backend === 'copilot') throw error
+      if (backend === 'cursor' || backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi' || backend === 'copilot') throw error
       // Discovery is optional for legacy backends; an unavailable Host returns no workspaces.
     }
   }
