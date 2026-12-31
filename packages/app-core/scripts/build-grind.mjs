@@ -112,6 +112,28 @@ header[data-native-bar] .dt2-give > .dt2-menu{position:fixed;right:14px;top:6px;
   :is(.dt2-set-head,.dt2-about-body > header,.dt2-about-open,.dt2-notes-tools) > button.dt2-btn > svg{
     width:19px;height:19px}
   .dt2-about-body > header h2{font-size:17px}
+  .dt2-set-dialog .dt2-set-body{gap:12px;padding:12px 20px 20px}
+  .dt2-set-dialog .dt2-set-head{margin-right:-10px}
+  .dt2-set-dialog .dt2-set-head h2{font-size:17px}
+  .dt2-set-dialog .dt2-tray,.dt2-set-dialog .dt2-tray-in{padding:0;background:transparent;box-shadow:none}
+  .dt2-set-dialog .dt2-tray-in{gap:10px}
+  .dt2-set-dialog .dt2-set-note{font-size:13px}
+  .dt2-set-dialog .dt2-sel > button.dt2-sel-btn{
+    min-height:44px;border:1px solid transparent;border-radius:12px;background:var(--dt2-hover);font-size:15px;box-shadow:none}
+  .dt2-set-dialog .dt2-sel[data-open] > button.dt2-sel-btn{
+    background:var(--dt2-tint);border-color:var(--dt2-accent)}
+  .dt2-set-dialog .dt2-model .dt2-sel-btn{padding-block:9px}
+  .dt2-set-dialog .dt2-model .dt2-sel-val,.dt2-set-dialog .dt2-sel-opt-text b{
+    white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
+  .dt2-set-dialog .dt2-sel-arrow > svg{width:17px;height:17px}
+  .dt2-set-dialog .dt2-set-pick > button.dt2-btn-icon{
+    width:44px;height:44px;border-radius:12px;color:var(--dt2-accent-ink);background:var(--dt2-tint-2)}
+  .dt2-set-dialog .dt2-set-pick > button.dt2-btn-icon > svg{width:21px;height:21px}
+  .dt2-set-dialog .dt2-set-pick > button.dt2-btn-icon:is(:active,[aria-pressed=true]){
+    color:var(--dt2-on-fill);background:var(--dt2-fill)}
+  .dt2-set-dialog .dt2-sel-opt{min-height:44px;font-size:14px;padding-inline:10px}
+  .dt2-set-dialog button.dt2-sel-opt[aria-selected=true]:enabled{background:var(--dt2-tint-2);color:var(--dt2-accent-ink)}
+  .dt2-set-dialog .dt2-sel-grp-label{font-size:12px;color:var(--dt2-muted);padding:7px 10px 4px}
   .dt2-releases{display:none!important}
   .dt2-home-body{padding-top:8px!important}
   .dt2-wb-dock .dt2-wb-bar{--transport-gap:clamp(6px,calc((100vw - 280px) / 7),18px);
