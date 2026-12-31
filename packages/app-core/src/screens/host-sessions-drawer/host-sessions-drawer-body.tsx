@@ -799,7 +799,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           }} />}
         <DrawerBrandHeader
           onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
-          onOpenUsageQuota={store.hostUsageQuota && onOpenUsageQuota ? openUsageQuotaFromDrawer : undefined}
+          onOpenUsageQuota={onOpenUsageQuota ? openUsageQuotaFromDrawer : undefined}
           inline={inline}
           drawerMode={drawerMode}
           membershipLinkHidden={store.membershipLinkHidden}
