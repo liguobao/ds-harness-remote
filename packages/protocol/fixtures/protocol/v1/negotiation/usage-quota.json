@@ -1,0 +1,144 @@
+{
+  "name": "usage-quota",
+  "cases": [
+    {
+      "name": "accept-empty-read-params",
+      "operation": "parseUsageQuotaRequest",
+      "input": {},
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "accept-force-refresh-and-source-filter",
+      "operation": "parseUsageQuotaRequest",
+      "input": { "forceRefresh": true, "sources": ["codex", "claude", "deepseek"] },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "reject-unknown-request-fields",
+      "operation": "parseUsageQuotaRequest",
+      "input": { "forceRefresh": true, "apiKey": "sk-secret" },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "reject-empty-sources-filter",
+      "operation": "parseUsageQuotaRequest",
+      "input": { "sources": [] },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "accept-multi-provider-quota-snapshot",
+      "operation": "parseUsageQuotaSnapshot",
+      "input": {
+        "fetchedAt": 1786000000000,
+        "sources": [
+          {
+            "id": "codex",
+            "provider": "codex",
+            "backend": "codex",
+            "kind": "subscription",
+            "name": "Codex",
+            "planLabel": "Plus",
+            "status": "ready",
+            "windows": [
+              { "id": "primary", "usedPercent": 22, "windowMinutes": 300, "resetsAt": 1786012000000 },
+              { "id": "secondary", "usedPercent": 38, "windowMinutes": 10080, "resetsAt": 1786400000000 }
+            ],
+            "credits": { "hasCredits": true, "unlimited": false, "balance": "14.50", "currency": "USD" },
+            "fetchedAt": 1786000000000
+          },
+          {
+            "id": "claude",
+            "provider": "claude",
+            "backend": "claude",
+            "kind": "subscription",
+            "name": "Claude",
+            "planLabel": "Max",
+            "status": "ready",
+            "windows": [
+              { "id": "five_hour", "usedPercent": 45, "windowMinutes": 300, "resetsAt": 1786009000000 },
+              { "id": "seven_day", "usedPercent": 18, "windowMinutes": 10080, "resetsAt": 1786500000000 },
+              { "id": "seven_day_sonnet", "label": "Sonnet", "modelFamily": "sonnet", "usedPercent": 12, "windowMinutes": 10080, "resetsAt": 1786500000000 }
+            ],
+            "fetchedAt": 1786000000000
+          },
+          {
+            "id": "deepseek",
+            "provider": "deepseek",
+            "backend": "harness",
+            "kind": "balance",
+            "name": "DeepSeek",
+            "status": "ready",
+            "balances": [
+              { "currency": "CNY", "totalBalance": "52.40", "toppedUpBalance": "40.00", "grantedBalance": "12.40" }
+            ],
+            "fetchedAt": 1786000000000
+          }
+        ]
+      },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "reject-pii-fields-in-quota-source",
+      "operation": "parseUsageQuotaSnapshot",
+      "input": {
+        "fetchedAt": 1786000000000,
+        "sources": [
+          {
+            "id": "codex",
+            "provider": "codex",
+            "kind": "subscription",
+            "name": "Codex",
+            "status": "ready",
+            "email": "user@example.com"
+          }
+        ]
+      },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "reject-out-of-range-percent",
+      "operation": "parseUsageQuotaSnapshot",
+      "input": {
+        "fetchedAt": 1786000000000,
+        "sources": [
+          {
+            "id": "codex",
+            "provider": "codex",
+            "kind": "subscription",
+            "name": "Codex",
+            "status": "ready",
+            "windows": [{ "id": "primary", "usedPercent": 105 }]
+          }
+        ]
+      },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "reject-malformed-balance-amount",
+      "operation": "parseUsageQuotaSnapshot",
+      "input": {
+        "fetchedAt": 1786000000000,
+        "sources": [
+          {
+            "id": "deepseek",
+            "provider": "deepseek",
+            "kind": "balance",
+            "name": "DeepSeek",
+            "status": "ready",
+            "balances": [{ "currency": "CNY", "totalBalance": "¥50.00" }]
+          }
+        ]
+      },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "legacy-host-omits-usage-quota-capability",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["harness.remote.v3", "usage.quota.v1"],
+        "supported": ["harness.remote.v3"]
+      },
+      "expect": { "accepted": true, "value": ["harness.remote.v3"] }
+    }
+  ]
+}
