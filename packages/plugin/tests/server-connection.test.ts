@@ -5032,4 +5032,172 @@ describe('HostServerConnection close and failure observability', () => {
       },
     ])
   })
+
+  it('supports cancellable cold-start connection delay across unattended boot, manual reconnect, resume, stop, and duplicate start', async () => {
+    const setup = () => {
+      const keys = generateKeyPair(new Uint8Array(32).fill(41))
+      const sockets: FakeWebSocket[] = []
+      const discoverHostGateway = vi.fn(async () => undefined)
+      const authenticate = vi.fn(async () => ({ accessToken: 'host-access-token' }))
+      const createWebSocket = vi.fn(() => {
+        const socket = new FakeWebSocket()
+        sockets.push(socket)
+        return socket
+      })
+      const api = {
+        baseUrl: 'https://dsh.r2049.cn',
+        forgetHostGateway: async () => undefined,
+        discoverHostGateway,
+        authenticate,
+        clearAuthorization: vi.fn(async () => true),
+      } as unknown as HostServerApi
+      const server = new HostServerConnection(
+        { ...config(), reconnect: { ...config().reconnect, enabled: true } },
+        { schemaVersion: 1, deviceId: 'host-startup-delay', name: 'Host', fingerprint: 'HOST', ...keys },
+        { trustedPeer: vi.fn() } as unknown as IdentityStore,
+        api,
+        { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
+        logger(),
+        createWebSocket,
+      )
+      return { server, sockets, discoverHostGateway, authenticate, createWebSocket }
+    }
+
+    await runScenarios([
+      {
+        name: 'unattended startup waits for delayMs then connects and comes online automatically',
+        async run() {
+          vi.useFakeTimers()
+          const { server, sockets, discoverHostGateway, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 3_000 })
+            await vi.advanceTimersByTimeAsync(2_999)
+            expect(discoverHostGateway).not.toHaveBeenCalled()
+            expect(authenticate).not.toHaveBeenCalled()
+            expect(createWebSocket).not.toHaveBeenCalled()
+            expect(server.isOnline()).toBe(false)
+            expect(server.isReconnecting()).toBe(true)
+
+            await vi.advanceTimersByTimeAsync(1)
+            expect(discoverHostGateway).toHaveBeenCalledTimes(1)
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('startup-session-1')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'manual reconnect skips startup delay immediately without duplicate connects',
+        async run() {
+          vi.useFakeTimers()
+          const { server, sockets, discoverHostGateway, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 10_000 })
+            await vi.advanceTimersByTimeAsync(500)
+            expect(createWebSocket).not.toHaveBeenCalled()
+
+            server.reconnect()
+            server.reconnect()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(discoverHostGateway).toHaveBeenCalledTimes(1)
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('manual-session-1')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+
+            // Advancing past the original delay must not trigger a second connection.
+            await vi.advanceTimersByTimeAsync(15_000)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'consecutive resume calls skip startup delay immediately without queuing an extra restart',
+        async run() {
+          vi.useFakeTimers()
+          const { server, sockets, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 10_000 })
+            await vi.advanceTimersByTimeAsync(200)
+            expect(createWebSocket).not.toHaveBeenCalled()
+
+            // Two synchronous resume() calls before run() resumes must both
+            // take the startup-delay wake path without arming resumeQueued.
+            server.resume()
+            server.resume()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('resume-session-1')))
+            await vi.advanceTimersByTimeAsync(0)
+            expect(server.isOnline()).toBe(true)
+
+            // A terminal close must end the loop without a queued extra start.
+            sockets[0]!.close(4004, 'device revoked')
+            await vi.advanceTimersByTimeAsync(15_000)
+            expect(server.lastError()).toBe('DEVICE_REVOKED')
+            expect(authenticate).toHaveBeenCalledTimes(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'stop during startup delay cancels timer and never triggers a late connection',
+        async run() {
+          vi.useFakeTimers()
+          const { server, discoverHostGateway, authenticate, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 3_000 })
+            await vi.advanceTimersByTimeAsync(500)
+            await server.stop()
+            await vi.advanceTimersByTimeAsync(10_000)
+            expect(discoverHostGateway).not.toHaveBeenCalled()
+            expect(authenticate).not.toHaveBeenCalled()
+            expect(createWebSocket).not.toHaveBeenCalled()
+            expect(server.isOnline()).toBe(false)
+            expect(server.isReconnecting()).toBe(false)
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'repeated start calls do not create multiple timers or duplicate connections',
+        async run() {
+          vi.useFakeTimers()
+          const { server, createWebSocket } = setup()
+          try {
+            server.start({ delayMs: 3_000 })
+            server.start({ delayMs: 3_000 })
+            server.start({ delayMs: 100 })
+            expect(vi.getTimerCount()).toBe(1)
+
+            await vi.advanceTimersByTimeAsync(2_999)
+            expect(createWebSocket).not.toHaveBeenCalled()
+
+            await vi.advanceTimersByTimeAsync(1)
+            expect(createWebSocket).toHaveBeenCalledTimes(1)
+          } finally {
+            await server.stop()
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
+  })
 })

@@ -77166,9 +77166,15 @@ var RemoteRpcPolicy = class {
 var DEFAULT_REMOTE_SERVER_URL = "https://dsh.r2049.cn";
 var DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300;
 var MAX_DETACHED_APPROVAL_GRACE_SEC = 600;
+var DEFAULT_STARTUP_CONNECT_DELAY_MS = 3e3;
+var MAX_STARTUP_CONNECT_DELAY_MS = 6e4;
 function clampDetachedApprovalGraceSec(value) {
   if (value === void 0 || !Number.isFinite(value)) return DEFAULT_DETACHED_APPROVAL_GRACE_SEC;
   return Math.min(MAX_DETACHED_APPROVAL_GRACE_SEC, Math.max(0, Math.floor(value)));
+}
+function clampStartupConnectDelayMs(value) {
+  if (value === void 0 || !Number.isFinite(value)) return DEFAULT_STARTUP_CONNECT_DELAY_MS;
+  return Math.min(MAX_STARTUP_CONNECT_DELAY_MS, Math.max(0, Math.floor(value)));
 }
 var entryConfigSchema = Schema.object({
   enabled: Schema.boolean(),
@@ -77189,6 +77195,7 @@ var entryConfigSchema = Schema.object({
   loopback: Schema.object({ ports: Schema.array(Schema.number()) }),
   forceRelay: Schema.boolean(),
   detachedApprovalGraceSec: Schema.number(),
+  startupConnectDelayMs: Schema.number(),
   rotatePinnedPeerKey: Schema.boolean(),
   logLevel: Schema.union(["debug", "info", "warn", "error"]),
   reconnect: Schema.union([
@@ -77244,6 +77251,7 @@ var configSchema = external_exports.object({
   loopback: external_exports.object({ ports: external_exports.array(external_exports.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: external_exports.boolean().optional(),
   detachedApprovalGraceSec: external_exports.number().finite().optional(),
+  startupConnectDelayMs: external_exports.number().finite().optional(),
   rotatePinnedPeerKey: external_exports.boolean().optional(),
   logLevel: external_exports.enum(["debug", "info", "warn", "error"]).optional(),
   reconnect: reconnectSchema.optional(),
@@ -77302,6 +77310,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
+    startupConnectDelayMs: clampStartupConnectDelayMs(parsed.startupConnectDelayMs),
     rotatePinnedPeerKey: parsed.rotatePinnedPeerKey ?? false,
     logLevel: parsed.logLevel ?? "info",
     reconnect: {
@@ -134290,6 +134299,7 @@ function editableConfig(config2) {
     loopback: config2.loopback,
     forceRelay: config2.forceRelay,
     detachedApprovalGraceSec: config2.detachedApprovalGraceSec,
+    ...config2.startupConnectDelayMs === void 0 ? {} : { startupConnectDelayMs: config2.startupConnectDelayMs },
     logLevel: config2.logLevel,
     reconnect: config2.reconnect.enabled ? {
       initialDelayMs: config2.reconnect.initialDelayMs,
@@ -137330,6 +137340,7 @@ var HostServerConnection = class {
   lastActiveAt;
   reconnectRequested = false;
   resumeQueued = false;
+  awaitingStartupDelay = false;
   awaitingCredentialRenewal = false;
   failedCredentialRevision;
   authRecoveryAttempted = false;
@@ -137350,10 +137361,11 @@ var HostServerConnection = class {
     if (input4 !== void 0) this.relayRetryAfter.clear();
     return view;
   }
-  start() {
+  start(options) {
     if (this.running !== void 0) return;
     this.stopped = false;
-    this.running = this.run().finally(() => {
+    const delayMs = options?.delayMs !== void 0 && Number.isFinite(options.delayMs) ? Math.max(0, Math.floor(options.delayMs)) : 0;
+    this.running = this.run(delayMs).finally(() => {
       this.running = void 0;
     });
   }
@@ -137362,6 +137374,10 @@ var HostServerConnection = class {
     this.stopped = false;
     if (this.running === void 0) {
       this.start();
+      return;
+    }
+    if (this.awaitingStartupDelay) {
+      this.retryWake?.();
       return;
     }
     this.retryWake?.();
@@ -137424,6 +137440,10 @@ var HostServerConnection = class {
       this.start();
       return;
     }
+    if (this.awaitingStartupDelay) {
+      this.retryWake?.();
+      return;
+    }
     this.reconnectRequested = true;
     this.retryWake?.();
     if (this.forceCloseSocket) this.forceCloseSocket(4e3, "manual reconnect");
@@ -137434,8 +137454,13 @@ var HostServerConnection = class {
       this.start();
     });
   }
-  async run() {
+  async run(initialDelayMs = 0) {
     this.authRecoveryAttempted = false;
+    if (initialDelayMs > 0) {
+      await this.waitForStartupDelay(initialDelayMs);
+      if (this.stopped) return;
+      this.reconnectRequested = false;
+    }
     let retryAfterDisconnect = false;
     while (!this.stopped) {
       try {
@@ -139013,6 +139038,30 @@ var HostServerConnection = class {
       });
     } finally {
       this.awaitingCredentialRenewal = false;
+    }
+  }
+  async waitForStartupDelay(delayMs) {
+    this.awaitingStartupDelay = true;
+    this.logger.debug("server control startup connect delayed", { delayMs });
+    try {
+      await new Promise((resolve13) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (this.retryWake === wake) this.retryWake = void 0;
+          resolve13();
+        };
+        const timer2 = setTimeout(finish, delayMs);
+        timer2.unref?.();
+        const wake = () => {
+          clearTimeout(timer2);
+          finish();
+        };
+        this.retryWake = wake;
+      });
+    } finally {
+      this.awaitingStartupDelay = false;
     }
   }
   waitBeforeRetry() {
@@ -145105,6 +145154,7 @@ var HostPluginRuntime = class {
   serverConnection;
   harnessVersion;
   pairing;
+  startFlight;
   closed = false;
   detachedApprovalBudget = new DetachedApprovalBudget();
   turnDiffGitHost;
@@ -145202,7 +145252,17 @@ var HostPluginRuntime = class {
     this.loopbackHosts.add(loopback);
     return loopback;
   }
-  async start() {
+  start() {
+    if (this.closed) return Promise.reject(new Error("remote runtime is closed"));
+    if (this.startFlight !== void 0) return this.startFlight;
+    const flight = this.startInternal().catch((error62) => {
+      if (this.startFlight === flight) this.startFlight = void 0;
+      throw error62;
+    });
+    this.startFlight = flight;
+    return flight;
+  }
+  async startInternal() {
     if (this.closed) throw new Error("remote runtime is closed");
     this.identity = await this.identities.loadOrCreate(this.config.deviceName);
     if (this.closed) return;
@@ -145223,10 +145283,10 @@ var HostPluginRuntime = class {
       this.initializePairing();
       this.serverConnection = this.createServerConnection(this.identity);
       if (this.config.hostControl?.enabled !== false) {
-        this.serverConnection.start();
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() });
       } else if (this.serverApi.pairingHostOnly()) {
         this.logger.info("pairing host-only policy overrides disabled hostControl; starting server control connection");
-        this.serverConnection.start();
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() });
       } else {
         this.logger.info("host control disabled; skipping server control connection");
       }
@@ -145506,8 +145566,7 @@ var HostPluginRuntime = class {
     }
     this.pairing?.close();
     this.turnDiff.close();
-    await this.attention.close();
-    await this.serverConnection?.stop();
+    await Promise.all([this.attention.close(), this.serverConnection?.stop()]);
     this.compactionOperations.closeAll();
     await this.connections.close();
     await this.sessionListCache?.close();
@@ -145544,6 +145603,10 @@ var HostPluginRuntime = class {
       acp: this.acp.status(),
       acpDiagnostics: this.acp.diagnostics()
     };
+  }
+  startupConnectDelayMs() {
+    if (this.serverApi?.currentAuthorization() === void 0) return 0;
+    return clampStartupConnectDelayMs(this.config.startupConnectDelayMs);
   }
   createServerConnection(identity3) {
     return new HostServerConnection(
