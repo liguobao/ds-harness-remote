@@ -310,8 +310,14 @@ export function selectCrossHostAttentionCounts(params: {
   devices: readonly Pick<RemoteDevice, 'deviceId' | 'online' | 'trusted' | 'attentionDigest'>[]
   connectedHostId?: string
   activeItems: readonly AttentionItem[]
+  viewingAgentSessionId?: string
 }): CrossHostAttentionCounts {
-  const base = selectAttentionCounts(params.activeItems)
+  // The chat header can render before the foreground read acknowledgement.
+  const { activeItems, viewingAgentSessionId } = params
+  const base = selectAttentionCounts(viewingAgentSessionId
+    ? activeItems.filter(item => !(item.mode === 'agent'
+      && item.sessionId === viewingAgentSessionId && item.status === 'completed_unread'))
+    : activeItems)
   let otherApprovals = 0
   let otherQuestions = 0
   let otherRunning = 0

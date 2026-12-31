@@ -59,6 +59,8 @@ export class RemoteClientCore {
     }
   }
 
+  get largeMessagesNegotiated(): boolean { return this.largeSecureMessages }
+
   async negotiateSecureMessageLimit(signal?: AbortSignal): Promise<void> {
     if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages) return
     let accepted: { maxMessageBytes?: unknown }

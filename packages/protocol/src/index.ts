@@ -678,6 +678,10 @@ export const WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = 'workspace.download.office.v
 export const WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY = 'workspace.download.window.4.v1' as const
 export const WORKSPACE_DOWNLOAD_WINDOW = 4
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = 'workspace.download.chunk.1m.v1' as const
+export const WORKSPACE_DOWNLOAD_2M_CAPABILITY = 'workspace.download.chunk.2m.v1' as const
+export const WORKSPACE_DOWNLOAD_2M_BYTES = 2 * 1024 * 1024
+export const WORKSPACE_DOWNLOAD_4M_CAPABILITY = 'workspace.download.chunk.4m.v1' as const
+export const WORKSPACE_DOWNLOAD_4M_BYTES = 4 * 1024 * 1024
 export const AGENT_BACKENDS_CAPABILITY = 'agent.backends.v1' as const
 export const DSH_GO_AGENTS_CAPABILITY = 'dsh.go.agents.v1' as const
 export const DSH_GO_AGENTS_ONLY_CAPABILITY = 'dshgo.agents-only.v1' as const
@@ -689,7 +693,7 @@ export const workspaceDownloadFileSchema = z.object({
 }).strict()
 
 export const workspaceDownloadOpenSchema = workspaceDownloadFileSchema.extend({
-  chunkBytes: z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  chunkBytes: z.union([z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES), z.literal(WORKSPACE_DOWNLOAD_2M_BYTES), z.literal(WORKSPACE_DOWNLOAD_4M_BYTES)]).optional(),
   window: z.literal(WORKSPACE_DOWNLOAD_WINDOW).optional(),
   office: z.enum(['officeKit', 'officeToPdf']).optional(),
 })
@@ -704,7 +708,7 @@ export const workspaceOfficeMetadataSchema = z.object({
 export const workspaceDownloadDescriptorSchema = z.object({
   transferId: z.string().uuid(),
   totalBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  chunkBytes: z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  chunkBytes: z.union([z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES), z.literal(WORKSPACE_DOWNLOAD_2M_BYTES), z.literal(WORKSPACE_DOWNLOAD_4M_BYTES)]).optional(),
   window: z.literal(WORKSPACE_DOWNLOAD_WINDOW).optional(),
   office: workspaceOfficeMetadataSchema.strict().optional(),
 }).strict()
@@ -744,6 +748,8 @@ export const harnessCapabilityValues = [
   WORKSPACE_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  WORKSPACE_DOWNLOAD_2M_CAPABILITY,
+  WORKSPACE_DOWNLOAD_4M_CAPABILITY,
   WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   'workspace.read.binary.v1',
   'codex.appserver.v1',

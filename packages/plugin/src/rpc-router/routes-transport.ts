@@ -21,6 +21,7 @@ export function buildTransportRoutes(deps: NormalizedRpcRouterDeps): RouteEntrie
       secureNegotiateSchema.parse(params)
       const enable = requireFeature(deps.enableLargeSecureMessages, 'This channel uses the default secure message limit.')
       enable()
+      deps.largeMessagesNegotiated = true
       return { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES }
     }],
     ['remote.history.configure', params => {

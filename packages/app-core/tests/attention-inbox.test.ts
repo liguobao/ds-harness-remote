@@ -929,6 +929,25 @@ describe('attentionStore', () => {
   })
 })
 
+describe('selectCrossHostAttentionCounts', () => {
+  it('excludes only the viewed agent completion while its read acknowledgement is pending', () => {
+    const done = makeItem({ id: 'done', sessionId: 's1', status: 'completed_unread' })
+    const chat = { devices: [], connectedHostId: 'host', viewingAgentSessionId: 's1' }
+    expect(selectCrossHostAttentionCounts({ ...chat, activeItems: [done] }).totalActive).toBe(0)
+    expect(selectCrossHostAttentionCounts({ devices: [], activeItems: [done] }).totalActive).toBe(1)
+    expect(selectCrossHostAttentionCounts({
+      ...chat,
+      activeItems: [
+        done,
+        makeItem({ id: 'other', sessionId: 's2', status: 'completed_unread' }),
+        makeItem({ id: 'bot', sessionId: 's1', status: 'completed_unread', backend: 'ds-bot', mode: 'bot' }),
+        makeItem({ id: 'failed', sessionId: 's1', status: 'failed_unread' }),
+        makeItem({ id: 'approval', sessionId: 's1', status: 'waiting_approval' }),
+      ],
+    })).toMatchObject({ totalActive: 4, completedUnread: 2, failedUnread: 1, pendingApprovals: 1 })
+  })
+})
+
 describe('selectViewingUnreadItemIds', () => {
   it('selects completed and failed unread ids for the viewed session and mode only', () => {
     const items = [

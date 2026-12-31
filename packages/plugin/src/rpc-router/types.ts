@@ -65,6 +65,7 @@ export interface RpcRouterOptions {
 }
 
 export interface NormalizedRpcRouterDeps extends Omit<RpcRouterOptions, 'maxPending' | 'capabilities'> {
+  largeMessagesNegotiated?: boolean
   maxPending: number
   capabilities: CapabilitiesProvider
 }

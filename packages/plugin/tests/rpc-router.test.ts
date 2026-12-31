@@ -702,3 +702,18 @@ describe('model.share routing', () => {
     expect(call).not.toHaveBeenCalled()
   })
 })
+
+it('only enables 4 MiB downloads for the channel that negotiated large messages', async () => {
+  const open = vi.fn(async () => ({}))
+  const connect = () => new RpcRouter({
+    maxPending: 4, enableLargeSecureMessages: vi.fn(),
+    harnessRemote: { supportsBinaryWorkspaceRead: () => true, workspaceDownloads: { open } } as unknown as HarnessRemoteBridge,
+  })
+  const first = connect()
+  const request = () => createRpcRequest('workspace.download.open', { sessionId: 's', path: 'a', chunkBytes: 4194304 })
+  expect(await first.handle(request())).toMatchObject({ type: 'rpc.error', payload: { code: 'FEATURE_NOT_SUPPORTED' } })
+  await first.handle(createRpcRequest('remote.secure.negotiate', { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES }))
+  expect(await first.handle(request())).toMatchObject({ type: 'rpc.response' })
+  expect(await connect().handle(request())).toMatchObject({ type: 'rpc.error' })
+  expect(open).toHaveBeenCalledOnce()
+})
