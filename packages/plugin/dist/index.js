@@ -83464,7 +83464,7 @@ var REPLAYABLE_WORKSPACE_READS = /* @__PURE__ */ new Set([
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
 var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
-var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi", "copilot"]);
+var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "claude", "hermes", "kimi", "copilot"]);
 var AgentAcpClient = class {
   core;
   capabilities;
@@ -83953,6 +83953,7 @@ function canonicalBase64ToBytes(value) {
 
 // packages/client-core/dist/attention-client.js
 var MAX_FOLLOW_HANDSHAKE_BUFFER = 512;
+var MAX_FOLLOW_RESYNC_ATTEMPTS = 3;
 function createEmptyAttentionInboxState() {
   return {
     revision: 0,
@@ -84015,6 +84016,8 @@ var RemoteAttentionClient = class {
     }
     let ready = false;
     let stopped = false;
+    let lastRevision = 0;
+    let bufferOverflowed = false;
     let stopPromise;
     const buffered = [];
     const emitEvent = (event2) => {
@@ -84035,11 +84038,20 @@ var RemoteAttentionClient = class {
         return;
       }
       if (!ready) {
-        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER)
-          buffered.shift();
+        if (bufferOverflowed)
+          return;
+        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER) {
+          buffered.length = 0;
+          bufferOverflowed = true;
+          return;
+        }
         buffered.push(parsed.data);
         return;
       }
+      if (parsed.data.revision < lastRevision)
+        return;
+      if (parsed.data.revision > lastRevision)
+        lastRevision = parsed.data.revision;
       emitEvent(parsed.data);
     });
     const onAbort = () => {
@@ -84074,20 +84086,69 @@ var RemoteAttentionClient = class {
       await stop();
       throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.follow result.");
     }
-    const initial = parsedInitial.data;
-    while (!stopped && buffered.length > 0) {
-      const batch = buffered.splice(0, buffered.length);
-      for (const event2 of batch) {
+    let initial = parsedInitial.data;
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
+    let resyncAttempts = 0;
+    const resyncSnapshot = async () => {
+      if (resyncAttempts >= MAX_FOLLOW_RESYNC_ATTEMPTS) {
+        await stop();
+        throw new RemoteGatewayError("FOLLOW_BUFFER_OVERFLOW", "Attention follow handshake buffer overflowed repeatedly.");
+      }
+      resyncAttempts += 1;
+      buffered.length = 0;
+      bufferOverflowed = false;
+      let refreshed;
+      try {
+        refreshed = await this.list(options);
+      } catch (error62) {
+        await stop();
+        throw error62;
+      }
+      if (stopped || options?.signal?.aborted) {
+        await stop();
+        throw createFollowAbortedError(options?.signal?.reason);
+      }
+      return refreshed;
+    };
+    let emittedAny = false;
+    while (!stopped) {
+      if (bufferOverflowed) {
+        while (!stopped && bufferOverflowed) {
+          initial = await resyncSnapshot();
+        }
         if (stopped)
           break;
-        if (event2.revision > initial.revision) {
-          emitEvent(event2);
+        lastRevision = initial.revision;
+        if (emittedAny) {
+          emitEvent({
+            type: "snapshot",
+            revision: initial.revision,
+            digest: initial.digest,
+            items: initial.items
+          });
+          if (stopped || bufferOverflowed)
+            continue;
+        }
+      } else {
+        lastRevision = initial.revision;
+      }
+      while (!stopped && !bufferOverflowed && buffered.length > 0) {
+        const batch = buffered.splice(0, buffered.length);
+        for (const event2 of batch) {
+          if (stopped || bufferOverflowed)
+            break;
+          if (event2.revision > initial.revision && event2.revision >= lastRevision) {
+            lastRevision = event2.revision;
+            emittedAny = true;
+            emitEvent(event2);
+          }
         }
       }
+      if (!bufferOverflowed)
+        break;
     }
     if (!stopped) {
       ready = true;
-      options?.signal?.addEventListener("abort", onAbort, { once: true });
     }
     return { initial, stop };
   }
@@ -102760,27 +102821,44 @@ function emitPluginDisposed(context, fiber) {
     context.logger.error(error62);
   }
 }
-var CordisError = class CordisError2 extends Error {
+function defineError(prototype, name2) {
+  const key = Symbol.for(name2);
+  Object.defineProperties(prototype, {
+    name: {
+      value: name2,
+      writable: true,
+      configurable: true
+    },
+    [key]: { value: true }
+  });
+  return (error62) => !!error62?.[key];
+}
+var FiberError = class FiberError2 extends Error {
   code;
+  /** Test whether `error` is a `FiberError`, including across separate copies of Cordis. */
+  static is = defineError(this.prototype, "FiberError");
   /**
-  * @param code — the stable error code; also the default message.
+  * @param code — the stable error code.
   * @param message — optional human-readable override.
   */
-  constructor(code, message) {
-    super(message ?? CordisError2.Code[code]);
+  constructor(code, message = FiberError2.messages[code]) {
+    super(message);
     this.code = code;
   }
 };
-(function(CordisError3) {
-  CordisError3.Code = { INACTIVE_EFFECT: "cannot create effect on inactive context" };
-})(CordisError || (CordisError = {}));
+(function(FiberError3) {
+  FiberError3.messages = {
+    NOT_LIVE: "fiber is not live",
+    DISPOSED: "fiber has been disposed"
+  };
+})(FiberError || (FiberError = {}));
 var INACTIVE = "__INACTIVE__";
 var Fiber = class {
   parent;
   inject;
   runtime;
-  /** Unique id within the registry; 0 for the root fiber, `null` once disposed. */
-  uid;
+  /** Unique registry id preserved across restarts and disposal; 0 for the root fiber. */
+  id;
   /** The context this fiber's plugin runs in (extends the parent context). */
   ctx;
   /** Raw plugin input retained for the next activation. */
@@ -102799,6 +102877,7 @@ var Fiber = class {
   _disposables = new DisposableList();
   context;
   _error;
+  _disposed = false;
   _execution;
   _revision = 0;
   _configRevision = 0;
@@ -102807,7 +102886,7 @@ var Fiber = class {
   _store = /* @__PURE__ */ Object.create(null);
   _release;
   /**
-  * Create a fiber. Plugin authors normally obtain fibers from `ctx.plugin()`
+  * Create a fiber. Plugin authors normally obtain fibers from `ctx.use()`
   * rather than constructing them directly.
   *
   * @param parent — the context the plugin was loaded from.
@@ -102825,7 +102904,7 @@ var Fiber = class {
       this._disposables.push(dispose);
     };
     if (runtime) {
-      this.uid = parent.registry.counter;
+      this.id = parent.registry.counter;
       this.ctx = this.context = parent.extend({ fiber: this });
       this._runner = {
         epoch: INACTIVE,
@@ -102842,36 +102921,30 @@ var Fiber = class {
         collect
       };
       this.dispose = parent.fiber.effect(() => {
-        const remove = runtime.fibers.push(this);
+        runtime.fibers.add(this);
         return async () => {
-          this.uid = null;
+          this._disposed = true;
           emitPluginDisposed(this.context, this);
-          if (this.ctx.registry.has(runtime.callback)) {
-            remove();
-            if (!runtime.fibers.length) this.ctx.registry.delete(runtime.callback);
-          }
+          runtime.fibers.delete(this);
+          if (!runtime.fibers.size && this.ctx.registry.get(runtime.callback) === runtime) this.ctx.registry.delete(runtime.callback);
           this._setEpoch(INACTIVE);
-          if (!this.inertia) this._updateState(() => {
-            this.inertia = this._unload();
-            return 5;
-          });
           while (this.inertia) await this.inertia;
           this._updateState(() => {
           });
         };
-      }, "ctx.plugin()");
+      }, "ctx.use()");
       try {
         this.context.emit("internal/plugin", this);
       } catch (error62) {
         Promise.resolve(this.dispose()).catch((reason) => this.ctx.logger.error(reason));
         throw error62;
       }
-      if (this.uid !== null && parent.fiber.state !== 5) {
+      if (!this.isDisposed && parent.fiber.isLive) {
         for (const name2 of Object.keys(this.inject)) this._checkImpl(name2);
         this._refresh();
       }
     } else {
-      this.uid = 0;
+      this.id = 0;
       this.ctx = this.context = parent;
       this.state = 2;
       this.committed = /* @__PURE__ */ Object.create(null);
@@ -102894,25 +102967,45 @@ var Fiber = class {
     } while (fiber !== fiber.parent.fiber);
     return "root";
   }
+  /** Whether this fiber accepts new effects and tasks (LOADING or ACTIVE). */
+  get isLive() {
+    return this.state === 1 || this.state === 2;
+  }
+  /** Whether this fiber provides its services (ACTIVE). */
+  get isReady() {
+    return this.state === 2;
+  }
+  /** Set as soon as permanent disposal starts, even while the fiber is still live. */
+  get isDisposed() {
+    return this._disposed;
+  }
   /**
-  * Throw if the fiber has already been disposed.
-  *
-  * @returns nothing when the fiber is still active.
-  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber's uid has been cleared.
+  * `null` once permanent disposal starts, otherwise {@link Fiber.id}.
+  * @deprecated Use `id` for identity and `isDisposed` for disposal.
+  */
+  get uid() {
+    return this._disposed ? null : this.id;
+  }
+  /** Throw `FiberError('NOT_LIVE')` if this fiber is not live. */
+  assertLive() {
+    if (!this.isLive) throw new FiberError("NOT_LIVE");
+  }
+  /**
+  * Same as {@link Fiber.assertLive}.
+  * @deprecated Use `assertLive()`.
   */
   assertActive() {
-    if (this.uid !== null) return;
-    throw new CordisError("INACTIVE_EFFECT");
-  }
-  get _isRunning() {
-    return this.uid !== null && (this.state === 1 || this.state === 2);
+    this.assertLive();
   }
   /**
-  * Abort signal for this fiber, aborted when the fiber starts unloading.
+  * Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
+  *
+  * It aborts synchronously when the fiber starts unloading.
+  * Abort listeners must not change the fiber's state.
   */
   get signal() {
     const fiber = this.ctx.fiber;
-    if (!fiber._isRunning) return AbortSignal.abort();
+    if (!fiber.isLive) return AbortSignal.abort();
     const execution = fiber._execution ??= { tasks: /* @__PURE__ */ new Set() };
     return (execution.controller ??= new AbortController()).signal;
   }
@@ -102921,11 +103014,11 @@ var Fiber = class {
   *
   * @param callback — the task body, invoked immediately.
   * @returns a promise for the task's result.
-  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not running.
+  * @throws {FiberError} `NOT_LIVE` when the fiber is not live.
   */
   task(callback) {
     const fiber = this.ctx.fiber;
-    if (!fiber._isRunning) throw new CordisError("INACTIVE_EFFECT");
+    fiber.assertLive();
     const execution = fiber._execution ??= { tasks: /* @__PURE__ */ new Set() };
     const promise2 = Promise.resolve(callback()).finally(() => execution.tasks.delete(promise2));
     execution.tasks.add(promise2);
@@ -102967,8 +103060,7 @@ var Fiber = class {
     }, runner.getOuterStack);
   }
   effect(execute, label = "anonymous") {
-    this.assertActive();
-    if (this.state === 5) throw new CordisError("INACTIVE_EFFECT");
+    this.assertLive();
     const disposables = [];
     let disposing = false;
     let disposalTask;
@@ -103086,17 +103178,19 @@ var Fiber = class {
     return [...this._disposables].map((dispose) => dispose[symbols.effect]).filter(Boolean);
   }
   _getState() {
-    if (this.uid === null) return 4;
+    if (this.isDisposed) return 4;
     if (this._error) return 3;
     if (this._runner.epoch !== INACTIVE) return 2;
     return 0;
   }
   _updateState(callback) {
     const oldState = this.state;
+    const wasReady = this.isReady;
     this.state = callback() ?? this._getState();
     if (oldState === this.state) return;
+    if (this.state === 5) this._execution?.controller?.abort();
     this.context.emit("internal/status", this, oldState);
-    if (oldState !== 2 && this.state !== 2) return;
+    if (wasReady === this.isReady) return;
     for (const key of Reflect.ownKeys(this.ctx.reflect.store)) {
       const impl = this.ctx.reflect.store[key];
       if (impl.ctx.fiber !== this) continue;
@@ -103200,7 +103294,6 @@ var Fiber = class {
     if (this._execution) await Promise.resolve();
     const execution = this._execution;
     this._execution = void 0;
-    execution?.controller?.abort();
     while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve14) => this._release = resolve14);
     this._release = void 0;
     if (execution) await Promise.allSettled(execution.tasks);
@@ -103244,11 +103337,11 @@ var Fiber = class {
   * Dispose and immediately reload this plugin with its current config.
   *
   * @returns a promise resolving once the reload settled.
-  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is already disposed.
+  * @throws {FiberError} `DISPOSED` when the fiber is already disposed.
   */
   async restart() {
     const fiber = this.ctx.fiber;
-    fiber.assertActive();
+    if (fiber.isDisposed) throw new FiberError("DISPOSED");
     fiber._revision++;
     fiber._refresh();
     await fiber.await();
@@ -103262,7 +103355,7 @@ var Fiber = class {
   */
   update(config2, noSave = false) {
     const fiber = this.ctx.fiber;
-    fiber.assertActive();
+    if (fiber.isDisposed) throw new FiberError("DISPOSED");
     const loaded = fiber._runner.epoch !== INACTIVE;
     const resolved = loaded ? fiber.resolveConfig(config2) : void 0;
     if (!noSave) fiber.context.emit("internal/commit", fiber, config2);
@@ -103277,7 +103370,7 @@ var Fiber = class {
       return fiber.restart();
     };
     const publish = () => {
-      if (!restarted && fiber.uid !== null && fiber._configRevision === configRevision && fiber._runner.epoch === epoch && fiber.committed === committed) fiber._effectiveConfig = resolved;
+      if (!restarted && !fiber.isDisposed && fiber._configRevision === configRevision && fiber._runner.epoch === epoch && fiber.committed === committed) fiber._effectiveConfig = resolved;
     };
     const result = loaded ? fiber.context.waterfall(fiber, "internal/update", resolved, restart) : restart();
     if (result === void 0) {
@@ -103290,9 +103383,6 @@ var Fiber = class {
     return task;
   }
 };
-function isBailed(value) {
-  return value !== null && value !== false && value !== void 0;
-}
 function aggregate(name2, errors) {
   if (!errors.length) return;
   const label = typeof name2 === "symbol" ? String(name2) : `"${name2}"`;
@@ -103409,28 +103499,28 @@ var EventsService = class {
   * Run listeners in order, awaiting each, until one returns a bail value.
   *
   * @param args — optional `this`, the event name, then listener arguments.
-  * @returns the first bail value (see {@link isBailed}), if any.
+  * @returns the first bail value (non-nullish), if any.
   */
   async serial(...args) {
     const [thisArg, hooks] = this._resolve("serial", args);
     for (const hook of hooks) {
       if (hook.removed) continue;
       const result = await Reflect.apply(hook.callback, thisArg, args);
-      if (isBailed(result)) return result;
+      if (!isNullable(result)) return result;
     }
   }
   /**
   * Run listeners synchronously until one returns a bail value.
   *
   * @param args — optional `this`, the event name, then listener arguments.
-  * @returns the first bail value (see {@link isBailed}), if any.
+  * @returns the first bail value (non-nullish), if any.
   */
   bail(...args) {
     const [thisArg, hooks] = this._resolve("bail", args);
     for (const hook of hooks) {
       if (hook.removed) continue;
       const result = Reflect.apply(hook.callback, thisArg, args);
-      if (isBailed(result)) return result;
+      if (!isNullable(result)) return result;
     }
   }
   /**
@@ -103489,7 +103579,7 @@ var EventsService = class {
   * Register an event listener owned by the current fiber.
   *
   * The listener is removed automatically when the fiber unloads. Throws
-  * `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed.
+  * `FiberError('NOT_LIVE')` if the fiber is not live.
   *
   * @param name — the event name to listen for.
   * @param listener — called with the dispatch arguments.
@@ -103497,7 +103587,7 @@ var EventsService = class {
   * @returns a disposer removing the listener; `true` if it was still registered.
   */
   on(name2, listener, options = {}) {
-    this.ctx.fiber.assertActive();
+    this.ctx.fiber.assertLive();
     listener = this.ctx.reflect.bind(listener);
     const result = this.bail(this.ctx, "internal/listener", name2, listener, options);
     if (result) return result;
@@ -103650,7 +103740,11 @@ var ReflectService = class {
       "mixin"
     ]);
     this.mixin("fiber", ["runtime", "effect"]);
-    this.mixin("registry", ["inject", "plugin"]);
+    this.mixin("registry", [
+      "inject",
+      "use",
+      "plugin"
+    ]);
     this.mixin("events", [
       "on",
       "once",
@@ -103677,7 +103771,7 @@ var ReflectService = class {
     const key = this.ctx[symbols.isolate][name2];
     const impl = key && this.store[key];
     if (!impl) return;
-    if (strict && impl.ctx.fiber.state !== 2) return;
+    if (strict && !impl.ctx.fiber.isReady) return;
     return impl;
   }
   /**
@@ -103728,7 +103822,7 @@ var ReflectService = class {
       if (this.store[key]) throw new Error(`service "${name2}" has been registered at <${this.store[key].ctx.fiber.name}>`);
       this.store[key] = impl;
       this.ctx.fiber.provisions.add(impl);
-      if (this.ctx.fiber.state === 2) this.notify([name2]);
+      if (this.ctx.fiber.isReady) this.notify([name2]);
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
         this.ctx.isolate(name2, impl.isolate).reflect.notify([name2]);
@@ -104237,7 +104331,7 @@ var RegistryService = class {
       noShadow: true
     });
   }
-  /** Allocate the next fiber uid (increments on every read). */
+  /** Allocate the next fiber id (increments on every read). */
   get counter() {
     return ++this._counter;
   }
@@ -104320,7 +104414,7 @@ var RegistryService = class {
   * @returns the fiber; awaiting it settles once loading finished.
   */
   inject(inject, callback) {
-    return this.plugin({
+    return this.use({
       inject,
       apply: callback,
       name: callback.name
@@ -104331,17 +104425,17 @@ var RegistryService = class {
   *
   * Creates (or reuses) the plugin's runtime record, then starts a new fiber
   * under the current context. Throws if `plugin` is not a supported shape or
-  * if the current fiber is already disposed.
+  * if the current fiber is not live.
   *
   * @param plugin — a function, class, or `{ apply }` object plugin.
   * @param config — the plugin config, validated against its `Config` schema.
   * @param getOuterStack — captures the caller stack for effect diagnostics.
   * @returns the fiber; awaiting it settles once loading finished.
   */
-  plugin(plugin, config2, getOuterStack = buildOuterStack()) {
+  use(plugin, config2, getOuterStack = buildOuterStack()) {
     const callback = this.resolve(plugin);
     if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin);
-    this.ctx.fiber.assertActive();
+    this.ctx.fiber.assertLive();
     let runtime = this._internal.get(callback);
     if (!runtime) {
       let name2 = plugin.name;
@@ -104349,7 +104443,7 @@ var RegistryService = class {
       runtime = {
         name: name2,
         callback,
-        fibers: new DisposableList(),
+        fibers: /* @__PURE__ */ new Set(),
         Config: plugin.Config
       };
       this._internal.set(callback, runtime);
@@ -104360,6 +104454,18 @@ var RegistryService = class {
       return fiber.await().then(onFulfilled, onRejected);
     };
     return wrapped;
+  }
+  /**
+  * Start a plugin in the current context and return its fiber.
+  *
+  * @param plugin — a function, class, or `{ apply }` object plugin.
+  * @param config — the plugin config, validated against its `Config` schema.
+  * @param getOuterStack — captures the caller stack for effect diagnostics.
+  * @returns the fiber; awaiting it settles once loading finished.
+  * @deprecated Use {@linkcode RegistryService.use} instead.
+  */
+  plugin(plugin, config2, getOuterStack = buildOuterStack()) {
+    return this.use(plugin, config2, getOuterStack);
   }
 };
 var Context2 = class Context3 {
