@@ -1,55 +1,55 @@
-# v0.6.13
+# v0.7.0
 
-Android versionCode **81** · iOS buildNumber floor **81** · HarmonyOS versionCode **1000232**
+Android versionCode **82** · iOS buildNumber floor **82** · HarmonyOS versionCode **1000233**
 
 ## 中文
 
-### 客户端
+### Android 与 iOS
 
-- **Android 与 iOS** · 聊天页新增收件箱和未读角标，支持管理 Codex 目标、取消附件上传、切换 HTML 预览与源码。在会话抽屉可确认归档 Codex 和 OpenCode 会话。点击 Markdown 中的文件链接可打开工作区预览。
-- **手机与平板** · 会话列表可区分五种状态，聊天页显示历史同步和重连进度。修复右滑后会话抽屉无法点击的问题。
-- **Android** · 工作区文件支持后台下载，可在收件箱查看进度、管理记录或用其他应用打开。
-- **iOS** · 轻点下载即可将工作区文件加密保存到收件箱，并查看保存结果。终端键盘弹出时操作栏保持可见，加快加密握手。
-- **HarmonyOS** · 与 Android、iOS 统一历史加载，每页最多 64 条消息。
-- **桌面端** · 工作区按最近活动排序，也可拖动调整工作区和会话顺序，在 Codex 输入框键入 `/` 查看可用指令。切换到 DSH Go 时自动显示配对二维码。
+- **DSH Grind 课堂** · 在手机上上传学习资料、开始课程、继续课堂对话，也可以导入和导出课程 JSON。单份上传资料上限为 32 MiB。
+- **用量概览** · 在「应用中心」查看套餐余量、账户余额和会话 Token 用量。默认显示横向进度条，也可切换到列表。应用会记住显示偏好，并将用量数据加密缓存 30 分钟。
+- **对话选项** · Harness、Codex 和 ACP 会话可以把文字选项整理成卡片。选择后可先检查草稿，再确认发送。Codex 的多道问题还可以翻页作答。
+- **会话与设置** · 从会话抽屉的四宫格面板进入 DS Bot。设置页按功能分组。优化流式回复显示，修复当前会话完成后误报未读、移除主机后仍保留工作区收藏的问题。
+- **Android 深色模式** · 系统导航栏随应用主题切换，修复屏幕底部出现白条的问题。
 
-### 跨端与自部署
+### 主机与自部署
 
-- **会话** · 适配 Harness 0.4.0-rc.1，兼容 0.3。Codex 未命名会话首次发送文字成功后自动生成标题，修复消息错序、图片重复和 OpenCode 续聊问题。
-- **工作区与会话** · 文件打不开时会提示文件缺失、权限不足或连接异常。重新打开 Codex 会话时会恢复权限设置。修复桌面端打开已有工作区、导入会话和识别 Windows Hyper-V 网络的问题。
-- **连接与传输** · 加快手机重连和 LAN/P2P 大文件下载，断线后可回退到 Relay。
-- **第三方插件授权** · Host 可按插件和流名称单独授权双向二进制流。Client 须指定目标设备，撤权后已打开的流随即关闭。
-- **[Agent Share](https://github.com/AkaraChen/agent-share)** · Agent 在分享方运行，命令按会话权限在使用方执行。源码和输出可能传给分享方及模型服务。Host 默认允许该插件使用 `sshDevice`，可设 `agentShareEnabled: false` 关闭。跨账号共享需另行授权。
-- **自部署 Server** · `DSH_SERVER_WEBRTC_ENABLED=0` 可仅用 Relay。`DSH_SERVER_MAX_UPLOAD_BYTES` 可调整 TURN/Relay 文件上限，最高 1 GiB。
+- **Harness 0.4** · 执行主机（exec-host）会话在对应主机上读取工作区文件、查看 Git 状态和差异、上传文件。缺少执行主机服务时，Git 和上传操作会报错，不会回退到本机目录。此类会话暂不支持 Office 预览。
+- **Cursor** · 可以发现只在 Cursor 桌面端打开过、尚无 CLI 会话的本地工作区，包括标准 JSON 格式的多根工作区。聊天历史仍由 ACP 提供。
+- **远程工具** · 调用 `remote_send_message` 时指定 `mode: "steer"`，可在 Harness 当前回合的下一步补充指令。默认仍排队发送，ACP 不支持插话。
+- **Hive 群聊** · 创建群聊时可为每位成员分别指定工作区、运行模式和是否先发言。无法自动选定工作区时，会提示手动选择。修复了查找 ACP 历史会话时遗漏后续页面的问题。
+- **DSH Go** · 在电脑端 Remote 设置中展开「蜂窝模式」，开启「DSH Go 单聊历史与只读跟随」可恢复 Codex 单聊文字历史并跟随更新。默认关闭，开启后部分 Go 版本可能不显示群聊列表。
+- **工作区下载** · LAN/P2P 直连可协商使用 2 MiB 或 4 MiB 的下载分块，连接旧版 Host 时沿用原有分块方式。
+- **自部署 Server** · 设备凭据默认仍自授权起 30 天有效。设置 `DSH_SERVER_REFRESH_SLIDING_ENABLED=1` 后，每次成功轮换刷新令牌时续期 30 天。建议用 `DSH_SERVER_REFRESH_MAX_LIFETIME_DAYS` 限制总有效期，留空则可持续续期。
 
 ## English
 
-### Clients
+### Android and iOS
 
-- **Android and iOS** · Open the Inbox and see unread counts in chat, manage Codex goals, cancel uploads and switch between HTML preview and source. Archive Codex and OpenCode sessions from the session drawer after confirmation. Tap file links in Markdown to preview files in the workspace.
-- **Phones and tablets** · The session list distinguishes five states. Chat shows history sync and reconnection progress. Fixed an issue where the session drawer stopped responding after a right swipe.
-- **Android** · Download workspace files in the background. Track progress, manage records or open files in other apps from the Inbox.
-- **iOS** · Tap once to save workspace files to encrypted storage in the Inbox and see whether the save succeeded. The terminal toolbar stays visible above the keyboard. Encrypted handshakes are faster.
-- **HarmonyOS** · Chat history now loads up to 64 messages per page, matching Android and iOS.
-- **Desktop** · Workspaces sort by recent activity. Drag to reorder workspaces and sessions. Type `/` in Codex to see available commands. Switching to DSH Go shows the pairing QR code.
+- **DSH Grind** · Upload study materials, start a course and pick up a classroom conversation on your phone. Import and export courses as JSON. Each upload is limited to 32 MiB.
+- **Usage overview** · Open the App Center to check plan allowances, account balances and session token usage. Switch between the default horizontal bars and a list. The app remembers your preference and caches usage data in encrypted storage for 30 minutes.
+- **Choice cards** · Harness, Codex and ACP chats can turn text options into cards. Review your draft before sending it. In Codex, you can also page through several questions before submitting your answers.
+- **Sessions and settings** · Open DS Bot from the grid in the session drawer. Settings are grouped by function. Streaming replies render more efficiently. Finishing a turn in the open chat no longer adds an unread badge, and removing a host clears its workspace favorites.
+- **Android dark mode** · The system navigation bar now follows the app theme, fixing a white strip at the bottom of the screen.
 
-### Cross-platform and self-hosting
+### Hosts and self-hosting
 
-- **Sessions** · Supports Harness 0.4.0-rc.1 and 0.3. Codex titles unnamed chats after the first successful text message. Fixed message ordering, duplicate images and OpenCode session resumption.
-- **Workspaces and sessions** · File errors now distinguish missing files, denied access and connection failures. Codex restores permission settings when you reopen a session. Desktop fixes cover opening existing workspaces, importing sessions and detecting Windows Hyper-V networks.
-- **Connections and transfers** · Faster mobile reconnection and large LAN/P2P downloads. Mobile clients can fall back to Relay after a disconnect.
-- **Third-party plugin permissions** · Hosts can authorize bidirectional binary streams by plugin and stream name. Clients must specify the target device. Revoking access closes active streams.
-- **[Agent Share](https://github.com/AkaraChen/agent-share)** · Agents run on the provider’s computer. Commands run on the recipient’s computer under session permissions. Code and output may reach the provider and model service. Set `agentShareEnabled: false` to disable the plugin’s default access to `sshDevice`. Cross-account sharing requires separate authorization.
-- **Self-hosting** · Set `DSH_SERVER_WEBRTC_ENABLED=0` for Relay only. Use `DSH_SERVER_MAX_UPLOAD_BYTES` to set the TURN/Relay file limit up to 1 GiB.
+- **Harness 0.4** · Execution-host sessions now use the execution host for workspace files, Git status and diffs, and uploads. If the execution-host service is unavailable, Git and uploads fail without falling back to local paths. Office previews remain unavailable in these sessions.
+- **Cursor** · Discover local folders opened in Cursor Desktop even before starting a CLI session, including multi-root workspaces defined in standard JSON. Chat history still comes from ACP.
+- **Remote tools** · Set `mode: "steer"` in `remote_send_message` to give Harness instructions for the next step of the current turn. Messages still queue by default. ACP does not support steering.
+- **Hive group chats** · When creating a room, you can set each member’s workspace and mode and choose who speaks first. If Hive cannot select a workspace automatically, it prompts you to choose one. Fixed a lookup issue that missed ACP sessions beyond the first page.
+- **DSH Go** · In the desktop Remote settings, expand Hive mode and enable “DSH Go chat history and read-only updates” to restore and follow Codex direct chats. This option is off by default and may hide group chats in some Go versions.
+- **Workspace downloads** · Direct LAN/P2P connections can negotiate 2 MiB or 4 MiB download chunks. Older hosts keep their existing chunk sizes.
+- **Self-hosted Server** · Device credentials still expire 30 days after authorization by default. Set `DSH_SERVER_REFRESH_SLIDING_ENABLED=1` to renew them for 30 days on each successful refresh token rotation. Set `DSH_SERVER_REFRESH_MAX_LIFETIME_DAYS` to cap the total lifetime. Leaving it blank allows indefinite renewal.
 
 ## 升级说明 / Upgrade notes
 
-建议同时升级 Client 和 Host。升级前请停止所有 Harness 进程并备份配置与凭据。使用新增的中继配置时，请一并升级自部署 Server。
+建议同时升级 Client 和 Host。升级前请停止所有 Harness 进程并备份配置与凭据。使用课堂功能时，请在 Host 上启用 `dsh-grind`，并确保 Remote 在 Grind 注册路由前加载。此前通过环境变量启用 DSH Go 单聊跟随的用户，升级后请在设置页重新开启并重连 DSH Go，无需重启 Host。使用滑动续期需升级自部署 Server。
 
-Upgrade the Client and Host together. Stop all Harness processes and back up profiles and credentials first. Upgrade your self-hosted Server to use the new relay settings.
+Upgrade the Client and Host together. Stop all Harness processes and back up profiles and credentials first. For classroom features, enable `dsh-grind` on the Host and ensure Remote loads before Grind registers its routes. If you previously enabled DSH Go updates through an environment variable, re-enable the option in settings and reconnect DSH Go. No Host restart is needed. Upgrade your self-hosted Server to use sliding expiration.
 
 ## 鸣谢 / Acknowledgments
 
 感谢本版贡献者及参与反馈和测试的用户。Thank you to our contributors and everyone who reported issues or tested this release.
 
-@canghai666x · @dreamfarer-space · @gcnyin · @gongfpp · @hairyfbot · @IosephusChen · @jsntcheng · @karlmoriaty · @little3tar · @ltmroberthk915 · @luojiyin1987 · @RamiNoodle733 · @rioyu123 · @rong5690001 · @Yubiao-Li · @zzalancelot
+@canghai666x · @Darvinini-Xray · @dreamfarer-space · @gcnyin · @gongfpp · @IosephusChen · @kasnars · @ltmroberthk915 · @luojiyin1987 · @Oscar-Williams · @XMbht · @zzalancelot
