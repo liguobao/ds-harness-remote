@@ -13,6 +13,7 @@ import type { PluginRouteBridge } from '../plugin-route-bridge.js'
 import type { SessionTransferPeer } from '../session-transfer.js'
 import type { TransportUpgradeHost } from '../transport-upgrade.js'
 import type { AuthenticatedPeerChannel } from '../types.js'
+import type { UsageQuotaHost } from '../usage-quota.js'
 import type { WorkspaceGitHost } from '../workspace-git.js'
 import type { WorkspaceUploadHost } from '../workspace-upload.js'
 import {
@@ -50,6 +51,7 @@ export type PositionalRpcRouterArgs = [
   enableLargeSecureMessages?: () => void,
   modelShare?: ModelShareHost,
   pluginStream?: import('../plugin-stream.js').PluginStreamPeer,
+  usageQuota?: UsageQuotaHost,
 ]
 
 function isOptionsObject(value: unknown): value is RpcRouterOptions {
@@ -95,6 +97,7 @@ export function normalizeRpcRouterOptions(
     enableLargeSecureMessages,
     modelShare,
     pluginStream,
+    usageQuota,
   ] = ([first, ...rest] as unknown) as PositionalRpcRouterArgs
 
   return finalizeOptions({
@@ -120,5 +123,6 @@ export function normalizeRpcRouterOptions(
     enableLargeSecureMessages,
     modelShare,
     pluginStream,
+    usageQuota,
   })
 }

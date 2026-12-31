@@ -28,6 +28,7 @@ function isPrivateHostname(hostname: string): boolean {
   const [a = 0, b = 0] = octets
   return (
     a === 10 ||
+    a === 127 ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
     (a === 169 && b === 254) ||

@@ -1,18 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowRightLeft, ChevronDown, ChevronUp, Folder, Wifi, X } from 'lucide-react-native'
+import { Activity, ArrowRightLeft, ChevronDown, ChevronUp, Folder, Gauge, Wifi, X } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import {
+  quotaCycleRemainingPercent,
+  quotaLevelFromUsed,
+  quotaRemainingPercent,
+} from '@ds-harness-remote/protocol'
+import { findQuotaSourceForBackend } from '@ds-harness-remote/client-core'
 import { cacheHitRate, contextPressureFromProjection, resolveSessionUsage } from '../../lib/session-usage'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../../lib/handoff-preview'
 import { strings } from '../../locales/i18n'
 import { useAppStore } from '../../state/store'
+import { useUsageQuotaStore } from '../../state/usage-quota-store'
 import type { RemoteSession, WorkspaceView } from '../../types'
 import { GroupCard, GroupRow, IconButton, StatusBadge } from '../../ui/components'
 import { monoFontFamily } from '../../ui/platform-style'
-import { spacing, type } from '../../ui/theme'
+import { radius, spacing, type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { DeviceConnectionInfo } from '../device-screens'
+import {
+  formatCurrencyBalance,
+  formatQuotaStatusText,
+  formatResetCountdownLine,
+  formatWindowTitle,
+  isLowBalanceWallet,
+} from '../usage-quota/format'
+import { QuotaProgressBar } from '../usage-quota/quota-tube'
 import { usePickerListMaxHeight } from './modal'
 import { SheetModal } from '../../ui/sheet'
 import { sessionTitle } from './presentation'
@@ -27,6 +42,7 @@ export function SessionInfo({
   runAfterClose,
   onOpenWorkspace,
   onOpenSession,
+  onOpenUsageQuota,
 }: {
   visible: boolean
   session: RemoteSession
@@ -37,6 +53,7 @@ export function SessionInfo({
   runAfterClose?: (action: () => void) => void
   onOpenWorkspace: () => void
   onOpenSession?: (session: RemoteSession) => void
+  onOpenUsageQuota?: () => void
 }) {
   const { colors } = useTheme()
   const device = useAppStore(state => state.selectedDevice)
@@ -127,6 +144,12 @@ export function SessionInfo({
         </GroupCard>
 
         <SessionUsageCard session={session} />
+
+        <SessionQuotaCard
+          visible={visible}
+          backend={backend}
+          onOpenOverview={onOpenUsageQuota !== undefined ? () => runAction(onOpenUsageQuota) : undefined}
+        />
 
         <GroupCard>
           <GroupRow
@@ -238,6 +261,148 @@ function SessionUsageCard({ session }: { session: RemoteSession }) {
   )
 }
 
+function SessionQuotaCard({
+  visible,
+  backend,
+  onOpenOverview,
+}: {
+  visible: boolean
+  backend: string
+  onOpenOverview?: () => void
+}) {
+  const { colors } = useTheme()
+  const styles = useThemedStyles(createStyles)
+  const supported = useUsageQuotaStore(state => state.supported)
+  const snapshot = useUsageQuotaStore(state => state.snapshot)
+  const stale = useUsageQuotaStore(state => state.stale)
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    if (!visible) return
+    setNow(Date.now())
+  }, [visible])
+
+  if (!supported && snapshot === undefined) return null
+
+  const source = findQuotaSourceForBackend(snapshot, backend)
+  if (source?.kind === 'subscription' && source.status === 'ready' && source.windows && source.windows.length > 0) {
+    return (
+      <GroupCard>
+        <GroupRow
+          first
+          icon={Gauge}
+          label={strings.usageQuota.sessionQuotaTitle}
+          value={source.planLabel ?? source.name}
+          chevron={onOpenOverview !== undefined}
+          onPress={onOpenOverview}
+        />
+        <View style={styles.quotaBody}>
+          {source.windows.map(win => {
+            const remaining = Math.round(quotaRemainingPercent(win.usedPercent))
+            const level = quotaLevelFromUsed(win.usedPercent, win.limitReached)
+            const cycleRemaining = quotaCycleRemainingPercent(win, now)
+            const countdown = formatResetCountdownLine(win.resetsAt, now)
+            const valueColor = level === 'crit'
+              ? colors.danger
+              : level === 'warn'
+                ? colors.warning
+                : colors.ink
+            return (
+              <View key={win.id} style={styles.quotaWindowItem}>
+                <View style={styles.quotaWindowTop}>
+                  <Text style={styles.usageLabel} numberOfLines={1}>{formatWindowTitle(win)}</Text>
+                  <Text style={[styles.quotaPercentText, { color: valueColor }]}>
+                    {strings.usageQuota.remainingPercent(remaining)}
+                  </Text>
+                </View>
+                <QuotaProgressBar
+                  remainingPercent={remaining}
+                  cycleRemainingPercent={cycleRemaining}
+                  level={level}
+                />
+                {countdown !== null && (
+                  <Text style={styles.quotaSubText}>{countdown}</Text>
+                )}
+              </View>
+            )
+          })}
+          {source.credits !== undefined && (
+            <View style={styles.quotaCreditsRow}>
+              <Text style={styles.usageLabel}>
+                {source.provider === 'claude' ? strings.usageQuota.extraUsageLabel : strings.usageQuota.creditsLabel}
+              </Text>
+              <Text style={styles.usageValue}>
+                {source.credits.unlimited
+                  ? strings.usageQuota.creditsUnlimited
+                  : source.credits.balance !== undefined
+                    ? formatCurrencyBalance(source.credits.currency ?? 'USD', source.credits.balance)
+                    : source.credits.used !== undefined && source.credits.monthlyLimit !== undefined
+                      ? `${formatCurrencyBalance(source.credits.currency ?? 'USD', source.credits.used.toFixed(2))} / ${formatCurrencyBalance(source.credits.currency ?? 'USD', source.credits.monthlyLimit.toFixed(2))}`
+                      : '—'}
+              </Text>
+            </View>
+          )}
+        </View>
+      </GroupCard>
+    )
+  }
+
+  if (source?.kind === 'balance') {
+    const primaryWallet = source.status === 'ready' ? source.balances?.[0] : undefined
+    const lowBalance = primaryWallet !== undefined && isLowBalanceWallet(primaryWallet)
+    const isStale = stale || source.stale === true
+    return (
+      <GroupCard>
+        <GroupRow
+          first
+          icon={Gauge}
+          label={strings.usageQuota.deepSeekBalanceLabel}
+          value={primaryWallet !== undefined
+            ? formatCurrencyBalance(primaryWallet.currency, primaryWallet.totalBalance)
+            : formatQuotaStatusText(source.status)}
+          chevron={onOpenOverview !== undefined}
+          onPress={onOpenOverview}
+        />
+        {primaryWallet !== undefined && (
+          <View style={styles.quotaBalanceMeta}>
+            {primaryWallet.toppedUpBalance !== undefined && (
+              <Text style={styles.quotaSubText}>
+                {`${strings.usageQuota.rechargeWallet} ${formatCurrencyBalance(primaryWallet.currency, primaryWallet.toppedUpBalance)}`}
+              </Text>
+            )}
+            {primaryWallet.grantedBalance !== undefined && (
+              <Text style={styles.quotaSubText}>
+                {`${strings.usageQuota.bonusWallet} ${formatCurrencyBalance(primaryWallet.currency, primaryWallet.grantedBalance)}`}
+              </Text>
+            )}
+            {lowBalance && (
+              <View style={styles.quotaLowBadge}>
+                <Text style={styles.quotaLowBadgeText}>{strings.usageQuota.lowBalanceBadge}</Text>
+              </View>
+            )}
+            {isStale && (
+              <Text style={[styles.quotaSubText, { color: colors.warning }]}>{strings.usageQuota.staleBadge}</Text>
+            )}
+          </View>
+        )}
+      </GroupCard>
+    )
+  }
+
+  if (onOpenOverview === undefined) return null
+  return (
+    <GroupCard>
+      <GroupRow
+        first
+        icon={Gauge}
+        label={strings.usageQuota.viewFullOverview}
+        value={source !== undefined ? formatQuotaStatusText(source.status) : undefined}
+        onPress={onOpenOverview}
+      />
+    </GroupCard>
+  )
+}
+
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.sm },
   title: { ...type.heading, color: colors.ink, flex: 1 },
@@ -270,6 +435,59 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     overflow: 'hidden',
   },
   windowBarFill: { height: 4, borderRadius: 2 },
+  quotaBody: {
+    borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+  },
+  quotaWindowItem: { gap: 4 },
+  quotaWindowTop: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  quotaPercentText: {
+    ...type.small,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  quotaSubText: {
+    ...type.caption,
+    color: colors.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  quotaCreditsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  quotaBalanceMeta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  quotaLowBadge: {
+    backgroundColor: colors.warningSoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  quotaLowBadgeText: {
+    ...type.caption,
+    fontSize: 11,
+    lineHeight: 14,
+    color: colors.warning,
+    fontWeight: '600',
+  },
   networkDetails: {
     borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
     borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,

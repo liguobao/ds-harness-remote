@@ -74,6 +74,10 @@
     {
       "name": "workspace-binary-headers",
       "path": "workspace/binary-headers.json"
+    },
+    {
+      "name": "usage-quota",
+      "path": "negotiation/usage-quota.json"
     }
   ]
 }

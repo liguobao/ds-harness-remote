@@ -453,3 +453,26 @@ describe('PluginRouteBridge', () => {
     }
   })
 })
+
+it('admits only typed Grind operations and never repeats a rejected mutation', async () => {
+  const dispatch = vi.fn(async () => ({ status: 401, json: { ok: false } }))
+  const bridge = new PluginRouteBridge(dispatch)
+  const request = { method: 'POST', operation: 'course/textbooks', payload: { sessionId: 's', choice: 'skip' } }
+  await runScenarios([
+    { ...request, operation: 'study/update' },
+    { ...request, operation: 'book/add' },
+    { ...request, operation: 'study/erase' },
+    { ...request, operation: 'course/../study/open' },
+    { ...request, operation: 'course/state' },
+    { ...request, url: 'https://example.org' },
+    { method: 'GET', operation: 'study/topics', query: { path: '/etc' } },
+  ].map(body => ({
+    name: body.operation,
+    run: async () => {
+      await expect(bridge.call({ route: 'grind', body })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    },
+  })))
+  expect(dispatch).not.toHaveBeenCalled()
+  await expect(bridge.call({ route: 'grind', body: request })).resolves.toMatchObject({ status: 401 })
+  expect(dispatch).toHaveBeenCalledTimes(1)
+})
