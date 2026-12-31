@@ -973,6 +973,79 @@ describe('HostSessionListCache', () => {
           }
         },
       },
+      {
+        name: 'prevents older in-flight scans from overriding newer authoritative absence, newer live workspace roots, or >1024 removals',
+        run: async () => {
+          // Case A: newer authoritative scan #2 confirms s-gone absent before older scan #1 finishes.
+          let call = 0
+          let releaseOld!: (value: TypertRpcResult) => void
+          let releaseNew!: (value: TypertRpcResult) => void
+          const dispatchA = vi.fn(() => {
+            call += 1
+            if (call === 1) return new Promise<TypertRpcResult>(resolve => { releaseOld = resolve })
+            if (call === 2) return new Promise<TypertRpcResult>(resolve => { releaseNew = resolve })
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cacheA = new HostSessionListCache(gateway({ dispatch: dispatchA }))
+          try {
+            cacheA.recordWorkspaceRoot('s-gone', '/old')
+            const oldList = cacheA.get({ args: { _request: {} } }, new AbortController().signal)
+            cacheA.invalidate()
+            const newList = cacheA.get({ args: { _request: {} } }, new AbortController().signal)
+
+            // Newer scan #2 finishes first and proves s-gone no longer exists.
+            releaseNew({ ok: true, value: { items: [] } })
+            await newList
+
+            // Older scan #1 finishes later still carrying /old -> must not resurrect s-gone.
+            releaseOld({ ok: true, value: { items: [{ sessionId: 's-gone', cwd: '/old' }] } })
+            await oldList
+            await expect(cacheA.resolveWorkspaceRoot('s-gone', new AbortController().signal)).resolves.toBeUndefined()
+          } finally {
+            await cacheA.close()
+          }
+
+          // Case B: live event records /new while an older scan carrying /old is still awaited.
+          let releaseSlow!: (value: TypertRpcResult) => void
+          const dispatchB = vi.fn(() => new Promise<TypertRpcResult>(resolve => { releaseSlow = resolve }))
+          const cacheB = new HostSessionListCache(gateway({ dispatch: dispatchB }))
+          try {
+            const slowRoot = cacheB.resolveWorkspaceRoot('s-moved', new AbortController().signal)
+            expect(dispatchB).toHaveBeenCalledTimes(1)
+
+            // Newer live event records /new before the older scan completes.
+            cacheB.recordWorkspaceRoot('s-moved', '/new')
+            releaseSlow({ ok: true, value: { items: [{ sessionId: 's-moved', cwd: '/old' }] } })
+            await expect(slowRoot).resolves.toBe('/new')
+            await expect(cacheB.resolveWorkspaceRoot('s-moved', new AbortController().signal)).resolves.toBe('/new')
+          } finally {
+            await cacheB.close()
+          }
+
+          // Case C: >1024 removals while an older scan is in flight must still fence that scan fail-closed.
+          let cCall = 0
+          let releaseOverflowOld!: (value: TypertRpcResult) => void
+          const dispatchC = vi.fn(() => {
+            cCall += 1
+            if (cCall === 1) return new Promise<TypertRpcResult>(resolve => { releaseOverflowOld = resolve })
+            return Promise.resolve({ ok: true as const, value: { items: [] } })
+          })
+          const cacheC = new HostSessionListCache(gateway({ dispatch: dispatchC }))
+          try {
+            const oldRoot = cacheC.resolveWorkspaceRoot('s-del-0', new AbortController().signal)
+            expect(dispatchC).toHaveBeenCalledTimes(1)
+
+            for (let i = 0; i < 1_050; i += 1) {
+              cacheC.invalidate({ removedSessionId: `s-del-${i}` })
+            }
+            releaseOverflowOld({ ok: true, value: { items: [{ sessionId: 's-del-0', cwd: '/old' }] } })
+            await expect(oldRoot).resolves.toBeUndefined()
+            await expect(cacheC.resolveWorkspaceRoot('s-del-0', new AbortController().signal)).resolves.toBeUndefined()
+          } finally {
+            await cacheC.close()
+          }
+        },
+      },
     ])
   })
 })

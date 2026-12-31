@@ -740,9 +740,6 @@ export class HarnessRemoteBridge {
               : undefined,
           )
       if (params.endpoint === 'session/list') {
-        if (sessionListLookup === undefined && result.ok) {
-          this.sessionListCache?.recordSessionListResult(result)
-        }
         const cache = sessionListLookup?.cache ?? 'miss'
         const logFields = {
           durationMs,

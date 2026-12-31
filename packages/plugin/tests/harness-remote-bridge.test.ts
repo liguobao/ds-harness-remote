@@ -3635,6 +3635,15 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         payload: { args: { workspaceFileScopeId: 's-added', path: outsideFile } },
       })).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE', details: { reason: 'authority-unavailable' } })
       expect(listCalls).toBe(3)
+
+      // Parameterized (non-cached) session/list responses must not repopulate deleted workspace roots.
+      includeSession = true
+      await bridge.call({ endpoint: 'session/list', payload: { args: { projectId: 'proj-stale' } } })
+      includeSession = false
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-1287', path: outsideFile } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE', details: { reason: 'authority-unavailable' } })
     } finally {
       eventsStream.end()
       await bridge.closeAll()
