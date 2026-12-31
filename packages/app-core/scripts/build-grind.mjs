@@ -16,6 +16,7 @@ const { outputFiles } = await build({
 const notices = await Promise.all(['LICENSE', 'NOTICE', 'licenses/CC-BY-NC-SA-4.0.txt', 'lib/katex.LICENSE', 'lib/react.LICENSE', 'lib/csdiy.LICENSE'].map(read))
 // The packaged desktop client ships its own Chinese and English copy.
 const client = (await read('lib/client.js'))
+  .replace('dt2-about-title`,children:[`DSH-Grind`', 'dt2-about-title`,children:[`DSH Grind`')
   .replaceAll('电脑自带', '手机自带')
   .replaceAll('On this computer (free)', 'On this device (free)')
   .replaceAll('资料只存在这台电脑上。', '资料会传到已连接的电脑上。')
@@ -90,12 +91,34 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
   .dt2-wb-table[data-style="table"] :is(th,td):not([data-brief]){min-width:6em}
 
   .dt2-seg > .dt2-seg-item,.dt2-quiz-steps > button.dt2-btn,button.dt2-sel-opt,.dt2-sel > button.dt2-sel-btn,
-  .dt2-sel[data-compact] > button.dt2-sel-btn,
-  .dt2-about-open > button.dt2-btn,.dt2-bar-right > button.dt2-btn{min-height:38px}
-  .dt2-bar-right{gap:2px!important}
-  .dt2-bar-right button{padding-inline:6px!important}
-  .dt2-about-open{margin-bottom:4px!important;justify-content:flex-start!important;gap:2px!important}
-  .dt2-model-open{max-width:44vw!important}
+  .dt2-sel[data-compact] > button.dt2-sel-btn{min-height:38px}
+  /* Align the course toolbar with the native navigation above it. Keep menu actions full size. */
+  .dt2-shell .dt2-bar{padding:4px 14px 6px;gap:4px 6px}
+  .dt2-bar .dt2-bar-left,.dt2-bar .dt2-bar-right{gap:2px}
+  .dt2-bar .dt2-bar-left > .dt2-art{display:none}
+  .dt2-bar .dt2-bar-title{font-size:16px}
+  .dt2-bar :is(.dt2-bar-left,.dt2-bar-right,.dt2-give) > button.dt2-btn{
+    flex:none;width:44px;height:44px;padding:0;gap:0;border-radius:50%;background:transparent;color:var(--dt2-text)}
+  .dt2-bar :is(.dt2-bar-left,.dt2-bar-right,.dt2-give) > button.dt2-btn > svg{width:22px;height:22px}
+  /* Keep the localized text as the accessible name of the icon. */
+  .dt2-bar .dt2-bar-right > button.dt2-btn{font-size:0}
+  .dt2-bar :is(.dt2-bar-left,.dt2-bar-right,.dt2-give) > button.dt2-btn:is(:active,[aria-expanded=true]){
+    background:var(--dt2-tint-2);color:var(--dt2-accent-ink)}
+  .dt2-bar .dt2-give > .dt2-menu{right:-46px;max-width:calc(100vw - 32px)}
+  .dt2-about-open:has(.dt2-model-open){
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 42px;width:100%;margin-bottom:4px;gap:4px}
+  .dt2-about-open > button.dt2-btn{min-height:42px;padding-inline:5px;gap:5px}
+  .dt2-about-open > [data-dt2-action="new-version"]{grid-column:1/-1}
+  .dt2-about-open > button[data-dt2-action="about"],.dt2-notes-tools > button[data-dt2-action="copy-notes"]{
+    width:42px;font-size:0;gap:0;padding:0}
+  .dt2-notes .dt2-notes-tools{gap:4px;padding:5px;width:100%;border-radius:14px}
+  .dt2-notes-tools > .dt2-btn:not([data-dt2-action="copy-notes"]){
+    flex:1 1 auto;min-width:0;min-height:40px;padding:4px 6px;gap:4px;white-space:normal}
+  .dt2-notes-tools > button[data-dt2-action="copy-notes"]{min-height:40px}
+  :is(.dt2-set-head,.dt2-about-body > header) > button.dt2-btn-icon{width:44px;height:44px;border-radius:50%}
+  :is(.dt2-set-head,.dt2-about-body > header,.dt2-about-open,.dt2-notes-tools) > button.dt2-btn > svg{
+    width:19px;height:19px}
+  .dt2-about-body > header h2{font-size:17px}
   .dt2-releases{display:none!important}
   .dt2-home-body{padding-top:8px!important}
   .dt2-wb-dock .dt2-wb-bar{--transport-gap:clamp(6px,calc((100vw - 280px) / 7),18px);
