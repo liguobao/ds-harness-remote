@@ -117437,11 +117437,28 @@ function requestHeaderEvent(event2) {
   const { tools: _tools, system: _system, ...restHeader } = event2.data.header;
   return { ...event2, data: { ...event2.data, header: restHeader } };
 }
+function agentBridgeToolEvent(event2) {
+  if (!object3(event2.data)) return event2;
+  const data2 = { ...event2.data };
+  for (const key of ["input", "output", "error"]) {
+    if (typeof data2[key] === "string") data2[key] = bridgePreview(data2[key]);
+  }
+  if (Array.isArray(data2.diffs)) {
+    data2.diffs = data2.diffs.map((diff) => object3(diff) && typeof diff.unifiedDiff === "string" ? { ...diff, unifiedDiff: bridgePreview(diff.unifiedDiff) } : diff);
+  }
+  return { ...event2, data: data2 };
+}
+function bridgePreview(text) {
+  if (text.length <= LIMIT) return text;
+  const end = text.codePointAt(LIMIT - 1) > 65535 ? LIMIT - 1 : LIMIT;
+  return text.slice(0, end) + MARKER;
+}
 function project(value, budget) {
   if (Array.isArray(value)) return value.map((item) => project(item, budget));
   if (!object3(value)) return value;
   if (object3(value.event)) {
     const eventType = String(value.event.type);
+    if (eventType === "plugin:agent-bridge/tool") return { ...value, event: agentBridgeToolEvent(value.event) };
     if (TOOL_EVENT_TYPES.has(eventType)) {
       const { view: view2, ...rest } = value;
       const event2 = toolValue(value.event, budget);
@@ -117454,6 +117471,7 @@ function project(value, budget) {
     if (eventType === "user/message") return { ...value, event: messageValue(value.event, budget, isInjectedUserEvent(value.event)) };
   }
   if (typeof value.type === "string") {
+    if (value.type === "plugin:agent-bridge/tool") return agentBridgeToolEvent(value);
     if (TOOL_EVENT_TYPES.has(value.type)) return toolValue(value, budget);
     if (value.type === "request/header") return requestHeaderEvent(value);
     if (value.type === "assistant/message") return messageValue(value, budget, false);
