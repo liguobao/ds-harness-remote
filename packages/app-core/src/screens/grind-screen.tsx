@@ -71,6 +71,10 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
       setPhase(current => current === 'loading' ? 'ready' : current)
       return
     }
+    if (message?.openRepository === true) {
+      void openSettingsUrl(grindInfo.url)
+      return
+    }
     if (message?.preferences !== undefined) {
       saveGrindPreferences(scope, message.preferences)
       return
@@ -221,6 +225,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
               <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', gap: spacing.sm }]}>
                 <ActivityIndicator color={colors.muted} />
                 <Text accessibilityLiveRegion="polite" style={[type.body, { color: colors.muted }]}>{strings.plugins.loading}</Text>
+                <Text style={[type.caption, { color: colors.muted, textAlign: 'center' }]}>{grindInfo.credit}</Text>
               </View>
             )}
           </View>}

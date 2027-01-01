@@ -162,12 +162,17 @@ const mobileJsx = {
   jsx(type, props, key) {
     if (type === 'p' && ['dt2-home-credit', 'dt2-about-credit'].includes(props.className) && typeof props.children === 'string') {
       const parts = props.children.split(' · ')
-      if (parts.length === 4) {
-        return <p {...props} key={key}>
+      return <p {...props} key={key}>
+        {parts.length === 4 ? <>
           <span className="dt2-credit-line">{parts[0]} · {parts[1]}</span>
           <span className="dt2-credit-line">{parts[2]} <span>{parts[3]}</span></span>
-        </p>
-      }
+        </> : props.children}
+        {props.className === 'dt2-home-credit' && (
+          <button type="button" role="link" className="grind-repository" onClick={() => send({ openRepository: true })}>
+            {globalThis.grindCredit}
+          </button>
+        )}
+      </p>
     }
     return jsx.jsx(type === 'header' && props.className === 'dt2-bar' ? MobileBar : type, props, key)
   },

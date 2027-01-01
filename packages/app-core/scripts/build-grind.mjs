@@ -8,10 +8,10 @@ const read = file => readFile(resolve(dir, file), 'utf8')
 const { version, homepage } = JSON.parse(await read('package.json'))
 const repository = new URL(homepage)
 if (repository.origin !== 'https://github.com') throw new Error('Invalid Grind repository')
-const info = { version, developer: repository.pathname.split('/')[1], url: repository.origin + repository.pathname }
+const info = { version, credit: `Power by ${repository.pathname.slice(1)}`, developer: repository.pathname.split('/')[1], url: repository.origin + repository.pathname }
 const { outputFiles } = await build({
   entryPoints: [resolve(import.meta.dirname, 'grind-client.jsx')],
-  bundle: true, write: false, minify: true, define: { 'process.env.NODE_ENV': '"production"' },
+  bundle: true, write: false, minify: true, define: { 'globalThis.grindCredit': JSON.stringify(info.credit), 'process.env.NODE_ENV': '"production"' },
 })
 const notices = await Promise.all(['LICENSE', 'NOTICE', 'licenses/CC-BY-NC-SA-4.0.txt', 'lib/katex.LICENSE', 'lib/react.LICENSE', 'lib/csdiy.LICENSE'].map(read))
 // The packaged desktop client ships its own Chinese and English copy.
@@ -90,6 +90,11 @@ header[data-native-bar] .dt2-give > .dt2-menu{position:fixed;right:14px;top:6px;
     color:var(--dt2-accent-ink);background:var(--dt2-tint-2);transform:scale(.94)}
 }
 .dt2-home-credit,.dt2-about .dt2-about-credit{text-wrap:balance;line-height:1.7}
+.dt2-home-credit .grind-repository{
+  display:block;margin:auto;padding:0 6px;min-height:44px;border:0;background:none;
+  color:var(--dt2-accent-ink);font:inherit;text-decoration:underline;text-underline-offset:3px;
+  cursor:pointer;overflow-wrap:anywhere
+}
 .dt2-credit-line{display:block}
 .dt2-credit-line > span{display:inline-block;white-space:nowrap}
 @media(min-width:360px){.dt2-credit-line > span::before{content:"· "}}
