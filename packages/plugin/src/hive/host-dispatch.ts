@@ -307,6 +307,15 @@ async function handleRoomOperation(ctx: DispatchContext, req: RoomTargetRequest)
 
 // --- Session operations ---
 
+// Go reads the optional error message for an unknown outcome. An observer
+// cannot say how a turn ended or expose the desktop's actual turn handle.
+function readOnlyCancellation() {
+  return {
+    outcome: 'unknown',
+    error: { code: 'read-only', message: 'This connection is read-only for this turn. Stop it where it was started.' },
+  }
+}
+
 async function resolveObserverOperation(
   ctx: DispatchContext,
   req: SessionTargetRequest,
@@ -318,7 +327,12 @@ async function resolveObserverOperation(
   }
   if (!observers.has(req.key)) return { handled: false }
   if (req.op === 'close') { observers.drop(req.key); return { handled: true, result: {} } }
-  if (req.op === 'cancel') return { handled: true, result: { outcome: 'unknown' } }
+  if (req.op === 'cancel') {
+    // No target is advertised for a desktop observer. An explicit target
+    // could refer to a previous writer, so leave its outcome unqualified.
+    const result = !req.target && observers.watchingTurn(req.key) ? readOnlyCancellation() : { outcome: 'unknown' }
+    return { handled: true, result }
+  }
   if (req.op === 'mode') throw new ModeUnavailable()
   if (req.op === 'submit') {
     const claim = observers.claim(req.key)
@@ -501,7 +515,8 @@ async function handleSessionCancel(
     return { outcome: 'unknown' }
   }
   if (session.native) return { outcome: await session.native.cancel() ? 'requested' : 'unknown' }
-  if (session.observing || !session.turnId) return { outcome: 'unknown' }
+  if (!session.turnId) return { outcome: 'unknown' }
+  if (session.observing) return readOnlyCancellation()
   if (backend) await ctx.acp!.call({ method: 'session/cancel', params: { sessionId: session.sessionId } })
   else await ctx.peer.call({ method: 'turn/interrupt', params: { threadId: session.sessionId, turnId: session.turnId } })
   return { outcome: 'requested' }
