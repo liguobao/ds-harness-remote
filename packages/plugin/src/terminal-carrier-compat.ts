@@ -67,7 +67,7 @@ export class TerminalCarrierCompat {
   private readonly attachments = new Map<string, Attachment>()
   constructor(private readonly gateway: LocalTypertGateway) {}
 
-  async open(payload: unknown, signal: AbortSignal): Promise<AsyncIterable<unknown>> {
+  async open(payload: unknown, signal: AbortSignal, readOnly = false): Promise<AsyncIterable<unknown>> {
     signal.throwIfAborted()
     const args = attachmentArgs.parse(z.object({ args: z.unknown() }).strict().parse(payload).args)
     const key = `${args.agentId}/${args.id}`
@@ -100,8 +100,13 @@ export class TerminalCarrierCompat {
             if (value.refusal) pending.reject(new RpcError('PERMISSION_DENIED', 'Terminal input was refused.'))
             else pending.resolve()
           } else if (isRecord(value) && (value.type === 'snapshot' || value.type === 'state') && isRecord(value.info)) {
-            entry.writable = value.writable === true
-            yield { ...value, info: { ...value.info, ...(entry.writable ? { controllerId: args.attachmentId } : {}) } }
+            entry.writable = !readOnly && value.writable === true
+            if (readOnly) {
+              const { controllerId: _controllerId, ...info } = value.info
+              yield { ...value, writable: false, info }
+            } else {
+              yield { ...value, info: { ...value.info, ...(entry.writable ? { controllerId: args.attachmentId } : {}) } }
+            }
           } else yield value
         }
       } finally { control.abort(); lifetime.removeEventListener('abort', close) }

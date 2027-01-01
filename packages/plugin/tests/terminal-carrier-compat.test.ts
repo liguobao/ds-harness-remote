@@ -102,6 +102,62 @@ describe('RC.1 terminal carrier compatibility', () => {
     } })))
   })
 
+  it('exposes agent-opened terminals read-only while keeping manual and foreign terminals hidden', async () => {
+    const { gateway, inputs } = fixture()
+    gateway.dispatch = vi.fn(async (endpoint: string) => {
+      expect(endpoint).toBe('terminal/list')
+      return {
+        ok: true as const,
+        value: [
+          { id: 't1', origin: 'agent', title: 'Agent', controllerId: 'host-controller' },
+          { id: 't2', origin: 'user', title: 'Manual' },
+        ],
+      }
+    }) as LocalTypertGateway['dispatch']
+    const owners = new Map<string, string>()
+    const policy = new TerminalPolicy(true, 'device1', owners)
+    const listed = policy.result('terminal/list', { args: { sessionId: 's1' } }, {
+      ok: true,
+      value: [
+        { id: 't1', origin: 'agent', controllerId: 'host-controller' },
+        { id: 't2', origin: 'user' },
+      ],
+    }, {})
+    expect(listed).toEqual({ ok: true, value: [{ id: 't1', origin: 'agent' }] })
+    expect(policy.check('terminal/follow', { args })).toMatchObject({ readOnly: true })
+    expect(policy.check('terminal/retain', { args: { agentId: 's1', id: 't1' } })).toMatchObject({ readOnly: true })
+    expect(() => policy.check('terminal/write', { args: { ...args, data: 'nope' } })).toThrow()
+    expect(() => policy.check('terminal/rename', { args: { agentId: 's1', id: 't1', name: 'renamed' } })).toThrow()
+
+    const publish = vi.fn(async () => undefined)
+    const bridge = new HarnessRemoteBridge(gateway, publish, undefined, '0.2.1-rc.1', policy)
+    try {
+      const reply = await bridge.call({ endpoint: 'terminal/list', payload: { args: { sessionId: 's1' } } })
+      expect(reply).toEqual({ ok: true, value: [{ id: 't1', origin: 'agent', title: 'Agent' }] })
+      await bridge.openStream({ endpoint: 'terminal/follow', streamId: 'agent-f', payload: { args } })
+      await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.frame', expect.objectContaining({
+        value: expect.objectContaining({ type: 'snapshot', writable: false, info: { id: 't1', state: 'running' } }),
+      })))
+      await expect(bridge.call({ endpoint: 'terminal/write', payload: { args: { ...args, data: 'nope' } } }))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+      expect(inputs).toEqual([])
+    } finally { await bridge.closeAll() }
+
+    gateway.open = vi.fn(async () => (async function* () {
+      yield { type: 'snapshot', sequence: 0, writable: true, info: { id: 't1', state: 'running', controllerId: 'host-controller' } }
+    })()) as LocalTypertGateway['open']
+    const directPublish = vi.fn(async () => undefined)
+    const directBridge = new HarnessRemoteBridge(gateway, directPublish, undefined, '0.2.0', policy)
+    try {
+      await directBridge.call({ endpoint: 'terminal/list', payload: { args: { sessionId: 's1' } } })
+      await directBridge.openStream({ endpoint: 'terminal/follow', streamId: 'agent-direct', payload: { args } })
+      await vi.waitFor(() => expect(directPublish).toHaveBeenCalledWith('harness.remote.frame', expect.objectContaining({
+        value: expect.objectContaining({ type: 'snapshot', writable: false, info: { id: 't1', state: 'running' } }),
+      })))
+      expect(JSON.stringify(directPublish.mock.calls)).not.toContain('controllerId')
+    } finally { await directBridge.closeAll() }
+  })
+
   it('keeps terminal ownership, enablement and the fixed RPC boundary ahead of the compatibility path', async () => {
     const { gateway, inputs } = fixture()
     const owners = new Map<string, string>()

@@ -1057,7 +1057,9 @@ export class HarnessRemoteBridge {
     if (params.endpoint.startsWith('deviceHub/') && params.endpoint !== 'deviceHub/presence') {
       throw new RpcError('METHOD_NOT_ALLOWED', 'This device endpoint is not a stream.')
     }
-    if (TERMINAL_STREAMS.has(params.endpoint)) this.terminal.check(params.endpoint, params.payload)
+    const terminalCheck = TERMINAL_STREAMS.has(params.endpoint)
+      ? this.terminal.check(params.endpoint, params.payload)
+      : undefined
     if (this.streams.has(params.streamId)) throw new RpcError('REQUEST_CONFLICT', 'The Harness Remote stream is already open.')
     if (this.streams.size >= MAX_ACTIVE_STREAMS) {
       throw new RpcError('RATE_LIMITED', 'Too many Harness Remote streams are open.', undefined, true)
@@ -1099,8 +1101,12 @@ export class HarnessRemoteBridge {
         payload = locatedFilePayload(payload, workspaceHostId)
       }
       source = virtualSource ?? await (params.endpoint === 'terminal/follow' && this.terminalCarrier !== undefined
-          ? this.terminalCarrier.open(params.payload, signal)
+          ? this.terminalCarrier.open(params.payload, signal, terminalCheck?.readOnly === true)
           : this.gateway.open(params.endpoint, payload, signal))
+      if (virtualSource === undefined && params.endpoint === 'terminal/follow'
+        && terminalCheck?.readOnly === true && this.terminalCarrier === undefined) {
+        source = this.readOnlyTerminalFrames(source)
+      }
       signal.throwIfAborted()
     } catch (error) {
       const cancelled = signal.aborted
@@ -1131,6 +1137,17 @@ export class HarnessRemoteBridge {
       sessionId,
     )
     return { opened: true, streamId: params.streamId }
+  }
+
+  private async *readOnlyTerminalFrames(source: AsyncIterable<unknown>): AsyncGenerator<unknown> {
+    for await (const value of source) {
+      if (isRecord(value) && (value.type === 'snapshot' || value.type === 'state') && isRecord(value.info)) {
+        const { controllerId: _controllerId, ...info } = value.info
+        yield { ...value, writable: false, info }
+      } else {
+        yield value
+      }
+    }
   }
 
   private async *remoteEventsWithFallback(source: AsyncIterable<unknown>, signal: AbortSignal): AsyncGenerator<unknown> {
