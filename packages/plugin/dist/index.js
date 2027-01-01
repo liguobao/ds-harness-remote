@@ -84654,8 +84654,12 @@ var WorkspaceDownloads = class {
   member;
   maxUploadBytes;
   chunkBytes;
+  direct2m;
+  direct4m;
   constructor(client, capabilities) {
     this.client = client;
+    this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
+    this.direct2m = capabilities.includes(WORKSPACE_DOWNLOAD_2M_CAPABILITY);
     this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY);
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY);
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities);
@@ -84698,11 +84702,16 @@ var WorkspaceDownloads = class {
       return mode2 === "LAN" || mode2 === "P2P";
     };
     const window2 = this.windowed && direct() ? WORKSPACE_DOWNLOAD_WINDOW : void 0;
+    let requestedBytes = this.chunkBytes;
+    if (direct() && this.direct2m)
+      requestedBytes = WORKSPACE_DOWNLOAD_2M_BYTES;
+    if (direct() && this.direct4m && this.client.largeMessagesNegotiated)
+      requestedBytes = WORKSPACE_DOWNLOAD_4M_BYTES;
     const opened = await this.client.rpc("workspace.download.open", {
       sessionId,
       path,
       ...window2 && { window: window2 },
-      ...this.chunkBytes && { chunkBytes: this.chunkBytes },
+      ...requestedBytes && { chunkBytes: requestedBytes },
       ...render && { office: render.office }
     }, signal, render && { timeoutMs: render.timeoutMs });
     const id7 = workspaceDownloadDescriptorSchema.shape.transferId.safeParse(opened?.transferId);
@@ -84717,7 +84726,7 @@ var WorkspaceDownloads = class {
       if (!parsed.success)
         throw invalid();
       const { totalBytes, chunkBytes: chunkBytes2, office } = parsed.data;
-      if (parsed.data.window !== window2 || chunkBytes2 !== this.chunkBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
+      if (parsed.data.window !== window2 || chunkBytes2 !== requestedBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
         throw invalid();
       const step = chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES;
       check2(totalBytes);
@@ -84783,6 +84792,9 @@ var RemoteClientCore = class {
       this.unsubscribeClose = void 0;
       throw error62;
     }
+  }
+  get largeMessagesNegotiated() {
+    return this.largeSecureMessages;
   }
   async negotiateSecureMessageLimit(signal) {
     if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages)
