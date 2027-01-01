@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import * as Application from 'expo-application'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Bell, Bot, Database, Info, Languages, MessageSquare, Network, Palette, Server, type LucideIcon } from 'lucide-react-native'
@@ -41,6 +41,7 @@ import {
 } from './settings/settings-picker-screen'
 import { StorageSettingsScreen } from './settings/storage-screen'
 
+const SIDEBAR_ICON_SIZE = 20
 const SIDEBAR_GROUPS: ReadonlyArray<{ key: string; title: () => string; ids: readonly SettingsSectionId[] }> = [
   { key: 'remote', title: () => zhCN.settings.sectionRemoteAndConnection, ids: ['account', 'connection', 'bots'] },
   { key: 'prefs', title: () => zhCN.settings.sectionPreferences, ids: ['appearance', 'picker:language', 'chat', 'notifications'] },
@@ -473,26 +474,28 @@ export function SettingsScreen({
                 {SIDEBAR_GROUPS.map(group => (
                   <View key={group.key} style={styles.sidebarGroup}>
                     <Text accessibilityRole="header" style={styles.sidebarHeading}>{group.title()}</Text>
-                    {group.ids.map(id => {
+                    {group.ids.map((id, index) => {
                       const selected = id === selectedSection
                       const { icon: Icon, label, value } = indexItems[id]
                       return (
-                        <Pressable
-                          key={id}
-                          accessibilityRole="button"
-                          accessibilityLabel={label}
-                          accessibilityValue={value ? { text: value } : undefined}
-                          accessibilityState={{ selected }}
-                          onPress={() => onSelectSection?.(id)}
-                          style={({ pressed }) => [
-                            styles.settingsNavItem,
-                            selected && styles.settingsNavSelected,
-                            pressed && styles.settingsNavPressed,
-                          ]}
-                        >
-                          <Icon size={20} color={selected ? colors.primary : colors.ink} strokeWidth={selected ? 2.2 : 1.8} />
-                          <Text style={[styles.sidebarLabel, selected && styles.sidebarLabelSelected]}>{label}</Text>
-                        </Pressable>
+                        <Fragment key={id}>
+                          {index > 0 && <View style={styles.sidebarDivider} />}
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={label}
+                            accessibilityValue={value ? { text: value } : undefined}
+                            accessibilityState={{ selected }}
+                            onPress={() => onSelectSection?.(id)}
+                            style={({ pressed }) => [
+                              styles.settingsNavItem,
+                              selected && styles.settingsNavSelected,
+                              pressed && styles.settingsNavPressed,
+                            ]}
+                          >
+                            <Icon size={SIDEBAR_ICON_SIZE} color={selected ? colors.primary : colors.ink} strokeWidth={selected ? 2.2 : 1.8} />
+                            <Text style={[styles.sidebarLabel, selected && styles.sidebarLabelSelected]}>{label}</Text>
+                          </Pressable>
+                        </Fragment>
                       )
                     })}
                   </View>
@@ -556,12 +559,18 @@ function createStyles(colors: ThemeColors) {
     settingsSplit: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
     settingsSidebar: {
       flexShrink: 0,
-      borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+      borderRightWidth: 1,
+      borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     settingsNav: { gap: spacing.xl, paddingTop: spacing.sm, marginHorizontal: -spacing.xs },
     shortNav: { gap: spacing.sm },
-    sidebarGroup: { gap: spacing.xxs },
+    sidebarGroup: { gap: spacing.xxs / 2 },
+    sidebarDivider: {
+      marginStart: spacing.sm + SIDEBAR_ICON_SIZE + spacing.md + colors.outlineWidth,
+      marginEnd: spacing.sm,
+      height: 1,
+      backgroundColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+    },
     sidebarHeading: { ...type.smallStrong, color: colors.muted, paddingHorizontal: spacing.sm, marginBottom: spacing.xxs },
     settingsNavItem: {
       minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.md,
