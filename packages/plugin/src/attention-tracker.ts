@@ -383,9 +383,11 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       reason: this.closed ? 'closed' : 'unsupported',
     })
 
+    const dsBotBlocksIdle = dsBot.observation === 'connecting'
+      || (dsBot.observation === 'unavailable' && dsBot.reason === 'terminal_error')
     const status: AttentionBackendStatus = this.items.size > 0
       ? 'active'
-      : harness.observation === 'live' && dsBot.observation !== 'connecting'
+      : harness.observation === 'live' && !dsBotBlocksIdle
         ? 'idle'
         : 'unknown'
 

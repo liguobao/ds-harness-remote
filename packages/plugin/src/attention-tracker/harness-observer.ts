@@ -46,7 +46,6 @@ const SESSION_CATALOG_PROJECTION_KEYS = new Set([
 const MAX_ROSTER_TITLE_LEARNS = 128
 
 type ControlStateKey = 'status' | 'turnState'
-type BaselineStateEntry = [string, ControlStateKey, unknown]
 
 interface HarnessObserverHost {
   isClosed: () => boolean
@@ -96,7 +95,8 @@ export class HarnessObserver {
   private readonly harnessQuestionEventToItemId = new Map<string, string>()
   private readonly controlRunning = new Set<string>()
   private readonly controlRosterRunningBySource = new Map<string, Set<string>>()
-  private readonly knownRosterFailedBySource = new Map<string, Set<string>>()
+  private readonly eventRosterRunningBySource = new Map<string, Set<string>>()
+  private readonly reportedFailedSessions = new Set<string>()
   private readonly observedControlSessionIds = new Set<string>()
   private readonly observedControlSessionStates = new Map<string, { status?: string; turnState?: string }>()
   private observationState: AttentionObservationState = 'unavailable'
@@ -173,7 +173,8 @@ export class HarnessObserver {
     this.observedControlSessionStates.clear()
     this.controlRunning.clear()
     this.controlRosterRunningBySource.clear()
-    this.knownRosterFailedBySource.clear()
+    this.eventRosterRunningBySource.clear()
+    this.reportedFailedSessions.clear()
     this.hasControlBaseline = false
     this.activeHarnessEventStreams = 0
     this.markUnavailable('closed')
@@ -181,10 +182,12 @@ export class HarnessObserver {
 
   clearHarnessTurnFailed(sessionId: string): void {
     this.harnessTurnFailed.delete(sessionId)
+    this.reportedFailedSessions.delete(sessionId)
   }
 
   clearHarnessSessionState(sessionId: string): void {
     this.harnessTurnFailed.delete(sessionId)
+    this.reportedFailedSessions.delete(sessionId)
     this.controlRunning.delete(sessionId)
     this.projectedHarnessQuestionIds.delete(sessionId)
     this.harnessQuestionProjectionSeqs.delete(sessionId)
@@ -240,6 +243,7 @@ export class HarnessObserver {
 
     this.harnessQuestionEventToItemId.clear()
     this.harnessTurnFailed.clear()
+    this.eventRosterRunningBySource.clear()
     const keep = new Set(Array.from(this.controlRunning, id => sessionItemId('harness', id)))
     for (const children of this.controlRosterRunningBySource.values()) {
       for (const childId of children) keep.add(sessionItemId('harness', childId))
@@ -353,7 +357,8 @@ export class HarnessObserver {
     const nextIds = new Set<string>()
     const sessionsWithUserQuestions = new Set<string>()
     const seenRosterSources = new Set<string>()
-    const baselineStates: BaselineStateEntry[] = []
+    const baselineFailedIds = new Set<string>()
+    const baselineStates = new Map<string, { status?: string; turnState?: string }>()
     for (const [sessionId, block] of Object.entries(projections)) {
       if (sessionId.length === 0) continue
       addBoundedLru(nextIds, sessionId, MAX_TRACKED_TITLES)
@@ -362,12 +367,18 @@ export class HarnessObserver {
         block,
         sessionsWithUserQuestions,
         seenRosterSources,
+        baselineFailedIds,
         baselineStates,
         isInitialBaseline,
       )
     }
     this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions)
     this.reconcileRemovedBaselineRosters(seenRosterSources)
+    if (!isInitialBaseline) {
+      for (const id of [...this.reportedFailedSessions]) {
+        if (!baselineFailedIds.has(id)) this.reportedFailedSessions.delete(id)
+      }
+    }
     this.reconcileBaselineCatalog(nextIds, baselineStates)
     for (const id of [...this.controlRunning]) {
       if (!Object.hasOwn(projections, id)) this.forgetControlTurn(id)
@@ -383,7 +394,8 @@ export class HarnessObserver {
     block: unknown,
     sessionsWithUserQuestions: Set<string>,
     seenRosterSources: Set<string>,
-    baselineStates: BaselineStateEntry[],
+    baselineFailedIds: Set<string>,
+    baselineStates: Map<string, { status?: string; turnState?: string }>,
     isInitialBaseline: boolean,
   ): void {
     if (!isRecord(block) || !isRecord(block.values)) {
@@ -391,7 +403,6 @@ export class HarnessObserver {
       return
     }
     const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
-    const previouslyFailed = this.wasControlSessionFailed(sessionId)
     // Apply own-title sources low-to-high priority so the generated `title`
     // wins over descriptor labels within the same block (mirrors upsert order).
     for (const key of ['sessionListMetadata', 'subagent', 'descriptor', 'subagentCatalog', 'agentTeam'] as const) {
@@ -399,7 +410,7 @@ export class HarnessObserver {
         if (key === 'subagentCatalog' || key === 'agentTeam') {
           seenRosterSources.add(rosterSourceKey(sessionId, key))
         }
-        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq, isInitialBaseline)
+        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq, isInitialBaseline, baselineFailedIds)
       }
     }
     if (Object.hasOwn(block.values, 'title')) {
@@ -411,6 +422,9 @@ export class HarnessObserver {
     }
     const rawStatus = block.values.status
     const rawTurnState = block.values.turnState
+    if (rawStatus === 'failed' || rawTurnState === 'failed') {
+      baselineFailedIds.add(sessionId)
+    }
     const clearedRunning = this.controlRunning.has(sessionId)
       && rawStatus !== 'running' && rawTurnState !== 'running'
       && rawStatus !== 'failed' && rawTurnState !== 'failed'
@@ -419,13 +433,17 @@ export class HarnessObserver {
       sessionId,
       clearedRunning ? 'idle' : rawStatus,
       rawTurnState,
-      { isInitialBaseline, previouslyFailed },
+      { isInitialBaseline },
     )
+    const stateSnapshot: { status?: string; turnState?: string } = {}
     if (Object.hasOwn(block.values, 'status')) {
-      baselineStates.push([sessionId, 'status', block.values.status])
+      stateSnapshot.status = controlStateSignature(block.values.status)
     }
     if (Object.hasOwn(block.values, 'turnState')) {
-      baselineStates.push([sessionId, 'turnState', block.values.turnState])
+      stateSnapshot.turnState = controlStateSignature(block.values.turnState)
+    }
+    if (stateSnapshot.status !== undefined || stateSnapshot.turnState !== undefined) {
+      baselineStates.set(sessionId, stateSnapshot)
     }
   }
 
@@ -437,15 +455,18 @@ export class HarnessObserver {
     }
   }
 
-  private reconcileBaselineCatalog(nextIds: ReadonlySet<string>, baselineStates: readonly BaselineStateEntry[]): void {
+  private reconcileBaselineCatalog(
+    nextIds: ReadonlySet<string>,
+    baselineStates: ReadonlyMap<string, { status?: string; turnState?: string }>,
+  ): void {
     if (!this.hasControlBaseline) {
       this.hasControlBaseline = true
       this.observedControlSessionIds.clear()
       this.observedControlSessionStates.clear()
       for (const id of nextIds) this.observedControlSessionIds.add(id)
-      for (const [sessionId, key, value] of baselineStates) {
+      for (const [sessionId, nextState] of baselineStates) {
         if (nextIds.has(sessionId)) {
-          this.recordControlSessionStateTransition(sessionId, key, value)
+          setBoundedLru(this.observedControlSessionStates, sessionId, nextState, MAX_TRACKED_TITLES)
         }
       }
       return
@@ -458,9 +479,18 @@ export class HarnessObserver {
         if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId)
       }
     }
-    for (const [sessionId, key, value] of baselineStates) {
-      if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
+    // Replace each session's full state snapshot so fields cleared while
+    // disconnected do not linger in `observedControlSessionStates`.
+    for (const sessionId of nextIds) {
+      const previous = this.observedControlSessionStates.get(sessionId)
+      const next = baselineStates.get(sessionId)
+      if (previous?.status !== next?.status || previous?.turnState !== next?.turnState) {
         catalogChanged = true
+      }
+      if (next === undefined) {
+        this.observedControlSessionStates.delete(sessionId)
+      } else {
+        setBoundedLru(this.observedControlSessionStates, sessionId, next, MAX_TRACKED_TITLES)
       }
     }
     if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
@@ -477,13 +507,12 @@ export class HarnessObserver {
       return
     }
     if (typeof frame.key === 'string') {
-      const previouslyFailed = this.wasControlSessionFailed(sessionId)
       if (this.checkCatalogProjectionChange(sessionId, frame.key, frame.value)) {
         catalogChanged = true
       }
       this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq, false)
       if (frame.key === 'status' || frame.key === 'turnState') {
-        this.observeControlTurn(sessionId, frame.value, undefined, { previouslyFailed })
+        this.observeControlTurn(sessionId, frame.value)
       }
     }
     if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
@@ -493,7 +522,6 @@ export class HarnessObserver {
     let catalogChanged = false
     let status: unknown
     let turnState: unknown
-    const previouslyFailed = this.wasControlSessionFailed(sessionId)
     const deferredOwnTitles = new Map<string, unknown>()
     for (const change of changes) {
       if (!isRecord(change) || typeof change.key !== 'string') continue
@@ -520,21 +548,22 @@ export class HarnessObserver {
         this.applyHarnessControlProjection(sessionId, 'userQuestions', change.val, seq, false)
       }
     }
-    this.observeControlTurn(sessionId, status, turnState, { previouslyFailed })
+    this.observeControlTurn(sessionId, status, turnState)
     return catalogChanged
   }
 
   // Resolve both fields once per frame. Historical idle/failed sessions in the
   // initial baseline are not unread, whereas live transitions and reconnect
-  // failures on previously non-failed sessions are surfaced.
+  // failures on previously non-failed sessions are surfaced once per failure.
   private observeControlTurn(
     sessionId: string,
     status: unknown,
     turnState?: unknown,
-    options?: { isInitialBaseline?: boolean; previouslyFailed?: boolean },
+    options?: { isInitialBaseline?: boolean },
   ): void {
     const failed = status === 'failed' || turnState === 'failed'
     if (!failed && (status === 'running' || turnState === 'running')) {
+      this.reportedFailedSessions.delete(sessionId)
       if (this.controlRunning.has(sessionId)) return
       if (this.controlRunning.size >= MAX_TRACKED_TITLES) {
         const oldest = this.controlRunning.values().next().value
@@ -553,28 +582,30 @@ export class HarnessObserver {
     // A live stop or a separate idle projection can precede the failure.
     // Only upgrade an unread result, never resurrect acknowledged history.
     if (failed && existingStatus === 'completed_unread') {
+      addBoundedLru(this.reportedFailedSessions, sessionId, MAX_TRACKED_TITLES)
       this.host.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId, failed: true })
       return
     }
     const wasLiveRunning = existingStatus === 'running' || this.host.hasTurnStarted(key)
     if (failed) {
+      if (options?.isInitialBaseline) {
+        addBoundedLru(this.reportedFailedSessions, sessionId, MAX_TRACKED_TITLES)
+        return
+      }
       if (wasControlRunning || wasLiveRunning) {
+        addBoundedLru(this.reportedFailedSessions, sessionId, MAX_TRACKED_TITLES)
         if (this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId)
         this.handleHarnessSessionStatusEmit(sessionId, false)
         return
       }
-      if (!options?.isInitialBaseline && options?.previouslyFailed !== true && existingStatus !== 'failed_unread') {
+      if (!this.reportedFailedSessions.has(sessionId) && existingStatus !== 'failed_unread') {
+        addBoundedLru(this.reportedFailedSessions, sessionId, MAX_TRACKED_TITLES)
         this.host.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId, failed: true })
       }
       return
     }
-    if (!wasControlRunning && (!wasLiveRunning || this.isControlRosterRunning(sessionId))) return
+    if (!wasControlRunning && (!wasLiveRunning || this.isRosterRunning(sessionId))) return
     this.handleHarnessSessionStatusEmit(sessionId, false)
-  }
-
-  private wasControlSessionFailed(sessionId: string): boolean {
-    const prev = this.observedControlSessionStates.get(sessionId)
-    return prev?.status === 's:failed' || prev?.turnState === 's:failed'
   }
 
   private forgetControlTurn(sessionId: string): void {
@@ -627,6 +658,7 @@ export class HarnessObserver {
     value: unknown,
     seq?: number,
     isInitialBaseline = false,
+    baselineFailedIds?: Set<string>,
   ): void {
     if (key === 'title') {
       this.applyHarnessTitleProjection(sessionId, value)
@@ -643,7 +675,11 @@ export class HarnessObserver {
       return
     }
     if (key === 'subagentCatalog' || key === 'agentTeam') {
-      this.reconcileRosterProjection(sessionId, key, value, { fromControl: true, isInitialBaseline })
+      this.reconcileRosterProjection(sessionId, key, value, {
+        fromControl: true,
+        isInitialBaseline,
+        baselineFailedIds,
+      })
       return
     }
     if (key === 'userQuestions') {
@@ -702,16 +738,16 @@ export class HarnessObserver {
     parentSessionId: string,
     key: 'subagentCatalog' | 'agentTeam',
     value: unknown,
-    options: { fromControl: boolean; isInitialBaseline: boolean },
+    options: { fromControl: boolean; isInitialBaseline: boolean; baselineFailedIds?: Set<string> },
   ): void {
     this.rememberRosterTitles(key, value)
     const entries = key === 'subagentCatalog'
       ? (Array.isArray(value) ? value : undefined)
       : (isRecord(value) && Array.isArray(value.members) ? value.members : undefined)
     const sourceKey = rosterSourceKey(parentSessionId, key)
+    const runningMap = options.fromControl ? this.controlRosterRunningBySource : this.eventRosterRunningBySource
     if (entries === undefined) {
-      if (options.fromControl) this.releaseControlRosterSource(sourceKey)
-      this.knownRosterFailedBySource.delete(sourceKey)
+      this.releaseRosterSource(runningMap, sourceKey)
       return
     }
 
@@ -724,6 +760,7 @@ export class HarnessObserver {
       const isFailed = entry.phase === 'failed' || entry.status === 'failed'
       if (isFailed) {
         nextFailed.set(entry.id, firstNonEmptyString(entry.error))
+        options.baselineFailedIds?.add(entry.id)
         continue
       }
       const isCompleted = entry.phase === 'completed' || entry.phase === 'settled'
@@ -742,13 +779,12 @@ export class HarnessObserver {
       if (isActive) nextRunning.add(entry.id)
     }
 
-    const prevRunning = options.fromControl ? this.controlRosterRunningBySource.get(sourceKey) : undefined
-    if (options.fromControl) {
-      if (nextRunning.size === 0) this.controlRosterRunningBySource.delete(sourceKey)
-      else setBoundedLru(this.controlRosterRunningBySource, sourceKey, nextRunning, MAX_TRACKED_TITLES)
-    }
+    const prevRunning = runningMap.get(sourceKey)
+    if (nextRunning.size === 0) runningMap.delete(sourceKey)
+    else setBoundedLru(runningMap, sourceKey, nextRunning, MAX_TRACKED_TITLES)
 
     for (const childId of nextRunning) {
+      this.reportedFailedSessions.delete(childId)
       if (!this.host.hasTurnStarted(sessionItemId('harness', childId))) {
         this.host.onSessionRunning(
           { backend: 'harness', mode: 'agent', sessionId: childId },
@@ -760,7 +796,7 @@ export class HarnessObserver {
     if (prevRunning !== undefined) {
       for (const childId of prevRunning) {
         if (nextRunning.has(childId) || nextFailed.has(childId)) continue
-        if (this.controlRunning.has(childId) || this.isControlRosterRunning(childId)) continue
+        if (this.isSessionActivelyTracked(childId)) continue
         if (nextCompleted.has(childId)) {
           this.handleHarnessSessionStatusEmit(childId, false)
         } else {
@@ -769,40 +805,46 @@ export class HarnessObserver {
       }
     }
 
-    const prevFailed = this.knownRosterFailedBySource.get(sourceKey)
-    if (nextFailed.size === 0) {
-      this.knownRosterFailedBySource.delete(sourceKey)
-    } else {
-      setBoundedLru(this.knownRosterFailedBySource, sourceKey, new Set(nextFailed.keys()), MAX_TRACKED_TITLES)
-    }
-    if (!options.isInitialBaseline) {
-      for (const [childId, summary] of nextFailed) {
-        if (prevFailed?.has(childId)) continue
-        this.controlRunning.delete(childId)
-        this.host.onSessionCompleted({
-          backend: 'harness',
-          mode: 'agent',
-          sessionId: childId,
-          failed: true,
-          ...(summary === undefined ? {} : { summary }),
-        })
+    for (const [childId, summary] of nextFailed) {
+      if (options.isInitialBaseline) {
+        addBoundedLru(this.reportedFailedSessions, childId, MAX_TRACKED_TITLES)
+        continue
       }
+      if (this.reportedFailedSessions.has(childId)) continue
+      addBoundedLru(this.reportedFailedSessions, childId, MAX_TRACKED_TITLES)
+      this.controlRunning.delete(childId)
+      this.host.onSessionCompleted({
+        backend: 'harness',
+        mode: 'agent',
+        sessionId: childId,
+        failed: true,
+        ...(summary === undefined ? {} : { summary }),
+      })
     }
   }
 
-  private isControlRosterRunning(sessionId: string): boolean {
-    for (const children of this.controlRosterRunningBySource.values()) {
+  private isInRosterMap(map: ReadonlyMap<string, ReadonlySet<string>>, sessionId: string): boolean {
+    for (const children of map.values()) {
       if (children.has(sessionId)) return true
     }
     return false
   }
 
-  private releaseControlRosterSource(sourceKey: string): void {
-    const previous = this.controlRosterRunningBySource.get(sourceKey)
+  private isRosterRunning(sessionId: string): boolean {
+    return this.isInRosterMap(this.controlRosterRunningBySource, sessionId)
+      || this.isInRosterMap(this.eventRosterRunningBySource, sessionId)
+  }
+
+  private isSessionActivelyTracked(sessionId: string): boolean {
+    return this.controlRunning.has(sessionId) || this.isRosterRunning(sessionId)
+  }
+
+  private releaseRosterSource(map: Map<string, Set<string>>, sourceKey: string): void {
+    const previous = map.get(sourceKey)
     if (previous === undefined) return
-    this.controlRosterRunningBySource.delete(sourceKey)
+    map.delete(sourceKey)
     for (const childId of previous) {
-      if (!this.controlRunning.has(childId) && !this.isControlRosterRunning(childId)) {
+      if (!this.isSessionActivelyTracked(childId)) {
         this.host.onHarnessTurnCancelled(childId)
       }
     }
@@ -810,34 +852,24 @@ export class HarnessObserver {
 
   private reconcileRemovedBaselineRosters(seenRosterSources: ReadonlySet<string>): void {
     for (const sourceKey of [...this.controlRosterRunningBySource.keys()]) {
-      if (!seenRosterSources.has(sourceKey)) this.releaseControlRosterSource(sourceKey)
-    }
-    for (const sourceKey of [...this.knownRosterFailedBySource.keys()]) {
-      if (!seenRosterSources.has(sourceKey)) this.knownRosterFailedBySource.delete(sourceKey)
+      if (!seenRosterSources.has(sourceKey)) {
+        this.releaseRosterSource(this.controlRosterRunningBySource, sourceKey)
+      }
     }
   }
 
   private clearRosterStateForSession(sessionId: string): void {
     const prefix = `${sessionId}\0`
-    for (const sourceKey of [...this.controlRosterRunningBySource.keys()]) {
-      if (sourceKey.startsWith(prefix)) {
-        this.releaseControlRosterSource(sourceKey)
-      } else {
-        const children = this.controlRosterRunningBySource.get(sourceKey)
-        children?.delete(sessionId)
-        if (children !== undefined && children.size === 0) {
-          this.controlRosterRunningBySource.delete(sourceKey)
-        }
-      }
-    }
-    for (const sourceKey of [...this.knownRosterFailedBySource.keys()]) {
-      if (sourceKey.startsWith(prefix)) {
-        this.knownRosterFailedBySource.delete(sourceKey)
-      } else {
-        const failedIds = this.knownRosterFailedBySource.get(sourceKey)
-        failedIds?.delete(sessionId)
-        if (failedIds !== undefined && failedIds.size === 0) {
-          this.knownRosterFailedBySource.delete(sourceKey)
+    for (const map of [this.controlRosterRunningBySource, this.eventRosterRunningBySource]) {
+      for (const sourceKey of [...map.keys()]) {
+        if (sourceKey.startsWith(prefix)) {
+          this.releaseRosterSource(map, sourceKey)
+        } else {
+          const children = map.get(sourceKey)
+          children?.delete(sessionId)
+          if (children !== undefined && children.size === 0) {
+            map.delete(sourceKey)
+          }
         }
       }
     }
@@ -1044,7 +1076,7 @@ export class HarnessObserver {
     const wasRunning = this.host.hasTurnStarted(key) || existingStatus === 'running'
     const failed = this.harnessTurnFailed.delete(sessionId)
     if (!wasRunning && !failed) return
-    if (failed && existingStatus === 'failed_unread') {
+    if (failed && (existingStatus === 'failed_unread' || (!wasRunning && this.reportedFailedSessions.has(sessionId)))) {
       this.host.deleteTurnStarted(key)
       return
     }
@@ -1061,6 +1093,7 @@ export class HarnessObserver {
     if (typeof sessionId !== 'string' || sessionId.length === 0) return
     const message = typeof rawMessage === 'string' ? rawMessage : undefined
     this.harnessTurnFailed.add(sessionId)
+    addBoundedLru(this.reportedFailedSessions, sessionId, MAX_TRACKED_TITLES)
     this.host.onSessionCompleted({
       backend: 'harness',
       mode: 'agent',

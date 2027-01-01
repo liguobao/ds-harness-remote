@@ -27,6 +27,7 @@ interface DsBotFeedObserverHost {
 
 interface DsBotAttemptOutcome {
   terminal: boolean
+  unsupported?: boolean
   attempt: number
 }
 
@@ -42,6 +43,8 @@ export class DsBotFeedObserver {
   private stateSyncPendingLive = false
   private stateRevision: number | undefined
   private stateLiveKey: string | undefined
+  private attemptGeneration = 0
+  private helloSucceeded = false
   private observationState: AttentionObservationState = 'unavailable'
   private observationReason: AttentionObservationReason | undefined = 'not_started'
   private passiveSubscription = false
@@ -83,10 +86,16 @@ export class DsBotFeedObserver {
 
   cancelTimersAndWakes(): void {
     this.backoff.cancel()
+    this.cancelStateSyncTimer()
+  }
+
+  private cancelStateSyncTimer(): void {
     if (this.stateSyncTimer !== undefined) {
       clearTimeout(this.stateSyncTimer)
       this.stateSyncTimer = undefined
     }
+    this.stateSyncPendingFull = false
+    this.stateSyncPendingLive = false
   }
 
   detachLifecycle(): {
@@ -106,11 +115,12 @@ export class DsBotFeedObserver {
   }
 
   clearState(): void {
+    this.attemptGeneration += 1
+    this.cancelStateSyncTimer()
     this.stateRevision = undefined
     this.stateLiveKey = undefined
     this.stateSyncInFlight = false
-    this.stateSyncPendingFull = false
-    this.stateSyncPendingLive = false
+    this.helloSucceeded = false
     this.markUnavailable('closed')
   }
 
@@ -121,7 +131,7 @@ export class DsBotFeedObserver {
       attempt = outcome.attempt
       if (this.host.isClosed()) break
       if (outcome.terminal) {
-        this.markUnavailable('terminal_error')
+        this.markUnavailable(outcome.unsupported ? 'unsupported' : 'terminal_error')
         break
       }
       this.observationState = 'connecting'
@@ -137,24 +147,31 @@ export class DsBotFeedObserver {
     gateway: LocalTypertGateway,
     initialAttempt: number,
   ): Promise<DsBotAttemptOutcome> {
+    const attemptId = ++this.attemptGeneration
     const controller = new AbortController()
     this.controller = controller
     let iterator: AsyncIterator<unknown> | undefined
     let attempt = initialAttempt
     let terminal = false
+    let unsupported = false
     try {
-      const helloReady = await this.probeDsBotHello(gateway, controller, attempt)
-      if (!helloReady || this.host.isClosed() || controller.signal.aborted) {
-        return { terminal: !helloReady, attempt }
+      const helloOutcome = await this.probeDsBotHello(gateway, controller, attempt)
+      if (helloOutcome !== 'ready' || this.host.isClosed() || controller.signal.aborted) {
+        return {
+          terminal: helloOutcome !== 'ready',
+          unsupported: helloOutcome === 'unsupported',
+          attempt,
+        }
       }
+      this.helloSucceeded = true
       const stream = await gateway.open('dsBot/feed', { args: {} }, controller.signal)
       if (this.host.isClosed() || controller.signal.aborted) {
         return { terminal: false, attempt }
       }
       iterator = stream[Symbol.asyncIterator]()
       this.iterator = iterator
-      this.scheduleBotStateSync(gateway, true)
-      attempt = await this.consumeDsBotFeedStream(gateway, controller, iterator, attempt)
+      this.scheduleBotStateSync(gateway, true, attemptId, controller)
+      attempt = await this.consumeDsBotFeedStream(gateway, controller, attemptId, iterator, attempt)
     } catch (error) {
       if (!this.host.isClosed() && !controller.signal.aborted) {
         const failure = gateway.failure(error)
@@ -165,38 +182,45 @@ export class DsBotFeedObserver {
         terminal = this.isTerminalDsBotError(failure.code, attempt)
       }
     } finally {
+      if (this.attemptGeneration === attemptId) this.attemptGeneration += 1
+      this.cancelStateSyncTimer()
       if (this.iterator === iterator) this.iterator = undefined
       if (this.controller === controller) this.controller = undefined
       controller.abort()
       await iterator?.return?.().catch(() => undefined)
     }
-    return { terminal, attempt }
+    return { terminal, unsupported, attempt }
   }
 
   private async probeDsBotHello(
     gateway: LocalTypertGateway,
     controller: AbortController,
     attempt: number,
-  ): Promise<boolean> {
+  ): Promise<'ready' | 'unsupported' | 'terminal'> {
     // Probe hello before opening dsBot/feed so Hosts without DS-Bot v0.4 do not open redundant streams.
     const helloRpc = await gateway.dispatch('dsBot/call', {
       args: { endpoint: 'hello', payload: { api: [1] } },
     }, controller.signal)
-    if (this.host.isClosed() || controller.signal.aborted) return true
+    if (this.host.isClosed() || controller.signal.aborted) return 'ready'
     if (!isRecord(helloRpc) || helloRpc.ok !== true) {
       const code = extractRpcErrorCode(helloRpc)
-      if (code === undefined || this.isTerminalDsBotError(code, attempt)) {
-        return false
+      if (code === undefined) return this.helloSucceeded ? 'terminal' : 'unsupported'
+      if (this.isTerminalDsBotError(code, attempt)) {
+        return !this.helloSucceeded && code === 'gateway/not-found' ? 'unsupported' : 'terminal'
       }
       throw Object.assign(new Error('dsBot/call hello failed'), { code })
     }
     const helloEnvelope = unwrapDsBotEnvelope(helloRpc.value)
-    return isRecord(helloEnvelope) && helloEnvelope.ok === true && isRecord(helloEnvelope.value)
+    if (isRecord(helloEnvelope) && helloEnvelope.ok === true && isRecord(helloEnvelope.value)) {
+      return 'ready'
+    }
+    return this.helloSucceeded ? 'terminal' : 'unsupported'
   }
 
   private async consumeDsBotFeedStream(
     gateway: LocalTypertGateway,
     controller: AbortController,
+    attemptId: number,
     iterator: AsyncIterator<unknown>,
     initialAttempt: number,
   ): Promise<number> {
@@ -205,7 +229,7 @@ export class DsBotFeedObserver {
       const next = await iterator.next()
       if (next.done || this.host.isClosed() || controller.signal.aborted) break
       attempt = 0
-      this.handleDsBotFeedFrame(gateway, next.value)
+      this.handleDsBotFeedFrame(gateway, controller, attemptId, next.value)
     }
     return attempt
   }
@@ -217,15 +241,20 @@ export class DsBotFeedObserver {
     return TERMINAL_OBSERVER_ERROR_CODES.has(code)
   }
 
-  private handleDsBotFeedFrame(gateway: LocalTypertGateway, frame: unknown): void {
+  private handleDsBotFeedFrame(
+    gateway: LocalTypertGateway,
+    controller: AbortController,
+    attemptId: number,
+    frame: unknown,
+  ): void {
     if (!isRecord(frame) || typeof frame.event !== 'string') return
     const { event, data } = frame
     if (event === 'hello' || event === 'state' || event === 'revision') {
-      this.scheduleBotStateSync(gateway, true)
+      this.scheduleBotStateSync(gateway, true, attemptId, controller)
       return
     }
     if (event === 'live') {
-      this.scheduleBotStateSync(gateway, false)
+      this.scheduleBotStateSync(gateway, false, attemptId, controller)
       return
     }
     if (event === 'notice' && isRecord(data)) {
@@ -237,14 +266,27 @@ export class DsBotFeedObserver {
     }
   }
 
-  private scheduleBotStateSync(gateway: LocalTypertGateway, forceFull: boolean): void {
-    if (this.host.isClosed()) return
+  private isAttemptActive(attemptId: number, controller: AbortController): boolean {
+    return !this.host.isClosed()
+      && attemptId === this.attemptGeneration
+      && this.controller === controller
+      && !controller.signal.aborted
+  }
+
+  private scheduleBotStateSync(
+    gateway: LocalTypertGateway,
+    forceFull: boolean,
+    attemptId: number,
+    controller: AbortController,
+  ): void {
+    if (!this.isAttemptActive(attemptId, controller)) return
     if (forceFull) this.stateSyncPendingFull = true
     else this.stateSyncPendingLive = true
     if (this.stateSyncTimer !== undefined) return
     this.stateSyncTimer = setTimeout(() => {
       this.stateSyncTimer = undefined
-      void this.syncBotStateFromRpc(gateway)
+      if (!this.isAttemptActive(attemptId, controller)) return
+      void this.syncBotStateFromRpc(gateway, attemptId, controller)
     }, 150)
     this.stateSyncTimer.unref?.()
   }
@@ -260,8 +302,13 @@ export class DsBotFeedObserver {
       : { since: this.stateRevision, live: this.stateLiveKey, avatars: 'ref' }
   }
 
-  private applyBotStateRpcResult(payload: Record<string, unknown>, rpcResult: unknown): void {
-    if (this.host.isClosed() || !isRecord(rpcResult) || rpcResult.ok !== true) return
+  private applyBotStateRpcResult(
+    payload: Record<string, unknown>,
+    rpcResult: unknown,
+    attemptId: number,
+    controller: AbortController,
+  ): void {
+    if (!this.isAttemptActive(attemptId, controller) || !isRecord(rpcResult) || rpcResult.ok !== true) return
     const envelope = unwrapDsBotEnvelope(rpcResult.value)
     if (!isRecord(envelope) || envelope.ok !== true || !isRecord(envelope.value)) return
     if (typeof envelope.value.revision === 'number') this.stateRevision = envelope.value.revision
@@ -277,21 +324,25 @@ export class DsBotFeedObserver {
     )
   }
 
-  private async syncBotStateFromRpc(gateway: LocalTypertGateway): Promise<void> {
-    if (this.host.isClosed() || this.stateSyncInFlight) return
+  private async syncBotStateFromRpc(
+    gateway: LocalTypertGateway,
+    attemptId: number,
+    controller: AbortController,
+  ): Promise<void> {
+    if (!this.isAttemptActive(attemptId, controller) || this.stateSyncInFlight) return
     this.stateSyncInFlight = true
     const payload = this.buildBotStateSyncPayload()
     try {
       const rpcResult = await gateway.dispatch('dsBot/call', {
         args: { endpoint: 'state', payload },
-      }, this.controller?.signal ?? AbortSignal.timeout(15_000))
-      this.applyBotStateRpcResult(payload, rpcResult)
+      }, controller.signal)
+      this.applyBotStateRpcResult(payload, rpcResult, attemptId, controller)
     } catch {
       // Transient local sync errors recover on subsequent feed events or reconnect.
     } finally {
       this.stateSyncInFlight = false
-      if (!this.host.isClosed() && (this.stateSyncPendingFull || this.stateSyncPendingLive)) {
-        this.scheduleBotStateSync(gateway, this.stateSyncPendingFull)
+      if (this.isAttemptActive(attemptId, controller) && (this.stateSyncPendingFull || this.stateSyncPendingLive)) {
+        this.scheduleBotStateSync(gateway, this.stateSyncPendingFull, attemptId, controller)
       }
     }
   }
