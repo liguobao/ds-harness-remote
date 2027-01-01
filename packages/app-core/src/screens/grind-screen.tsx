@@ -14,6 +14,7 @@ import { loadGrindPreferences, saveGrindPreferences } from '../services/storage'
 import { iosSpeech, saveGrindFile, type GrindSpeech } from '../services/grind-native'
 import { openSettingsUrl } from '../services/membership'
 import { PluginInstallCard } from './plugin-install-card'
+import { useAndroidModalBack } from '../ui/android-modal-back'
 import { GrindIcon } from '../ui/grind-icon'
 import { SETTINGS_DETAIL_MAX_WIDTH } from '../ui/responsive'
 import { spacing, type } from '../ui/theme'
@@ -166,6 +167,7 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
     else if (bar && generation === getConnectionGeneration()) navigate('back')
     else onClose()
   }
+  useAndroidModalBack(true, back)
   return (
     <Modal visible presentationStyle="fullScreen" onRequestClose={back}>
       <SafeAreaProvider>
