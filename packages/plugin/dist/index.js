@@ -142460,6 +142460,23 @@ var DIRECTORY_PROJECTIONS = /* @__PURE__ */ new Set([
   "permissions",
   "userQuestions"
 ]);
+function directoryTitle(record15) {
+  return nonEmptyTitle(record15.title) ?? nonEmptyTitle(record15.sessionTitle) ?? nonEmptyTitle(record15.conversationTitle) ?? nonEmptyTitle(record15.label) ?? nonEmptyTitle(record15.name);
+}
+function compactDirectoryTitle(row, values) {
+  const metadata = values.sessionListMetadata;
+  const title = (isRecord31(metadata) ? nonEmptyTitle(metadata.title) : void 0) ?? directoryTitle(values);
+  if (title !== void 0) return title;
+  for (const [key, candidate] of Object.entries(values)) {
+    if (/title/i.test(key) && typeof candidate === "string" && candidate.trim()) return candidate;
+  }
+  for (const key of ["summary", "metadata", "session", "data", "view", "subagent", "descriptor"]) {
+    const nested = values[key];
+    const nestedTitle = isRecord31(nested) ? directoryTitle(nested) : void 0;
+    if (nestedTitle !== void 0) return nestedTitle;
+  }
+  return nonEmptyTitle(row.name) ?? nonEmptyTitle(row.label) ?? nonEmptyTitle(row.title);
+}
 function compactSessionList(result) {
   return transformSessionListResult(result, (rows) => rows.map((row) => {
     if (!isRecord31(row) || !isRecord31(row.projections) || !isRecord31(row.projections.values)) return row;
@@ -142467,9 +142484,10 @@ function compactSessionList(result) {
       Object.entries(row.projections.values).filter(([key]) => DIRECTORY_PROJECTIONS.has(key))
     );
     if (!nonEmptyTitle(values.title)) {
-      const title = extractArchivedTitle(row);
+      const title = compactDirectoryTitle(row, row.projections.values);
       if (title !== void 0) values.title = title;
     }
+    if (typeof row.projections.values.summary === "string") values.summary = row.projections.values.summary;
     return { ...row, projections: { ...row.projections, values } };
   }));
 }

@@ -119,6 +119,34 @@ it('retains ordered search, models, queues, child links and cold markers in a la
   }
 })
 
+it('keeps legacy and child titles without forwarding their detail objects or promoting handoff text', async () => {
+  const containers = ['summary', 'metadata', 'session', 'data', 'view', 'descriptor']
+  const hints = [
+    ...containers.map(key => ({ [key]: { label: key, details: 'not a list field' } })),
+    { subagent: { name: 'child' } },
+    { summary: 'handoff preview' },
+    { displayTitle: 'legacy' },
+    { descriptor: { label: 'nested' }, sessionTitle: 'direct' },
+  ]
+  const rows = hints.map((values, index) => ({ sessionId: String(index), projections: { values } }))
+  const { bridge } = setup(rows)
+  try {
+    const expected = [
+      ...containers.map(title => ({ title })),
+      { title: 'child', subagent: { name: 'child' } },
+      { summary: 'handoff preview' },
+      { title: 'legacy' },
+      { title: 'direct' },
+    ]
+    expect(await bridge.call(compact)).toEqual({ ok: true, value: {
+      next: 'cursor', items: expected.map((values, i) => ({ sessionId: String(i), projections: { values } })),
+    } })
+    expect(await bridge.call(list)).toEqual({ ok: true, value: { next: 'cursor', items: rows } })
+  } finally {
+    await bridge.closeAll()
+  }
+})
+
 it('supports alternate envelopes, leaves errors intact and preserves an existing projection title', () => {
   const row = { title: 'Alias', projections: { values: { title: 'Canonical', contextPressure: 3 } } }
   const expected = { ...row, projections: { values: { title: 'Canonical' } } }

@@ -1309,6 +1309,8 @@ Host 仅在 Relay 上有 Remote Gateway 时通过 `harness.transport.describe` �
 
 精简视图沿用原有筛选、行数预算、顺序、目录字段与冷会话标记，仅裁剪 `projections.values`。保留标题（缺失时从行或元数据补齐）、`sessionListMetadata`、完整的 `turnOutline` 和 `inbox`、`agentTeam`、`subagentCatalog`、`subagentTiming`、`subagent`、`modelSelection`、`model`、`agentPreset`、`remoteStatusKnown`、`status`、`codexStatus`、`activeTurnId`、`turnState`、`conversationContinuation`、`permissions` 和 `userQuestions`。需要用量或其他投影的客户端应打开会话后读取详情，或省略精简参数。
 
+标题回填也检查 `summary`、`metadata`、`session`、`data`、`view`、`subagent` 和 `descriptor` 中的标题别名。文本类型的 `summary` 保留在原字段，供客户端解析交接预览。
+
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前
 拒绝空路径、NUL、相对路径与根目录；创建和官方注册必须使用完全相同的路径（保留空格及
 符号链接路径语义）。官方注册失败时保留已创建目录，不执行递归清理。此授权只适用于
