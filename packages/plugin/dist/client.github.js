@@ -10953,6 +10953,22 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         throw code === "FEATURE_NOT_SUPPORTED" || code === "METHOD_NOT_FOUND" ? new PluginRouteFailure("remote-plugin/host-unsupported", "The selected Host does not support plugin route forwarding. Update and reload Remote on the Host, then reconnect.") : code === "REMOTE_NOT_CONNECTED" || code === "TRANSPORT_CLOSED" ? new PluginRouteFailure("remote-plugin/disconnected", "The Remote Host is disconnected. Reconnect to load DS Bot.") : code === "INVALID_MESSAGE" ? new PluginRouteFailure("remote-plugin/operation-not-allowed", "This DS Bot operation is not allowed over Remote. Use the Host locally.") : new PluginRouteFailure("remote-plugin/control-rejected", "The Remote plugin route request was rejected by the control channel.");
       }
       return envelope.result.value;
+    }, statusProbe, probeRouteStatus = () => {
+      if (statusProbe !== void 0) return statusProbe;
+      let probeTimeout = AbortSignal.timeout(1e4), pending = control("status", { view: "plugin-route" }, probeTimeout).catch((error) => {
+        throw error instanceof PluginRouteFailure ? error : probeTimeout.aborted ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control probe timed out. Check the Remote connection and try again.", {
+          stage: "status",
+          timeoutMs: 1e4,
+          errorName: sanitizeErrorName(error)
+        }) : isTimeoutError(error) ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control request timed out. Check the Remote connection and try again.", {
+          stage: "transport",
+          method: "status",
+          errorName: sanitizeErrorName(error)
+        }) : error;
+      }).finally(() => {
+        statusProbe === pending && (statusProbe = void 0);
+      });
+      return statusProbe = pending, pending;
     };
     return async (input, init) => {
       let requestUrl = new URL(input instanceof Request ? input.url : String(input), baseUrl), verb = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), bot = verb === "POST" && requestUrl.href === routeUrl.href;
@@ -10971,19 +10987,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             if (!knownRoutes.has(key) && !knownRoutesSaturated) return original(input, init);
           } else typeof resolved == "string" && (knownRoutes.has(key) || (knownRoutes.size < MAX_KNOWN_ROUTES ? knownRoutes.add(key) : knownRoutesSaturated = !0), resolved.length > 0 && key !== BOT_ENDPOINT && validHttpEndpoint(key) && (packageName = resolved, forwardable = !0));
         }
-        let status, probeTimeout = AbortSignal.timeout(1e4), probeSignal = AbortSignal.any([lifetime, probeTimeout]);
+        let status;
         try {
-          status = await control("status", { view: "plugin-route" }, probeSignal);
+          status = await waitWithSignal(probeRouteStatus(), lifetime);
         } catch (error) {
-          throw error instanceof PluginRouteFailure ? error : (lifetime.throwIfAborted(), probeTimeout.aborted ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control probe timed out. Check the Remote connection and try again.", {
-            stage: "status",
-            timeoutMs: 1e4,
-            errorName: sanitizeErrorName(error)
-          }) : isTimeoutError(error) ? new PluginRouteFailure("remote-plugin/control-timeout", "The local Remote control request timed out. Check the Remote connection and try again.", {
-            stage: "transport",
-            method: "status",
-            errorName: sanitizeErrorName(error)
-          }) : error);
+          throw error instanceof PluginRouteFailure || lifetime.throwIfAborted(), error;
         }
         if (lifetime.throwIfAborted(), !isRecord(status)) throw new PluginRouteFailure("remote-plugin/authority-unavailable", "The Remote plugin route authority is unavailable.");
         if (status.mode === "local") return original(input, init);

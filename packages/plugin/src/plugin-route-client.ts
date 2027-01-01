@@ -120,6 +120,34 @@ export function createPluginRouteFetch(original: Fetch, baseUrl: string, options
     return envelope.result.value
   }
 
+  let statusProbe: Promise<unknown> | undefined
+  const probeRouteStatus = (): Promise<unknown> => {
+    if (statusProbe !== undefined) return statusProbe
+    const probeTimeout = AbortSignal.timeout(10_000)
+    const pending = control('status', { view: 'plugin-route' }, probeTimeout).catch((error: unknown) => {
+      if (error instanceof PluginRouteFailure) throw error
+      if (probeTimeout.aborted) {
+        throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control probe timed out. Check the Remote connection and try again.', {
+          stage: 'status',
+          timeoutMs: 10_000,
+          errorName: sanitizeErrorName(error),
+        })
+      }
+      if (isTimeoutError(error)) {
+        throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control request timed out. Check the Remote connection and try again.', {
+          stage: 'transport',
+          method: 'status',
+          errorName: sanitizeErrorName(error),
+        })
+      }
+      throw error
+    }).finally(() => {
+      if (statusProbe === pending) statusProbe = undefined
+    })
+    statusProbe = pending
+    return pending
+  }
+
   return async (input, init) => {
     const requestUrl = new URL(input instanceof Request ? input.url : String(input), baseUrl)
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
@@ -159,29 +187,13 @@ export function createPluginRouteFetch(original: Fetch, baseUrl: string, options
           }
         }
       }
-      // Distinguish the probe deadline from cancellation by the caller.
+      // Share one in-flight authority probe across concurrent route requests.
       let status: unknown
-      const probeTimeout = AbortSignal.timeout(10_000)
-      const probeSignal = AbortSignal.any([lifetime, probeTimeout])
       try {
-        status = await control('status', { view: 'plugin-route' }, probeSignal)
+        status = await waitWithSignal(probeRouteStatus(), lifetime)
       } catch (error) {
         if (error instanceof PluginRouteFailure) throw error
         lifetime.throwIfAborted()
-        if (probeTimeout.aborted) {
-          throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control probe timed out. Check the Remote connection and try again.', {
-            stage: 'status',
-            timeoutMs: 10_000,
-            errorName: sanitizeErrorName(error),
-          })
-        }
-        if (isTimeoutError(error)) {
-          throw new PluginRouteFailure('remote-plugin/control-timeout', 'The local Remote control request timed out. Check the Remote connection and try again.', {
-            stage: 'transport',
-            method: 'status',
-            errorName: sanitizeErrorName(error),
-          })
-        }
         throw error
       }
       lifetime.throwIfAborted()

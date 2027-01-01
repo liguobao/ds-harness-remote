@@ -451,6 +451,26 @@ describe('browser plugin route failure classification', () => {
     return await response.json() as { ok: boolean; error: { code: string; message: string; details: Record<string, unknown> } }
   }
 
+  it('shares one in-flight plugin route status probe across concurrent requests', async () => {
+    let release!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { release = resolve })
+    let statusInit: RequestInit | undefined
+    const original = vi.fn<typeof fetch>((input, init) => {
+      if (controlCall(input) === 'status') {
+        statusInit = init
+        return pending
+      }
+      return Promise.resolve(envelope({ status: 200, json: { ok: true } }, init))
+    })
+    const wrapped = createPluginRouteFetch(original, routeUrl)
+    const request = () => wrapped('api/bot', { method: 'POST', body: JSON.stringify({ endpoint: 'state' }) })
+    const responses = [request(), request(), request()]
+    await vi.waitFor(() => expect(original.mock.calls.filter(([input]) => controlCall(input) === 'status')).toHaveLength(1))
+    release(envelope(remoteStatus(), statusInit))
+    expect((await Promise.all(responses)).every(response => response.status === 200)).toBe(true)
+    expect(original.mock.calls.filter(([input]) => controlCall(input) === 'status')).toHaveLength(1)
+  })
+
   it('classifies each failure stage with its own code and details', async () => {
     await runScenarios([
       {
