@@ -618,6 +618,8 @@ describe('Bot plus menu attachments', () => {
       expect(events).toEqual(['close'])
       press(icon)
       triggerCallback(asModal(menu.tree).props?.onDismiss)
+      // Before any timer moves, so the 700ms fallback cannot stand in for the dismissal.
+      expect(events).toEqual(['close', action])
       advanceTimers(1_000)
       expect(events).toEqual(['close', action])
     },
