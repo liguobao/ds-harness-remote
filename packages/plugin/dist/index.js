@@ -99014,7 +99014,7 @@ var TerminalCarrierCompat = class {
     this.gateway = gateway;
   }
   attachments = /* @__PURE__ */ new Map();
-  async open(payload, signal) {
+  async open(payload, signal, readOnly = false) {
     signal.throwIfAborted();
     const args = attachmentArgs.parse(external_exports.object({ args: external_exports.unknown() }).strict().parse(payload).args);
     const key = `${args.agentId}/${args.id}`;
@@ -99050,8 +99050,13 @@ var TerminalCarrierCompat = class {
             if (value.refusal) pending.reject(new RpcError("PERMISSION_DENIED", "Terminal input was refused."));
             else pending.resolve();
           } else if (isRecord11(value) && (value.type === "snapshot" || value.type === "state") && isRecord11(value.info)) {
-            entry2.writable = value.writable === true;
-            yield { ...value, info: { ...value.info, ...entry2.writable ? { controllerId: args.attachmentId } : {} } };
+            entry2.writable = !readOnly && value.writable === true;
+            if (readOnly) {
+              const { controllerId: _controllerId, ...info } = value.info;
+              yield { ...value, writable: false, info };
+            } else {
+              yield { ...value, info: { ...value.info, ...entry2.writable ? { controllerId: args.attachmentId } : {} } };
+            }
           } else yield value;
         }
       } finally {
@@ -127138,6 +127143,7 @@ var TerminalPolicy = class _TerminalPolicy {
   }
   static claims = /* @__PURE__ */ new WeakMap();
   attachments = /* @__PURE__ */ new Map();
+  agentTerminals = /* @__PURE__ */ new Map();
   claims;
   /** Host process cleanup releases the exact terminal identity for every connection. */
   static releaseOwner(owners, key) {
@@ -127171,7 +127177,12 @@ var TerminalPolicy = class _TerminalPolicy {
       if (created || !this.claims.has(key)) this.claims.set(key, {});
       return { key, created, claim: this.claims.get(key) };
     }
-    if (this.owners.get(key) !== this.deviceId) this.deny();
+    if (this.owners.get(key) !== this.deviceId) {
+      if ((endpoint === "terminal/follow" || endpoint === "terminal/retain") && this.agentTerminals.get(String(sessionId))?.has(key)) {
+        return { key, readOnly: true };
+      }
+      this.deny();
+    }
     if (endpoint === "terminal/follow") this.attachments.set(key, { id: id5.parse(args.attachmentId), claim: this.claims.get(key) });
     if (endpoint === "terminal/write" || endpoint === "terminal/resize") {
       if (this.attachments.get(key)?.id !== id5.parse(args.attachmentId)) this.deny();
@@ -127204,7 +127215,21 @@ var TerminalPolicy = class _TerminalPolicy {
     }
   }
   ownedRoster(session3, value) {
-    return value.filter((item) => typeof item === "object" && item !== null && "id" in item && typeof item.id === "string" && this.owners.get(`${session3}/${item.id}`) === this.deviceId);
+    const sessionKey = String(session3);
+    const agentKeys = /* @__PURE__ */ new Set();
+    const roster = value.filter((item) => {
+      if (typeof item !== "object" || item === null || !("id" in item) || typeof item.id !== "string") return false;
+      const key = `${sessionKey}/${item.id}`;
+      if (this.owners.get(key) === this.deviceId) return true;
+      if ("origin" in item && item.origin === "agent") {
+        agentKeys.add(key);
+        return true;
+      }
+      return false;
+    });
+    if (agentKeys.size === 0) this.agentTerminals.delete(sessionKey);
+    else this.agentTerminals.set(sessionKey, agentKeys);
+    return roster;
   }
   deny() {
     throw new RpcError("PERMISSION_DENIED", "This terminal or input attachment belongs to another connection or device.");
@@ -143453,7 +143478,7 @@ var HarnessRemoteBridge = class {
     if (params.endpoint.startsWith("deviceHub/") && params.endpoint !== "deviceHub/presence") {
       throw new RpcError("METHOD_NOT_ALLOWED", "This device endpoint is not a stream.");
     }
-    if (TERMINAL_STREAMS.has(params.endpoint)) this.terminal.check(params.endpoint, params.payload);
+    const terminalCheck = TERMINAL_STREAMS.has(params.endpoint) ? this.terminal.check(params.endpoint, params.payload) : void 0;
     if (this.streams.has(params.streamId)) throw new RpcError("REQUEST_CONFLICT", "The Harness Remote stream is already open.");
     if (this.streams.size >= MAX_ACTIVE_STREAMS3) {
       throw new RpcError("RATE_LIMITED", "Too many Harness Remote streams are open.", void 0, true);
@@ -143491,7 +143516,7 @@ var HarnessRemoteBridge = class {
       if (!virtualSource && params.endpoint === "workspaceFiles/changes" && hasWorkspaceLocation(this.harnessVersion)) {
         payload = locatedFilePayload(payload, workspaceHostId);
       }
-      source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal) : this.gateway.open(params.endpoint, payload, signal));
+      source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal, terminalCheck?.readOnly === true) : this.gateway.open(params.endpoint, payload, signal));
       signal.throwIfAborted();
     } catch (error62) {
       const cancelled = signal.aborted;

@@ -1057,7 +1057,9 @@ export class HarnessRemoteBridge {
     if (params.endpoint.startsWith('deviceHub/') && params.endpoint !== 'deviceHub/presence') {
       throw new RpcError('METHOD_NOT_ALLOWED', 'This device endpoint is not a stream.')
     }
-    if (TERMINAL_STREAMS.has(params.endpoint)) this.terminal.check(params.endpoint, params.payload)
+    const terminalCheck = TERMINAL_STREAMS.has(params.endpoint)
+      ? this.terminal.check(params.endpoint, params.payload)
+      : undefined
     if (this.streams.has(params.streamId)) throw new RpcError('REQUEST_CONFLICT', 'The Harness Remote stream is already open.')
     if (this.streams.size >= MAX_ACTIVE_STREAMS) {
       throw new RpcError('RATE_LIMITED', 'Too many Harness Remote streams are open.', undefined, true)
@@ -1099,7 +1101,7 @@ export class HarnessRemoteBridge {
         payload = locatedFilePayload(payload, workspaceHostId)
       }
       source = virtualSource ?? await (params.endpoint === 'terminal/follow' && this.terminalCarrier !== undefined
-          ? this.terminalCarrier.open(params.payload, signal)
+          ? this.terminalCarrier.open(params.payload, signal, terminalCheck?.readOnly === true)
           : this.gateway.open(params.endpoint, payload, signal))
       signal.throwIfAborted()
     } catch (error) {

@@ -1575,8 +1575,10 @@ Desktop 原生 write 帧可附带布尔值 `typed`，转成加密 write RPC 时�
 终端继承 Host 执行环境系统用户权限，cwd 不是 filesystem sandbox。
 
 Host 生命周期内记录 `(sessionId, terminalId) -> authenticated deviceId`，最多 256 个归属记录；
-Client 不能接管本地创建或其它设备的终端。list 仅返回本设备归属；write/resize 还必须命中当前连接
-建立的 attachment。断开结束 follow/retain，不重放 write；重新连接通过官方快照恢复已保留的终端。
+Client 不能接管本地创建或其它设备的终端。list 仅返回本设备归属，并以只读方式返回 Host 本地
+`origin=agent` 的终端（仅放行 follow/retain，write/resize/rename/close 拒绝且不下发 controllerId）；
+人工打开或其它设备的终端保持隐藏。write/resize 还必须命中当前连接建立的 attachment。
+断开结束 follow/retain，不重放 write；重新连接通过官方快照恢复已保留的终端。
 进程回收遵循上游保留/空闲策略，Host 重启不恢复进程。终端关闭成功移除归属。
 
 Host 访问设置禁止由 Remote `settings/update|replace|mutate` 修改（命名空间

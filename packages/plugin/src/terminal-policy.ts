@@ -14,6 +14,7 @@ const rosterPayload = z.object({ args: z.object({ sessionId: id }).strict() }).s
 export class TerminalPolicy {
   private static readonly claims = new WeakMap<Map<string, string>, Map<string, object>>()
   private readonly attachments = new Map<string, { id: string; claim?: object }>()
+  private readonly agentTerminals = new Map<string, Set<string>>()
   private readonly claims: Map<string, object>
   constructor(private readonly enabled: boolean | (() => boolean), private readonly deviceId: string,
     private readonly owners: Map<string, string>) {
@@ -27,7 +28,7 @@ export class TerminalPolicy {
     TerminalPolicy.claims.get(owners)?.delete(key)
   }
 
-  check(endpoint: string, payload: unknown): { key?: string; created?: boolean; claim?: object } {
+  check(endpoint: string, payload: unknown): { key?: string; created?: boolean; claim?: object; readOnly?: boolean } {
     if (!(typeof this.enabled === 'function' ? this.enabled() : this.enabled)) throw new RpcError('TERMINAL_DISABLED',
       'Remote terminal is disabled on this Host. Enable Remote terminal in the Host Remote settings; the switch saves and applies immediately. / 远程终端未开启，请在 Host 的 Remote 设置中开启「远程终端」，开关切换后立即保存并生效。')
     if (endpoint === 'terminal/watch') {
@@ -54,7 +55,13 @@ export class TerminalPolicy {
       if (created || !this.claims.has(key)) this.claims.set(key, {})
       return { key, created, claim: this.claims.get(key) }
     }
-    if (this.owners.get(key) !== this.deviceId) this.deny()
+    if (this.owners.get(key) !== this.deviceId) {
+      if ((endpoint === 'terminal/follow' || endpoint === 'terminal/retain')
+        && this.agentTerminals.get(String(sessionId))?.has(key)) {
+        return { key, readOnly: true }
+      }
+      this.deny()
+    }
     if (endpoint === 'terminal/follow') this.attachments.set(key, { id: id.parse(args.attachmentId), claim: this.claims.get(key) })
     if (endpoint === 'terminal/write' || endpoint === 'terminal/resize') {
       if (this.attachments.get(key)?.id !== id.parse(args.attachmentId)) this.deny()
@@ -93,8 +100,21 @@ export class TerminalPolicy {
   }
 
   private ownedRoster(session: unknown, value: unknown[]): unknown[] {
-    return value.filter(item => typeof item === 'object' && item !== null && 'id' in item
-      && typeof item.id === 'string' && this.owners.get(`${session}/${item.id}`) === this.deviceId)
+    const sessionKey = String(session)
+    const agentKeys = new Set<string>()
+    const roster = value.filter(item => {
+      if (typeof item !== 'object' || item === null || !('id' in item) || typeof item.id !== 'string') return false
+      const key = `${sessionKey}/${item.id}`
+      if (this.owners.get(key) === this.deviceId) return true
+      if ('origin' in item && item.origin === 'agent') {
+        agentKeys.add(key)
+        return true
+      }
+      return false
+    })
+    if (agentKeys.size === 0) this.agentTerminals.delete(sessionKey)
+    else this.agentTerminals.set(sessionKey, agentKeys)
+    return roster
   }
 
   private deny(): never { throw new RpcError('PERMISSION_DENIED', 'This terminal or input attachment belongs to another connection or device.') }
