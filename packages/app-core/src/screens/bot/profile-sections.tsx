@@ -33,7 +33,7 @@ import {
 import { Button, IconButton } from '../../ui/components'
 import type { ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
-import { ModalSurface } from '../chat/modal'
+import { ModalSurface, usePickerListMaxHeight } from '../chat/modal'
 import { BotAgentBadge, engineOfModel } from './agent-badge'
 import { BotAvatar, BotAvatarWithBadge, RoomAvatar } from './avatar'
 import {
@@ -655,17 +655,18 @@ export function BotQuickModelPicker({
   onClose: () => void
   onSelectModel: (modelRef: string) => void
 }) {
+  const listMaxHeight = usePickerListMaxHeight()
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <ModalSurface onClose={onClose}>
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 12, flexShrink: 1, minHeight: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={styles.subCardTitle}>{s.bots.model}</Text>
             <Pressable onPress={onClose} hitSlop={8}>
               <X size={20} color={colors.muted} />
             </Pressable>
           </View>
-          <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
+          <ScrollView style={{ maxHeight: Math.min(400, listMaxHeight) }} showsVerticalScrollIndicator={false}>
             <Pressable
               onPress={() => {
                 onClose()

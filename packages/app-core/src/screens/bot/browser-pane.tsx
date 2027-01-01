@@ -201,7 +201,7 @@ function BrowserGrantsSheet({
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <ModalSurface onClose={onClose}>
-        <View style={{ gap: 14 }}>
+        <View style={{ gap: 14, flexShrink: 1, minHeight: 0 }}>
           <View style={styles.sheetHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Shield size={18} color={colors.muted} />
