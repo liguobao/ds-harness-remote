@@ -908,9 +908,9 @@ function createStyles(colors: ThemeColors) {
     compactSectionTitleRow: { minHeight: 26, marginTop: spacing.md },
     shortSectionTitleRow: { marginTop: spacing.sm },
     compactRow: { minHeight: 52 },
-    // Keep the same background and border layers when Android redraws the previous selection.
-    sidebarRow: { backgroundColor: colors.card, borderWidth: colors.outlineWidth, borderColor: colors.card },
-    sidebarRowSelected: { backgroundColor: colors.primarySoft, borderColor: colors.outline },
+    // Keep an explicit background for Android redraws. The card and inset dividers own the borders.
+    sidebarRow: { backgroundColor: colors.card },
+    sidebarRowSelected: { backgroundColor: colors.primarySoft },
     sidebarLabelSelected: { color: colors.primary },
     detailValue: { textAlign: 'right' },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
