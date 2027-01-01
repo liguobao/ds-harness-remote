@@ -642,15 +642,16 @@ describe('session pin, unpin, rename, unarchive, and fork actions', () => {
   })
 
   it('sends a pending permission once if reconnect interrupted creation before permission dispatch', async () => {
-    const child = { ...session('child', false), projections: { values: { permissions: { currentValue: 'workspace-write' } } } }
+    const child = { ...session('child', false), blank: true, projections: { values: { permissions: { currentValue: 'workspace-write' } } } }
     state.defaultPermissionPreset = 'workspace-write'
     state.workspaces = []
+    state.archivedSessionIds = []
     state.openSession = vi.fn(async () => true)
     proxy.sessionCreate.mockImplementationOnce(async () => {
       runtime.connectionGeneration++
       return { sessionId: child.sessionId }
     })
-    proxy.sessionList.mockResolvedValueOnce([child])
+    proxy.sessionList.mockResolvedValueOnce([{ ...child, projections: undefined }]).mockResolvedValueOnce([child])
     expect(await state.createSession('workspace-a')).toBe(false)
     expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
     expect(await state.createSession('workspace-a')).toBe(true)

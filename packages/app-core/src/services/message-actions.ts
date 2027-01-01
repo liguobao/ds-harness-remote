@@ -25,13 +25,21 @@ export function sessionConfirmation(proxy: ActionClient, intent: readonly (strin
       if (!receipts.has(key)) receipts.set(key, { sessionId })
       return sessionId
     },
-    // A generation change can separate creation from the first permission
-    // request. Mark the request at dispatch, never replay it after a read failure.
-    beginPermission(sessionId: string) {
+    // An interrupted reply is ambiguous. Only a definite Host rejection lets
+    // a later user action request the permission again on the same receipt.
+    async selectPermission(sessionId: string, preset: string) {
       const receipt = receipts.get(key)
       if (receipt?.sessionId !== sessionId || receipt.permissionSent) return false
       receipt.permissionSent = true
-      return true
+      try {
+        await proxy.sessionSelectPermission(sessionId, preset)
+        return true
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'COMMAND_FAILED') {
+          receipt.permissionSent = false
+        }
+        throw error
+      }
     },
     confirmed(sessionId: string) {
       if (receipts.get(key)?.sessionId === sessionId && scope?.current() !== false) receipts.delete(key)

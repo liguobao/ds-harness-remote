@@ -254,33 +254,21 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         'create', targetWorkspaceId, defaultPermission, state.selectedSession?.sessionId, excludeSessionId,
       ], confirmationScope(generation))
       const scope = excludeSavedDraft ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
-      const browseEntries = excludeSavedDraft ? useBrowseMemory.getState().entries : undefined
+      const isUnused = (item: RemoteSession) => {
+        const current = get()
+        if (item.sessionId === excludeSessionId || (item.backend ?? 'harness') !== backend
+          || item.blank !== true || item.running || current.sessionLifecycles[item.sessionId]?.running
+          || isSubagentSession(item) || current.archivedSessionIds.includes(item.sessionId)
+          || (current.messages[item.sessionId]?.length ?? 0) > 0
+          || (current.selectedSession?.sessionId === item.sessionId
+            && (current.selectedSession.blank === false || current.selectedSession.running))) return false
+        if (scope === undefined) return true
+        const entry = useBrowseMemory.getState().entries[browseKey(scope, item.sessionId)]
+        return entry?.handoff === undefined && !entry?.draft?.trim()
+          && !entry?.images?.length && !entry?.quotes?.length && !entry?.messages?.length
+      }
       const reusable = workspace === undefined ? undefined : state.sessions
-        .filter(item => {
-          if (!workspace.sessionIds.includes(item.sessionId)
-            || (excludeSessionId !== undefined && item.sessionId === excludeSessionId)
-            || (item.backend ?? 'harness') !== backend
-            || item.blank !== true || item.running
-            || state.sessionLifecycles[item.sessionId]?.running
-            || isSubagentSession(item)
-            || state.archivedSessionIds.includes(item.sessionId)
-            || (state.messages[item.sessionId]?.length ?? 0) > 0
-            || (state.selectedSession?.sessionId === item.sessionId
-              && (state.selectedSession.blank === false || state.selectedSession.running))) {
-            return false
-          }
-          if (excludeSavedDraft && scope !== undefined) {
-            const entry = browseEntries?.[browseKey(scope, item.sessionId)]
-            if (
-              entry?.handoff !== undefined
-              || (entry?.draft?.trim().length ?? 0) > 0
-              || (entry?.images?.length ?? 0) > 0
-              || (entry?.quotes?.length ?? 0) > 0
-              || (entry?.messages?.length ?? 0) > 0
-            ) return false
-          }
-          return true
-        })
+        .filter(item => workspace.sessionIds.includes(item.sessionId) && isUnused(item))
         .sort((a, b) => b.updatedAt - a.updatedAt)[0]
       // A catalogue event may have exposed a blank session before the retry.
       // Confirm the exact receipt and its permissions before opening it.
@@ -350,20 +338,35 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (!targetWorkspaceId || !proxy || !confirmation) throw new Error(zhCN.handoff.noWorkspaceAvailable)
       const sessionId = await confirmation.submit(() => proxy.sessionCreate(targetWorkspaceId))
       if (generation !== runtime.connectionGeneration) return { ok: false }
-      if (defaultPermission !== 'default' && confirmation.beginPermission(sessionId)) {
-        await proxy.sessionSelectPermission(sessionId, defaultPermission)
-        if (generation !== runtime.connectionGeneration) return { ok: false }
+      const permissionMatches = (session: RemoteSession) => {
+        const permissions = session.projections?.values?.permissions
+        return defaultPermission === 'default' || (typeof permissions === 'object' && permissions !== null
+          && 'currentValue' in permissions && permissions.currentValue === defaultPermission)
       }
-      const sessions = await proxy.sessionList()
+      const occupied = () => {
+        // Retire the stale receipt. The picker keeps the original packet and
+        // instruction on failure, without overwriting anything on this target.
+        confirmation.confirmed(sessionId)
+        return { ok: false, error: zhCN.errors.FULL_RESYNC_REQUIRED } as const
+      }
+      // Re-read before changing permissions on a recovered target. The ID
+      // proves creation, not that another device has left the session unused.
+      let sessions = confirmation.sessionId === undefined ? undefined : await proxy.sessionList()
+      if (generation !== runtime.connectionGeneration) return { ok: false }
+      const recovered = sessions?.find(session => session.sessionId === sessionId)
+      if (sessions !== undefined && recovered === undefined) return { ok: false }
+      if (recovered && (excludeSavedDraft || !permissionMatches(recovered)) && !isUnused(recovered)) return occupied()
+      if (defaultPermission !== 'default' && (!recovered || !permissionMatches(recovered))) {
+        const sent = await confirmation.selectPermission(sessionId, defaultPermission)
+        if (generation !== runtime.connectionGeneration) return { ok: false }
+        if (sent) sessions = undefined
+      }
+      sessions ??= await proxy.sessionList()
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const created = sessions.find(session => session.sessionId === sessionId)
       if (created === undefined) return { ok: false }
-      if (defaultPermission !== 'default') {
-        const permissions = created.projections?.values?.permissions
-        if (typeof permissions !== 'object' || permissions === null || !('currentValue' in permissions) || permissions.currentValue !== defaultPermission) {
-          throw new Error(zhCN.settings.defaultPermissionNotConfirmed)
-        }
-      }
+      if (excludeSavedDraft && !isUnused(created)) return occupied()
+      if (!permissionMatches(created)) throw new Error(zhCN.settings.defaultPermissionNotConfirmed)
       confirmation.confirmed(sessionId)
       set(currentState => ({
         sessions: mergeHarnessActiveSessions(
@@ -378,7 +381,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             : item),
         }),
       }))
-      return await openOnSameHost(created)
+      const opened = await openOnSameHost(created)
+      if (opened.ok && excludeSavedDraft && !isUnused(get().sessions.find(item => item.sessionId === sessionId) ?? created)) {
+        return occupied()
+      }
+      return opened
     } catch (error) {
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const message = friendlyError(error)
