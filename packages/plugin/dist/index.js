@@ -140700,6 +140700,7 @@ var HostServerConnection = class {
     }
     tunnel.transport = wireSelected;
     tunnel.transportMode = tunnel.rtc.selectedPathMode();
+    if (tunnel.channel !== void 0 && tunnel.transportMode !== void 0) tunnel.channel.mode = tunnel.transportMode;
     this.sendTransportSelected(tunnel, wireSelected);
     const diagnostics = rtcDiagnostics(tunnel.rtc);
     this.logger.info("webrtc data channel ready", {
