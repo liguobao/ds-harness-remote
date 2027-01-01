@@ -1165,6 +1165,79 @@ describe('DSH Web connector establishment', () => {
     expect(api.closeDshWeb).toHaveBeenCalledWith(id)
   })
 
+  it.each([
+    {
+      name: 'accepts a matching custom tunnel port',
+      url: 'https://browser.tunnel.example:8443/',
+      connectUrl: 'wss://browser.tunnel.example:8443/api/tunnels/tbcdefghijkm/connect',
+      accepted: true,
+    },
+    {
+      name: 'rejects a tunnel port that differs from the public URL port',
+      url: 'https://browser.tunnel.example:8443/',
+      connectUrl: 'wss://browser.tunnel.example:9443/api/tunnels/tbcdefghijkm/connect',
+      accepted: false,
+    },
+    {
+      name: 'rejects a tunnel that omits the public URL port',
+      url: 'https://browser.tunnel.example:8443/',
+      connectUrl: 'wss://browser.tunnel.example/api/tunnels/tbcdefghijkm/connect',
+      accepted: false,
+    },
+    {
+      name: 'rejects a tunnel port when the public URL has no port',
+      url: 'https://browser.tunnel.example/',
+      connectUrl: 'wss://browser.tunnel.example:8443/api/tunnels/tbcdefghijkm/connect',
+      accepted: false,
+    },
+    {
+      name: 'accepts a server-assigned tunnel host that differs from the public URL host',
+      url: 'https://browser.tunnel.example:8443/',
+      connectUrl: 'wss://tunnel.example:8443/api/tunnels/tbcdefghijkm/connect',
+      accepted: true,
+    },
+    {
+      name: 'keeps accepting the default HTTPS and WSS port',
+      url: 'https://browser.tunnel.example/',
+      connectUrl: 'wss://browser.tunnel.example/api/tunnels/tbcdefghijkm/connect',
+      accepted: true,
+    },
+  ])('$name', async ({ url, connectUrl, accepted }) => {
+    const id = 'tbcdefghijkm'
+    const grant = { url, browserGrant: 'b'.repeat(43), expiresAt: Date.now() + 30_000 }
+    const api = {
+      dshWebRequest: vi.fn(async (action: string) => action === 'allocate' ? {
+        sessionId: id, url, connectUrl,
+        connectToken: 't'.repeat(43), leaseExpiresAt: Date.now() + 60_000,
+      } : grant),
+      closeDshWeb: vi.fn(async () => undefined),
+    }
+    const connector = Object.assign(Object.create(Connection.prototype), {
+      closed: new Promise(() => undefined),
+      close: vi.fn(),
+    })
+    const dial = vi.spyOn(Connection, 'open').mockResolvedValue(connector)
+    const policy = new AbortController()
+    const peer = new DshWebPeer(api, { clientDeviceId: 'client', connectionId: 'connection' },
+      () => undefined, port => port === 5173 ? policy.signal : undefined)
+    try {
+      if (accepted) {
+        await expect(peer.open(5173)).resolves.toEqual(grant)
+        expect(dial).toHaveBeenCalledOnce()
+        expect(dial.mock.calls[0]?.[0].tunnel).toEqual({
+          id, url, connectUrl, token: 't'.repeat(43),
+        })
+      } else {
+        await expect(peer.open(5173)).rejects.toMatchObject({ code: 'TUNNEL_UNAVAILABLE' })
+        expect(dial).not.toHaveBeenCalled()
+        expect(api.dshWebRequest.mock.calls.map(([action]) => action)).toEqual(['allocate'])
+      }
+    } finally {
+      await peer.dispose()
+    }
+    expect(api.closeDshWeb).toHaveBeenCalledWith(id)
+  })
+
   it.each(['network_error', 'unauthorized'] as const)('handles initial %s without reallocating', async code => {
     const id = 'tbcdefghijkm'
     const url = 'https://browser.tunnel.example/'

@@ -1,5 +1,7 @@
 import {
   HARNESS_API_TRANSFER_CHUNK_BYTES, MEMBER_RELAY_UPLOAD_CAPABILITY,
+  WORKSPACE_DOWNLOAD_4M_CAPABILITY, WORKSPACE_DOWNLOAD_4M_BYTES,
+  WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_2M_BYTES,
   WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
   WORKSPACE_DOWNLOAD_WINDOW, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
@@ -30,8 +32,12 @@ export class WorkspaceDownloads {
   private readonly member: boolean
   private readonly maxUploadBytes?: number
   private readonly chunkBytes?: number
+  private readonly direct2m: boolean
+  private readonly direct4m: boolean
 
-  constructor(private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'>, capabilities: readonly string[]) {
+  constructor(private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'> & { readonly largeMessagesNegotiated?: boolean }, capabilities: readonly string[]) {
+    this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY)
+    this.direct2m = capabilities.includes(WORKSPACE_DOWNLOAD_2M_CAPABILITY)
     this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY)
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities)
@@ -70,8 +76,11 @@ export class WorkspaceDownloads {
       return mode === 'LAN' || mode === 'P2P'
     }
     const window = this.windowed && direct() ? WORKSPACE_DOWNLOAD_WINDOW : undefined
+    let requestedBytes = this.chunkBytes
+    if (direct() && this.direct2m) requestedBytes = WORKSPACE_DOWNLOAD_2M_BYTES
+    if (direct() && this.direct4m && this.client.largeMessagesNegotiated) requestedBytes = WORKSPACE_DOWNLOAD_4M_BYTES
     const opened = await this.client.rpc<{ transferId?: unknown }>('workspace.download.open', {
-      sessionId, path, ...(window && { window }), ...(this.chunkBytes && { chunkBytes: this.chunkBytes }), ...(render && { office: render.office }),
+      sessionId, path, ...(window && { window }), ...(requestedBytes && { chunkBytes: requestedBytes }), ...(render && { office: render.office }),
     }, signal, render && { timeoutMs: render.timeoutMs })
     const id = workspaceDownloadDescriptorSchema.shape.transferId.safeParse(opened?.transferId)
     if (!id.success) throw invalid()
@@ -83,7 +92,7 @@ export class WorkspaceDownloads {
       const parsed = workspaceDownloadDescriptorSchema.safeParse(opened)
       if (!parsed.success) throw invalid()
       const { totalBytes, chunkBytes, office } = parsed.data
-      if (parsed.data.window !== window || chunkBytes !== this.chunkBytes || Boolean(office) !== Boolean(render) || (office && !totalBytes)) throw invalid()
+      if (parsed.data.window !== window || chunkBytes !== requestedBytes || Boolean(office) !== Boolean(render) || (office && !totalBytes)) throw invalid()
       const step = chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES
       check(totalBytes)
       const fetchChunk = (index: number) => this.client.rpc<Record<string, unknown>>(

@@ -1,6 +1,37 @@
 import { codexSubagentActivity, codexTaskName } from '@ds-harness-remote/client-core'
 import type { ChatItem, RemoteSession } from '../types'
 
+/** Apply one chat item to an in-progress Codex child-session map. Returns true when the map changed. */
+export function applyCodexSubagentItem(
+  parent: RemoteSession,
+  parentPath: string,
+  message: ChatItem,
+  children: Map<string, RemoteSession>,
+): boolean {
+  if (message.sessionId !== parent.sessionId || message.kind !== 'tool'
+    || message.toolKey !== 'codex.subagent' || typeof message.arguments !== 'string') return false
+  let args: unknown
+  try { args = JSON.parse(message.arguments) } catch { return false }
+  const activity = codexSubagentActivity(args)
+  if (!activity) return false
+  const { agentThreadId, agentPath, kind } = activity
+  const sessionId = `codex:${agentThreadId}`
+  if (sessionId === parent.sessionId || sessionId === parent.parentSessionId
+    || agentPath.slice(0, agentPath.lastIndexOf('/')) !== parentPath) return false
+  // A replayed spawn can follow a history page containing only completion.
+  // Subsequent work on this same thread is signalled by interacted.
+  if (kind === 'started' && children.has(sessionId)) return false
+  children.set(sessionId, {
+    sessionId, backend: 'codex', nativeId: agentThreadId,
+    origin: 'subagent', parentSessionId: parent.sessionId,
+    codexSubagent: { agentPath, kind },
+    title: codexTaskName(agentPath),
+    running: kind === 'started' || kind === 'interacted',
+    blank: false, updatedAt: message.createdAt,
+  })
+  return true
+}
+
 /** Only follow native activity records from this thread. A tool completing its
  * spawn operation is distinct from the child completing its own work. */
 export function codexChildSessions(parent: RemoteSession, messages: readonly ChatItem[]): RemoteSession[] {
@@ -8,27 +39,7 @@ export function codexChildSessions(parent: RemoteSession, messages: readonly Cha
   const parentPath = parent.codexSubagent?.agentPath ?? '/root'
   const children = new Map<string, RemoteSession>()
   for (const message of messages) {
-    if (message.sessionId !== parent.sessionId || message.kind !== 'tool'
-      || message.toolKey !== 'codex.subagent' || typeof message.arguments !== 'string') continue
-    let args: unknown
-    try { args = JSON.parse(message.arguments) } catch { continue }
-    const activity = codexSubagentActivity(args)
-    if (!activity) continue
-    const { agentThreadId, agentPath, kind } = activity
-    const sessionId = `codex:${agentThreadId}`
-    if (sessionId === parent.sessionId || sessionId === parent.parentSessionId
-      || agentPath.slice(0, agentPath.lastIndexOf('/')) !== parentPath) continue
-    // A replayed spawn can follow a history page containing only completion.
-    // Subsequent work on this same thread is signalled by interacted.
-    if (kind === 'started' && children.has(sessionId)) continue
-    children.set(sessionId, {
-      sessionId, backend: 'codex', nativeId: agentThreadId,
-      origin: 'subagent', parentSessionId: parent.sessionId,
-      codexSubagent: { agentPath, kind },
-      title: codexTaskName(agentPath),
-      running: kind === 'started' || kind === 'interacted',
-      blank: false, updatedAt: message.createdAt,
-    })
+    applyCodexSubagentItem(parent, parentPath, message, children)
   }
   return [...children.values()]
 }

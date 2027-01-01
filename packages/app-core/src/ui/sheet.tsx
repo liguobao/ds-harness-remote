@@ -100,7 +100,7 @@ export function SheetModal({
   avoidKeyboard?: boolean
   dismissLabel?: string
   /** `sheet` disables the wide-window centered-dialog promotion. */
-  presentation?: 'adaptive' | 'sheet'
+  presentation?: 'adaptive' | 'sheet' | 'top'
   /** Render the top grabber bar with drag-to-dismiss gesture on bottom sheets. */
   showHandle?: boolean
 }) {
@@ -292,7 +292,8 @@ export function SheetModal({
 
   if (phase === 'unmounted') return null
 
-  const rise = anchorRise(anchor, windowHeight)
+  const fromTop = presentation === 'top'
+  const rise = fromTop ? -anchorRise(undefined, windowHeight) : anchorRise(anchor, windowHeight)
   const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] })
   const sheetTranslateY = typeof Animated.add === 'function' ? Animated.add(translateY, dragY) : translateY
   const requestClose = onRequestClose ?? onClose
@@ -313,13 +314,14 @@ export function SheetModal({
   // safe-area / outer margins above and below tall, scrollable forms too.
   const resolvedMaxHeight = Math.min(
     sheetMaxHeight,
-    Math.max(0, (availableHeight ?? windowHeight) - (asDialog ? dialogPadTop + dialogPadBottom : insets.top)),
+    Math.max(0, (availableHeight ?? windowHeight) - (asDialog ? dialogPadTop + dialogPadBottom : fromTop ? insets.bottom : insets.top)),
   )
 
   const body = phase === 'dismissing' ? null : (
     <View
       style={[
         asDialog ? styles.dialogContainer : styles.container,
+        fromTop && { justifyContent: 'flex-start' },
         asDialog && {
           paddingTop: dialogPadTop,
           paddingBottom: dialogPadBottom,
@@ -367,16 +369,17 @@ export function SheetModal({
               }
             : {
                 maxHeight: resolvedMaxHeight,
-                paddingTop: showHandle ? 0 : spacing.lg,
+                paddingTop: fromTop ? insets.top + spacing.sm : showHandle ? 0 : spacing.lg,
                 paddingLeft: spacing.lg + insets.left,
                 paddingRight: spacing.lg + insets.right,
-                paddingBottom: Math.max(spacing.xxl, insets.bottom + spacing.sm),
+                paddingBottom: fromTop ? spacing.xl : Math.max(spacing.xxl, insets.bottom + spacing.sm),
                 transform: [{ translateY: sheetTranslateY }],
               },
+          fromTop && styles.topSheet,
           ...(asDialog ? [] : [sheetStyle]),
         ]}
       >
-        {!asDialog && showHandle && (
+        {!asDialog && !fromTop && showHandle && (
           <View style={styles.handleHitArea} {...panResponder.panHandlers} accessible={false}>
             <View style={styles.handleBar} />
           </View>
@@ -426,6 +429,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
+  },
+  topSheet: {
+    borderTopLeftRadius: 0, borderTopRightRadius: 0,
+    borderBottomLeftRadius: radius.xxl, borderBottomRightRadius: radius.xxl,
   },
   dialogSheet: {
     zIndex: 1,

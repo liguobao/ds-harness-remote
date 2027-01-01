@@ -16,6 +16,7 @@ import { RpcError } from '../safe-error.js'
 import type { SessionTransferPeer } from '../session-transfer.js'
 import type { TransportUpgradeHost } from '../transport-upgrade.js'
 import type { AuthenticatedPeerChannel } from '../types.js'
+import type { UsageQuotaHost } from '../usage-quota.js'
 import type { WorkspaceGitHost } from '../workspace-git.js'
 import type { WorkspaceUploadHost } from '../workspace-upload.js'
 
@@ -62,9 +63,11 @@ export interface RpcRouterOptions {
   enableLargeSecureMessages?: () => void
   pluginStream?: import('../plugin-stream.js').PluginStreamPeer
   modelShare?: ModelShareHost
+  usageQuota?: UsageQuotaHost
 }
 
 export interface NormalizedRpcRouterDeps extends Omit<RpcRouterOptions, 'maxPending' | 'capabilities'> {
+  largeMessagesNegotiated?: boolean
   maxPending: number
   capabilities: CapabilitiesProvider
 }

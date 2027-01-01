@@ -5,7 +5,7 @@ import type { RemoteHostFeatures } from './client-runtime-contract.js'
 import { ClientModeError, isRecord } from './client-runtime-contract.js'
 
 /** Empty profile before authenticated capability discovery. */
-export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
+export function remoteHostFeatures(_clientVersion?: string): RemoteHostFeatures {
   return {
     commandList: false,
     terminal: false,
@@ -20,7 +20,7 @@ export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
 
 export async function probeRemoteHostFeatures(
   client: RemoteClientCore,
-  clientVersion?: string,
+  _clientVersion?: string,
 ): Promise<RemoteHostFeatures> {
   let value: unknown
   try {

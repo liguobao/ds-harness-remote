@@ -27,7 +27,7 @@ function classifyLogLineColor(line: string, palette: ThemeColors): string {
   return palette.ink
 }
 
-export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => void; embedded?: boolean }) {
+export function DiagnosticsScreen({ onBack, embedded = false }: { onBack?: () => void; embedded?: boolean }) {
   useAppStore(state => state.language)
   const config = useAppStore(state => state.config)
   const account = useAppStore(state => state.account)
@@ -81,7 +81,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
 
   return (
     <View style={styles.flex}>
-      <BlurHeaderFrame inset={embedded} header={<TopBar title={embedded ? zhCN.settings.connectionLog : zhCN.settings.diagnostics} onBack={embedded ? undefined : onBack} />}>
+      <BlurHeaderFrame inset={embedded} hasHeaderChip header={<TopBar title={embedded ? zhCN.settings.connectionLog : zhCN.settings.diagnostics} onBack={onBack} />}>
         <Screen>
           <View style={[styles.contentColumn, embedded ? styles.settingsDetailColumn : { maxWidth: contentMaxWidth }]}>
             <SectionTitle>{zhCN.devices.secureConnection}</SectionTitle>

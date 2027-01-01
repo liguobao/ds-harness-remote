@@ -34,30 +34,27 @@ export function AboutScreen({ onBack, embedded = false }: { onBack: () => void; 
 
   return (
     <View style={styles.flex}>
-      <BlurHeaderFrame inset={embedded} header={<TopBar title={zhCN.settings.about} onBack={embedded ? undefined : onBack} />}>
+      <BlurHeaderFrame inset={embedded} hasHeaderChip={!embedded} header={<TopBar title={zhCN.settings.about} onBack={embedded ? undefined : onBack} />}>
         <Screen>
           <View style={[styles.contentColumn, embedded ? styles.settingsDetailColumn : { maxWidth: contentMaxWidth }]}>
             <View style={styles.aboutHero}>
               <Image source={require('../../assets/icon.png')} style={styles.aboutLogo} resizeMode="contain" />
               <Text style={styles.aboutProductName}>DS Harness Remote</Text>
-              <Text style={styles.aboutVersion}>{versionLabel}</Text>
+              <Text style={styles.aboutVersion}>{zhCN.settings.versionProtocol(versionLabel, 'DSH Remote v1')}</Text>
             </View>
 
             <GroupCard>
-              {!embedded && (
-                <GroupRow
-                  first
-                  icon={Download}
-                  label={zhCN.settings.checkUpdates}
-                  detail={updateSubtitle}
-                  disabled={phase !== 'idle'}
-                  chevron={phase === 'idle'}
-                  accessory={phase !== 'idle' ? <ActivityIndicator size="small" color={colors.muted} /> : undefined}
-                  onPress={() => void checkForUpdates()}
-                />
-              )}
               <GroupRow
-                first={embedded}
+                first
+                icon={Download}
+                label={zhCN.settings.checkUpdates}
+                detail={updateSubtitle}
+                disabled={phase !== 'idle'}
+                chevron={phase === 'idle'}
+                accessory={phase !== 'idle' ? <ActivityIndicator size="small" color={colors.muted} /> : undefined}
+                onPress={() => void checkForUpdates()}
+              />
+              <GroupRow
                 icon={UserRound}
                 label={zhCN.settings.developer}
                 detail={zhCN.settings.developerValue}

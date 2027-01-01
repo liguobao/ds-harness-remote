@@ -10,6 +10,12 @@
   <strong>日本語</strong>
   &nbsp;·&nbsp;
   <a href="README.pt-BR.md">Português</a>
+  &nbsp;·&nbsp;
+  <a href="README.ru.md">Русский</a>
+  &nbsp;·&nbsp;
+  <a href="README.es.md">Español</a>
+  &nbsp;·&nbsp;
+  <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
@@ -51,20 +57,20 @@ DeepSeek Harness デスクトップ版に対応しています。最新リリー
 - ネイティブの Harness サイドバーから、ワークスペースのファイル、読み取り専用プレビュー、リモートターミナル、許可されたローカル開発サービスのプレビューにアクセスできます。
 - Harness は必要に応じて [Remote Tools](remote-tools.md) を読み込みます。Agent はホストやワークスペースの検索、Harness セッションの作成・管理、履歴の確認、実行完了の待機、中断の要求、許可されたファイルの転送を行えます。
 - Codex には App Server 経由で、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent などには ACP 経由で接続できます。各ツールのネイティブワークスペースで、リモートからファイルを閲覧したりターミナルを使ったりできます。
-- Android、iOS、Web、ネイティブ DSH 向けのクライアントを提供しています。
+- Android、iOS、HarmonyOS、Web、ネイティブ DSH から用途に合ったクライアントを選べます。
 - 複数のクライアントから同じ Harness Host に同時接続でき、RPC 呼び出しとストリームは接続ごとに分離されます。
+- [サードパーティ製プラグインの RPC 認可例](../examples/dsh-rpc-demo/README.md) — プラグインごとに 1 つのスイッチで RPC、Fetch、WebServer へのアクセスをまとめて許可できます。
 
 ## 対応クライアント
 
 | クライアント | 形式 | 状態 | 備考 |
 | --- | --- | --- | --- |
 | DSH プラグイン | Remote サイドバー | 対応 | 他のデバイスを操作する側にも、操作される Host 側にも自由に使えます！ |
-| Web | ブラウザーページ | 対応 | [https://dsh.r2049.cn](https://dsh.r2049.cn) を開きます。ネイティブの Harness UI を再利用します |
+| Web | ウェブサイト | 対応 | [https://dsh.r2049.cn](https://dsh.r2049.cn) を開きます。ネイティブの Harness UI を再利用します |
 | Android | ネイティブアプリ | 対応 | [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) から APK をダウンロードできます。[Android ガイド](../apps/android/README.md)を参照してください |
 | HarmonyOS | ネイティブアプリ | 対応済み | [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) からダウンロード |
-| DSH Go | ccch1mneyyy 氏の力作 | 対応済み | 詳細：[ccch1mneyyy/dsh-go: スマートフォンで直接実行したり、パソコン上の DSH をリモート操作したりできます。](https://github.com/ccch1mneyyy/dsh-go) |
-| iOS | TestFlight ベータ | ベータ | 一般公開はまだ行っていません。[Issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) を参照してください |
-| dsh-TUI | 独立 Host バンドル + CLI | 主要な実機検証済み | 同じバージョンの `ds-harness-remote-tui` を導入。[検証範囲](compatibility.md)を参照。Web サービスは自動作成されません |
+| DSH Go | ccch1mneyyy 氏の力作 | 対応済み | 詳細：[ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) |
+| iOS | TestFlight | 対応 | 一般公開はまだ行っていません。[Issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) を参照してください |
 | Linux | クラウドサーバー | 対応 | [公式サイト](https://dsh.r2049.cn/)にログインすると、ワンコマンドでインストールできます。 |
 
 複数のクライアントから同じ Host に同時接続できます。RPC 呼び出しとストリームは接続ごとに分離されます。
@@ -73,33 +79,29 @@ DeepSeek Harness デスクトップ版に対応しています。最新リリー
 
 ### DeepSeek Harness Desktop
 
-DeepSeek Harness Desktop の **Extensions / Plugin management** を開き、npm からのインストールを選択して、次のパッケージを入力します。
+DeepSeek Harness Desktop の **Extensions / Plugin management** で **npm** を選び、`ds-harness-remote` と入力します。インストール後に Desktop を再起動してください。
 
-`ds-harness-remote`
+公式の `dsh` ランチャーからもインストールできます。
 
-インストール後に Desktop を再起動してください。公式の `dsh` ランチャーでも、`dsh plugin --profile desktop add -w ds-harness-remote` を実行してパッケージをインストールできます。
+`dsh plugin --profile desktop add -w ds-harness-remote`
 
 DSH 0.2.2 以降では、npm からインストールしたプラグインのバージョン確認とワンクリック更新をプラグイン管理画面から行えます。ホットアップデートに失敗した場合、DSH は旧バージョンへの復元を試みます。GitHub／ローカル link からのインストールは、先に npm に切り替える必要があります。[オンライン更新の説明](installation.md#online-updates-in-dsh-plugin-management)を参照してください。
 
-### Linux ワンコマンドインストール
+## クライアント
 
-[公式サイト](https://dsh.r2049.cn/)にログインし、ワンコマンドインストール用の認可コードを取得してインストールしてください。
+DSH Remote は、このプロジェクトが開発・保守するオープンソースのモバイルアプリです。
 
-### ネイティブ Android クライアント
+### Android クライアント
 
 [GitHub Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) から最新の APK をダウンロードし、同じアカウントでログインすると Host が表示されます。
-
-複数のワークスペースで同時に接続して会話を続けられます。[Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot) を利用した **Bot モード**も搭載しています。
-
-## DSH Go — DeepSeek Harness をポケットに。スマートフォンで実行し、パソコンもリモート操作。
-
-[ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) は ds-harness-remote プロトコルを内蔵しており、スマートフォン上で DeepSeek Harness を実行したり、パソコンにリモート接続したりできます。
-
-スマートフォンの DSH Go に ds-harness-remote プラグインをインストールすると、パソコンや Web からスマートフォン上の DSH にもリモート接続でき、Mobile Use をスムーズに利用できます。
 
 ### iOS クライアント
 
 - [ベータに参加する](https://github.com/liguobao/ds-harness-remote/issues/20)
+
+## サードパーティ製クライアント
+
+- [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) — スマートフォン上で DSH を実行したり、パソコン上の DSH をリモート操作したりできます。
 
 ## クイックスタート
 
@@ -128,15 +130,15 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 
 ### Android
 
-ライト／ダークの両テーマに対応し、ドロワーからオンライン Host・ACP バックエンド・DS-Bot を切り替えられます。テキスト／画像プロンプト、モデル切替、ファイルカード表示、ネイティブ Git Diff レビュー、リモートターミナルに対応しています。
+- ライトテーマとダークテーマに対応しています。ドロワーからオンラインの Host や、異なるエンジンを使う ACP ワークスペースを切り替えられます。
+- アプリセンターでは [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot) や [SenmuuuuW/dsh-Grind](https://github.com/SenmuuuuW/dsh-Grind) を利用したり、利用枠を確認したりできます。
+- テキストや画像のプロンプト送信、モデルの切り替え、推論の深さの調整、ファイルカードでのプレビュー、ネイティブ画面での Git 差分レビュー、リモートターミナルに対応しています。
 
 <p align="center">
   <img src="images/mobile-showcase-en.png" alt="マルチ Host・ACP ドロワー、ファイル配信対応チャット、ネイティブ Git Diff レビューを備えた Android クライアント" width="100%">
 </p>
 
 モバイルの設定には、全体に適用される **Compact conversations**（会話のコンパクト表示）スイッチがあります。デフォルトは無効で、次に会話を開くときに反映されます。
-
-双方が対応している場合、Host は履歴から成功した通常のツール呼び出しを省きます。本文、エラー、ファイルの受け渡し、リアルタイムの更新は残ります。旧版の簡略化機能はツールの詳細のみを短縮します。設定を無効にして会話を開き直すと、完全な履歴を読み込めます。
 
 ## 仕組み
 
@@ -272,6 +274,10 @@ Tailscale、CF Turn、UU Remote も優れたソリューションです。用途
 
 DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにするプラグインです。自分で作成した bot と会話したり、作業したりできます。
 
+### [AkaraChen/Agent Share](https://github.com/AkaraChen/agent-share)
+
+手元の DSH ワークスペースから、友人のパソコンなど別の端末で動作する Codex、DSH、Claude Code などのエージェントを利用できます。
+
 ## ドキュメント
 
 - [プラグインガイド](../packages/plugin/README.md)
@@ -287,16 +293,14 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 - [変更履歴](CHANGELOG.md)
 - [プライバシーポリシー](PRIVACY.md)
 - [Android ガイド](../apps/android/README.md)
-- 現在の開発基準は `dsh-v0.2.3-alpha.4` です。検証範囲は[互換性ガイド](compatibility.md)に記載しています。
 
 ## 関連リンク
 
 - 関連プロジェクト: [DSH Go](https://github.com/ccch1mneyyy/dsh-go) — DeepSeek Harness をポケットに。スマートフォン上で直接実行でき、パソコンのリモート操作も可能です。Remote 連携に対応しています。
-- 関連プロジェクト: [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) — ターミナル優先の Harness クライアントです。Remote Host 連携には独立した `ds-harness-remote-tui` バンドルを使用します。
 - 関連プロジェクト: [Agent Share](https://github.com/AkaraChen/agent-share) — 別のパソコンで動作する Claude Code や Codex をローカルの DSH ワークスペースで利用できます。
+- 関連プロジェクト: [DSH Grind](https://github.com/SenmuuuuW/dsh-Grind) — 教材のアップロード、AI 講師によるホワイトボード解説、小テストに対応した DeepSeek Harness の学習プラグインです。
 - 関連プロジェクト: [akazwz/hostc](https://github.com/akazwz/hostc) — コマンドひとつでローカルの開発サーバーを HTTPS で公開できます。WebSocket とホットリロードに対応し、Cloudflare Workers 上で動作します。アカウント登録は不要で、無料で利用できます。
 - 相互リンク: [LINUX DO](https://linux.do/)
-- 相互リンク: [Cyber Liu Kanshan](https://kanshan.r2049.cn/)
 
 ## Star History
 
@@ -315,7 +319,7 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 開発経験の有無にかかわらず、あらゆる形での参加を歓迎しています：
 
 - **Issue の起票**：不具合の報告、新機能の提案、操作性に関するアイデアなど、どんな気づきでも歓迎します。
-- **ドキュメントと多言語対応**：利用ガイドの改善、表現のブラッシュアップ、英語・中国語・日本語ドキュメントの同期支援。
+- **ドキュメントと多言語対応**：利用ガイドの改善、表現のブラッシュアップ、各言語版のドキュメントの同期支援。
 - **実機テストとフィードバック**：お使いの環境（Desktop / Web / Android）で動作を試し、実際の使用感を教えてください。
 - **コードの作成とレビュー**：バグ修正、新機能の実装、またはコミュニティから寄せられた Pull Request のレビュー。
 

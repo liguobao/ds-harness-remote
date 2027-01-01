@@ -116,7 +116,8 @@ describe('native DSH Hive seat', () => {
       { name: 'mismatched session', cwd: project, calls: 1 },
     ].map(({ name, cwd, calls }) => ({ name, run: async () => {
       const f = fixture('unrelated')
-      expect((await f.send({ ...room, cwd })).ok).toBe(false)
+      const reply = await f.send({ ...room, cwd })
+      expect(reply).toMatchObject({ ok: false, error: { code: calls ? 'failed' : 'choose-workspace' } })
       expect(f.call).toHaveBeenCalledTimes(calls)
       expect(f.codex.call).not.toHaveBeenCalled()
       f.hive.close()

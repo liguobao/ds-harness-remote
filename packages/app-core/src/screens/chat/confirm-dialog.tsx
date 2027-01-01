@@ -3,7 +3,7 @@ import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } 
 import { nextSheetPhase, type SheetPhase } from '../../ui/motion'
 import { continuousRadius, elevationStyle } from '../../ui/platform-style'
 import { hexToRgba, radius } from '../../ui/theme'
-import { useTheme, type ThemeColors } from '../../ui/theme-context'
+import type { ThemeColors } from '../../ui/theme-context'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 
@@ -40,7 +40,6 @@ export function ConfirmDialog({
   buttons: ConfirmDialogButton[]
   onClose: (cause: ConfirmDialogCloseCause) => void
 }) {
-  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const reduceMotion = useReduceMotion()
   const hasDestructive = buttons.some(button => button.danger || button.role === 'destructive')

@@ -9,10 +9,17 @@ import { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, normalizeRemoteRpcAllowlist, store
 export const DEFAULT_REMOTE_SERVER_URL = 'https://dsh.r2049.cn'
 export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
 export const MAX_DETACHED_APPROVAL_GRACE_SEC = 600
+export const DEFAULT_STARTUP_CONNECT_DELAY_MS = 3_000
+export const MAX_STARTUP_CONNECT_DELAY_MS = 60_000
 
 export function clampDetachedApprovalGraceSec(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return DEFAULT_DETACHED_APPROVAL_GRACE_SEC
   return Math.min(MAX_DETACHED_APPROVAL_GRACE_SEC, Math.max(0, Math.floor(value)))
+}
+
+export function clampStartupConnectDelayMs(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_STARTUP_CONNECT_DELAY_MS
+  return Math.min(MAX_STARTUP_CONNECT_DELAY_MS, Math.max(0, Math.floor(value)))
 }
 
 export interface Config {
@@ -30,7 +37,7 @@ export interface Config {
   agentShareEnabled?: boolean
   deviceName?: string
   terminal?: { enabled?: boolean }
-  hive?: { enabled?: boolean }
+  hive?: { enabled?: boolean; goOwnerWatch?: boolean }
   remoteTools?: { enabled?: boolean }
   /** Where the Desktop client shows the Remote entry: beside Settings or in the account row. */
   sidebar?: { entry?: SidebarEntryStyle }
@@ -44,6 +51,13 @@ export interface Config {
    * before automatically declining them. 0 disables detached approval hold; clamped to 0..600.
    */
   detachedApprovalGraceSec?: number
+  /**
+   * Milliseconds to delay the initial Host Server control connection on cold
+   * startup so activation does not contend with the desktop boot window.
+   * Manual reconnect and interactive authorization cancel the delay immediately.
+   * 0 disables startup delay; clamped to 0..60_000.
+   */
+  startupConnectDelayMs?: number
   /**
    * When a known peer device presents a NEW identity key after re-authorizing with the
    * same account membership (e.g. the peer reinstalled the Harness), rotate the pinned
@@ -114,6 +128,7 @@ export interface ResolvedConfig {
   deviceName: string
   forceRelay: boolean
   detachedApprovalGraceSec?: number
+  startupConnectDelayMs?: number
   rotatePinnedPeerKey: boolean
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   reconnect: {
@@ -123,7 +138,7 @@ export interface ResolvedConfig {
     jitter: number
   }
   terminal: { enabled: boolean }
-  hive?: { enabled: boolean }
+  hive?: { enabled: boolean; goOwnerWatch: boolean }
   remoteTools?: { enabled: boolean }
   sidebar: { entry: SidebarEntryStyle }
   notifications?: { enabled: boolean }
@@ -162,7 +177,7 @@ export const entryConfigSchema: s<Config> = s.object({
   remoteRpcAllowlist: s.transform(s.any(), storedRemoteRpcAllowlist, true),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
-  hive: s.object({ enabled: s.boolean() }),
+  hive: s.object({ enabled: s.boolean(), goOwnerWatch: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
   sidebar: s.object({ entry: s.union(['standard', 'compact'] as const) }),
   notifications: s.object({ enabled: s.boolean() }),
@@ -170,6 +185,7 @@ export const entryConfigSchema: s<Config> = s.object({
   loopback: s.object({ ports: s.array(s.number()) }),
   forceRelay: s.boolean(),
   detachedApprovalGraceSec: s.number(),
+  startupConnectDelayMs: s.number(),
   rotatePinnedPeerKey: s.boolean(),
   logLevel: s.union(['debug', 'info', 'warn', 'error'] as const),
   reconnect: s.union([
@@ -229,7 +245,7 @@ const configSchema = z.object({
   remoteRpcAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
-  hive: z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  hive: z.object({ enabled: z.boolean().optional(), goOwnerWatch: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   sidebar: z.object({ entry: z.enum(['standard', 'compact']).optional() }).strict().optional(),
   notifications: z.object({ enabled: z.boolean().optional() }).strict().optional(),
@@ -237,6 +253,7 @@ const configSchema = z.object({
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: z.boolean().optional(),
   detachedApprovalGraceSec: z.number().finite().optional(),
+  startupConnectDelayMs: z.number().finite().optional(),
   rotatePinnedPeerKey: z.boolean().optional(),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']).optional(),
   reconnect: reconnectSchema.optional(),
@@ -293,13 +310,17 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },
-    hive: { enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1') },
+    hive: {
+      enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1'),
+      goOwnerWatch: parsed.hive?.goOwnerWatch ?? false,
+    },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
     notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
+    startupConnectDelayMs: clampStartupConnectDelayMs(parsed.startupConnectDelayMs),
     rotatePinnedPeerKey: parsed.rotatePinnedPeerKey ?? false,
     logLevel: parsed.logLevel ?? 'info',
     reconnect: {

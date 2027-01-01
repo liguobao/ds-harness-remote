@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES, TRANSFER_IDLE_MS, type EventPayload, type HarnessRemoteFrameData } from '@ds-harness-remote/protocol'
+import { HiveHost } from '../src/hive/host.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
@@ -44,6 +45,35 @@ function fixture(values: unknown[], capability = true) {
 const large = { type: 'snapshot', text: '历史🔒'.repeat(600_000), cursor: { seq: 317, turn: 'original-turn' } }
 
 describe('negotiated Harness stream transfers', () => {
+  it('paginates a large private snapshot inline while both transfer slots are occupied', async () => {
+    const f = fixture([large])
+    try {
+      const events = Array.from({ length: 6000 }, (_, i) => ({
+        type: 'user.message', seq: i + 1, id: String(i), text: '甲'.repeat(300),
+      }))
+      const peer = {
+        readHiveHistory: vi.fn(async () => ({ cwd: '/project', turn: 1, seq: events.length, hasEarlier: true,
+          events: events.slice(-500), earlierEvents: events.slice(0, -500) })),
+        call: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(), respond: vi.fn(),
+      }
+      f.host.setHive(new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired', true))
+      for (const streamId of ['first', 'second']) {
+        await f.host.openStream({ streamId, endpoint: 'session/follow', payload: {}, transferFrames: true })
+      }
+      const frames = () => f.events.filter(e => e.event === 'harness.remote.frame').map(e => e.data as HarnessRemoteFrameData)
+      await vi.waitFor(() => expect(frames().filter(frame => frame.transfer)).toHaveLength(2))
+      await f.host.openStream({ streamId: 'watch', endpoint: 'agentBackends/watch', transferFrames: true,
+        payload: { args: { request: { key: 'codex/chat' } } } })
+      const pages = () => frames().filter(frame => frame.streamId === 'watch')
+        .map(frame => frame.value as { events: { seq: number }[] })
+      await vi.waitFor(() => expect(pages()).toHaveLength(2))
+      expect(pages()[0]).toMatchObject({ key: 'codex/chat' })
+      expect(pages()[1]).toMatchObject({ op: 'events' })
+      expect(pages().flatMap(page => page.events.map(e => e.seq))).toEqual(events.map(e => e.seq))
+      expect(peer.readHiveHistory).toHaveBeenCalledOnce()
+    } finally { await f.host.closeAll() }
+  })
+
   it('loads full oversized snapshots in order, including Unicode, live deltas and undefined', async () => {
     const values = [large, { type: 'delta', seq: 318 }, undefined, large]
     const f = fixture(values)

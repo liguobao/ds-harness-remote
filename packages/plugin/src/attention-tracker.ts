@@ -30,15 +30,28 @@ import {
   setBoundedLru,
   truncateId,
   truncateText,
+  type AttentionBackendObservability,
+  type AttentionBackendStatus,
   type AttentionInteractionInfo,
+  type AttentionObserverSnapshot,
   type AttentionSessionInfo,
+  type HostAttentionObservability,
 } from './attention-tracker/helpers.js'
 import { isLiveSessionEventsHarnessVersion } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 import type { TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 
-export { acpApprovalItemId, codexApprovalItemId } from './attention-tracker/helpers.js'
+export {
+  acpApprovalItemId,
+  codexApprovalItemId,
+  type AttentionBackendObservability,
+  type AttentionBackendStatus,
+  type AttentionObservationReason,
+  type AttentionObservationState,
+  type AttentionObserverSnapshot,
+  type HostAttentionObservability,
+} from './attention-tracker/helpers.js'
 
 const DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 60_000
 const MAX_ATTENTION_TOKENS = 128
@@ -70,6 +83,8 @@ interface AttentionTrackerOptions {
   localGateway?: LocalTypertGateway
   onDigest?: (digest: AttentionDigest) => void
   onHarnessSessionCatalogChanged?: () => void
+  onHarnessSessionWorkspaceRoot?: (sessionId: string, cwd: string) => void
+  onHarnessSessionRemoved?: (sessionId: string) => void
   logger?: SafeLogger
   now?: () => number
   tokenTtlMs?: number
@@ -164,6 +179,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
     this.dsBotFeedObserver = new DsBotFeedObserver({
       isClosed: () => this.closed,
+      now: () => this.now(),
       observerBackoffMs,
       logger: options.logger,
       observeBotResponse: (route, body, result) => this.observeBotResponse(route, body, result),
@@ -173,9 +189,11 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
     this.harnessObserver = new HarnessObserver({
       isClosed: () => this.closed,
+      now: () => this.now(),
       observerBackoffMs,
       logger: options.logger,
       onHarnessSessionCatalogChanged: options.onHarnessSessionCatalogChanged,
+      onHarnessSessionWorkspaceRoot: options.onHarnessSessionWorkspaceRoot,
       getItems: () => this.items,
       updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
       hasTurnStarted: key => this.turnStartedAt.has(key),
@@ -202,11 +220,21 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   start(harnessVersion?: string): void {
     if (this.closed || this.harnessObserver.isStarted()) return
     const gateway = this.options.localGateway
-    if (gateway?.supportsCarrier !== true || !isLiveSessionEventsHarnessVersion(harnessVersion)) return
+    if (gateway?.supportsCarrier !== true) {
+      this.harnessObserver.markUnavailable('no_carrier')
+      return
+    }
+    if (!isLiveSessionEventsHarnessVersion(harnessVersion)) {
+      this.harnessObserver.markUnavailable('unsupported_version')
+      return
+    }
     // NEVER reuse `localGateway` (which holds the shared `fallbackPeer` with
     // `interactions: 'answer'`). Require a dedicated read-only owner peer.
     const observerGateway = this.observerGateway ?? gateway.createPeer?.({ interactions: 'none' })
-    if (observerGateway === undefined || observerGateway === gateway) return
+    if (observerGateway === undefined || observerGateway === gateway) {
+      this.harnessObserver.markUnavailable('no_observer_peer')
+      return
+    }
     this.observerGateway = observerGateway
     this.harnessObserver.start(observerGateway)
   }
@@ -215,9 +243,15 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   startBotFeed(): void {
     if (this.closed || this.dsBotFeedObserver.isStarted()) return
     const gateway = this.options.localGateway
-    if (gateway?.supportsCarrier !== true) return
+    if (gateway?.supportsCarrier !== true) {
+      this.dsBotFeedObserver.markUnavailable('no_carrier')
+      return
+    }
     const observerGateway = this.observerGateway ?? gateway.createPeer?.({ interactions: 'none' })
-    if (observerGateway === undefined || observerGateway === gateway) return
+    if (observerGateway === undefined || observerGateway === gateway) {
+      this.dsBotFeedObserver.markUnavailable('no_observer_peer')
+      return
+    }
     this.observerGateway = observerGateway
     this.dsBotFeedObserver.start(observerGateway)
   }
@@ -313,6 +347,61 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     return { ...this.lastDigest }
   }
 
+  /**
+   * Distinguish confirmed idle from unknown when passive status subscription
+   * is unavailable, degraded, or still awaiting its initial baseline.
+   */
+  observability(): HostAttentionObservability {
+    const hasItemFor = (backend: AttentionBackend): boolean => {
+      for (const item of this.items.values()) {
+        if (item.backend === backend) return true
+      }
+      return false
+    }
+    const resolveBackend = (
+      backend: AttentionBackend,
+      snapshot: AttentionObserverSnapshot,
+    ): AttentionBackendObservability => {
+      const status: AttentionBackendStatus = hasItemFor(backend)
+        ? 'active'
+        : snapshot.observation === 'live'
+          ? 'idle'
+          : 'unknown'
+      return { backend, status, ...snapshot }
+    }
+
+    const harness = resolveBackend('harness', this.harnessObserver.observability())
+    const dsBot = resolveBackend('ds-bot', this.dsBotFeedObserver.observability())
+    const codex = resolveBackend('codex', {
+      observation: 'unavailable',
+      passiveSubscription: false,
+      reason: this.closed ? 'closed' : 'unsupported',
+    })
+    const acp = resolveBackend('acp', {
+      observation: 'unavailable',
+      passiveSubscription: false,
+      reason: this.closed ? 'closed' : 'unsupported',
+    })
+
+    const dsBotBlocksIdle = dsBot.observation === 'connecting'
+      || (dsBot.observation === 'unavailable' && dsBot.reason === 'terminal_error')
+    const status: AttentionBackendStatus = this.items.size > 0
+      ? 'active'
+      : harness.observation === 'live' && !dsBotBlocksIdle
+        ? 'idle'
+        : 'unknown'
+
+    return {
+      status,
+      backends: {
+        harness,
+        'ds-bot': dsBot,
+        codex,
+        acp,
+      },
+    }
+  }
+
   follow(
     connectionId: string,
     send: (event: AttentionFollowEvent) => Promise<void>,
@@ -399,6 +488,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.rememberMeta(key, info)
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now())
     this.harnessObserver.clearHarnessTurnFailed(info.sessionId)
+    if (info.backend === 'harness') this.harnessObserver.clearReportedFailure(info.sessionId)
     const item = this.buildItem(key, { ...info, status: 'running' })
     this.upsertItem(item, { mode: 'debounced', silentKind: null })
   }
@@ -453,6 +543,11 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.sessionMeta.delete(sessionKey)
     if (backend === 'harness') {
       this.harnessObserver.clearHarnessSessionState(sessionId)
+      try {
+        this.options.onHarnessSessionRemoved?.(sessionId)
+      } catch {
+        // Passive cache eviction must never disrupt session cleanup.
+      }
     }
     this.invalidateTokensForSession(backend, sessionId, acpAdapter)
     const matching = [...this.items.values()].filter(item =>

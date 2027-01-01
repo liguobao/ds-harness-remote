@@ -35,20 +35,28 @@ afterEach(async () => {
 describe('PluginControlRuntime settings setup', () => {
   it('changes live Hive access only after the profile switch has been saved', async () => {
     const settings = settingsBinding({ terminal: { enabled: false } })
-    const setHiveEnabled = vi.fn()
+    const setHiveConfig = vi.fn()
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(),
-      settings, undefined, { setHiveEnabled } as unknown as HostAuthorizationControl))
+      settings, undefined, { setHiveConfig } as unknown as HostAuthorizationControl))
     const set = (hiveEnabled: unknown) => handler('settings.development.set', { hiveEnabled }, signal())
+    const watch = (goOwnerWatch: unknown) => handler('settings.development.set', { goOwnerWatch }, signal())
+    expect(await watch('true')).toMatchObject({ ok: false })
     expect(await set('true')).toMatchObject({ ok: false })
     vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
     expect(await set(true)).toMatchObject({ ok: false })
-    expect(setHiveEnabled).not.toHaveBeenCalled()
+    expect(setHiveConfig).not.toHaveBeenCalled()
     expect(await set(true)).toMatchObject({ ok: true, value: { config: { hive: { enabled: true } } } })
+    expect(await watch(true)).toMatchObject({ ok: true, value: { config: { hive: { enabled: true, goOwnerWatch: true } } } })
     await handler('settings.development.set', { debugLogging: true }, signal())
     expect(settings.get()).toMatchObject({ hive: { enabled: true }, terminal: { enabled: false } })
     expect(await set(false)).toMatchObject({ ok: true })
     expect(settings.get().hive?.enabled).toBe(false)
-    expect(setHiveEnabled.mock.calls).toEqual([[true], [false]])
+    expect(setHiveConfig.mock.calls).toEqual([
+      [{ enabled: true, goOwnerWatch: false }],
+      [{ enabled: true, goOwnerWatch: true }],
+      [{ enabled: false, goOwnerWatch: true }],
+    ])
+    expect(settings.get().hive?.goOwnerWatch).toBe(true)
   })
 
   it('validates Hive changes on the local control route and rejects stale or disabled selections', async () => {
@@ -151,6 +159,26 @@ describe('PluginControlRuntime settings setup', () => {
     expect(ackLocalAttentionUnread).toHaveBeenCalledTimes(1)
   })
 
+  it('reads fresh plugin route authority without requesting connection diagnostics', async () => {
+    const settings = settingsBinding({})
+    const remote = {
+      mode: 'remote', connected: true, connectedTargetDeviceId: 'host-a',
+      backend: 'harness', remoteFeatures: { pluginRoute: true },
+    }
+    const status = vi.fn().mockReturnValueOnce({ ...remote, serverUrl: 'private' })
+      .mockReturnValue({ mode: 'remote', connected: false })
+    const handleControl = vi.fn(async () => ({ ok: true, value: { ...remote, network: {} } }))
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()), await temporaryDirectory(), settings,
+      { status, handleControl } as unknown as ClientModeRuntime, undefined,
+    ))
+    const probe = () => handler('status', { view: 'plugin-route' }, signal())
+    expect(await probe()).toEqual({ ok: true, value: remote })
+    expect(await probe()).toMatchObject({ ok: true, value: { mode: 'remote', connected: false } })
+    expect(handleControl).not.toHaveBeenCalled()
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { network: {} } })
+  })
+
   it('forwards remote attention acknowledgements to the connected follow', async () => {
     const settings = settingsBinding({})
     const clientControl = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({
@@ -248,6 +276,24 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await toggle(true)).toMatchObject({ ok: true })
     expect(settings.get()).toMatchObject({ dsBotEnabled: true, remoteRpcPluginGrants: [notes] })
     expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith(['legacy/read'], [notes], true, true)
+  })
+
+  it('preserves builtin, blocked empty-string, and null unowned markers on plugin.route.resolve', async () => {
+    const settings = settingsBinding({})
+    const host = {
+      pluginHttpOwner(key: string) {
+        if (key === 'fetch POST /api/notes/list') return 'sample-notes'
+        if (key === 'fetch POST /api/notes/delete') return ''
+        if (key === 'fetch POST /api/session/list') return { kind: 'builtin' as const }
+        return undefined
+      },
+    } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/notes/list' }, signal())).toEqual({ ok: true, value: 'sample-notes' })
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/notes/delete' }, signal())).toEqual({ ok: true, value: '' })
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/session/list' }, signal())).toEqual({ ok: true, value: { kind: 'builtin' } })
+    expect(await handler('plugin.route.resolve', { key: 'fetch POST /api/unknown/op' }, signal())).toEqual({ ok: true, value: null })
+    expect(await handler('plugin.route.resolve', { key: 123 }, signal())).toEqual({ ok: true, value: null })
   })
 
   it('persists the default Agent Share opt-out and activates it only after saving', async () => {
@@ -439,10 +485,10 @@ describe('PluginControlRuntime settings setup', () => {
       tail = tail.then(() => replace(next))
       return tail
     })
-    const setHiveEnabled = vi.fn()
+    const setHiveConfig = vi.fn()
     const setTerminalEnabled = vi.fn()
     const setRemoteRpcAllowlist = vi.fn()
-    const host = { setHiveEnabled, setTerminalEnabled, setRemoteRpcAllowlist, remoteRpcPlugins: () => [plugin] } as unknown as HostAuthorizationControl
+    const host = { setHiveConfig, setTerminalEnabled, setRemoteRpcAllowlist, remoteRpcPlugins: () => [plugin] } as unknown as HostAuthorizationControl
     const switchServer = vi.fn(async (_config: ReturnType<typeof resolveConfig>) => ({ host, client: undefined }))
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host, switchServer))
     const disable = handler('settings.development.set', { hiveEnabled: false }, signal())
@@ -455,10 +501,10 @@ describe('PluginControlRuntime settings setup', () => {
     release()
     for (const result of await Promise.all([disable, terminal, revoke, sidebar, server])) expect(result).toMatchObject({ ok: true })
     const expected = {
-      hive: { enabled: false }, terminal: { enabled: true }, remoteRpcPluginGrants: [],
+      hive: { enabled: false, goOwnerWatch: false }, terminal: { enabled: true }, remoteRpcPluginGrants: [],
       sidebar: { entry: 'standard' }, serverUrl: 'https://new.example.com',
     }
-    expect(setHiveEnabled.mock.calls).toEqual([[false]])
+    expect(setHiveConfig.mock.calls).toEqual([[{ enabled: false, goOwnerWatch: false }]])
     expect(setTerminalEnabled.mock.calls).toEqual([[true]])
     expect(setRemoteRpcAllowlist.mock.calls).toEqual([[[], [], true, true]])
     expect(resolveConfig(settings.get())).toMatchObject(expected)

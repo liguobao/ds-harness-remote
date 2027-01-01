@@ -61,6 +61,30 @@ const resetMocks = () => {
 beforeEach(() => {vi.useFakeTimers(); resetMocks()})
 afterEach(() => {vi.clearAllTimers(); vi.useRealTimers(); resetMocks()})
 
+it('restores encrypted quotas only for the same scope and expires them using local time', async () => {
+  const memory = await load()
+  const snapshot = { fetchedAt: 1, sources: [{
+    id: 'codex', provider: 'codex', name: 'Private plan', kind: 'subscription', status: 'ready',
+  }] } as const
+  memory.browsePreference({ quotaChartView: true })
+  memory.saveUsageQuota('scope-a', 'host', { ...snapshot, sources: [...snapshot.sources] })
+  await memory.flushBrowseMemory()
+  expect(files.get('file:///app/remote-browse.enc')).not.toContain('Private plan')
+  const restored = await load()
+  expect(restored.useBrowseMemory.getState().quotaChartView).toBe(true)
+  expect(restored.cachedUsageQuota('scope-a', 'host')).toEqual(snapshot)
+  expect(restored.cachedUsageQuota('scope-b', 'host')).toBeUndefined()
+  expect(restored.cachedUsageQuota('scope-a', 'other')).toBeUndefined()
+  vi.setSystemTime(Date.now() + 10 * 60_000)
+  const update = { fetchedAt: 2, sources: [...snapshot.sources] }
+  restored.saveUsageQuota('scope-b', 'other', update)
+  restored.saveUsageQuota('scope-a', 'host', update, true)
+  expect(restored.cachedUsageQuota('scope-a', 'host')).toEqual(update)
+  vi.setSystemTime(Date.now() + 20 * 60_000)
+  expect(restored.cachedUsageQuota('scope-b', 'other')).toEqual(update)
+  expect(restored.cachedUsageQuota('scope-a', 'host')).toBeUndefined()
+})
+
 it('restores encrypted scoped drafts and sanitized message snapshots without raw image bytes or execution authority', async () => {
   const a = await load()
   const scope = a.browseScope({config:{baseUrl:'https://example.com',account:'a'},selectedDevice:{deviceId:'host',identityKey:'key'}} as never)

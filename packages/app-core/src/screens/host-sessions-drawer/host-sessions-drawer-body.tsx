@@ -1,3 +1,4 @@
+import { GrindScreen } from '../grind-screen'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
 import { triggerLightHaptic } from '../../ui/haptics'
@@ -9,7 +10,7 @@ import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { Alert } from '../../ui/alert'
 import { ErrorBanner, GroupCard, GroupRow, SectionTitle } from '../../ui/components'
-import { DEFAULT_BRAND_HEADER_HEIGHT, resolveDrawerHeaderMenuAnchor } from '../../ui/home-menu-geometry'
+import { DEFAULT_BRAND_HEADER_HEIGHT, resolveDrawerHeaderMenuAnchor, type HomeActionsMenuAnchor } from '../../ui/home-menu-geometry'
 import { spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -65,6 +66,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onHandoffSession,
   onOpenAutomationTasks,
   onOpenPlugins,
+  onOpenUsageQuota,
   onOpenHostSwitcher,
   onOpenAttentionInbox,
   onOpenSettings,
@@ -100,7 +102,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const toolbarRef = useRef<View>(null)
   const containerRef = useRef<View>(null)
   const footerToolbarRef = useRef<View>(null)
-  const [footerAnchor, setFooterAnchor] = useState<{ left: number; top: number; width: number }>()
+  const [footerAnchor, setFooterAnchor] = useState<HomeActionsMenuAnchor>()
   const [brandHeaderHeight, setBrandHeaderHeight] = useState(DEFAULT_BRAND_HEADER_HEIGHT)
 
   const overlays = useDrawerOverlays({
@@ -110,6 +112,10 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     containerRef,
     toolbarRef,
     backOverlayRef,
+    onBackFromApp: drawerMode === 'bot' ? () => {
+      Keyboard.dismiss()
+      handleSwitchMode('agent')
+    } : undefined,
   })
   const {
     clearTransientOverlays,
@@ -725,7 +731,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const measureMenuAnchor = useCallback((open = false) => {
     footerToolbarRef.current?.measureInWindow((left, top, width) => {
       if (width <= 0) return
-      setFooterAnchor({ left, top, width })
+      setFooterAnchor({ left, top, width, placement: 'above-end' })
       if (open) setAppMenuOpen(true)
     })
   }, [setAppMenuOpen])
@@ -758,10 +764,29 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     ),
   )
 
+  const [grind, setGrind] = useState<{ host?: string; workspaceId: string }>()
+  const harness = store.workspaces.filter(w => (w.backend ?? 'harness') === 'harness')
+  const workspace = harness.find(w => store.selected && w.sessionIds.includes(store.selected.sessionId)) ?? harness[0]
+  useEffect(() => {
+    if (!store.connected || grind?.host !== store.deviceId) setGrind(undefined)
+  }, [store.connected, store.deviceId, grind])
   return (
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
+        {grind && store.connected && grind.host === store.deviceId &&
+          <GrindScreen workspaceId={grind.workspaceId} onClose={() => setGrind(undefined)} onChat={session => {
+            const current = useAppStore.getState()
+            if (current.selectedDevice?.deviceId !== grind.host || current.archivedSessionIds.includes(session.sessionId)) {
+              Alert.alert(strings.errors.SESSION_NOT_FOUND)
+              return
+            }
+            setGrind(undefined)
+            activateAgentMode()
+            handleRowPress(session, false)
+          }} />}
         <DrawerBrandHeader
+          onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
+          onOpenUsageQuota={onOpenUsageQuota}
           inline={inline}
           drawerMode={drawerMode}
           membershipLinkHidden={store.membershipLinkHidden}

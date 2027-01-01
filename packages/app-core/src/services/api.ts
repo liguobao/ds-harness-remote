@@ -7,7 +7,6 @@ import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, p
 import { RemoteApiError } from '../lib/errors'
 import { gatewayLane, normalizeServerUrl } from '../lib/server-url'
 import type {
-  DeviceCredentials,
   DeviceIdentity,
   DevicePresence,
   RemoteDevice,

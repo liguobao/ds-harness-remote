@@ -1,3 +1,4 @@
+import { textReplyOptions } from './chat/text-reply-options'
 import { useAttentionStore } from '../state/attention-store'
 import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
@@ -128,6 +129,7 @@ import {
   ApprovalCard,
   ChatImages,
   ChatItemView,
+  QuestionForm,
   ChatProcessGroup,
   isActiveChatItem,
   MarkdownChunkRow,
@@ -343,6 +345,7 @@ export function ChatScreen({
   onOpenDeviceInfo,
   onOpenHostSwitcher,
   onOpenAttentionInbox,
+  onOpenUsageQuota,
   onOpenSettings,
   onOpenAbout,
   botMode = false,
@@ -362,6 +365,7 @@ export function ChatScreen({
   onOpenDeviceInfo?: () => void
   onOpenHostSwitcher?: () => void
   onOpenAttentionInbox?: () => void
+  onOpenUsageQuota?: () => void
   onOpenSettings?: () => void
   onOpenAbout?: () => void
   botMode?: boolean
@@ -426,6 +430,8 @@ export function ChatScreen({
   onOpenDeviceInfoRef.current = onOpenDeviceInfo
   const onOpenHostSwitcherRef = useRef(onOpenHostSwitcher)
   onOpenHostSwitcherRef.current = onOpenHostSwitcher
+  const onOpenUsageQuotaRef = useRef(onOpenUsageQuota)
+  onOpenUsageQuotaRef.current = onOpenUsageQuota
   const onOpenSettingsRef = useRef(onOpenSettings)
   onOpenSettingsRef.current = onOpenSettings
   const onOpenAboutRef = useRef(onOpenAbout)
@@ -573,6 +579,10 @@ export function ChatScreen({
   const handleDrawerOpenSettings = useCallback(() => {
     Keyboard.dismiss()
     onOpenSettingsRef.current?.()
+  }, [])
+  const handleDrawerOpenUsageQuota = useCallback(() => {
+    Keyboard.dismiss()
+    onOpenUsageQuotaRef.current?.()
   }, [])
 
   const scheduleOverlayDrawerClose = useCallback((seq: number) => {
@@ -802,6 +812,7 @@ export function ChatScreen({
 
   const hasOpenWorkspaces = onOpenWorkspaces !== undefined
   const hasOpenHostSwitcher = onOpenHostSwitcher !== undefined
+  const hasOpenUsageQuota = onOpenUsageQuota !== undefined
   const hasOpenAbout = onOpenAbout !== undefined
   const hasNewSession = onNewSession !== undefined
   const hasBotModeChange = onBotModeChange !== undefined
@@ -839,6 +850,7 @@ export function ChatScreen({
       onClose={inlineMode ? handleInlineDrawerClose : handleOverlayDrawerClose}
       onOpenAutomationTasks={handleDrawerOpenAutomationTasks}
       onOpenPlugins={pluginsAvailable ? handleDrawerOpenPlugins : undefined}
+      onOpenUsageQuota={hasOpenUsageQuota ? handleDrawerOpenUsageQuota : undefined}
       onOpenHostSwitcher={hasOpenHostSwitcher ? handleDrawerOpenHostSwitcher : undefined}
       onOpenAbout={hasOpenAbout ? stableOnOpenAbout : undefined}
       onOpenAttentionInbox={openAttentionInbox}
@@ -879,7 +891,7 @@ export function ChatScreen({
                     drawerOpenRef={drawerOpenRef}
                     drawerBackRef={drawerBackRef}
                     onOpenSessionsDrawer={openSessionsDrawer}
-                    onBack={stableOnBack}
+                    onBack={switchToAgentMode}
                   />
                   <View style={styles.splitMain} {...botSwipeRightTouchProps}>
                     <BotModeScreen
@@ -920,6 +932,7 @@ export function ChatScreen({
                   onNewSession={hasNewSession ? stableOnNewSession : undefined}
                   onOpenWorkspaces={hasOpenWorkspaces ? stableOnOpenWorkspaces : undefined}
                   onOpenHostSwitcher={hasOpenHostSwitcher ? stableOnOpenHostSwitcher : undefined}
+                  onOpenUsageQuota={hasOpenUsageQuota ? handleDrawerOpenUsageQuota : undefined}
                 />
               )}
             </Animated.View>
@@ -983,6 +996,7 @@ interface ChatConversationPaneProps {
   onNewSession?: () => void
   onOpenWorkspaces?: (focusWorkspaceKey?: string) => void
   onOpenHostSwitcher?: () => void
+  onOpenUsageQuota?: () => void
 }
 
 const ChatConversationPane = memo(function ChatConversationPane({
@@ -1009,6 +1023,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   onNewSession,
   onOpenWorkspaces,
   onOpenHostSwitcher,
+  onOpenUsageQuota,
 }: ChatConversationPaneProps) {
   const reduceMotion = useReduceMotion()
   const session = useAppStore(state => state.selectedSession)
@@ -1448,6 +1463,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return { transcript, approval, approvalCount: messages.length - transcript.length }
   }, [messages, session?.sessionId])
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
+  const [dismissedQuestion, setDismissedQuestion] = useState<string>()
+  const replyQuestion = useMemo(
+    () => acpReadOnly ? undefined : textReplyOptions(messages),
+    [messages, acpReadOnly],
+  )
+  const replyKey = replyQuestion && JSON.stringify([memoryKey, replyQuestion])
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
@@ -2110,11 +2131,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     )
   }
 
-  const submit = async () => {
+  const submit = async (answer?: string) => {
     if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
     // typed right before the tap, silently dropping the tail of the message.
-    const submittedDraft = draftRef.current
+    if (answer !== undefined && (draftRef.current.length > 0 || hasComposerContent)) return
+    const submittedDraft = answer ?? draftRef.current
     const rawText = submittedDraft.trim()
     const submittedReferences = stagedReferences
     const refPrefix = submittedReferences.map(item => item.mentionText.trim()).join(' ')
@@ -2809,7 +2831,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           titleAlign="between"
           onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
           backIcon={showBackArrow ? ArrowLeft : Menu}
-          backAccessory={showBackArrow ? undefined : <ChatInboxButton onPress={onOpenAttentionInbox} />}
+          backAccessory={showBackArrow ? undefined : <ChatInboxButton sessionId={session.sessionId} onPress={onOpenAttentionInbox} />}
           backLabel={showBackArrow ? strings.common.back : strings.chat.openHostSessions}
           action={<>
             {trajectory
@@ -3014,6 +3036,21 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           )}
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
+          {replyQuestion && replyKey !== dismissedQuestion && !hasComposerContent && draft === '' && !trajectory && (
+            <ScrollView key={replyKey} keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: 0, maxHeight: height * 0.42 }}>
+              <QuestionForm questions={[replyQuestion]} onClose={() => setDismissedQuestion(replyKey)}
+                disabled={!sendReady || !inputEditable}
+                onAnswer={async (selected, custom) => {
+                  const live = useAppStore.getState()
+                  if (live.selectedSession?.sessionId !== session.sessionId) return
+                  const latest = textReplyOptions(live.messages[session.sessionId] ?? [])
+                  if (!latest || JSON.stringify([memoryKey, latest]) !== replyKey) return
+                  const answer = custom[replyQuestion.id]?.trim() || selected[replyQuestion.id]?.[0]
+                  if (answer) await submit(answer)
+                }} />
+            </ScrollView>
+          )}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
               // Remounting on session/expand changes resets the display
@@ -3211,6 +3248,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               else onOpenSessionsDrawer()
             }}
             onOpenSession={target => { void openSession(target) }}
+            onOpenUsageQuota={onOpenUsageQuota}
           />
         )}
       />

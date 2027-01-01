@@ -367,7 +367,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   })
 
   it('completes account & password sign-in flow inline', async () => {
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'settings.get') return settingsView()
       if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') return []
@@ -431,7 +431,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   it('completes OAuth QR login and handles polling completion', async () => {
     let pollCount = 0
 
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'settings.get') {
         return settingsView(pollCount >= 2 ? { client: { method: 'account', account: 'qr-user@example.com' } } : {})
       }
@@ -480,7 +480,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
     let startCalls = 0
     let providerCalls = 0
 
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'settings.get') return settingsView()
       if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
@@ -530,7 +530,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   it('handles QR expiration and refresh', async () => {
     let startCount = 0
 
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'settings.get') return settingsView()
       if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
@@ -581,7 +581,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   it('cancels polling and rejects late state updates when closing inline sign-in', async () => {
     let lateResolve: ((value: any) => void) | undefined
 
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'settings.get') return settingsView()
       if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {
@@ -633,7 +633,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
     let settingsGetCalls = 0
     let settingsGetShouldFail = true
 
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'client.account.providers') {
         providerCalls++
         return [{ id: 'zhihu', displayName: 'Zhihu', qrStartUrl: 'https://example.com/qr' }]
@@ -703,7 +703,7 @@ describe('RemotePluginOptions inline sign-in suite', () => {
   it('handles provider discovery failure and recovers when reopened', async () => {
     let providerCalls = 0
 
-    const controlSpy = vi.fn(async (endpoint: string, payload?: any) => {
+    const controlSpy = vi.fn(async (endpoint: string, _payload?: any) => {
       if (endpoint === 'settings.get') return settingsView()
       if (endpoint === 'status') return localStatus()
       if (endpoint === 'client.account.providers') {

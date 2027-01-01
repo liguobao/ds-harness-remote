@@ -14,14 +14,18 @@ import { WorkspaceGitHost } from './workspace-git.js'
 import { WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
 import { WorkspaceUploadHost } from './workspace-upload.js'
 import { WorkspaceUploadBudget } from './workspace-upload-budget.js'
-import { resolveSessionWorkspaceRoot, workspaceUploadRootResolver } from './workspace-upload-authority.js'
+import {
+  resolveSessionWorkspaceTarget, workspaceUploadRootResolver,
+  type WorkspaceTargetResolver,
+} from './workspace-upload-authority.js'
+import { ExecHostWorkspaceClient, type ExecHostRegistryLike } from './exec-host-workspace.js'
 import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
 import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { ConnectionController } from './connection-controller.js'
 import { BOT_ENDPOINT } from './plugin-http-policy.js'
 import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
-import type { ResolvedConfig } from './config.js'
+import { clampStartupConnectDelayMs, type ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import {
   harnessSessionGeneration,
@@ -46,7 +50,10 @@ import {
 import { HostServerConnection } from './server-connection.js'
 import { ServerCredentialStore, type AuthorizationReset } from './server-credentials.js'
 import type { MessageFileAttachment } from './message-file-attachment.js'
-import { dispatchCommandForHost, HarnessRemoteBridge, type ScheduleCreateService } from './harness-remote-bridge.js'
+import {
+  dispatchCommandForHost, HarnessRemoteBridge,
+  type ScheduleCreateService, type WorkspaceFileScopeService,
+} from './harness-remote-bridge.js'
 import { HostSessionListCache, readArchivedSessionIdsSafe, type ReadArchivedSessionIds } from './session-list-cache.js'
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
@@ -67,7 +74,9 @@ import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 import { HiveHost } from './hive/host.js'
+import { CodexSubmissions } from './hive/codex-submissions.js'
 import type { HiveChange } from './hive/settings.js'
+import { UsageQuotaHost } from './usage-quota.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -113,6 +122,7 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
+  private readonly codexSubmissions = new CodexSubmissions()
   private readonly hivePeers = new Map<(enabled: boolean) => void, () => HiveHost | undefined>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
@@ -123,16 +133,19 @@ export class HostPluginRuntime {
   private serverConnection?: HostServerConnection
   private harnessVersion?: string
   private pairing?: HostPairing
+  private startFlight?: Promise<void>
   private closed = false
   private readonly detachedApprovalBudget = new DetachedApprovalBudget()
   private readonly turnDiffGitHost: WorkspaceGitHost
   private readonly turnDiff: WorkspaceTurnDiffStore
   private readonly attention: HostAttentionTracker
   private readonly sessionListCache?: HostSessionListCache
+  private readonly execHostWorkspace?: ExecHostWorkspaceClient
   private readonly probeCache: BackendProbeCache
   private readonly readArchivedSessionIds: ReadArchivedSessionIds
   private readonly codex: CodexRemoteDomain
   private readonly acp: AcpRemoteGateway
+  private readonly usageQuota: UsageQuotaHost
   private acpStartImmediate?: ReturnType<typeof setImmediate>
   private readonly codexWorkspaceState = new CodexWorkspaceState(key => TerminalPolicy.releaseOwner(this.terminalOwners, key))
   /**
@@ -145,6 +158,27 @@ export class HostPluginRuntime {
   private localAcpPeer?: AcpPeerBridge
   private localAcpPublish: PublishAcpFrame = async () => undefined
   private warnedMissingHostApi = false
+
+  private workspaceTargetResolver(
+    gateway: LocalTypertGateway | undefined,
+    codex: (threadId: string) => Promise<string | undefined>,
+    acp: (publicId: string, signal?: AbortSignal) => string | Promise<string | undefined>,
+  ): WorkspaceTargetResolver {
+    return resolveSessionWorkspaceTarget(
+      gateway,
+      () => harnessSessionGeneration(this.harnessVersion) === 'v3',
+      codex,
+      acp,
+      () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
+      this.sessionListCache === undefined
+        ? undefined
+        : (sessionId, signal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal),
+      (sessionId, signal) => {
+        const scopes = this.resolveWorkspaceFileScopes?.()
+        return scopes === undefined ? Promise.resolve(undefined) : scopes.scopeOf(sessionId, signal)
+      },
+    )
+  }
 
   constructor(
     private readonly config: ResolvedConfig,
@@ -168,7 +202,14 @@ export class HostPluginRuntime {
     readArchivedSessionIds?: ReadArchivedSessionIds,
     remoteSettingsEntryId?: string,
     private readonly rpcCatalog?: RemoteRpcCatalog,
+    /** Lazily reads DSH 0.4 `workspaceFiles`; absent on older Hosts or compositions without it. */
+    private readonly resolveWorkspaceFileScopes?: () => WorkspaceFileScopeService | undefined,
+    /** Lazily reads DSH 0.4 `execHosts`; absent on older Hosts or compositions without it. */
+    private readonly resolveExecHosts?: () => ExecHostRegistryLike | undefined,
   ) {
+    this.execHostWorkspace = resolveExecHosts === undefined
+      ? undefined
+      : new ExecHostWorkspaceClient(resolveExecHosts)
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog, config.dsBotEnabled, config.agentShareEnabled)
@@ -183,20 +224,19 @@ export class HostPluginRuntime {
     const lookupHarnessSessionRoot = this.sessionListCache === undefined
       ? undefined
       : (sessionId: string, signal: AbortSignal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal)
-    this.turnDiffGitHost = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+    this.turnDiffGitHost = new WorkspaceGitHost(this.workspaceTargetResolver(
       localGateway,
-      () => harnessSessionGeneration(this.harnessVersion) === 'v3',
       threadId => this.codex.resolveThreadWorkspaceForHost(threadId),
       (sessionId, signal) => this.acp.resolveSessionWorkspaceForHost(sessionId, signal),
-      () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
-      lookupHarnessSessionRoot,
-    ))
+    ), { execHostWorkspace: this.execHostWorkspace })
     this.turnDiff = new WorkspaceTurnDiffStore((sessionId, signal) =>
       this.turnDiffGitHost.inspectSessionRepo(sessionId, signal))
     this.attention = new HostAttentionTracker({
       localGateway,
       onDigest: digest => this.serverConnection?.publishAttentionDigest(digest),
       onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
+      onHarnessSessionWorkspaceRoot: (sessionId, cwd) => this.sessionListCache?.recordWorkspaceRoot(sessionId, cwd),
+      onHarnessSessionRemoved: sessionId => this.sessionListCache?.invalidate({ removedSessionId: sessionId }),
       logger,
       turnDiff: this.turnDiff,
     })
@@ -214,6 +254,7 @@ export class HostPluginRuntime {
       this.turnDiff,
       this.probeCache,
     )
+    this.codex.setGoOwnerWatch(config.hive?.enabled === true && config.hive.goOwnerWatch)
     this.acp = new AcpRemoteGateway(
       config.acp ?? { enabled: false, backends: [] },
       logger,
@@ -228,6 +269,14 @@ export class HostPluginRuntime {
       this.turnDiff,
       this.probeCache,
     )
+    this.usageQuota = new UsageQuotaHost({
+      isCodexEnabled: () => this.codex.isEnabled(),
+      readCodexRateLimits: () => this.codex.readRateLimits(),
+      isClaudeEnabled: () => this.acp.enabledBackends().includes('claude'),
+      localGateway,
+      harnessVersion: () => this.harnessVersion,
+      logger,
+    })
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
@@ -335,14 +384,18 @@ export class HostPluginRuntime {
             () => this.remoteRpcAllowlist,
             remoteSettingsEntryId,
             botAllowed,
+            this.resolveWorkspaceFileScopes,
           )
         : undefined
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === 'v3' ? { bridge: harnessRemote, gateway: peerGateway } : undefined
         const toggle = (enabled: boolean) => {
-          if (enabled === Boolean(hive)) return
+          if (enabled === Boolean(hive)) {
+            hive?.setGoOwnerWatch(this.config.hive?.goOwnerWatch === true)
+            return
+          }
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId)) : undefined
+            () => this.codex.hiveWorkspaceRoots(context.connectionId), this.codexSubmissions, context.peerDeviceId, this.config.hive?.goOwnerWatch) : undefined
           harnessRemote.setHive(hive)
         }
         this.hivePeers.set(toggle, () => hive)
@@ -373,21 +426,17 @@ export class HostPluginRuntime {
           () => this.remoteRpcAllowlist.allowsHttp(body.packageName, body.endpoint), signal)),
         botAllowed,
       )
-      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
+      const workspaceUpload = new WorkspaceUploadHost(this.workspaceTargetResolver(
           peerGateway,
-          () => harnessSessionGeneration(this.harnessVersion) === 'v3',
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-          lookupHarnessSessionRoot,
-        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes)
-      const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload, context.maxUploadBytes,
+        this.execHostWorkspace)
+      const workspaceGit = new WorkspaceGitHost(this.workspaceTargetResolver(
         peerGateway,
-        () => harnessSessionGeneration(this.harnessVersion) === 'v3',
         threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
         (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-        () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
-        lookupHarnessSessionRoot,
-      ), { turnDiffStore: this.turnDiff })
+      ), { turnDiffStore: this.turnDiff, execHostWorkspace: this.execHostWorkspace })
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId, peerIdentityKey: context.peerIdentityKey,
         identity: () => this.currentIdentity(), mode: context.transportMode,
@@ -429,6 +478,7 @@ export class HostPluginRuntime {
         catalog && this.identity ? new PluginStreamPeer(catalog, () => this.remoteRpcAllowlist,
           this.identity.deviceId, context.peerDeviceId, frame => send(createEvent('plugin.stream.frame', frame)),
           () => !!context.peerIdentityKey && this.identities.isTrusted(context.peerDeviceId, context.peerIdentityKey)) : undefined,
+        this.usageQuota,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -451,17 +501,21 @@ export class HostPluginRuntime {
     return false
   }
 
-  setHiveEnabled(enabled: boolean): void {
-    this.config.hive = { enabled }
-    for (const toggle of this.hivePeers.keys()) toggle(enabled)
+  setHiveConfig(config: NonNullable<ResolvedConfig['hive']>): void {
+    this.config.hive = config
+    this.codex.setGoOwnerWatch(config.enabled && config.goOwnerWatch)
+    for (const toggle of this.hivePeers.keys()) toggle(config.enabled)
   }
 
   setTerminalEnabled(enabled: boolean): void {
     this.terminalEnabled = enabled
   }
 
-  pluginHttpOwner(endpoint: string): string | undefined {
-    return this.rpcCatalog?.http(endpoint).get(endpoint)
+  pluginHttpOwner(endpoint: string): string | { kind: 'builtin' } | undefined {
+    const resolved = this.rpcCatalog?.resolveHttp(endpoint)
+    if (!resolved || resolved.kind === 'none') return undefined
+    if (resolved.kind === 'builtin') return { kind: 'builtin' }
+    return resolved.kind === 'forwardable' ? resolved.packageName : ''
   }
 
   remoteRpcPlugins(): RemoteRpcPlugin[] {
@@ -500,6 +554,7 @@ export class HostPluginRuntime {
       await Promise.all([this.codex.reconfigure(config.codex), this.acp.reconfigure(config.acp ?? { enabled: false, backends: [] })])
       if (codexChanged) await this.codexWorkspaceState.dispose()
       this.config.codex = config.codex
+      this.usageQuota.invalidate()
     })
     this.backendUpdate = update
     return update
@@ -512,7 +567,18 @@ export class HostPluginRuntime {
     return loopback
   }
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('remote runtime is closed'))
+    if (this.startFlight !== undefined) return this.startFlight
+    const flight = this.startInternal().catch(error => {
+      if (this.startFlight === flight) this.startFlight = undefined
+      throw error
+    })
+    this.startFlight = flight
+    return flight
+  }
+
+  private async startInternal(): Promise<void> {
     if (this.closed) throw new Error('remote runtime is closed')
     this.identity = await this.identities.loadOrCreate(this.config.deviceName)
     if (this.closed) return
@@ -533,10 +599,10 @@ export class HostPluginRuntime {
       this.initializePairing()
       this.serverConnection = this.createServerConnection(this.identity)
       if (this.config.hostControl?.enabled !== false) {
-        this.serverConnection.start()
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() })
       } else if (this.serverApi.pairingHostOnly()) {
         this.logger.info('pairing host-only policy overrides disabled hostControl; starting server control connection')
-        this.serverConnection.start()
+        this.serverConnection.start({ delayMs: this.startupConnectDelayMs() })
       } else {
         this.logger.info('host control disabled; skipping server control connection')
       }
@@ -846,9 +912,9 @@ export class HostPluginRuntime {
       this.acpStartImmediate = undefined
     }
     this.pairing?.close()
+    this.usageQuota.close()
     this.turnDiff.close()
-    await this.attention.close()
-    await this.serverConnection?.stop()
+    await Promise.all([this.attention.close(), this.serverConnection?.stop()])
     this.compactionOperations.closeAll()
     await this.connections.close()
     await this.sessionListCache?.close()
@@ -886,6 +952,11 @@ export class HostPluginRuntime {
       acp: this.acp.status(),
       acpDiagnostics: this.acp.diagnostics(),
     }
+  }
+
+  private startupConnectDelayMs(): number {
+    if (this.serverApi?.currentAuthorization() === undefined) return 0
+    return clampStartupConnectDelayMs(this.config.startupConnectDelayMs)
   }
 
   private createServerConnection(identity: HostIdentity): HostServerConnection {

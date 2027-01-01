@@ -59,6 +59,8 @@ export class RemoteClientCore {
     }
   }
 
+  get largeMessagesNegotiated(): boolean { return this.largeSecureMessages }
+
   async negotiateSecureMessageLimit(signal?: AbortSignal): Promise<void> {
     if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages) return
     let accepted: { maxMessageBytes?: unknown }
@@ -275,5 +277,6 @@ export * from './codex-usage.js'
 export * from './acp-client.js'
 export * from './transport-upgrader.js'
 export * from './attention-client.js'
+export * from './usage-quota-client.js'
 export * from './push-target-client.js'
 export { WorkspaceDownloads } from './workspace-download.js'

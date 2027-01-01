@@ -267,6 +267,8 @@ describe('capability constants', () => {
       'workspace.download.binary.v1',
       'workspace.download.office.v1',
       'workspace.download.chunk.1m.v1',
+      'workspace.download.chunk.2m.v1',
+      'workspace.download.chunk.4m.v1',
       'workspace.download.window.4.v1',
       'workspace.read.binary.v1',
       'codex.appserver.v1',

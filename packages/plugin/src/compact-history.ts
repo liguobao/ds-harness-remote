@@ -137,12 +137,32 @@ function requestHeaderEvent(event: Record<string, unknown>): Record<string, unkn
   return { ...event, data: { ...event.data, header: restHeader } }
 }
 
+function agentBridgeToolEvent(event: Record<string, unknown>): unknown {
+  if (!object(event.data)) return event
+  const data = { ...event.data }
+  for (const key of ['input', 'output', 'error']) {
+    if (typeof data[key] === 'string') data[key] = bridgePreview(data[key])
+  }
+  if (Array.isArray(data.diffs)) {
+    data.diffs = data.diffs.map(diff => object(diff) && typeof diff.unifiedDiff === 'string'
+      ? { ...diff, unifiedDiff: bridgePreview(diff.unifiedDiff) } : diff)
+  }
+  return { ...event, data }
+}
+
+function bridgePreview(text: string): string {
+  if (text.length <= LIMIT) return text
+  const end = text.codePointAt(LIMIT - 1)! > 0xffff ? LIMIT - 1 : LIMIT
+  return text.slice(0, end) + MARKER
+}
+
 function project(value: unknown, budget: Budget): unknown {
   if (Array.isArray(value)) return value.map(item => project(item, budget))
   if (!object(value)) return value
-  // Only history containers and native events are projected. Other RPCs never use this helper.
+  // Only history containers and recognized events are projected. Other RPCs never use this helper.
   if (object(value.event)) {
     const eventType = String(value.event.type)
+    if (eventType === 'plugin:agent-bridge/tool') return { ...value, event: agentBridgeToolEvent(value.event) }
     if (TOOL_EVENT_TYPES.has(eventType)) {
       const { view, ...rest } = value
       const event = toolValue(value.event, budget) as Record<string, unknown>
@@ -155,6 +175,7 @@ function project(value: unknown, budget: Budget): unknown {
     if (eventType === 'user/message') return { ...value, event: messageValue(value.event, budget, isInjectedUserEvent(value.event)) }
   }
   if (typeof value.type === 'string') {
+    if (value.type === 'plugin:agent-bridge/tool') return agentBridgeToolEvent(value)
     if (TOOL_EVENT_TYPES.has(value.type)) return toolValue(value, budget)
     if (value.type === 'request/header') return requestHeaderEvent(value)
     if (value.type === 'assistant/message') return messageValue(value, budget, false)

@@ -43,6 +43,68 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('marks Go turn dispatch only after workspace authorization and before App Server submission', async () => {
+    const { root, outside } = await directories()
+    const app = new FakeAppServer(root, outside)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    try {
+      const peer = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' } as never, async () => {})!
+      const dispatched = vi.fn(() => expect(app.calls.some(call => call.method === 'turn/start')).toBe(false))
+      const start = (threadId: string) => peer.startHiveTurn({ threadId, input: [{ type: 'text', text: 'hello' }] }, dispatched)
+      await expect(start('unprojected-thread')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      expect(dispatched).not.toHaveBeenCalled()
+      await start('allowed-thread')
+      expect(dispatched).toHaveBeenCalledTimes(1)
+      expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(1)
+    } finally { await domain.close() }
+  })
+
+  it('releases only a new Go resume on failed promotion and permits a later attachment', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const primary = domain.createPeer({ connectionId: 'go', peerDeviceId: 'phone' }, async () => {})!
+    const other = domain.createPeer({ connectionId: 'other', peerDeviceId: 'other' }, async () => {})!
+    const threadId = 'allowed-thread'
+    const releases = () => app.calls.filter(c => c.method === 'thread/unsubscribe')
+    try {
+      // A defensive fallback to metadata did not acquire a subscription.
+      app.rejectResume = true
+      await (await primary.resumeHiveThread(threadId)).release()
+      expect(releases()).toHaveLength(0)
+      app.rejectResume = false
+
+      // Workspace validation can fail after the native resume succeeded.
+      const original = app.call.bind(app)
+      const invalid = vi.spyOn(app, 'call').mockImplementation(async (method, params) => {
+        if (method === 'thread/resume') return { thread: { id: threadId, cwd: root + '-outside' } }
+        return original(method, params)
+      })
+      await expect(primary.resumeHiveThread(threadId)).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      invalid.mockRestore()
+      expect(releases()).toHaveLength(1)
+
+      // Fail after successful validation but before openStream.
+      const aborted = await primary.resumeHiveThread(threadId)
+      await aborted.release()
+      await aborted.release()
+      expect(releases()).toHaveLength(2)
+
+      await primary.resumeHiveThread(threadId)
+      await primary.openStream({ threadId, streamId: 'existing' })
+      await other.openStream({ threadId, streamId: 'other' })
+      await (await primary.resumeHiveThread(threadId)).release()
+      expect(primary.hasThreadSubscription(threadId)).toBe(true)
+      expect(other.hasThreadSubscription(threadId)).toBe(true)
+      await primary.closeStream({ streamId: 'existing' })
+      expect(releases()).toHaveLength(2)
+      await other.closeStream({ streamId: 'other' })
+      expect(releases()).toHaveLength(3)
+    } finally { await domain.close() }
+  })
+
   it('generates a first-turn title on the Host and forwards only the original rename to both clients', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
@@ -741,7 +803,7 @@ describe('CodexRemoteDomain', () => {
     const peer = domain.createPeer({ connectionId: 'desktop', peerDeviceId: 'device' }, async () => {})!
     const upstream = app.call.bind(app)
     let loaded = false
-    const resume = vi.fn(async (params: unknown) => ({
+    const resume = vi.fn(async (_params: unknown) => ({
       thread: { id: threadId, cwd: root }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' },
     }))
     vi.spyOn(app, 'call').mockImplementation(async (method, params) => {

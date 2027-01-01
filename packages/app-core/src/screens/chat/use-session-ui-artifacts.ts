@@ -5,8 +5,8 @@ import type { ChatSection } from '../../state/message-helpers'
 
 export type SectionArtifacts = { cards: UiArtifact[]; pointers: UiArtifact[] }
 
-const EMPTY_UI_BY_SECTION = new Map<string, SectionArtifacts>()
-const EMPTY_UI_IDS = new Set<string>()
+export const EMPTY_UI_BY_SECTION: ReadonlyMap<string, SectionArtifacts> = new Map<string, SectionArtifacts>()
+export const EMPTY_UI_IDS: ReadonlySet<string> = new Set<string>()
 
 function sameArtifacts(a: readonly UiArtifact[], b: readonly UiArtifact[]): boolean {
   if (a === b) return true
@@ -24,6 +24,47 @@ function sameArtifacts(a: readonly UiArtifact[], b: readonly UiArtifact[]): bool
     ) return false
   }
   return true
+}
+
+/** Preserve bucket and map references across renders when placed UI artifacts are unchanged. */
+export function stabilizeSectionArtifacts(
+  next: Map<string, SectionArtifacts>,
+  previous: ReadonlyMap<string, SectionArtifacts>,
+): ReadonlyMap<string, SectionArtifacts> {
+  if (next.size === 0) return EMPTY_UI_BY_SECTION
+  if (previous.size === 0) return next
+  let changed = next.size !== previous.size
+  const stable = new Map<string, SectionArtifacts>()
+  for (const [key, bucket] of next) {
+    const old = previous.get(key)
+    if (old !== undefined && sameArtifacts(old.cards, bucket.cards) && sameArtifacts(old.pointers, bucket.pointers)) {
+      stable.set(key, old)
+    } else {
+      stable.set(key, bucket)
+      changed = true
+    }
+  }
+  return changed ? stable : previous
+}
+
+/** Preserve visible UI id set identity when the rendered card set is unchanged. */
+export function stabilizeVisibleUiIds(
+  uiBySection: ReadonlyMap<string, SectionArtifacts>,
+  previous: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (uiBySection.size === 0) return EMPTY_UI_IDS
+  const next = new Set<string>()
+  for (const value of uiBySection.values()) {
+    for (const card of value.cards) next.add(card.uiId)
+  }
+  if (previous.size === next.size) {
+    let identical = true
+    for (const id of next) {
+      if (!previous.has(id)) { identical = false; break }
+    }
+    if (identical) return previous
+  }
+  return next
 }
 
 export function useSessionUiArtifacts({
@@ -51,7 +92,12 @@ export function useSessionUiArtifacts({
     visibleUiIdsCache.current = EMPTY_UI_IDS
   }
 
-  const project = useMemo(() => createUiArtifactProjector(), [hostId, sessionId, backend])
+  const project = useMemo(() => {
+    void hostId
+    void sessionId
+    void backend
+    return createUiArtifactProjector()
+  }, [hostId, sessionId, backend])
   const rawArtifacts = useMemo(() => {
     if (hostId === undefined || sessionId === undefined
       || (backend !== undefined && backend !== 'harness')) return []
@@ -61,45 +107,13 @@ export function useSessionUiArtifacts({
   const uiBySection = useMemo<ReadonlyMap<string, SectionArtifacts>>(() => {
     if (hostId === undefined || sessionId === undefined
       || (backend !== undefined && backend !== 'harness')) return EMPTY_UI_BY_SECTION
-    const next = placeUiArtifacts(rawArtifacts, visibleSections)
-    if (next.size === 0) {
-      uiBySectionCache.current = EMPTY_UI_BY_SECTION
-      return EMPTY_UI_BY_SECTION
-    }
-    const previous = uiBySectionCache.current
-    if (previous.size === 0) {
-      uiBySectionCache.current = next
-      return next
-    }
-    // `placeUiArtifacts` allocates fresh buckets on every run, so compare contents
-    // to preserve referential stability and keep memoized rows from rerendering.
-    let changed = next.size !== previous.size
-    const stable = new Map<string, SectionArtifacts>()
-    for (const [key, bucket] of next) {
-      const old = previous.get(key)
-      if (old !== undefined && sameArtifacts(old.cards, bucket.cards) && sameArtifacts(old.pointers, bucket.pointers)) {
-        stable.set(key, old)
-      } else {
-        stable.set(key, bucket)
-        changed = true
-      }
-    }
-    if (!changed) return previous
-    uiBySectionCache.current = stable
-    return stable
+    const next = stabilizeSectionArtifacts(placeUiArtifacts(rawArtifacts, visibleSections), uiBySectionCache.current)
+    uiBySectionCache.current = next
+    return next
   }, [rawArtifacts, visibleSections, hostId, sessionId, backend])
 
   const visibleUiIds = useMemo(() => {
-    if (uiBySection.size === 0) return EMPTY_UI_IDS
-    const next = new Set([...uiBySection.values()].flatMap(value => value.cards.map(card => card.uiId)))
-    const cached = visibleUiIdsCache.current
-    if (cached.size === next.size) {
-      let identical = true
-      for (const id of next) {
-        if (!cached.has(id)) { identical = false; break }
-      }
-      if (identical) return cached
-    }
+    const next = stabilizeVisibleUiIds(uiBySection, visibleUiIdsCache.current)
     visibleUiIdsCache.current = next
     return next
   }, [uiBySection])

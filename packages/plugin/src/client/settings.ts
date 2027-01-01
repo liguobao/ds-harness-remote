@@ -1282,13 +1282,13 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         onClick: () => void setSidebarEntryStyle(choice.value),
       }, t(choice.label)))))
 
-    const saveHive = async (enabled: boolean): Promise<void> => {
+    const saveHive = async (key: 'hiveEnabled' | 'goOwnerWatch', enabled: boolean): Promise<void> => {
       if (busy || hiveBusy || !writable) return
       setHiveBusy(true)
       setError(undefined)
       setNotice(undefined)
       try {
-        applyView(await props.control<PluginSettingsView>('settings.development.set', { hiveEnabled: enabled }))
+        applyView(await props.control<PluginSettingsView>('settings.development.set', { [key]: enabled }))
       } catch (reason) { reportError(reason) }
       finally { setHiveBusy(false) }
     }
@@ -1304,8 +1304,19 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         React.createElement('input', {
           type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch', checked: hiveEnabled,
           disabled: busy || hiveBusy || !writable, 'aria-label': t('hiveTitle'),
-          onChange: (event: Event) => void saveHive((event.target as HTMLInputElement).checked),
+          onChange: (event: Event) => void saveHive('hiveEnabled', (event.target as HTMLInputElement).checked),
         })),
+      hiveOpen && hiveEnabled ? React.createElement('div', { className: 'dshRemoteAgentList dshRemoteSwitchCard' },
+        React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+          React.createElement('div', null,
+            React.createElement('strong', null, t('goOwnerWatch')),
+            React.createElement('p', null, t('goOwnerWatchHint'))),
+          React.createElement('input', {
+            type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch',
+            checked: settingsView?.config.hive?.goOwnerWatch === true,
+            disabled: busy || hiveBusy || !writable, 'aria-label': t('goOwnerWatch'),
+            onChange: (event: Event) => void saveHive('goOwnerWatch', (event.target as HTMLInputElement).checked),
+          }))) : null,
       !hiveOpen ? null : !hiveEnabled ? React.createElement('p', { className: 'dshRemoteSettingsState' }, t('hiveOff'))
         : React.createElement(HiveRoomList, {
           key: savedServerUrl, control: props.control, disabled: busy || hiveBusy || !writable, t,

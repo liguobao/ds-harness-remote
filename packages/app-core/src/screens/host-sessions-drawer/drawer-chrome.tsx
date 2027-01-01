@@ -1,13 +1,15 @@
 import type { RefObject } from 'react'
-import { Animated, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import { Animated, Keyboard, type LayoutChangeEvent, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import { useInputFocus } from '../../ui/themed-text-input'
 import {
+  ArrowLeft,
   ChevronDown,
+  ChevronLeft,
   ChevronsUpDown,
   FolderPlus,
   Laptop,
-  LayoutGrid,
   Monitor,
+  MoreHorizontal,
   MoreVertical,
   Search,
   Server,
@@ -34,6 +36,8 @@ export interface DrawerBrandHeaderProps {
   styles: DrawerStyles
   onLayoutHeight: (height: number) => void
   onDismissMembership: () => void
+  onGrind?: () => void
+  onOpenUsageQuota?: () => void
   onSwitchMode: (nextMode: 'agent' | 'bot') => void
   onOpenAppMenu: () => void
 }
@@ -48,20 +52,44 @@ export function DrawerBrandHeader({
   onLayoutHeight,
   onDismissMembership,
   onSwitchMode,
+  onGrind,
+  onOpenUsageQuota,
   onOpenAppMenu,
 }: DrawerBrandHeaderProps) {
   const brandName = inline ? 'DSH Remote' : 'DS Harness Remote'
+  const more = !inline && hasSettings && (
+    <IconButton
+      dense
+      round
+      label={strings.settings.more}
+      icon={MoreVertical}
+      onPress={() => { Keyboard.dismiss(); onOpenAppMenu() }}
+    />
+  )
+  const onLayout = (event: LayoutChangeEvent) => {
+    const nextHeight = Math.round(event.nativeEvent.layout.height)
+    if (nextHeight > 0) onLayoutHeight(nextHeight)
+  }
+  if (drawerMode === 'bot') {
+    return (
+      <View style={[styles.brandHeader, styles.botHeader]} onLayout={onLayout}>
+        <IconButton
+          dense
+          round
+          label={strings.common.back}
+          icon={Platform.OS === 'ios' ? ChevronLeft : ArrowLeft}
+          onPress={() => { Keyboard.dismiss(); onSwitchMode('agent') }}
+        />
+        <Text accessibilityRole="header" style={[styles.brandTitle, styles.botTitle]} numberOfLines={1}>DS Bot</Text>
+        <View style={styles.botHeaderAction}>{more}</View>
+      </View>
+    )
+  }
   return (
-    <View
-      style={styles.brandHeader}
-      onLayout={event => {
-        const nextHeight = Math.round(event.nativeEvent.layout.height)
-        if (nextHeight > 0) onLayoutHeight(nextHeight)
-      }}
-    >
+    <View style={styles.brandHeader} onLayout={onLayout}>
       <View style={styles.brandTitleSlot}>
         <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>
-          {drawerMode === 'bot' ? 'DS Bot' : brandName}
+          {brandName}
         </Text>
         {!membershipLinkHidden && (
           <View style={styles.membershipChip}>
@@ -87,19 +115,12 @@ export function DrawerBrandHeader({
       </View>
       <View style={styles.brandActions}>
         <ModeSwitchButton
+          onGrind={onGrind}
+          onOpenUsageQuota={onOpenUsageQuota}
           round
-          target={drawerMode === 'bot' ? 'agent' : 'bot'}
-          onPress={() => { Keyboard.dismiss(); onSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot') }}
+          onPress={() => { Keyboard.dismiss(); onSwitchMode('bot') }}
         />
-        {!inline && hasSettings && (
-          <IconButton
-            dense
-            round
-            label={strings.settings.more}
-            icon={MoreVertical}
-            onPress={() => { Keyboard.dismiss(); onOpenAppMenu() }}
-          />
-        )}
+        {more}
       </View>
     </View>
   )
@@ -327,7 +348,7 @@ export function DrawerHostFooter({
               onPress={() => { Keyboard.dismiss(); onOpenInlineMenu() }}
               style={({ pressed }) => [styles.inlineToolSlot, pressed && styles.pressedBg]}
             >
-              <LayoutGrid size={18} color={colors.ink} strokeWidth={1.9} />
+              <MoreHorizontal size={20} color={colors.ink} strokeWidth={2} />
             </Pressable>
           )}
           {onOpenSettings !== undefined && (

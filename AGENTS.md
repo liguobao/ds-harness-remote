@@ -15,6 +15,7 @@
 
 - 自部署 Server（`apps/server`）**每个实例仅支持一个 Web 登录账号**，支持[多设备扫码配对](docs/device-pairing-v1.md)。Host 与 Client 至少一端须已登记在部署者配置的 `DSH_SERVER_ACCOUNT` 下且未被撤销。禁止创建独立的 `device_only` 账号或接管其他账号的设备。每次配对仅授权本次确认的 Host 与 Client。
 - 禁实现 Remote Web 会话 UI 与 Admin。[docs/server.md](docs/server.md) 仅作完整站点设计。
+- 仅自部署 Server（`apps/server`）的部署配置允许新增环境变量，其他场景禁止新增环境变量。新增配置项必须接入现有配置管理机制，面向用户的功能开关须在对应设置页提供入口。
 - 不硬编码版本或构建号，以各包 manifest 与 lockfile 为准。
 - `pnpm --filter` 对 `packages/plugin`、`packages/tui`、`packages/tui-plugin` 须用路径（与根包或彼此重名）。
 - Fresh clone 或改共享包后先跑 `pnpm --filter './packages/**' -r build`；全仓生产构建必加 `--workspace-concurrency=1`；改插件或共享包后同步重编并提交 `packages/plugin/dist/{index,client.github}.js`。

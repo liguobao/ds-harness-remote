@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { entryConfigSchema, normalizeServerUrl, resolveConfig } from '../src/config.js'
+import {
+  DEFAULT_STARTUP_CONNECT_DELAY_MS,
+  MAX_STARTUP_CONNECT_DELAY_MS,
+  entryConfigSchema,
+  normalizeServerUrl,
+  resolveConfig,
+} from '../src/config.js'
 
 describe('plugin config', () => {
   it('applies safe defaults', () => {
@@ -8,7 +14,7 @@ describe('plugin config', () => {
       role: 'host',
       hostControl: { enabled: true },
       terminal: { enabled: true },
-      hive: { enabled: false },
+      hive: { enabled: false, goOwnerWatch: false },
       remoteTools: { enabled: true },
       sidebar: { entry: 'compact' },
       forceRelay: false,
@@ -192,5 +198,15 @@ describe('plugin config', () => {
 
   it('rejects an inverted reconnect range', () => {
     expect(() => resolveConfig({ reconnect: { initialDelayMs: 5_000, maxDelayMs: 1_000 } })).toThrow(/maxDelayMs/)
+  })
+
+  it('defaults and clamps startupConnectDelayMs across schema and config resolution', () => {
+    expect(resolveConfig({}, {}).startupConnectDelayMs).toBe(DEFAULT_STARTUP_CONNECT_DELAY_MS)
+    expect(resolveConfig({ startupConnectDelayMs: 0 }, {}).startupConnectDelayMs).toBe(0)
+    expect(resolveConfig({ startupConnectDelayMs: -100 }, {}).startupConnectDelayMs).toBe(0)
+    expect(resolveConfig({ startupConnectDelayMs: 4_500.9 }, {}).startupConnectDelayMs).toBe(4_500)
+    expect(resolveConfig({ startupConnectDelayMs: MAX_STARTUP_CONNECT_DELAY_MS + 5_000 }, {}).startupConnectDelayMs)
+      .toBe(MAX_STARTUP_CONNECT_DELAY_MS)
+    expect(resolveConfig(entryConfigSchema({ startupConnectDelayMs: 2_500 }), {}).startupConnectDelayMs).toBe(2_500)
   })
 })

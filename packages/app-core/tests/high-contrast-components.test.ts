@@ -15,6 +15,7 @@ vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
   return {
     ...actual,
+    useContext: <T,>(context: { _currentValue: T }) => context._currentValue,
     useRef: <T,>(initial: T) => ({ current: initial }),
     useEffect: () => undefined,
     useState: <T,>(initial: T | (() => T)) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => undefined],
@@ -134,8 +135,8 @@ vi.mock('../src/ui/responsive', () => ({
   DRAWER_FULL_CONTENT_MAX_WIDTH: 560,
 }))
 
-import { buildThemeFromPalette } from '../src/ui/theme'
-import { Button, Field } from '../src/ui/components'
+import { THEME_PALETTE_IDS, buildThemeFromPalette } from '../src/ui/theme'
+import { Button, Field, GroupCard, GroupRow, SectionFooter } from '../src/ui/components'
 import { createStyles as createDrawerStyles } from '../src/screens/host-sessions-drawer/styles'
 import { ThemedTextInput } from '../src/ui/themed-text-input'
 import { CHARACTER_COLORS, resolveAvatarFill } from '../src/screens/bot/avatar-look'
@@ -323,6 +324,49 @@ describe('high-contrast component branches', () => {
       const disabledTree = expandNode(Button({ label: 'Go', variant, onPress: () => undefined, disabled: true }))
       const disabled = flattenStyle(findNodes(disabledTree, 'Pressable')[0]!.props!.style)
       expect(disabled.borderWidth, `${variant} disabled`).toBe(hc.outlineWidth)
+    }
+  })
+
+  it('keeps SectionFooter contrast AAA-readable and GroupCard/GroupRow outlines numeric across all palettes in high contrast', () => {
+    const luminance = (hex: string): number => {
+      const clean = hex.replace(/^#/, '')
+      const [r, g, b] = [0, 2, 4].map(i => {
+        const channel = Number.parseInt(clean.slice(i, i + 2), 16) / 255
+        return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      }) as [number, number, number]
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const ratio = (a: string, b: string): number => {
+      const la = luminance(a)
+      const lb = luminance(b)
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
+
+    for (const paletteId of THEME_PALETTE_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const hc = buildThemeFromPalette(paletteId, scheme, true)
+        harness.scheme = scheme
+        harness.highContrast = true
+        harness.colors = hc
+        const label = `${paletteId}:${scheme}:hc`
+
+        const footerTree = expandNode(SectionFooter({ children: 'Note' }))
+        const footerStyle = flattenStyle(findNodes(footerTree, 'Text')[0]!.props!.style)
+        expect(footerStyle.color, label).toBe(hc.muted)
+        expect(ratio(hc.muted, hc.background), `${label} SectionFooter contrast`).toBeGreaterThanOrEqual(7.0)
+
+        const cardTree = expandNode(GroupCard({ children: null }))
+        const cardStyle = flattenStyle(findNodes(cardTree, 'View')[0]!.props!.style)
+        expect(cardStyle.borderWidth, `${label} GroupCard borderWidth`).toBe(hc.outlineWidth)
+        expect(cardStyle.borderColor, `${label} GroupCard borderColor`).toBe(hc.outline)
+        expect(ratio(hc.outline, hc.background), `${label} GroupCard outline contrast`).toBeGreaterThanOrEqual(3.0)
+
+        const rowTree = expandNode(GroupRow({ label: 'Item' }))
+        const rowViews = findNodes(rowTree, 'View')
+        const dividerStyle = rowViews.map(v => flattenStyle(v.props?.style)).find(st => st.borderTopWidth !== undefined)
+        expect(dividerStyle?.borderTopWidth, `${label} GroupRow divider width`).toBe(hc.outlineWidth)
+        expect(dividerStyle?.borderTopColor, `${label} GroupRow divider color`).toBe(hc.outline)
+      }
     }
   })
 })

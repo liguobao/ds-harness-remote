@@ -3,6 +3,31 @@ import { parseCodexSessionId } from './codex/session-id.js'
 import { RpcError } from './safe-error.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 
+/** Authorized workspace root and, for DSH 0.4 Layer B, its execution host. */
+export interface ResolvedWorkspaceTarget {
+  readonly root: string
+  readonly hostId?: string
+}
+
+export type WorkspaceTargetResolver = (
+  sessionId: string,
+  signal: AbortSignal,
+) => Promise<string | ResolvedWorkspaceTarget | undefined>
+
+export interface WorkspaceFileScopeRootLike {
+  readonly host: { readonly kind: 'local' } | { readonly kind: 'exec-host'; readonly id: string }
+  readonly rootDir: string
+}
+
+export interface WorkspaceFileScopeLike {
+  readonly roots: readonly WorkspaceFileScopeRootLike[]
+}
+
+export type WorkspaceFileScopeLookup = (
+  sessionId: string,
+  signal: AbortSignal,
+) => Promise<WorkspaceFileScopeLike | undefined>
+
 /** Resolve a session workspace root only through backend authority; never accept a Client cwd/path. */
 export function resolveSessionWorkspaceRoot(
   gateway: LocalTypertGateway | undefined,
@@ -57,6 +82,38 @@ export function workspaceUploadRootResolver(
   lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
 ): (sessionId: string, signal: AbortSignal) => Promise<string | undefined> {
   return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable, lookupHarnessSessionRoot)
+}
+
+/**
+ * Resolve a Session workspace through DSH 0.4's authoritative scope first, so
+ * an execution-host Session keeps its host id and POSIX/Windows root instead of
+ * the local placeholder directory. Sessions without an exec-host binding keep
+ * the existing local/CodeX/ACP resolution.
+ */
+export function resolveSessionWorkspaceTarget(
+  gateway: LocalTypertGateway | undefined,
+  supportsHarnessSessions: () => boolean,
+  codex: (threadId: string) => Promise<string | undefined>,
+  acp: (publicId: string, signal?: AbortSignal) => string | Promise<string | undefined>,
+  unavailableError: () => RpcError = unavailable,
+  lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
+  lookupScope?: WorkspaceFileScopeLookup,
+): (sessionId: string, signal: AbortSignal) => Promise<ResolvedWorkspaceTarget | undefined> {
+  const resolveLocal = resolveSessionWorkspaceRoot(
+    gateway, supportsHarnessSessions, codex, acp, unavailableError, lookupHarnessSessionRoot,
+  )
+  return async (sessionId, signal) => {
+    signal.throwIfAborted()
+    if (lookupScope !== undefined) {
+      const scope = await lookupScope(sessionId, signal)
+      const exec = scope?.roots.find(root => root.host.kind === 'exec-host')
+      if (exec !== undefined && exec.host.kind === 'exec-host') {
+        return { root: exec.rootDir, hostId: exec.host.id }
+      }
+    }
+    const root = await resolveLocal(sessionId, signal)
+    return root === undefined ? undefined : { root }
+  }
 }
 
 function unavailable() {

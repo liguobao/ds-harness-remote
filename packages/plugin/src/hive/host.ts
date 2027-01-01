@@ -1,303 +1,74 @@
 import { randomUUID } from 'node:crypto'
-import { z } from 'zod'
+import { MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
+import { NotLive } from './not-live.js'
 import type { AgentAcpFrameData, AgentAcpStreamClosedData, CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
-import type { AcpPeerBridge } from '../acp/peer-bridge.js'
 import { acpBackendLabel } from '../acp/virtual-catalog.js'
-import { extractText, piPromptOutcome } from '../acp/virtual-contract.js'
-import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
-import { codexHistoryPages } from '../codex/thread-pages.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
-import { goAcpHistory, goCodexHistory } from './history.js'
-import { HiveFeeds, hiveId, nodeName } from './feed.js'
-import { createDsh, dshWorkspaces, DshSession, type DshCarrier } from './dsh.js'
-import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
-import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.js'
+import { goAcpHistory, goCodexHistory, restorePromptIds } from './history.js'
+import { HiveFeeds } from './feed.js'
+import { ChooseWorkspace, dshWorkspaces, type DshCarrier } from './dsh.js'
+import { acceptsMode, bypass, confirmedCodexMode, type DirectMode } from './modes.js'
+import { Room, maxRoomMembers, type Guest } from './room.js'
 import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
 import type { HiveChange } from './settings.js'
 
-const maxDirectSessions = 8
-const archivedCodexPrefix = 'archived:'
-const hiveKey = z.string().min(1).max(256)
-// ACP native ids can occupy all 256 characters before Go adds the backend.
-const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])
-const hiveFolder = z.string().min(1).max(4096)
-const lang = z.string().max(32).optional()
-// Go echoes the option id from permission.request. Older clients send only
-// the kind. Never pass a client-supplied option id to an ACP process.
-const onceDecision = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('allow-once'), optionId: z.literal('allow-once').optional() }).strict(),
-  z.object({ kind: z.literal('reject'), optionId: z.literal('reject').optional(), message: z.string().max(1024).optional() }).strict(),
-])
-const hiveRequest = z.discriminatedUnion('op', [
-  ...roomRequests,
-  // Go sends discovery hints. Remote only lists ready backends and never scans PATH or WSL.
-  z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional(),
-    mode: z.enum(['fast', 'full']).optional(), wsl: z.boolean().optional() }).strict(),
-  z.object({ op: z.literal('sessions'), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
-  z.object({ op: z.literal('preview'), backend: agentId, sessionId: hiveKey, cwd: hiveFolder.optional(),
-    limit: z.number().int().positive().optional() }).strict(),
-  z.object({ op: z.literal('frames'), node: nodeName, frames: z.unknown() }).strict(),
-  z.object({ op: z.literal('open'), backend: agentId, lang, mode: directMode.optional(), feed: z.literal(true), target: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('create'), cwd: hiveFolder.optional() }).strict(),
-    z.object({ kind: z.literal('resume'), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict(),
-  ]) }).strict(),
-  z.object({ op: z.literal('mode'), key: hiveSessionKey, mode: directMode }).strict(),
-  z.object({ op: z.literal('attach'), key: hiveSessionKey, feed: z.literal(true) }).strict(),
-  z.object({ op: z.literal('close'), key: hiveSessionKey }).strict(),
-  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.literal('turn').optional(),
-    input: z.object({ text: z.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict() }).strict(),
-  z.object({ op: z.literal('cancel'), key: hiveSessionKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
-  z.object({ op: z.literal('ask-answer'), key: hiveSessionKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']),
-    text: z.string().max(1024).optional() }).strict(),
-  z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
-])
-const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
-const hiveSubscription = z.object({
-  args: z.object({
-    request: z.object({
-      node: nodeName,
-      hiveOnly: z.boolean().optional(),
-    }).strict(),
-  }).strict(),
-}).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
-type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
-interface Agent { id: string; label: string; acp?: string }
+import { DraftDelivery } from '../codex/visible-drafts.js'
+import { archivedCodexPrefix, CodexObservers } from './codex-observers.js'
+import { CodexSubmissions, SubmissionUnknown, type Submission } from './codex-submissions.js'
+import {
+  hiveEnvelope,
+  hiveKey,
+  hiveSubscription,
+  ModeUnavailable,
+  ownerSubscription,
+  rejectedRequest,
+  RoomLimit,
+  Session,
+  type AcpPeer,
+  type Agent,
+  type Claim,
+  type HiveRequest,
+  type OpenTarget,
+  type Peer,
+  type RoomSeatChangeRequest,
+} from './host-session.js'
+import { openHiveSession, type SessionOpenContext } from './host-session-open.js'
+import { dispatchHiveRequest, type DispatchContext } from './host-dispatch.js'
 
-// Never echo a peer-supplied operation, unknown key, map index or Zod message.
-// Only the schema's own field names and fixed classifications may leave here.
-function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: SafeLogger) {
-  const request = record(record(record(payload).args).request)
-  const schema = hiveRequest.options.find(option => option.shape.op.value === request.op)
-  const operation = schema?.shape.op.value ?? 'unknown'
-  const field = Object.keys(schema?.shape ?? {}).find(key => key === issue.path[2]) ?? 'request'
-  const reason = issue.code
-  let hint = 'Unsupported Agent operation or arguments.'
-  if (field === 'decision' || (operation === 'ask-answer' && field === 'option')) {
-    hint = 'This Host supports Allow once or Reject. Answer each pending request separately.'
-  } else if (field === 'mode' || field === 'modes') {
-    const member = field === 'modes' && Array.isArray(request.agents) ? request.agents.indexOf(issue.path[3]) : -1
-    hint = (member >= 0 ? `Member #${member + 1}: ` : '') + 'Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.'
-  } else if ((field === 'agents' || field === 'first') && reason === 'too_big') {
-    hint = `Select at most ${issue.maximum} members.`
-  } else if (field === 'text' && reason === 'too_big') {
-    hint = `Shorten the room message to ${issue.maximum} characters or fewer.`
-  } else if (field === 'cwd' || field === 'folders') {
-    hint = 'Select an existing workspace on the host.'
-  } else if (field === 'placement') {
-    hint = 'Wait for the current turn to finish before sending another message.'
-  } else if (field === 'feed') {
-    hint = 'Reconnect to Hive in DSH Go before opening this session.'
-  } else if (issue.code === 'unrecognized_keys' && (
-    (operation === 'room-say' && issue.keys.includes('files')) || (operation === 'submit' && issue.keys.includes('images'))
-  )) {
-    hint = 'Only text messages are supported here.'
-  }
-  if (operation !== 'unknown') logger?.warn('hive request rejected', { operation, field, reason })
-  return { ok: false as const, error: { code: 'unsupported', message: `${hint} [${operation}.${field}/${reason}]` } }
-}
-
-// Codex thread/list uses Unix seconds. Go reads session summaries as epoch
-// milliseconds. Preserve timestamps already supplied in milliseconds.
-function goCodexUpdatedAt(value: unknown): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 8.64e15) return undefined
-  return Math.trunc(value < 1e11 ? value * 1000 : value)
-}
-
-class ModeUnavailable extends Error {}
-class RoomLimit extends Error {}
-class NotLive extends Error {}
-
-class Session {
-  readonly key: string
-  readonly instanceId: string
-  private answer = ''
-  readonly streamId = randomUUID()
-  readonly approvals = new Map<string, {
-    id: string; kind: 'permission'; title: string; text?: string
-    options: { id: string; kind: string; label: string }[]
-  }>()
-  readonly submitted = new Set<string>()
-  readonly feed: string
-  nativeMode?: DirectMode
-  syntheticBypass = false
-  bypassGeneration = 0
-  settling?: Promise<void>
-  dshApproval?: Promise<boolean>
-  get mode(): DirectMode | undefined {
-    return this.syntheticBypass ? bypass : this.nativeMode ?? (this.agent.acp && !this.options.length ? 'default' : undefined)
-  }
-  readonly eligible = new Set<string>()
-  readonly consumed = new Map<string, string | null>()
-  options: ModeOption[] = []
-  modeChange: 'idle' | 'pending' | 'unconfirmed' = 'idle'
-  native?: DshSession
-  room?: Room
-  visitor?: VisitingSeat
-  seat?: string
-  turn = 0
-  seq = 0
-  busy = false
-  turnId?: string
-  attempt?: string
-
-  constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
-    // Go addresses a saved conversation by backend/sessionId. Keep each
-    // live incarnation distinct for feed subscriptions and cancellation.
-    this.key = hiveSessionKey.parse(agent.id + '/' + sessionId)
-    this.instanceId = agent.id === 'dsh' ? this.key : agent.id + '/' + hiveId()
-    this.feed = feeds.id + '/s/' + (agent.id === 'dsh' ? this.instanceId : randomUUID())
-  }
-
-  get canBypass() {
-    // An adapter without a native picker has a local 'default' to return to.
-    // Otherwise bypass must always have a confirmed mode to restore mid-turn.
-    return this.agent.id === 'dsh' || (!!this.agent.acp && (!this.options.length || this.nativeMode !== undefined))
-  }
-
-  private get modeOptions() {
-    return this.canBypass ? goOptions(this.options) : this.options
-  }
-
-  get settingsModes() {
-    if (this.modeChange === 'pending') return []
-    return this.modeOptions.filter(({ id }) => {
-      if (id === bypass) return this.modeChange === 'idle'
-      if (this.syntheticBypass && id === (this.nativeMode ?? 'default')) return true
-      return !this.busy && !this.approvals.size
-    })
-  }
-
-  attachment() {
-    if (this.agent.id !== 'dsh') this.feeds.allowAttachment(this.feed)
-    return this.view()
-  }
-
-  view() {
-    const options = this.modeOptions
-    return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
-      instanceId: this.instanceId, status: this.busy ? 'running' : 'idle',
-      activeTurn: this.busy ? { turnToken: this.turn } : null,
-      capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {} }
-  }
-
-  emit(type: string, body: JsonRecord = {}) {
-    this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body })
-  }
-
-  state() { this.feeds.append(this.feed, { type: 'host.state', ...this.view() }, 'state') }
-
-  finish(kind: string) {
-    this.room?.ended(this, kind === 'completed')
-    this.visitor?.ended(kind === 'completed')
-    this.answer = ''
-    this.busy = false
-    this.turnId = this.attempt = undefined
-    for (const requestId of this.approvals.keys()) this.emit('permission.settled', { requestId, outcome: 'cancelled' })
-    this.approvals.clear()
-    this.eligible.clear()
-    this.emit('turn.end', { reason: { kind } })
-    this.state()
-  }
-
-  acpFrame(method: string, params: JsonRecord) {
-    if (method === 'session/request_permission') {
-      const tool = record(params.toolCall)
-      const handle = params.requestHandle
-      if (typeof handle !== 'string' || !handle || this.approvals.has(handle) || this.consumed.has(handle) ||
-        (params.sessionId !== undefined && params.sessionId !== this.sessionId)) return
-      if (this.busy && isOrdinaryToolPermission(params)) this.eligible.add(handle)
-      this.permission(handle, tool.title, tool.toolCallId, tool.kind, params.options)
-      return
-    }
-    if (method !== 'session/update') return
-    const update = record(params.update ?? params)
-    const kind = update.sessionUpdate ?? update.type
-    if (kind === 'current_mode_update') {
-      this.nativeMode = this.options.find(option => option.id === update.currentModeId)?.id
-      this.state()
-      return
-    }
-    if (!this.busy) return
-    if (kind === 'agent_message_chunk' || kind === 'agent_message') {
-      const delta = extractText(update)
-      if (!delta) return
-      this.answer = (this.answer + delta).slice(-128 * 1024)
-      this.delta(String(this.turn), delta)
-    } else if (kind === 'prompt_completed' || kind === 'prompt_failed') {
-      if (this.answer) this.message(String(this.turn), this.answer)
-      const outcome = piPromptOutcome(kind, update)
-      this.finish(outcome.kind === 'completed' ? 'completed' : outcome.kind === 'aborted' ? 'cancelled' : 'failed')
-    }
-  }
-
-  private permission(handle: unknown, title: unknown, callId: unknown, toolName: unknown, upstream?: unknown) {
-    if (typeof handle !== 'string' || !handle || this.approvals.has(handle)) return
-    const options = [
-      { id: 'allow-once', kind: 'allow-once', label: 'Allow once' },
-      { id: 'reject', kind: 'reject', label: 'Reject' },
-    ].filter(({ kind }) => upstream === undefined || array(upstream).filter(option =>
-      record(option).kind === (kind === 'allow-once' ? 'allow_once' : 'reject_once')).length === 1)
-    const description = string(title)?.slice(0, 4000)
-    this.approvals.set(handle, {
-      id: hiveId(), kind: 'permission', title: string(toolName) ?? 'tool', text: description, options,
-    })
-    this.emit('permission.request', { request: { requestId: handle, toolName: string(toolName) ?? 'tool',
-      callId, title: description, description, options } })
-  }
-
-  private delta(attemptId: string, text: string) {
-    if (this.attempt !== attemptId) {
-      this.attempt = attemptId
-      this.emit('assistant.attempt.start', { attemptId, step: 1 })
-    }
-    this.emit('assistant.delta', { attemptId, index: 0, delta: { kind: 'text', text } })
-  }
-
-  message(attemptId: string, text: string) {
-    this.room?.answer(this, text)
-    if (this.visitor?.pending) this.visitor.answer = text.slice(0, 32768)
-    this.emit('assistant.message', { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: 'text', text }] })
-  }
-
-  frame(method: string, params: JsonRecord) {
-    const turn = record(params.turn)
-    const turnId = string(params.turnId) ?? string(turn.id)
-    if (turnId && this.turnId && turnId !== this.turnId) return
-    if (method === 'thread/settings/updated') {
-      this.nativeMode = confirmedCodexMode(params)
-      this.state()
-    } else if (method === 'turn/started') {
-      if (!this.busy) {
-        this.busy = true
-        this.turn++
-        this.emit('turn.start', { origin: 'user' })
-        this.state()
+// Bound individual frames, not the transcript. A single larger event travels
+// alone. The sender awaits the carrier between pages and observes cancellation.
+function *ownerPages(prefix: readonly unknown[], tail: readonly unknown[], pageBytes: number) {
+  const first = record(tail[0]).seq
+  let page: unknown[] = []
+  let bytes = 0
+  for (const events of [prefix, tail]) {
+    for (const event of events) {
+      if (events === prefix && typeof first === 'number') {
+        const seq = record(event).seq
+        if (typeof seq !== 'number' || seq >= first) continue
       }
-      this.turnId = turnId
-    } else if (method.endsWith('/requestApproval') && typeof params.requestHandle === 'string') {
-      this.permission(params.requestHandle, params.command ?? params.path ?? params.reason, params.itemId, method)
-    } else if (method === 'serverRequest/resolved' && typeof params.requestHandle === 'string') {
-      if (this.approvals.delete(params.requestHandle)) this.emit('permission.settled', { requestId: params.requestHandle, outcome: 'cancelled' })
-    } else if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
-      this.delta(string(params.itemId) ?? String(this.turn), params.delta)
-    } else if (method === 'item/completed') {
-      const item = record(params.item)
-      if (item.type === 'agentMessage' && typeof item.text === 'string') {
-        this.message(string(item.id) ?? this.attempt ?? String(this.turn), item.text)
+      const size = Buffer.byteLength(JSON.stringify(event)) + 1
+      if (page.length && bytes + size > pageBytes) {
+        yield page
+        bytes = 0
+        page = []
       }
-    } else if (method === 'turn/completed' && this.busy) {
-      this.finish(turn.status === 'completed' ? 'completed' : turn.status === 'interrupted' ? 'cancelled' : 'failed')
+      page.push(event)
+      bytes += size
     }
   }
+  yield page
 }
+
+export { NotLive } from './not-live.js'
 
 // All seats use this authenticated connection's own Gateway or backend peers.
 export class HiveHost {
   private readonly feeds: HiveFeeds
   private readonly guests: GuestRooms
+  private observers: CodexObservers
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -313,6 +84,9 @@ export class HiveHost {
     private readonly backends: () => string[] = () => [],
     private readonly dsh?: DshCarrier,
     private readonly codexRoots: () => Promise<string[]> = async () => [],
+    private readonly submissions = new CodexSubmissions(),
+    private readonly peerDeviceId = 'local',
+    private goOwnerWatch = false,
   ) {
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
@@ -327,6 +101,15 @@ export class HiveHost {
       host => this.guests.disconnected(host),
     )
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text))
+    this.feeds.setGoOwnerWatch(goOwnerWatch)
+    this.observers = this.createObservers()
+  }
+
+  private createObservers(): CodexObservers {
+    return new CodexObservers(this.feeds,
+      (id, cwd, check) => this.codexHistory(id, cwd, undefined, false, false, check),
+      threadId => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }),
+      this.peer.probeHiveDesktop?.bind(this.peer))
   }
 
   private async guestRoots(agent: Agent) {
@@ -457,9 +240,165 @@ export class HiveHost {
     this.feeds.append(this.feeds.id + '/hive', { here: { ...here, sessions } }, 'here', { here: { ...here, sessions: [] } })
   }
 
+  // The transport checks capacity immediately before publishing. If other
+  // downloads hold both slots, use the existing inline protocol for this
+  // private snapshot without restarting the watch or re-reading history.
+  inlineSnapshot(value: unknown) {
+    const snapshot = record(value)
+    if (!this.directGo || !Array.isArray(snapshot.events) || !string(snapshot.key) || !string(snapshot.instanceId)) return
+    const pages = ownerPages([], snapshot.events, MAX_SECURE_MESSAGE_BYTES - 256 * 1024)
+    const signal = this.ownerLifetime.signal
+    return (function *() {
+      let first = true
+      for (const events of pages) {
+        if (signal.aborted) return
+        yield first ? { ...snapshot, events }
+          : { op: 'events', events, activeTurn: snapshot.activeTurn, instanceId: snapshot.instanceId }
+        first = false
+      }
+    })()
+  }
+
+  private ownerLifetime = new AbortController()
+
+  setGoOwnerWatch(enabled: boolean) {
+    if (this.closed || enabled === this.goOwnerWatch) return
+    this.goOwnerWatch = enabled
+    this.feeds.setGoOwnerWatch(enabled)
+    if (!enabled) {
+      this.ownerLifetime.abort()
+      this.observers.close()
+    } else if (this.feeds.directRole() !== 'restricted') {
+      this.ownerLifetime = new AbortController()
+      this.observers = this.createObservers()
+    }
+  }
+
+  private get directGo() {
+    // A reconnect can restore watch({key}) without repeating the protocol
+    // probe. The permission comes from the paired RPC, never a node id.
+    return this.goOwnerWatch && !!this.peerDeviceId
+      && this.peerDeviceId !== 'local' && !this.ownerLifetime.signal.aborted && this.feeds.directRole() !== 'restricted'
+  }
+
+  // Only the opt-in compatibility mode negotiates Go's native per-session protocol, on
+  // the authenticated owner RPC. Guest frames cannot create this iterator.
+  pairedWatch(payload: unknown, signal: AbortSignal, logger?: SafeLogger,
+    mode?: () => string | undefined, transferFrames = false): AsyncIterable<unknown> {
+    if (!this.directGo) {
+      return this.watch(payload, signal)
+    }
+    const owner = ownerSubscription.safeParse(payload)
+    if (owner.success) {
+      const key = owner.data.args.request.key
+      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal, this.ownerLifetime.signal]), logger, mode, transferFrames)
+    }
+    const { hiveOnly } = hiveSubscription.parse(payload).args.request
+    if (hiveOnly) return this.watch(payload, signal)
+    logger?.info('Go chat channel negotiated')
+    // No top-level node: the stock client cancels the probe and uses
+    // watch({key}). No private feeds are ever granted to a Hive neighbour.
+    return (async function *() {
+      // Queue the stream-open reply before the probe can end.
+      await new Promise<void>(resolve => setImmediate(resolve))
+      if (!signal.aborted) yield { v: 0 }
+    })()
+  }
+
+  private async *ownerWatch(key: string, signal: AbortSignal, logger?: SafeLogger, mode?: () => string | undefined, transferFrames = false) {
+    // Let stream.open enqueue its small ACK before a warm snapshot, including
+    // when no App Server round trip is needed for an already open writer.
+    const started = Date.now()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (signal.aborted || !this.directGo) return
+    const view = record(await this.dispatch({ op: 'attach', key, feed: true }))
+    const initial = this.sessions.get(key)
+    if (signal.aborted || !this.directGo) return
+    if (view.key !== key || typeof view.feed !== 'string' || initial?.visitor || initial?.room
+      || (!initial && !this.observers.has(key))) throw new NotLive()
+    const readMs = Date.now() - started
+    logger?.info('Go chat snapshot ready', { readMs, relay: mode?.() === 'Relay' })
+    let first = true
+    let title = string(view.title)
+    let turnState: string | undefined
+    let modeState: string | undefined
+    let drafts = !initial && key.startsWith('codex/') ? new DraftDelivery() : undefined
+    for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
+      if (signal.aborted || change.reset) return // Go reattaches on stream loss.
+      if (change.closed) {
+        if (!first) yield { op: 'closed', reason: 'ended' }
+        return
+      }
+      // Promotion deliberately retains the feed. A writer now owns its
+      // deltas, including turn status, so stop projecting observer drafts.
+      const session = this.sessions.get(key)
+      if (session && (session.feed !== view.feed || session.visitor || session.room)) return
+      if (session) drafts = undefined
+      const status = record(change.state)
+      const current = { ...view, ...status }
+      const prefix = first ? session?.replay ?? this.observers.earlier(key) : []
+      const snapshot = first
+      const nextTitle = string(current.title)
+      // Stock Go rebuilds and saves the whole transcript even for an empty
+      // delta. Omit redundant idle state ticks but keep actual turn changes.
+      const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
+      let delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events
+      // Go consumes capabilities on the first frame only. Project later
+      // native mode changes as the same event it accepts for a local bypass.
+      const capabilities = record(current.capabilities)
+      const modeId = string(record(capabilities.modes).current)
+      const synthetic = capabilities.syntheticBypass === true
+      const nextMode = JSON.stringify([modeId, synthetic])
+      if (!snapshot && modeId && modeState !== nextMode && !delivered.some(event => {
+        const row = record(event)
+        return row.type === 'mode.changed' && row.modeId === modeId && row.synthetic === synthetic
+      })) delivered = [...delivered, { type: 'mode.changed', modeId, synthetic }]
+      modeState = nextMode
+      if (!snapshot && !delivered.length && title === nextTitle && nextState === turnState) continue
+      const stateChanged = nextState !== turnState
+      turnState = nextState
+      if (!first && nextTitle && nextTitle !== title) {
+        yield { op: 'events', activeTurn: current.activeTurn, instanceId: current.instanceId,
+          events: [{ type: 'session.title', title: nextTitle }] }
+      }
+      title = nextTitle
+      let count = 0
+      let pages = 0
+      // Only the first logical frame populates the stock client's static
+      // history. Subsequent frames animate on first scroll into view. Let
+      // the wire layer fragment the snapshot and use its negotiated transfer
+      // mechanism for larger histories. Additional pages are never dropped.
+      const relay = mode?.() === 'Relay'
+      const budget = snapshot
+        ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024
+        : (relay ? 12 : 48) * 1024
+      // Stock Go's transcript consumes inner status events. Keep a desktop
+      // writer observational: never advertise an interrupt or approval target.
+      const tail = !session && stateChanged && current.status === 'running'
+        ? [...delivered, { type: 'session.status', status: 'running' }] : delivered
+      for (const events of ownerPages(prefix, tail, budget)) {
+        pages++
+        if (signal.aborted || !this.directGo) return
+        count += events.length
+        if (first) {
+          first = false
+          yield { ...current, events }
+          logger?.info('Go chat first page sent', { readMs, elapsedMs: Date.now() - started, count })
+        } else {
+          yield { op: 'events', events, activeTurn: current.activeTurn, instanceId: current.instanceId }
+        }
+      }
+      if (snapshot && !signal.aborted) logger?.info('Go chat snapshot sent', { count, pages, readMs, elapsedMs: Date.now() - started })
+    }
+  }
+
   watch(payload: unknown, signal: AbortSignal) {
     const { node, hiveOnly } = hiveSubscription.parse(payload).args.request
     const stream = this.feeds.watch(node, signal, { hiveOnly: hiveOnly === true })
+    if (this.feeds.directRole(node) === 'restricted') {
+      this.ownerLifetime.abort()
+      this.observers.close()
+    }
     this.publish()
     return stream
   }
@@ -472,6 +411,10 @@ export class HiveHost {
       const busy = session.busy
       const mode = session.mode
       session.frame(data.frame.method, record(data.frame.params))
+      if (busy && !session.busy && session.submission) {
+        this.submissions.complete(session.key, session.submission)
+        session.submission = undefined
+      }
       if (session.mode !== mode || session.busy !== busy || pending !== session.approvals.size) this.publish()
     } else this.forget(session)
     return true
@@ -573,7 +516,7 @@ export class HiveHost {
       session.room?.recordMode(session)
     }
     if (!session.options.some(option => option.id === mode)) throw new ModeUnavailable()
-    if (session.busy || session.modeChange === 'pending' || session.approvals.size || this.closed) throw new Error('busy')
+    if (session.busy || session.pendingSubmit || session.modeChange === 'pending' || session.approvals.size || this.closed) throw new Error('busy')
     session.modeChange = 'pending'
     try {
       const sessionId = session.sessionId
@@ -601,13 +544,13 @@ export class HiveHost {
     }
   }
 
-  private async acpSessions(backend: string, cwd?: string) {
+  private async acpSessionPage(backend: string, cwd?: string, offset = 0) {
     const path = cwd && cwd !== '~' ? cwd : ''
     const page = record(await this.acp!.call({ method: 'dsh/sessionList', params: {
-      backend, path, offset: 0, limit: 100, prewarm: false,
+      backend, path, offset, limit: 100, prewarm: false,
     } }))
     if (this.closed || !Array.isArray(page.items)) throw new Error('unavailable')
-    return page.items.flatMap(value => {
+    const sessions = page.items.flatMap(value => {
       const item = record(value)
       const id = string(item.conversationId)
       const folder = string(item.cwd)
@@ -617,12 +560,28 @@ export class HiveHost {
         typeof date === 'number' && Number.isSafeInteger(date) && date > 0)
       return [{ id, cwd: folder, title: string(item.title), updatedAt }]
     })
+    // The gateway counts raw rows, including entries without a usable cwd.
+    const firstId = string(record(page.items[0]).conversationId)
+    const nextOffset = page.hasMore === true && page.items.length > 0 ? offset + page.items.length : undefined
+    return { sessions, firstId, nextOffset }
+  }
+
+  private async acpHistoryCwd(backend: string, sessionId: string) {
+    const seen = new Set<string>()
+    // Stop at the gateway's offset limit or if the catalog ignores pagination.
+    for (let offset = 0; offset <= 100_000;) {
+      const { sessions, firstId, nextOffset } = await this.acpSessionPage(backend, undefined, offset)
+      const match = sessions.find(item => item.id === sessionId)
+      if (match) return match.cwd
+      if (nextOffset === undefined || !firstId || seen.has(firstId)) break
+      seen.add(firstId)
+      offset = nextOffset
+    }
+    throw new Error('unavailable')
   }
 
   private async acpHistory(backend: string, sessionId: string, cwd?: string, limit = 100) {
-    const workspacePath = cwd && cwd !== '~' ? cwd :
-      (await this.acpSessions(backend)).find(item => item.id === sessionId)?.cwd
-    if (!workspacePath) throw new Error('choose-workspace')
+    const workspacePath = cwd && cwd !== '~' ? cwd : await this.acpHistoryCwd(backend, sessionId)
     // The gateway verifies the backend and canonical directory against its own catalog.
     const page = await this.acp!.call({ method: 'dsh/sessionHistory', params: {
       backend, sessionId: backend + ':' + sessionId, workspacePath, maxMessages: Math.min(limit, 200),
@@ -631,387 +590,146 @@ export class HiveHost {
     return goAcpHistory(page, workspacePath)
   }
 
-  private async codexHistory(threadId: string, cwd?: string, limit = 100) {
+  private async codexHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false, room = false, check?: () => void) {
+    const key = 'codex/' + threadId
     if (threadId.startsWith(archivedCodexPrefix)) {
       if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1') throw new Error('unavailable')
       threadId = threadId.slice(archivedCodexPrefix.length)
     }
-    const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
+    if (this.directGo && !room && this.peer.readHiveHistory) {
+      const current = () => {
+        if (this.closed || !this.directGo) throw new Error('closed')
+        check?.()
+      }
+      const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume, current)
+      current()
+      if (limit === undefined && !history.historyOnly && !history.activeTurnId && history.terminal) {
+        const attempt = this.submissions.reconcile(key, history.terminal)
+        const live = this.sessions.get(key)
+        if (attempt && live?.submission === attempt && live.busy) {
+          live.lastTerminal = history.terminal.id
+          live.submission = undefined
+          live.finish(history.terminal.kind)
+          this.publish()
+        }
+      }
+      return restorePromptIds(history, this.submissions.promptIds(this.peerDeviceId, key))
+    }
+    const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit ?? 100, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
     if (this.closed) throw new Error('closed')
     return goCodexHistory(page, threadId, cwd)
   }
 
-  private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target'],
-    mode?: DirectMode, forRoom = false) {
-    if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
-    if (agent.id === 'codex' && target.kind === 'resume' && target.sessionId.startsWith(archivedCodexPrefix)) {
-      throw new Error('history-only')
+  private openContext(): SessionOpenContext {
+    return {
+      feeds: this.feeds,
+      peer: this.peer,
+      acp: this.acp,
+      dsh: this.dsh,
+      sessions: this.sessions,
+      streams: this.streams,
+      signal: this.lifetime.signal,
+      isClosed: () => this.closed,
+      isDirectGo: () => this.directGo,
+      isOpening: () => this.opening,
+      setOpening: opening => { this.opening = opening },
+      getObservers: () => this.observers,
+      setMode: (session, mode) => this.setMode(session, mode),
+      acpHistory: (backend, sessionId, cwd, limit) => this.acpHistory(backend, sessionId, cwd, limit),
+      codexHistory: (threadId, cwd, limit, prepareResume, room, check) =>
+        this.codexHistory(threadId, cwd, limit, prepareResume, room, check),
+      forget: session => this.forget(session),
+      closeStream: session => this.closeStream(session),
+      publish: () => this.publish(),
     }
-    if (this.closed || this.opening) throw new Error('busy')
-    this.opening = true
-    try {
-      let result: unknown
-      let history: ReturnType<typeof goCodexHistory | typeof goAcpHistory> | undefined
-      if (target.kind === 'resume') {
-        if (agent.id === 'dsh') throw new Error('unsupported')
-        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) {
-          if (forRoom) throw new Error('already-live')
-          if (target.cwd && target.cwd !== '~' && target.cwd !== s.cwd) throw new Error('workspace-mismatch')
-          if (s.visitor || (s.room && mode)) throw new ModeUnavailable()
-          if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
-          return s
-        }
-      }
-      if (!forRoom && Array.from(this.sessions.values()).filter(s => !s.room && !s.visitor).length >= maxDirectSessions) throw new Error('busy')
-      if (target.kind === 'resume') {
-        const { sessionId } = target
-        if (agent.acp) {
-          const page = await this.acpHistory(agent.acp, sessionId, target.cwd)
-          if (this.closed || page.running || this.acp!.hasStreamFor(sessionId) ||
-            this.streams.has('session:' + sessionId)) throw new Error('busy')
-          history = page
-          const loaded = record(await this.acp!.call({ method: 'session/load', params: { backend: agent.acp, sessionId } }))
-          result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
-        } else {
-          history = await this.codexHistory(sessionId, target.cwd)
-          if (forRoom && history.activeTurnId) throw new Error('busy')
-          result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
-        }
-      } else if (agent.id === 'dsh') {
-        const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
-        result = { thread: { id: created.sessionId, cwd: created.cwd } }
-      } else if (agent.acp) {
-        let cwd = target.cwd
-        if (!cwd || cwd === '~') {
-          const roots = array(await this.acp!.call({ method: 'dsh/workspaceList', params: { backend: agent.acp } }))
-          if (roots.length !== 1) throw new Error('choose-workspace')
-          cwd = hiveFolder.parse(record(roots[0]).path)
-        }
-        if (this.closed) throw new Error('closed')
-        const created = record(await this.acp!.callHive({ method: 'session/new', params: { backend: agent.acp, cwd } }))
-        result = { thread: { id: created.sessionId, cwd } }
-      } else {
-        let cwd = target.cwd
-        if (!cwd || cwd === '~') {
-          const projects = record(await this.peer.call({ method: 'project/list', params: { limit: 2 } }))
-          const roots = array(projects.data).flatMap(project => array(record(project).roots))
-          if (roots.length !== 1 || projects.nextCursor) throw new Error('choose-workspace')
-          cwd = hiveFolder.parse(record(roots[0]).path)
-        }
-        if (this.closed) throw new Error('closed')
-        result = await this.peer.call({ method: 'thread/start', params: {
-          cwd, ...(forRoom && mode === 'full-access' ? { permissionPreset: 'danger-full-access' } : {}),
-        } })
-      }
-      if (this.closed) throw new Error('closed')
-      const thread = record(record(result).thread)
-      const session = new Session(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent)
-      if (target.kind === 'resume' && (session.sessionId !== target.sessionId ||
-        (history?.cwd && session.cwd !== history.cwd))) throw new Error('session-mismatch')
-      for (const live of this.streams.values()) {
-        if ((live.agent.id === agent.id || (agent.acp && live.agent.acp)) && live.sessionId === session.sessionId) throw new Error('session-collision')
-      }
-      if (agent.id === 'codex') {
-        session.nativeMode = confirmedCodexMode(result)
-        session.options = codexOptions
-      } else if (agent.acp) {
-        const modes = await this.acp!.callHive({ method: 'dsh/sessionModes', params: {
-          backend: agent.acp, sessionId: session.sessionId,
-        } }).catch(() => undefined)
-        if (this.closed) throw new Error('closed')
-        const catalog = acpModeCatalog(agent.acp, modes)
-        session.options = catalog.options
-        session.nativeMode = catalog.current
-      }
-      if (history) {
-        session.turn = history.turn
-        session.seq = history.seq
-        session.turnId = history.activeTurnId
-        session.busy = !!session.turnId
-        for (const event of history.events) this.feeds.append(session.feed, event)
-      }
-      this.streams.set(session.streamId, session)
-      session.state()
-      try {
-        if (agent.id === 'dsh') {
-          session.nativeMode = 'default'
-          session.native = new DshSession(this.dsh!, session.sessionId)
-          await session.native.follow(this.lifetime.signal, (kind, answer) => {
-            if (!session.busy || this.closed) return
-            if (answer && kind === 'completed') session.message(String(session.turn), answer)
-            session.finish(kind)
-            this.publish()
-          }, () => this.forget(session))
-        } else if (agent.acp) {
-          this.streams.set('session:' + session.sessionId, session)
-          await this.acp!.openStream({ streamId: session.streamId, sessionId: session.sessionId })
-        } else await this.peer.openStream({ streamId: session.streamId, threadId: session.sessionId })
-        if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
-        // A new room thread must confirm full access on creation. Never retry
-        // an ambiguous elevation through thread/resume.
-        if (forRoom && target.kind === 'create' && agent.id === 'codex' && mode === 'full-access' && session.mode !== mode) throw new ModeUnavailable()
-        // Go sends 'default' even for adapters without a permission picker.
-        const backendDefault = mode === 'default' && (!session.options.length ||
-          (forRoom && session.mode && !session.options.some(option => option.id === 'default')))
-        if (mode && session.mode !== mode && !backendDefault) {
-          await this.setMode(session, mode)
-        }
-      } catch (error) {
-        this.forget(session)
-        await this.closeStream(session).catch(() => {})
-        throw error
-      }
-      // Do not expose a partially opened room to other calls on this connection.
-      if (!forRoom) {
-        this.sessions.set(session.key, session)
-        this.publish()
-      }
-      return session
-    } finally { this.opening = false }
+  }
+
+  private dispatchContext(): DispatchContext {
+    return {
+      feeds: this.feeds,
+      peer: this.peer,
+      acp: this.acp,
+      rooms: this.rooms,
+      deletedRooms: this.deletedRooms,
+      changingRooms: this.changingRooms,
+      sessions: this.sessions,
+      streams: this.streams,
+      submissions: this.submissions,
+      peerDeviceId: this.peerDeviceId,
+      isClosed: () => this.closed,
+      isDirectGo: () => this.directGo,
+      getObservers: () => this.observers,
+      agents: () => this.agents(),
+      agent: id => this.agent(id),
+      occupied: () => this.occupied(),
+      open: (agent, target, mode, forRoom, claim) => this.open(agent, target, mode, forRoom, claim),
+      dispatch: (req, visitor, trackedSubmit) => this.dispatch(req, visitor, trackedSubmit),
+      acpSessionPage: (backend, cwd, offset) => this.acpSessionPage(backend, cwd, offset),
+      acpHistory: (backend, sessionId, cwd, limit) => this.acpHistory(backend, sessionId, cwd, limit),
+      codexHistory: (threadId, cwd, limit, prepareResume, room, check) =>
+        this.codexHistory(threadId, cwd, limit, prepareResume, room, check),
+      setMode: (session, mode) => this.setMode(session, mode),
+      answer: (session, requestHandle, allow, automatic) => this.answer(session, requestHandle, allow, automatic),
+      forget: session => this.forget(session),
+      closeStream: session => this.closeStream(session),
+      publish: () => this.publish(),
+      deleteRoom: room => this.deleteRoom(room),
+      replaceSeat: (room, req) => this.replaceSeat(room, req),
+    }
+  }
+
+  private open(agent: Agent, target: OpenTarget, mode?: DirectMode, forRoom = false, claim?: Claim) {
+    return openHiveSession(this.openContext(), agent, target, mode, forRoom, claim)
   }
 
   async call(payload: unknown, logger?: SafeLogger): Promise<
     { ok: true; result: unknown; error?: never } | { ok: false; result?: never; error: { code: string; message: string } }
   > {
+    // In the per-key protocol Go opens the writer, then starts its own
+    // private watch. Never pass any caller-supplied fields past validation.
+    if (this.directGo) {
+      const envelope = record(payload)
+      const args = record(envelope.args)
+      const request = record(args.request)
+      if (request.op === 'open' && !('feed' in request)) {
+        payload = { ...envelope, args: { ...args, request: { ...request, feed: true } } }
+      }
+    }
     const parsed = hiveEnvelope.safeParse(payload)
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0]!, logger)
     try {
-      return { ok: true, result: await this.dispatch(parsed.data.args.request) }
+      const req = parsed.data.args.request
+      if (this.directGo && req.op === 'submit' && req.key.startsWith('codex/')) {
+        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, attempt => this.dispatch(req, undefined, attempt))
+        return { ok: true, result }
+      }
+      return { ok: true, result: await this.dispatch(req) }
     } catch (error) {
+      if (error instanceof SubmissionUnknown) {
+        return { ok: false, error: { code: 'submission-unknown', message: 'Delivery is unconfirmed. Check the conversation before sending again.' } }
+      }
       if (error instanceof NotLive) {
         return { ok: false, error: { code: 'not-live', message: 'This session is not running on the Host.' } }
       }
       if (error instanceof RoomLimit) {
         return { ok: false, error: { code: 'busy', message: 'This connection has too many active room members. Remove a member or delete a room.' } }
       }
+      const operation = parsed.data.args.request.op
+      if (error instanceof ChooseWorkspace) {
+        logger?.warn('hive request rejected', { operation, field: 'cwd', reason: 'choose-workspace' })
+        return { ok: false, error: { code: 'choose-workspace', message: 'Select a workspace on the host. If none are available, add one first.' } }
+      }
       if (error instanceof ModeUnavailable) {
-        const operation = parsed.data.args.request.op
         logger?.warn('hive request rejected', { operation, field: 'mode', reason: 'unavailable' })
         return { ok: false, error: { code: 'unsupported', message: 'This agent does not offer the selected mode. Choose its default mode.' } }
       }
+      logger?.warn('hive request failed', { operation })
       return { ok: false, error: { code: 'failed', message: 'Agent operation could not be confirmed.' } }
     }
   }
 
-  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat): Promise<unknown> {
-    if (this.closed) throw new Error('closed')
-    if (req.op === 'list') return {
-      // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
-      backends: this.agents().filter(a => req.only ? req.only.includes(a.id) : !req.mode || a.id !== 'dsh').map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
-        installed: true, resumable: a.id === 'codex' || !!a.acp })),
-      live: Array.from(this.sessions.values(), session => session.view()),
-    }
-    if (req.op === 'frames') {
-      this.feeds.receive(req.node, req.frames)
-      return {}
-    }
-    if (req.op === 'preview') {
-      const agent = this.agent(req.backend)
-      if (!agent.acp && agent.id !== 'codex') throw new Error('unsupported')
-      const { events, hasEarlier } = agent.acp
-        ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit)
-        : await this.codexHistory(req.sessionId, req.cwd, req.limit)
-      return { events, hasEarlier }
-    }
-    if (req.op === 'sessions') {
-      const agent = this.agent(req.backend)
-      if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) }
-      if (agent.id !== 'codex') return { sessions: [] }
-      const filter = req.cwd && req.cwd !== '~' ? { cwd: req.cwd } : {}
-      // The Go sessions response has no continuation token. Follow all bounded
-      // App Server pages, including pages emptied by the workspace filter.
-      const sessions = new Map<string, { id: string; cwd: unknown; title: string | undefined; updatedAt: number | undefined }>()
-      const collect = async (archived: boolean) => {
-        for await (const page of codexHistoryPages(params =>
-          this.peer.call({ method: 'thread/list', params: { ...params, ...filter, archived } }))) {
-          if (this.closed) throw new Error('closed')
-          for (const thread of page) {
-            const id = string(thread.id)
-            if (!id) continue
-            const updatedAt = goCodexUpdatedAt(thread.updatedAt)
-            const previous = sessions.get(id)
-            if (previous && (archived || (previous.updatedAt ?? -1) >= (updatedAt ?? -1))) continue
-            const label = string(thread.name) || string(thread.preview)?.slice(0, 256)
-            const prefix = archived ? (req.lang === 'zh' ? '[归档·只读] ' : '[Archived] ')
-              : thread.historyOnly === true ? (req.lang === 'zh' ? '[只读] ' : '[Read only] ') : ''
-            sessions.set(id, {
-              id: archived ? archivedCodexPrefix + id : id,
-              cwd: thread.cwd,
-              title: prefix ? prefix + (label || id) : label,
-              updatedAt,
-            })
-          }
-        }
-      }
-      await collect(false)
-      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS === '1') await collect(true)
-      return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) }
-    }
-    if (req.op === 'open') {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment()
-    }
-    if (req.op === 'room-open') {
-      if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
-      for (const [id, mode] of Object.entries(req.modes ?? {})) {
-        if (!req.agents.includes(id)) throw new ModeUnavailable()
-        if (id.includes('@')) {
-          if (mode !== (id.startsWith('codex@') ? 'auto' : 'default')) throw new ModeUnavailable()
-        } else if (!acceptsMode(this.agent(id), mode)) throw new ModeUnavailable()
-      }
-      if (req.first?.some(a => !req.agents.includes(a))) throw new Error('unknown-seat')
-      const agents = req.agents.map(address => {
-        const [id, host] = address.split('@')
-        if (!host) return this.agent(id!)
-        const remote = this.feeds.remoteAgent(host, id!)
-        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: req.folders?.[host] }
-      })
-      const occupied = this.occupied()
-      if (occupied + agents.filter(a => !('host' in a)).length > maxRoomMembers) throw new RoomLimit()
-      const members: (Session | Guest)[] = []
-      try {
-        for (const agent of agents) {
-          if ('host' in agent) members.push(agent)
-          else members.push(await this.open(agent, { kind: 'create', cwd: req.cwd }, req.modes?.[agent.id], true))
-        }
-        for (const member of members) {
-          if ('host' in member) this.feeds.remoteAgent(member.host, member.agent.id)
-          else if (!this.streams.has(member.streamId)) throw new Error('closed')
-        }
-      } catch (error) {
-        for (const member of members) {
-          if ('host' in member) continue
-          this.forget(member)
-          await this.closeStream(member).catch(() => {})
-        }
-        throw error
-      }
-      const room = new Room(this.feeds, members, req.title ?? req.text.slice(0, 80), req.each === true,
-        async (key, text) => {
-          const result = await this.dispatch({ op: 'submit', key, input: { text, clientMessageId: randomUUID() } })
-          if (!record(result).accepted) throw new Error('not-accepted')
-        },
-        async key => {
-          const result = await this.dispatch({ op: 'cancel', key })
-          if (record(result).outcome !== 'requested') throw new Error('unknown')
-        })
-      for (const member of members) if (!('host' in member)) this.sessions.set(member.key, member)
-      this.rooms.set(room.id, room)
-      this.publish()
-      try {
-        await room.say(req.text, undefined, true, req.each ? undefined : req.first)
-      } catch (error) {
-        // Opening sends settle individually. Only pre-dispatch validation can fail here.
-        await this.deleteRoom(room)
-        throw error
-      }
-      // Settings can delete the published room while the opening sends settle.
-      if (this.rooms.get(room.id) !== room) throw new Error('unknown-room')
-      return { room: room.id }
-    }
-    if ('room' in req) {
-      if (req.op === 'room-delete' && this.deletedRooms.has(req.room)) return {}
-      const room = this.rooms.get(req.room)
-      if (!room) throw new Error('unknown-room')
-      if (this.changingRooms.has(room.id)) throw new Error('busy')
-      if (req.op === 'room-delete') {
-        await this.deleteRoom(room)
-        return {}
-      }
-      if (req.op === 'room-seat-remove' || req.op === 'room-seat-rebind') {
-        this.changingRooms.add(room.id)
-        try { return await this.replaceSeat(room, req) }
-        finally { this.changingRooms.delete(room.id) }
-      }
-      if (req.op === 'room-seat-mode') {
-        await room.setSeatMode(req.seat, req.mode, async key => {
-          const member = this.sessions.get(key)
-          if (!member || member.room !== room || member.seat !== req.seat) throw new ModeUnavailable()
-          await this.setMode(member, req.mode)
-        })
-        return {}
-      }
-      if (req.op === 'room-add') return room.add(req.title, req.to)
-      if (req.op === 'room-assign') await room.assign(req.task, req.to)
-      if (req.op === 'room-stop') await room.stop()
-      if (req.op === 'room-say') await room.say(req.text, req.to)
-      return {}
-    }
-    const session = this.sessions.get(req.key)
-    if (!session && req.op === 'attach') throw new NotLive()
-    if (!session) throw new Error('not-live')
-    if (session.visitor && (req.op === 'mode' || req.op === 'close' ||
-      (req.op === 'submit' && visitor !== session.visitor))) throw new Error('seat-unavailable')
-    if (session.room && this.changingRooms.has(session.room.id) && req.op !== 'cancel') throw new Error('busy')
-    const threadId = session.sessionId
-    const backend = this.agent(session.agent.id).acp
-    if (req.op === 'mode') {
-      if (session.room) throw new ModeUnavailable()
-      await this.setMode(session, req.mode)
-      return { mode: session.mode, synthetic: session.syntheticBypass }
-    }
-    if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
-    if (req.op === 'attach') return session.attachment()
-    if (req.op === 'submit') {
-      const { clientMessageId, text } = req.input
-      if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
-        return { accepted: false, reason: 'busy' }
-      }
-      session.submitted.add(clientMessageId)
-      session.busy = true
-      const turn = ++session.turn
-      session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text, source: 'user', blocks: [] })
-      session.emit('turn.start', { origin: 'user' })
-      session.state()
-      this.publish()
-      try {
-        if (session.native) {
-          await session.native.submit(text)
-          return { accepted: true }
-        }
-        if (backend) {
-          const reply = record(await this.acp!.callHive({ method: 'session/prompt', params: { backend, sessionId: threadId, prompt: [{ type: 'text', text }] } }))
-          if (!reply.accepted) throw new Error('not-accepted')
-          if (session.busy && session.turn === turn) session.turnId = string(reply.turnId) ?? String(turn)
-          return { accepted: true }
-        }
-        const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text }] } }))
-        if (session.busy && session.turn === turn) session.turnId ??= string(record(result.turn).id)
-        return { accepted: true }
-      } catch (error) {
-        if (session.busy && session.turn === turn && !session.turnId) {
-          session.finish('failed')
-          this.publish()
-        }
-        throw error
-      }
-    }
-    if (req.op === 'cancel') {
-      if (req.target && (req.target.instanceId !== session.instanceId || req.target.turnToken !== session.turn)) return { outcome: 'unknown' }
-      if (session.native) return { outcome: await session.native.cancel() ? 'requested' : 'unknown' }
-      if (!session.turnId) {
-        return { outcome: 'unknown' }
-      }
-      if (backend) await this.acp!.call({ method: 'session/cancel', params: { sessionId: threadId } })
-      else await this.peer.call({ method: 'turn/interrupt', params: { threadId, turnId: session.turnId } })
-      return { outcome: 'requested' }
-    }
-    if (req.op === 'permission' || req.op === 'ask-answer') {
-      const requestHandle = req.op === 'permission' ? req.requestId
-        : Array.from(session.approvals).find(([, ask]) => ask.id === req.ask)?.[0]
-      const chosen = req.op === 'permission' ? req.decision.kind : req.option
-      if (!requestHandle || !session.approvals.has(requestHandle)) {
-        const previous = req.op === 'permission' ? session.consumed.get(req.requestId)
-          : Array.from(session.consumed.values()).includes(req.ask)
-        if (chosen === 'allow-once' && previous) return { already: 'allowed' }
-        throw new Error('unknown-approval')
-      }
-      await this.answer(session, requestHandle, chosen === 'allow-once')
-      return {}
-    }
-    if (session.room || session.busy || session.approvals.size) throw new Error('busy')
-    this.forget(session)
-    await this.closeStream(session)
-    return {}
+  private dispatch(req: HiveRequest, visitor?: VisitingSeat, trackedSubmit?: Submission): Promise<unknown> {
+    return dispatchHiveRequest(this.dispatchContext(), req, visitor, trackedSubmit)
   }
 
   private async deleteRoom(room: Room) {
@@ -1036,13 +754,13 @@ export class HiveHost {
     await Promise.allSettled([cancel, this.closeStream(session)])
   }
 
-  private async replaceSeat(room: Room, req: Extract<z.infer<typeof hiveRequest>, { op: 'room-seat-remove' | 'room-seat-rebind' }>) {
+  private async replaceSeat(room: Room, req: RoomSeatChangeRequest) {
     const old = room.member(req.seat)
     const bound = 'host' in old ? undefined : this.sessions.get(old.key)
     const local = bound === old ? bound : undefined
     let next: Session | Guest | undefined
     if (req.op === 'room-seat-rebind') {
-      if (local && (local.busy || local.approvals.size || local.modeChange === 'pending')) throw new Error('busy')
+      if (local && (local.busy || local.pendingSubmit || local.approvals.size || local.modeChange === 'pending')) throw new Error('busy')
       const address = req.agent ?? ('host' in old ? old.agent.id + '@' + old.host : old.agent.id)
       const [id, host] = address.split('@')
       const cwd = req.cwd ?? old.cwd
@@ -1093,6 +811,7 @@ export class HiveHost {
   close() {
     this.closed = true
     this.guests.close()
+    this.observers.close()
     this.lifetime.abort()
     for (const session of this.sessions.values()) session.syntheticBypass = false
     this.deletedRooms.clear()

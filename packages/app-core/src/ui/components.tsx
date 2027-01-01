@@ -626,9 +626,18 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   )
 }
 
+/** Only the detail pane of split settings uses denser groups and wrapping labels. */
+export const SettingsDetailContext = createContext(false)
+
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   const styles = useThemedStyles(createStyles)
-  return <View style={styles.sectionTitleRow}><Text style={styles.sectionTitle}>{children}</Text>{action}</View>
+  const inSettingsDetail = useContext(SettingsDetailContext)
+  return <View style={[styles.sectionTitleRow, inSettingsDetail && styles.detailSectionTitleRow]}><Text style={styles.sectionTitle}>{children}</Text>{action}</View>
+}
+
+export function SectionFooter({ children }: { children: ReactNode }) {
+  const styles = useThemedStyles(createStyles)
+  return <Text style={styles.sectionFooter}>{children}</Text>
 }
 
 export function KeyValue({ label, value, mono = false, onPress, expanded }: { label: string; value: string; mono?: boolean; onPress?: () => void; expanded?: boolean }) {
@@ -681,18 +690,19 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const inSettingsDetail = useContext(SettingsDetailContext)
   const showChevron = chevron ?? (onPress !== undefined && accessory === undefined)
   const content = ({ pressed }: { pressed: boolean }) => (
-    <View style={[styles.groupRow, pressed && styles.groupRowPressed]}>
+    <View style={[styles.groupRow, inSettingsDetail && styles.detailRow, pressed && styles.groupRowPressed]}>
       {Icon !== undefined
         ? <View style={styles.groupRowIcon}><Icon size={21} color={danger ? colors.danger : colors.ink} strokeWidth={1.8} /></View>
         : iconSpace && <View style={styles.groupRowIcon} />}
-      <View style={[styles.groupRowBody, !first && styles.groupRowDivider]}>
+      <View style={[styles.groupRowBody, inSettingsDetail && styles.detailRow, !first && styles.groupRowDivider]}>
         <View style={styles.groupRowCopy}>
-          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }]} numberOfLines={1}>{label}</Text>
+          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }]} numberOfLines={inSettingsDetail ? 2 : 1}>{label}</Text>
           {detail !== undefined && <Text style={styles.groupRowDetail} numberOfLines={3}>{detail}</Text>}
         </View>
-        {value !== undefined && <Text style={styles.groupRowValue} numberOfLines={1}>{value}</Text>}
+        {value !== undefined && <Text style={[styles.groupRowValue, inSettingsDetail && styles.detailValue]} numberOfLines={inSettingsDetail ? 2 : 1}>{value}</Text>}
         {accessory}
         {showChevron && <ChevronRight size={19} color={colors.subtle} />}
       </View>
@@ -870,8 +880,12 @@ function createStyles(colors: ThemeColors) {
     emptyTitle: { ...type.heading, color: colors.ink, textAlign: 'center' },
     emptyBody: { ...type.body, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 320 },
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },
+    detailSectionTitleRow: { minHeight: 26, marginTop: spacing.md },
+    detailRow: { minHeight: 52 },
+    detailValue: { textAlign: 'right' },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted },
+    sectionFooter: { ...type.caption, fontSize: 13, lineHeight: 18, color: colors.muted, marginTop: spacing.xs, paddingHorizontal: spacing.md },
     keyValue: { paddingVertical: spacing.sm, flexDirection: 'row', gap: spacing.md, borderBottomWidth: boundaryWidth, borderBottomColor: boundaryColor },
     keyLabel: { ...type.small, color: colors.muted, maxWidth: '40%' },
     keyValueText: { ...type.smallStrong, color: colors.ink, flex: 1, textAlign: 'right' },

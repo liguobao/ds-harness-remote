@@ -669,7 +669,7 @@ Noise transport 单消息最大为 65,535 bytes（包含 AEAD tag）。编码后
 channel 内按 messageId 重组，默认最多接受 4 MiB 的完整消息和 8 个并行重组；重复、乱序、
 长度不一致或超限必须关闭 secure channel。不超过 48 KiB 的消息按原编码直接加密，普通消息使用 JSON，协商的工作区二进制消息保留其二进制头与负载。
 
-新版桌面和 Android/iOS Client 在加密的 `harness.transport.describe` 中读到
+新版 Web、桌面和 Android/iOS Client 在加密的 `harness.transport.describe` 中读到
 `remote.secure.16m.v1` 后可发送
 `remote.secure.negotiate { maxMessageBytes: 16777216 }`。支持的 Host 返回相同字段，Client
 收到确认后将该连接的收发上限提高到 16 MiB。旧 Host 返回 `METHOD_NOT_FOUND` 或
@@ -852,9 +852,10 @@ Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionI
 本机 DSH 也支持 `bypassPermissions`。仅在蜂巢请求 ID 与本轮用户消息匹配且 `approval/asked` 与当前连接的 `approval/request` 对应同一工具及调用 ID 时，插件才通过 `$events/result` 单次答复 `allowed-once`。用户问答和其他调用者的请求保持原样。
 本机 Codex 支持 `auto` 和 `full-access`。建群时若明确选择完全访问，`thread/start` 必须同时确认关闭沙箱及免审批，否则不发送开场消息。席位切换也需要 Codex 确认。
 建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
+`room-open` 也可用 `members`（1 至 16 项，与 `agents` 二选一）逐席位声明 `{agent,mode?,cwd?,first?}`，并可按 DSH Go 的结构化成员字段携带 `name`、`model`、`effort`、`session`；本机按 `agent`、`mode`、`cwd`、`first` 建席，其余四个字段当前接受但不应用。`members[].mode` 优先于 `modes`，`members[].cwd` 优先于 `cwd`（外部成员优先于 `folders[host]`），`members[].first` 优先于 `first` 地址表。
 仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
 用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
-未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
+未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位；`members[].first` 按席位选中。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
 `room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
 `room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
 同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
@@ -967,12 +968,22 @@ Host 通过 `harness.transport.describe` 声明可选能力 `plugin.stream.v1`�
 
 `plugin.route.call`（capability `plugin.route.v1`）把 Host 本机其他 DSH 插件的 HTTP 路由
 通过认证业务通道转发给远程 Client。Host 与 Client
-除下述 `plugin.http` 按包授权调用外，控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
+除下述 `plugin.http` 按包授权调用和独立的 `grind` 操作外，控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
 Harness RPC 路径、路径规范化变体及 query 均以 `INVALID_MESSAGE` 拒绝，不进入本机
 Connection handler。不得通过该入口绕过 Harness Remote allowlist、Remote 设置限制或
 终端归属与输入权校验。`api/bot` 的 `body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
 对象或 `null`（数组与原始值拒绝）；额外顶层字段拒绝。Host 在进入任何本机 carrier 前
 按 `endpoint` 执行编译期固定操作白名单，新增上游操作默认拒绝。
+
+移动端学习面板使用 `{ route: "grind", body: { method, operation, query?, payload? } }`。
+GET 只带结构化 query，POST 只带 JSON 对象 payload。操作及字段白名单见
+[`grindRequestSchema`](../packages/protocol/src/grind.ts)。Host 只在当前已认证且未断开的 owner Peer 上调用
+由 Loader 确认属于已启用 `dsh-grind` 的原始内存处理函数。Remote 必须在 Grind 注册路由前加载，
+未观察到注册、处理函数被替换或身份缺失均拒绝。没有 URL 转发、网页授权、网络回退或写操作重试。
+客户端随应用打包 Grind 原版面板，关闭或切换 Host 时销毁。允许选择 Host 已配置的模型、移入回收站和恢复课程、导入导出课程 JSON。永久删除、插件管理、密钥设置和按 Host 文件路径导入均不开放。
+开课材料只接受聊天文本或 Grind 资料 ID，拒绝桌面端文件来源。课程导入只接受课程 JSON，内部课节与资料内容由 Grind 继续校验。
+语音只返回 Host 已配置音色的标识和名称及可用状态，合成仅允许文本、音色、语言和优先级。禁止传入服务地址、密钥或安装命令。课堂和笔记 HTML 只交给原生保存对话框，不在 WebView 执行。音频和导出仍受单条加密消息上限约束。
+手机选择的资料经 `book/chunk` 顺序传输，单片 768 KiB（末片可短），单份上限 32 MiB。每个连接仅暂存一份，断开立即清理，空闲 60 秒清理。分片不能跨插件注册拼接，文件名拒绝路径分隔符、控制字符和单独的 `.`、`..`。只在收齐后向已验证的 Grind 处理函数提交一次 `book/add` 或 `book/photos`，不接受客户端直接调用二者。
 
 `plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
 Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。
@@ -1490,7 +1501,7 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
   用 `harness.remote.transfer.close` 释放。Client 校验每块长度和顺序后还原 `Uint8Array`。
 - 二进制响应编码为 8 字节前缀 `44 53 48 52 44 01 00 00`、4 字节大端 JSON 头长度、
   UTF-8 JSON 头和原始文件字节。JSON 头是去除 `result.data` 的普通 `rpc.response`，
-  最多 4 KiB。原始负载至少 1 字节。共享编解码器允许已协商的原文件下载块最大 1 MiB，
+  最多 4 KiB。原始负载至少 1 字节。共享编解码器允许已协商的原文件下载块最大 4 MiB，
   整图预览仍使用 512 KiB。整个响应仍由既有 Noise 加密和 48 KiB secure fragments
   承载。固定向量见 [binary-read.json](../packages/protocol/fixtures/protocol/v1/workspace/binary-read.json)。
 
@@ -1505,10 +1516,13 @@ Host 不写入文件。
 - `workspace.download.open` 接收 `{sessionId,path}`，绑定当前加密连接和当时的文件标识，
   返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
   `chunkBytes:1048576` 并验证 Host 在描述符中确认该值。未请求时使用 512 KiB，描述符维持原格式。
-  每连接最多两个下载。空文件无需读块。
+  LAN/P2P 在 Host 额外声明 `workspace.download.chunk.2m.v1` 时可请求 `chunkBytes:2097152`，
+  同样要求描述符原样确认。只有 Host 声明 `workspace.download.chunk.4m.v1` 且本连接已成功协商
+  `remote.secure.16m.v1` 时，直连客户端才可请求 `chunkBytes:4194304`。Host 将大块拆成最多
+  1 MiB 的授权读取，逐次核对文件标识和范围。TURN/Relay 沿用原分块。每连接最多两个下载。空文件无需读块。
 - Host 声明 `workspace.download.window.4.v1` 时，LAN/P2P 客户端可在 open 请求中增加
   `window:4`，描述符必须原样确认。未协商时保持单块串行。协商后客户端按递增索引
-  连续请求最多四块（含等待写入的块，最多 4 MiB 原始数据），按序写完一块再补一块。
+  连续请求最多四块（含等待写入的块，最多 16 MiB 原始数据），按序写完一块再补一块。
   离开直连时停止预取，排空后串行读取。Host 每个下载最多接受四个未完成读取，
   超窗拒绝，按序逐块访问网关，关闭或失败后丢弃排队请求。失败不重开下载。
 - `workspace.download.chunk` 接收 `{transferId,index}`，顺序读取不超过已协商块大小的原始
@@ -2305,7 +2319,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 | Harness business transfer chunk（解码后） | 512 KiB |
 | Harness Typert Remote transfer | 288 MiB；每连接输入/输出各 2 个；2 min idle |
 | Codex App Server / Agent ACP transfer | 512 KiB chunk；288 MiB；每连接输入/输出各 2 个；2 min idle |
-| 工作区二进制下载 | 默认每块 512 KiB，协商后可用 1 MiB；每连接最多同时下载 2 个文件 |
+| 工作区二进制下载 | 默认每块 512 KiB，协商后可用 1、2 或 4 MiB；每连接最多同时下载 2 个文件 |
 | RPC text input | 64 KiB |
 | Workspace upload file | LAN / direct P2P：1 GiB；TURN / Relay：Server 下发 `maxUploadBytes` 时以该值为准（≤1 GiB），否则普通 20 MiB、会员 100 MiB；未知：同上；允许零字节 |
 | Workspace upload chunk（解码后） | JSON 为 64 KiB，协商 binary-v1 后为 256 KiB，以 open 返回的 chunkBytes 为准 |
@@ -2743,3 +2757,14 @@ A Host that exposes read-only Git change inspection advertises `workspace.git.re
 - **`workspace.git.diff`**: `{ sessionId, path?, scope?: 'all' | 'staged' | 'unstaged', contextLines?: 0..20, turnId?: string }` (default `scope: 'all'`, `contextLines: 3`). Validates `path` lexically (POSIX relative path without `..`, drive/ADS colons, backslashes, control chars, or leading `-`) and physically (non-symlink ancestor chain and non-symlink target inside the canonical root). Untracked non-ignored regular files are bounded-read directly without following symlinks and returned as standard Unified Diff text (or `isBinary: true`); ignored files return an empty diff. Responses are capped at 256 KiB (`WORKSPACE_GIT_MAX_DIFF_BYTES`) and 2,500 lines (`WORKSPACE_GIT_MAX_DIFF_LINES`) with `truncated: true` and `truncatedReason: 'max-bytes' | 'max-lines'`. When `turnId` is provided, computes the bounded unified diff for that turn without mutating `.git` or writing workspace temporary files.
 - **`workspace.git.turns`** (`workspace.git.turn.v1`): `{ sessionId }`. Returns `{ isGitRepo, branch?, headShortSha?, turns }` listing Host-captured per-turn change summaries (`turnId`, optional `nativeTurnId`, `turnIndex`, `startedAt`, `endedAt`, `outcome`, `files`, `totalFiles`, `truncated`, `totalAdditions`, `totalDeletions`), capped at 32 turns (`WORKSPACE_GIT_MAX_TURNS`).
 - **Execution & error boundaries**: Per-connection concurrency is bounded to 4 (`RATE_LIMITED`, `retryable: true`). Each RPC invocation shares a single 10 s call-level deadline (`RPC_TIMEOUT`, `retryable: true`) and active child processes are killed on peer disconnect (`WORKSPACE_GIT_CLOSED`). Errors use stable sanitized codes (`WORKSPACE_UNAVAILABLE`, `WORKSPACE_PATH_DENIED`, `WORKSPACE_GIT_UNAVAILABLE`, `WORKSPACE_GIT_UNSAFE_REPO`, `WORKSPACE_GIT_FAILED`, `WORKSPACE_GIT_CLOSED`, `RPC_TIMEOUT`, `RATE_LIMITED`) and never echo host paths or raw Git stderr.
+
+### Read-only usage & quota overview (`usage.quota.v1`)
+
+A Host that reports aggregated subscription quota windows and official account balances advertises `usage.quota.v1` in `harness.transport.describe`. The single read-only RPC runs strictly over the authenticated Noise channel; credentials, API keys, OAuth tokens, account emails, and account IDs never leave the Host.
+
+- **`usage.quota.read`**: Params `{ forceRefresh?: boolean, sources?: string[] }` (strict schema; `sources` optional filter of 1..16 source IDs). Returns `{ fetchedAt, sources }` (`UsageQuotaSnapshot`, capped at 16 sources, 8 windows per source, 8 balance wallets per source).
+- **Source contract (`UsageQuotaSource`)**: Each entry carries `{ id, provider: 'codex' | 'claude' | 'deepseek' | 'custom', backend?, kind: 'subscription' | 'balance', name, planLabel?, status: 'ready' | 'unconfigured' | 'auth_error' | 'rate_limited' | 'unavailable' | 'unsupported', windows?, credits?, balances?, fetchedAt?, stale? }`.
+  - **Codex (`codex`)**: Reads official rate limits via the local Codex App Server `account/rateLimits/read` RPC (`primary` / `secondary` windows with `usedPercent`, `windowMinutes`, `resetsAt` in Unix ms, `planLabel`, and optional `credits`). Never reads `~/.codex` private storage directly.
+  - **Claude (`claude`)**: When the Claude ACP backend is enabled, queries the local Claude CLI control interface (`get_usage`) for `five_hour`, `seven_day`, and scoped model windows without reading OS keychain or raw credential files directly.
+  - **DeepSeek (`deepseek`)**: Reads official platform recharge and bonus wallets via the local Harness `account/getBalance` Typert endpoint (`deepseekAccount`), merging wallets by currency (`CNY` / `USD`, preserving both `toppedUpBalance` and `grantedBalance` even when recharge is empty).
+- **Caching, cooldown & degradation**: Host maintains an in-memory per-source cache (60 s TTL), deduplicates concurrent in-flight reads, enforces a 15 s cooldown on `forceRefresh`, and never caches failed reads. When a refresh fails after an earlier successful read, Host may return the last good snapshot with `stale: true` rather than zeroing balances or quotas. Older Hosts without `usage.quota.v1` remain fully compatible and Clients degrade silently.

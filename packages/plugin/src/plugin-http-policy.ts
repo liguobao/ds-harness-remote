@@ -3,6 +3,47 @@ import { RESERVED_REMOTE_RPC_NAMESPACES } from './remote-rpc-allowlist.js'
 export const BOT_ENDPOINT = 'fetch POST /api/bot'
 const marketReads = new Set(['/dsh-market/api/v1/capabilities', '/dsh-market/api/v1/updates/summary'])
 const forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i
+const httpMethodPattern = /^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]{0,31}$/
+const staticPathPattern = /^\/(?:assets|static|node_modules)\//
+const staticFilePattern = /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i
+
+export interface ParsedHttpEndpoint {
+  kind: 'fetch' | 'web'
+  method: string
+  path: string
+}
+
+export function isBuiltInPluginPackage(name: string): boolean {
+  return name.startsWith('@deepseek-ai/') || name === 'ds-harness-remote' || name === '@dsh-remote/plugin'
+}
+
+/** Control, internal, and static paths that are never third-party plugin HTTP routes. */
+export function isLocalOnlyBypassPath(path: string, method = 'GET', controlPrefix = '/ds-harness-remote'): boolean {
+  if (path === controlPrefix || path.startsWith(`${controlPrefix}/`)
+    || path === '/__remote' || path.startsWith('/__remote/')
+    || path === '/connect') {
+    return true
+  }
+  if (method !== 'GET' && method !== 'HEAD') return false
+  if (path.startsWith('/api/')) return false
+  return path === '/' || staticPathPattern.test(path) || staticFilePattern.test(path)
+}
+
+/** Parse any local plugin route lookup key without applying remote forwarding allowlist rules. */
+export function parseHttpEndpointKey(key: string): ParsedHttpEndpoint | undefined {
+  if (typeof key !== 'string' || key.length === 0) return
+  const first = key.indexOf(' ')
+  if (first <= 0) return
+  const second = key.indexOf(' ', first + 1)
+  if (second <= first + 1 || second === key.length - 1) return
+  const kind = key.slice(0, first)
+  const method = key.slice(first + 1, second)
+  const path = key.slice(second + 1)
+  if ((kind !== 'fetch' && kind !== 'web') || !httpMethodPattern.test(method)
+    || !path.startsWith('/') || /\s/.test(path)) return
+  if (kind === 'fetch' ? !path.startsWith('/api/') : path.startsWith('/api/')) return
+  return { kind, method, path }
+}
 
 /** The only keys accepted in package snapshots. Manual RPC grants never accept HTTP. */
 export function validHttpEndpoint(key: string): boolean {
