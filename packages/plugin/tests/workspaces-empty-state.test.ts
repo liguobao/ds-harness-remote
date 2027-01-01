@@ -221,4 +221,41 @@ describe('workspace host discovery empty state', () => {
       harness.unmount()
     }
   })
+
+  it('does not use the local-only state while the host is unavailable, then loads devices after recovery', async () => {
+    vi.stubGlobal('window', {
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setInterval: vi.fn(),
+      clearInterval: vi.fn(),
+      setTimeout: (callback: () => void, ms?: number) => setTimeout(callback, ms),
+      clearTimeout: (id: number) => clearTimeout(id),
+    })
+    vi.stubGlobal('document', {
+      documentElement: { classList: { toggle: vi.fn(), remove: vi.fn() } },
+    })
+    const harness = setupWorkspaceComponent({ ...onlineStatus(1000), available: false })
+    try {
+      // The status still says the local Host is online and authorized, but the
+      // control channel is unavailable and no devices read has succeeded.
+      let tree = harness.render()
+      findElement(tree, node => node?.props?.className === 'dshRemoteModeButton').props.onClick()
+      tree = await waitFor(harness.render, next => emptyText(next) === 'noRemoteHosts')
+      expect(emptyText(tree)).toBe('noRemoteHosts')
+      expect(emptyText(tree)).not.toBe('localOnlineOnly')
+      expect(harness.control.mock.calls.some(([endpoint]) => endpoint === 'devices')).toBe(false)
+
+      // Recover the control channel and complete a real devices read.
+      harness.pushStatus(onlineStatus(2000))
+      harness.setDevices(async () => [])
+      findElement(tree, node => node?.props?.className === 'dshRemotePageRefresh').props.onClick()
+      tree = await waitFor(harness.render, next => emptyText(next) === 'localOnlineOnly')
+      expect(emptyText(tree)).toBe('localOnlineOnly')
+      expect(harness.control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(1)
+    } finally {
+      harness.unmount()
+    }
+  })
 })
