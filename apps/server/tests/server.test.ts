@@ -230,6 +230,41 @@ describe('account and device authorization', () => {
     expect((await request('/devices', 'GET', undefined, client.accessToken)).data.items[0].name).toBe('书房电脑')
     expect((await rename(accountToken)).status).toBe(200)
   })
+  it('enforces the 128-byte UTF-8 rename limit across POST and PATCH routes and reloads cleanly', async () => {
+    const host = await device('host')
+    const client = await device('client')
+    const validCases = [
+      { label: '100-byte-ascii', name: 'a'.repeat(100), method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: '128-byte-ascii', name: 'b'.repeat(128), method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: '42-cjk-126-bytes', name: '中'.repeat(42), method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: 'patch-128-byte-ascii', name: 'p'.repeat(128), method: 'PATCH' as const, path: `/account/devices/${host.deviceId}`, token: client.accessToken },
+    ]
+    for (const entry of validCases) {
+      const res = await request(entry.path, entry.method, { name: entry.name }, entry.token)
+      expect(res.status, entry.label).toBe(200)
+      expect(res.data.name, entry.label).toBe(entry.name)
+    }
+    const lastValidName = validCases.at(-1)!.name
+    const beforeInvalidState = readFileSync(join(dir, 'state.json'), 'utf8')
+    const invalidCases = [
+      { label: 'post-43-cjk-129-bytes', name: '中'.repeat(43), method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: 'post-33-emoji-132-bytes', name: '😀'.repeat(33), method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: 'post-129-byte-ascii', name: 'c'.repeat(129), method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: 'post-blank', name: '   ', method: 'POST' as const, path: `/devices/${host.deviceId}/name`, token: accountToken },
+      { label: 'patch-33-emoji-132-bytes', name: '😀'.repeat(33), method: 'PATCH' as const, path: `/account/devices/${host.deviceId}`, token: client.accessToken },
+    ]
+    for (const entry of invalidCases) {
+      const res = await request(entry.path, entry.method, { name: entry.name }, entry.token)
+      expect(res.status, entry.label).toBe(400)
+      expect(res.data.error.code, entry.label).toBe('INVALID_MESSAGE')
+    }
+    expect(readFileSync(join(dir, 'state.json'), 'utf8')).toBe(beforeInvalidState)
+    await app.close()
+    await start()
+    const reloaded = await request('/devices', 'GET', undefined, client.accessToken)
+    expect(reloaded.status).toBe(200)
+    expect(reloaded.data.items.find((item: { deviceId: string }) => item.deviceId === host.deviceId)?.name).toBe(lastValidName)
+  })
   it('rejects duplicate REST fields before authentication or state changes', async () => {
     const d = await device()
     const registration = JSON.stringify({ v: 1, device: {
@@ -841,6 +876,61 @@ describe('control authorization and encrypted relay', () => {
           ? encoded.replace('"nonce":', '"nonce":"other","nonce":')
           : encoded, { binary: reason === 'binary-control' })
         expect((await wire.next('error')).code).toBe(reason === 'unsupported-version' ? 'UNSUPPORTED_VERSION' : 'INVALID_MESSAGE')
+        expect((await closed)[0]).toBe(4001)
+      },
+    })), async () => {
+      await cleanupScenario2()
+      await prepareScenario1()
+    })
+  })
+  it('validates Control WebSocket JSON, duplicate v keys, integer versions and raw Buffer boundaries', async () => {
+    const pingJson = JSON.stringify(createControlFrame('ping', { nonce: 'test' }))
+    const wireCases: Array<{ name: string; payload: string; expectedCode: 'INVALID_MESSAGE' | 'UNSUPPORTED_VERSION' }> = [
+      { name: 'duplicate-top-level-v', payload: pingJson.replace('"v":1', '"v":1,"v":2'), expectedCode: 'INVALID_MESSAGE' },
+      { name: 'escaped-duplicate-top-level-v', payload: pingJson.replace('"v":1', '"v":1,"\\u0076":2'), expectedCode: 'INVALID_MESSAGE' },
+      { name: 'truthy-number', payload: '1', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'truthy-boolean', payload: 'true', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'truthy-array', payload: '[]', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'truthy-string', payload: '"hello"', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'missing-v', payload: '{}', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'string-v', payload: '{"v":"1"}', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'float-v', payload: '{"v":1.5}', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'null-v', payload: '{"v":null}', expectedCode: 'INVALID_MESSAGE' },
+      { name: 'unsupported-v-2', payload: pingJson.replace('"v":1', '"v":2'), expectedCode: 'UNSUPPORTED_VERSION' },
+      { name: 'unsupported-v-0', payload: pingJson.replace('"v":1', '"v":0'), expectedCode: 'UNSUPPORTED_VERSION' },
+      { name: 'unsupported-v-negative', payload: pingJson.replace('"v":1', '"v":-1'), expectedCode: 'UNSUPPORTED_VERSION' },
+    ]
+    await runScenarios(wireCases.map(entry => ({
+      name: entry.name,
+      run: async () => {
+        const wire = await socket(await device())
+        await wire.next('hello.ack')
+        const closed = once(wire.ws, 'close')
+        wire.ws.send(entry.payload)
+        expect((await wire.next('error')).code).toBe(entry.expectedCode)
+        expect((await closed)[0]).toBe(4001)
+      },
+    })), async () => {
+      await cleanupScenario2()
+      await prepareScenario1()
+    })
+
+    const rawCases: Array<{ name: string; raw: unknown }> = [
+      { name: 'invalid-utf8-buffer', raw: Buffer.from([0x7b, 0x22, 0x76, 0x22, 0x3a, 0x32, 0xff, 0x7d]) },
+      { name: 'buffer-array', raw: [Buffer.from('{"v":2}')] },
+      { name: 'array-buffer', raw: Uint8Array.from(Buffer.from('{"v":2}')).buffer },
+    ]
+    await runScenarios(rawCases.map(entry => ({
+      name: entry.name,
+      run: async () => {
+        const d = await device()
+        const wire = await socket(d)
+        await wire.next('hello.ack')
+        const closed = once(wire.ws, 'close')
+        const peer = app.gateway.peers.get(d.deviceId)
+        expect(peer).toBeDefined()
+        peer!.ws.emit('message', entry.raw, false)
+        expect((await wire.next('error')).code).toBe('INVALID_MESSAGE')
         expect((await closed)[0]).toBe(4001)
       },
     })), async () => {

@@ -603,3 +603,22 @@ it('fails startup on ambiguous renewal settings', async () => {
     },
   })))
 })
+
+it('validates device descriptor UTF-8 name bounds in Store.rename before persisting', async () => {
+  const d = descriptor()
+  await store.register(d)
+  for (const validName of ['a'.repeat(100), 'b'.repeat(128), '中'.repeat(42)]) {
+    const updated = await store.rename(d.deviceId, validName)
+    expect(updated.descriptor.name).toBe(validName)
+    store = new Store(file, account, password)
+    expect(store.get(d.deviceId).descriptor.name).toBe(validName)
+  }
+  const persistedBefore = readFileSync(file, 'utf8')
+  for (const invalidName of ['中'.repeat(43), '😀'.repeat(33), 'a'.repeat(129), '   ', '']) {
+    await expect(store.rename(d.deviceId, invalidName)).rejects.toMatchObject({ code: 'INVALID_MESSAGE', status: 400 })
+  }
+  expect(store.get(d.deviceId).descriptor.name).toBe('中'.repeat(42))
+  expect(readFileSync(file, 'utf8')).toBe(persistedBefore)
+  store = new Store(file, account, password)
+  expect(store.get(d.deviceId).descriptor.name).toBe('中'.repeat(42))
+})
