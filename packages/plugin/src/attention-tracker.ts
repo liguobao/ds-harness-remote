@@ -488,6 +488,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.rememberMeta(key, info)
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now())
     this.harnessObserver.clearHarnessTurnFailed(info.sessionId)
+    if (info.backend === 'harness') this.harnessObserver.clearReportedFailure(info.sessionId)
     const item = this.buildItem(key, { ...info, status: 'running' })
     this.upsertItem(item, { mode: 'debounced', silentKind: null })
   }

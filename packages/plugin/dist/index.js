@@ -112889,7 +112889,7 @@ var DsBotFeedObserver = class {
   task;
   backoff = new CancellableBackoff();
   stateSyncTimer;
-  stateSyncInFlight = false;
+  stateSyncInFlightAttemptId;
   stateSyncPendingFull = false;
   stateSyncPendingLive = false;
   stateRevision;
@@ -112956,7 +112956,7 @@ var DsBotFeedObserver = class {
     this.cancelStateSyncTimer();
     this.stateRevision = void 0;
     this.stateLiveKey = void 0;
-    this.stateSyncInFlight = false;
+    this.stateSyncInFlightAttemptId = void 0;
     this.helloSucceeded = false;
     this.markUnavailable("closed");
   }
@@ -113015,6 +113015,7 @@ var DsBotFeedObserver = class {
       }
     } finally {
       if (this.attemptGeneration === attemptId) this.attemptGeneration += 1;
+      if (this.stateSyncInFlightAttemptId === attemptId) this.stateSyncInFlightAttemptId = void 0;
       this.cancelStateSyncTimer();
       if (this.iterator === iterator) this.iterator = void 0;
       if (this.controller === controller) this.controller = void 0;
@@ -113115,8 +113116,8 @@ var DsBotFeedObserver = class {
     );
   }
   async syncBotStateFromRpc(gateway, attemptId, controller) {
-    if (!this.isAttemptActive(attemptId, controller) || this.stateSyncInFlight) return;
-    this.stateSyncInFlight = true;
+    if (!this.isAttemptActive(attemptId, controller) || this.stateSyncInFlightAttemptId === attemptId) return;
+    this.stateSyncInFlightAttemptId = attemptId;
     const payload = this.buildBotStateSyncPayload();
     try {
       const rpcResult = await gateway.dispatch("dsBot/call", {
@@ -113125,7 +113126,7 @@ var DsBotFeedObserver = class {
       this.applyBotStateRpcResult(payload, rpcResult, attemptId, controller);
     } catch {
     } finally {
-      this.stateSyncInFlight = false;
+      if (this.stateSyncInFlightAttemptId === attemptId) this.stateSyncInFlightAttemptId = void 0;
       if (this.isAttemptActive(attemptId, controller) && (this.stateSyncPendingFull || this.stateSyncPendingLive)) {
         this.scheduleBotStateSync(gateway, this.stateSyncPendingFull, attemptId, controller);
       }
@@ -113689,6 +113690,8 @@ var HarnessObserver = class {
   }
   clearHarnessTurnFailed(sessionId) {
     this.harnessTurnFailed.delete(sessionId);
+  }
+  clearReportedFailure(sessionId) {
     this.reportedFailedSessions.delete(sessionId);
   }
   clearHarnessSessionState(sessionId) {
@@ -114840,6 +114843,7 @@ var HostAttentionTracker = class {
     this.rememberMeta(key, info);
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now());
     this.harnessObserver.clearHarnessTurnFailed(info.sessionId);
+    if (info.backend === "harness") this.harnessObserver.clearReportedFailure(info.sessionId);
     const item = this.buildItem(key, { ...info, status: "running" });
     this.upsertItem(item, { mode: "debounced", silentKind: null });
   }

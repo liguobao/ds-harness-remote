@@ -38,7 +38,7 @@ export class DsBotFeedObserver {
   private task?: Promise<void>
   private readonly backoff = new CancellableBackoff()
   private stateSyncTimer?: ReturnType<typeof setTimeout>
-  private stateSyncInFlight = false
+  private stateSyncInFlightAttemptId: number | undefined
   private stateSyncPendingFull = false
   private stateSyncPendingLive = false
   private stateRevision: number | undefined
@@ -119,7 +119,7 @@ export class DsBotFeedObserver {
     this.cancelStateSyncTimer()
     this.stateRevision = undefined
     this.stateLiveKey = undefined
-    this.stateSyncInFlight = false
+    this.stateSyncInFlightAttemptId = undefined
     this.helloSucceeded = false
     this.markUnavailable('closed')
   }
@@ -183,6 +183,7 @@ export class DsBotFeedObserver {
       }
     } finally {
       if (this.attemptGeneration === attemptId) this.attemptGeneration += 1
+      if (this.stateSyncInFlightAttemptId === attemptId) this.stateSyncInFlightAttemptId = undefined
       this.cancelStateSyncTimer()
       if (this.iterator === iterator) this.iterator = undefined
       if (this.controller === controller) this.controller = undefined
@@ -329,8 +330,8 @@ export class DsBotFeedObserver {
     attemptId: number,
     controller: AbortController,
   ): Promise<void> {
-    if (!this.isAttemptActive(attemptId, controller) || this.stateSyncInFlight) return
-    this.stateSyncInFlight = true
+    if (!this.isAttemptActive(attemptId, controller) || this.stateSyncInFlightAttemptId === attemptId) return
+    this.stateSyncInFlightAttemptId = attemptId
     const payload = this.buildBotStateSyncPayload()
     try {
       const rpcResult = await gateway.dispatch('dsBot/call', {
@@ -340,7 +341,7 @@ export class DsBotFeedObserver {
     } catch {
       // Transient local sync errors recover on subsequent feed events or reconnect.
     } finally {
-      this.stateSyncInFlight = false
+      if (this.stateSyncInFlightAttemptId === attemptId) this.stateSyncInFlightAttemptId = undefined
       if (this.isAttemptActive(attemptId, controller) && (this.stateSyncPendingFull || this.stateSyncPendingLive)) {
         this.scheduleBotStateSync(gateway, this.stateSyncPendingFull, attemptId, controller)
       }

@@ -182,6 +182,9 @@ export class HarnessObserver {
 
   clearHarnessTurnFailed(sessionId: string): void {
     this.harnessTurnFailed.delete(sessionId)
+  }
+
+  clearReportedFailure(sessionId: string): void {
     this.reportedFailedSessions.delete(sessionId)
   }
 

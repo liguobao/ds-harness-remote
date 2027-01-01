@@ -3086,4 +3086,140 @@ describe('HostAttentionTracker', () => {
       await plainTracker.close()
     }
   })
+
+  it('preserves failure deduplication when a failed child is removed from its parent roster after ack', async () => {
+    const controlStream = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: controlStream.stream })
+    const tracker = new HostAttentionTracker({
+      localGateway: gateway.rootGateway,
+      logger: silentLogger(),
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+      controlStream.push({ type: 'baseline', value: { projections: { 'parent-1': { asOfSeq: 1, values: { status: 'idle' } } } } })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+
+      // Roster reports child-1 running, then child-1 fails and is acknowledged.
+      controlStream.push({
+        type: 'projection',
+        sessionId: 'parent-1',
+        seq: 2,
+        key: 'subagentCatalog',
+        value: [{ id: 'child-1', mode: 'one-shot', label: 'Worker 1', phase: 'running' }],
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-1', status: 'running' }]))
+
+      controlStream.push({ type: 'projection', sessionId: 'child-1', seq: 3, key: 'status', value: 'failed' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-1', status: 'failed_unread' }]))
+      tracker.ackUnread(['harness:session:child-1'])
+      expect(tracker.list().items).toEqual([])
+
+      // Parent clears its roster (invoking cancellation cleanup) and a repeated failed projection arrives: must NOT resurrect!
+      controlStream.push({ type: 'projection', sessionId: 'parent-1', seq: 4, key: 'subagentCatalog', value: [] })
+      controlStream.push({ type: 'projection', sessionId: 'child-1', seq: 5, key: 'status', value: 'failed' })
+      await new Promise(resolve => setTimeout(resolve, 25))
+      expect(tracker.list().items).toEqual([])
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('does not let a slow in-flight DS-Bot state RPC from a previous attempt block reconnect sync', async () => {
+    const controlStream = createManualEventStream()
+    const feed1 = createManualEventStream()
+    const feed2 = createManualEventStream()
+    let feedOpens = 0
+    let stateCalls = 0
+    let releaseFirstStateRpc: (() => void) | undefined
+    const firstStateDispatched = new Promise<void>(resolve => {
+      releaseFirstStateRpc = resolve
+    })
+    let finishFirstStateRpc: (() => void) | undefined
+    const firstStateGate = new Promise<void>(resolve => {
+      finishFirstStateRpc = resolve
+    })
+
+    const peer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(async (endpoint, payload) => {
+        if (endpoint === 'dsBot/call') {
+          const ep = (payload as { args?: { endpoint?: string } }).args?.endpoint
+          if (ep === 'hello') return { ok: true as const, value: { ok: true, value: { api: 1 } } }
+          if (ep === 'state') {
+            stateCalls += 1
+            const callNum = stateCalls
+            if (callNum === 1) {
+              releaseFirstStateRpc?.()
+              // Intentionally hang across disconnect/reconnect without rejecting on signal.
+              await firstStateGate
+              return { ok: true as const, value: { ok: true, value: { revision: 1, liveKey: 'stale', work: { bots: { b1: { active: true } }, rooms: {} } } } }
+            }
+            return { ok: true as const, value: { ok: true, value: { revision: 2, liveKey: 'fresh', work: { bots: {}, rooms: {} } } } }
+          }
+        }
+        return { ok: true as const, value: undefined }
+      }),
+      open: vi.fn(async endpoint => {
+        if (endpoint === 'session/control') return controlStream.stream
+        if (endpoint === 'dsBot/feed') {
+          feedOpens += 1
+          return feedOpens === 1 ? feed1.stream : feed2.stream
+        }
+        throw Object.assign(new Error('not found'), { code: 'gateway/not-found' })
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const root: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(),
+      failure: () => ({ code: 'internal', message: 'fail', details: {} }),
+      createPeer: () => peer,
+    }
+
+    const tracker = new HostAttentionTracker({
+      localGateway: root,
+      logger: silentLogger(),
+      observerBackoffMs: [10],
+    })
+    try {
+      tracker.start('0.2.2')
+      controlStream.push({ type: 'baseline', value: { projections: {} } })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+
+      tracker.startBotFeed()
+      await firstStateDispatched
+      expect(stateCalls).toBe(1)
+
+      // Drop feed1 while attempt #1's state RPC is still pending, then reconnect feed2 quickly.
+      feed1.end()
+      await vi.waitFor(() => expect(feedOpens).toBe(2))
+
+      // Attempt #2's 150ms timer must NOT be blocked by attempt #1's still-in-flight RPC!
+      await vi.waitFor(() => expect(stateCalls).toBe(2), { timeout: 1000 })
+      await vi.waitFor(() => expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'live',
+        status: 'idle',
+      }))
+      expect(tracker.observability().status).toBe('idle')
+
+      // Letting attempt #1's stale RPC resolve afterwards must NOT inject stale bot work or disrupt attempt #2.
+      finishFirstStateRpc?.()
+      await new Promise(resolve => setTimeout(resolve, 25))
+      expect(tracker.list().items).toEqual([])
+      expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'live',
+        status: 'idle',
+      })
+      expect(tracker.observability().status).toBe('idle')
+    } finally {
+      finishFirstStateRpc?.()
+      await tracker.close()
+    }
+  })
 })
