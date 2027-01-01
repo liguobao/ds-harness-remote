@@ -11,8 +11,13 @@ const MARKER = '\n[Compact history: output omitted]'
  */
 const ROUND_BUDGET = 128 * 1024
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+const PLUGIN_TOOL_EVENT_TYPE = /^plugin:[A-Za-z0-9._-]+\/tool$/
 
 type Budget = { remaining: number }
+
+function isToolEventType(type: string): boolean {
+  return TOOL_EVENT_TYPES.has(type) || PLUGIN_TOOL_EVENT_TYPE.test(type)
+}
 
 /** Keep a recognised group round inside the document budget, else fall back to a bounded prefix. */
 function preservedRound(text: string, budget: Budget): { text: string; preserved: boolean } | undefined {
@@ -38,6 +43,13 @@ function toolValue(value: unknown, budget: Budget): unknown {
   for (const [key, child] of Object.entries(value)) {
     if (['input', 'arguments', 'output', 'result', 'rawInput', 'rawOutput', 'uiResultMeta', 'meta', 'argumentsDelta', 'code'].includes(key)) {
       result[key] = typeof child === 'string' ? summary(child, budget) : { summary: summary(child, budget) }
+    } else if (key === 'error') {
+      result[key] = typeof child === 'string' ? summary(child, budget) : toolValue(child, budget)
+    } else if (key === 'diffs' && Array.isArray(child)) {
+      result[key] = child.map(item => {
+        if (!object(item) || typeof item.unifiedDiff !== 'string') return toolValue(item, budget)
+        return { ...item, unifiedDiff: summary(item.unifiedDiff, budget) }
+      })
     } else if (key === 'content' && Array.isArray(child)) {
       let previews = 0
       const blocks = child.flatMap(block => {
@@ -143,7 +155,7 @@ function project(value: unknown, budget: Budget): unknown {
   // Only history containers and native events are projected. Other RPCs never use this helper.
   if (object(value.event)) {
     const eventType = String(value.event.type)
-    if (TOOL_EVENT_TYPES.has(eventType)) {
+    if (isToolEventType(eventType)) {
       const { view, ...rest } = value
       const event = toolValue(value.event, budget) as Record<string, unknown>
       const data = object(event.data) ? event.data : {}
@@ -155,7 +167,7 @@ function project(value: unknown, budget: Budget): unknown {
     if (eventType === 'user/message') return { ...value, event: messageValue(value.event, budget, isInjectedUserEvent(value.event)) }
   }
   if (typeof value.type === 'string') {
-    if (TOOL_EVENT_TYPES.has(value.type)) return toolValue(value, budget)
+    if (isToolEventType(value.type)) return toolValue(value, budget)
     if (value.type === 'request/header') return requestHeaderEvent(value)
     if (value.type === 'assistant/message') return messageValue(value, budget, false)
     if (value.type === 'user/message') return messageValue(value, budget, isInjectedUserEvent(value))

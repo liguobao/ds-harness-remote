@@ -92,6 +92,41 @@ describe('compact history recovery contract', () => {
     expect(source.records).toHaveLength(9)
   })
 
+  it('compacts plugin tool events without dropping rows or breaking seq and field types', () => {
+    const source = {
+      type: 'snapshot', cursor: 12, throughSeq: 12, hasMore: false,
+      records: [
+        { type: 'event', event: { type: 'plugin:agent-bridge/tool', seq: 10, time: 1, data: {
+          toolName: 'agent-bridge', callId: 'p1', status: 'completed',
+          input: { command: output }, output, error: output,
+          diffs: [{ path: 'src/app.ts', unifiedDiff: output, additions: 3 }, { path: 'meta.json', unifiedDiff: 'short' }],
+        } } },
+        { type: 'event', event: { type: 'plugin:agent-bridge/status', seq: 11, time: 2, data: { note: output } } },
+        { type: 'event', event: { type: 'plugin:other/tool', seq: 12, time: 3, data: { output } } },
+      ],
+    }
+    const snapshot = structuredClone(source)
+    const result = compactHistory(source) as { records: Array<{ event: { seq: number; data: Record<string, unknown> } }> }
+    expect(result.records.map(row => row.event.seq)).toEqual([10, 11, 12])
+    const first = result.records[0]!.event.data
+    expect(first).toMatchObject({ toolName: 'agent-bridge', callId: 'p1', status: 'completed' })
+    expect((first.input as { summary: string }).summary).toBe(JSON.stringify({ command: output }).slice(0, 512) + MARKER)
+    expect(first.output).toBe(output.slice(0, 512) + MARKER)
+    expect(first.error).toBe(output.slice(0, 512) + MARKER)
+    const diffs = first.diffs as Array<Record<string, unknown>>
+    expect(diffs[0]).toMatchObject({ path: 'src/app.ts', additions: 3 })
+    expect(diffs[0]!.unifiedDiff).toBe(output.slice(0, 512) + MARKER)
+    expect(diffs[1]).toEqual({ path: 'meta.json', unifiedDiff: 'short' })
+    expect(JSON.stringify(result.records[0]).length).toBeLessThan(5000)
+    expect(result.records[1]!.event.data.note).toBe(output)
+    expect(result.records[2]!.event.data.output).toBe(output.slice(0, 512) + MARKER)
+    expect(compactHistory({ type: 'plugin:other/tool', data: { output, error: output } })).toEqual({
+      type: 'plugin:other/tool',
+      data: { output: output.slice(0, 512) + MARKER, error: output.slice(0, 512) + MARKER },
+    })
+    expect(source).toEqual(snapshot)
+  })
+
   it('keeps ambiguous calls, special outputs, failures and live-turn tools while pruning ordinary pairs', async () => {
     await runScenarios([
       { name: 'duplicate ID', records: [toolPair()[0], ...toolPair()] },

@@ -117315,6 +117315,10 @@ var LIMIT = 512;
 var MARKER = "\n[Compact history: output omitted]";
 var ROUND_BUDGET = 128 * 1024;
 var object3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var PLUGIN_TOOL_EVENT_TYPE = /^plugin:[A-Za-z0-9._-]+\/tool$/;
+function isToolEventType(type) {
+  return TOOL_EVENT_TYPES.has(type) || PLUGIN_TOOL_EVENT_TYPE.test(type);
+}
 function preservedRound(text, budget) {
   const round = compactBotRound(text);
   if (round === void 0) return void 0;
@@ -117336,6 +117340,13 @@ function toolValue(value, budget) {
   for (const [key, child] of Object.entries(value)) {
     if (["input", "arguments", "output", "result", "rawInput", "rawOutput", "uiResultMeta", "meta", "argumentsDelta", "code"].includes(key)) {
       result[key] = typeof child === "string" ? summary2(child, budget) : { summary: summary2(child, budget) };
+    } else if (key === "error") {
+      result[key] = typeof child === "string" ? summary2(child, budget) : toolValue(child, budget);
+    } else if (key === "diffs" && Array.isArray(child)) {
+      result[key] = child.map((item) => {
+        if (!object3(item) || typeof item.unifiedDiff !== "string") return toolValue(item, budget);
+        return { ...item, unifiedDiff: summary2(item.unifiedDiff, budget) };
+      });
     } else if (key === "content" && Array.isArray(child)) {
       let previews = 0;
       const blocks = child.flatMap((block) => {
@@ -117415,7 +117426,7 @@ function project(value, budget) {
   if (!object3(value)) return value;
   if (object3(value.event)) {
     const eventType = String(value.event.type);
-    if (TOOL_EVENT_TYPES.has(eventType)) {
+    if (isToolEventType(eventType)) {
       const { view: view2, ...rest } = value;
       const event2 = toolValue(value.event, budget);
       const data2 = object3(event2.data) ? event2.data : {};
@@ -117427,7 +117438,7 @@ function project(value, budget) {
     if (eventType === "user/message") return { ...value, event: messageValue(value.event, budget, isInjectedUserEvent(value.event)) };
   }
   if (typeof value.type === "string") {
-    if (TOOL_EVENT_TYPES.has(value.type)) return toolValue(value, budget);
+    if (isToolEventType(value.type)) return toolValue(value, budget);
     if (value.type === "request/header") return requestHeaderEvent(value);
     if (value.type === "assistant/message") return messageValue(value, budget, false);
     if (value.type === "user/message") return messageValue(value, budget, isInjectedUserEvent(value));
