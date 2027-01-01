@@ -109,7 +109,7 @@ describe('RC.1 terminal carrier compatibility', () => {
       return {
         ok: true as const,
         value: [
-          { id: 't1', origin: 'agent', title: 'Agent' },
+          { id: 't1', origin: 'agent', title: 'Agent', controllerId: 'host-controller' },
           { id: 't2', origin: 'user', title: 'Manual' },
         ],
       }
@@ -118,7 +118,10 @@ describe('RC.1 terminal carrier compatibility', () => {
     const policy = new TerminalPolicy(true, 'device1', owners)
     const listed = policy.result('terminal/list', { args: { sessionId: 's1' } }, {
       ok: true,
-      value: [{ id: 't1', origin: 'agent' }, { id: 't2', origin: 'user' }],
+      value: [
+        { id: 't1', origin: 'agent', controllerId: 'host-controller' },
+        { id: 't2', origin: 'user' },
+      ],
     }, {})
     expect(listed).toEqual({ ok: true, value: [{ id: 't1', origin: 'agent' }] })
     expect(policy.check('terminal/follow', { args })).toMatchObject({ readOnly: true })
@@ -139,6 +142,20 @@ describe('RC.1 terminal carrier compatibility', () => {
         .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
       expect(inputs).toEqual([])
     } finally { await bridge.closeAll() }
+
+    gateway.open = vi.fn(async () => (async function* () {
+      yield { type: 'snapshot', sequence: 0, writable: true, info: { id: 't1', state: 'running', controllerId: 'host-controller' } }
+    })()) as LocalTypertGateway['open']
+    const directPublish = vi.fn(async () => undefined)
+    const directBridge = new HarnessRemoteBridge(gateway, directPublish, undefined, '0.2.0', policy)
+    try {
+      await directBridge.call({ endpoint: 'terminal/list', payload: { args: { sessionId: 's1' } } })
+      await directBridge.openStream({ endpoint: 'terminal/follow', streamId: 'agent-direct', payload: { args } })
+      await vi.waitFor(() => expect(directPublish).toHaveBeenCalledWith('harness.remote.frame', expect.objectContaining({
+        value: expect.objectContaining({ type: 'snapshot', writable: false, info: { id: 't1', state: 'running' } }),
+      })))
+      expect(JSON.stringify(directPublish.mock.calls)).not.toContain('controllerId')
+    } finally { await directBridge.closeAll() }
   })
 
   it('keeps terminal ownership, enablement and the fixed RPC boundary ahead of the compatibility path', async () => {

@@ -1103,6 +1103,10 @@ export class HarnessRemoteBridge {
       source = virtualSource ?? await (params.endpoint === 'terminal/follow' && this.terminalCarrier !== undefined
           ? this.terminalCarrier.open(params.payload, signal, terminalCheck?.readOnly === true)
           : this.gateway.open(params.endpoint, payload, signal))
+      if (virtualSource === undefined && params.endpoint === 'terminal/follow'
+        && terminalCheck?.readOnly === true && this.terminalCarrier === undefined) {
+        source = this.readOnlyTerminalFrames(source)
+      }
       signal.throwIfAborted()
     } catch (error) {
       const cancelled = signal.aborted
@@ -1133,6 +1137,17 @@ export class HarnessRemoteBridge {
       sessionId,
     )
     return { opened: true, streamId: params.streamId }
+  }
+
+  private async *readOnlyTerminalFrames(source: AsyncIterable<unknown>): AsyncGenerator<unknown> {
+    for await (const value of source) {
+      if (isRecord(value) && (value.type === 'snapshot' || value.type === 'state') && isRecord(value.info)) {
+        const { controllerId: _controllerId, ...info } = value.info
+        yield { ...value, writable: false, info }
+      } else {
+        yield value
+      }
+    }
   }
 
   private async *remoteEventsWithFallback(source: AsyncIterable<unknown>, signal: AbortSignal): AsyncGenerator<unknown> {

@@ -102,16 +102,20 @@ export class TerminalPolicy {
   private ownedRoster(session: unknown, value: unknown[]): unknown[] {
     const sessionKey = String(session)
     const agentKeys = new Set<string>()
-    const roster = value.filter(item => {
-      if (typeof item !== 'object' || item === null || !('id' in item) || typeof item.id !== 'string') return false
+    const roster: unknown[] = []
+    for (const item of value) {
+      if (typeof item !== 'object' || item === null || !('id' in item) || typeof item.id !== 'string') continue
       const key = `${sessionKey}/${item.id}`
-      if (this.owners.get(key) === this.deviceId) return true
+      if (this.owners.get(key) === this.deviceId) {
+        roster.push(item)
+        continue
+      }
       if ('origin' in item && item.origin === 'agent') {
         agentKeys.add(key)
-        return true
+        const { controllerId: _controllerId, ...readOnlyItem } = item as Record<string, unknown>
+        roster.push(readOnlyItem)
       }
-      return false
-    })
+    }
     if (agentKeys.size === 0) this.agentTerminals.delete(sessionKey)
     else this.agentTerminals.set(sessionKey, agentKeys)
     return roster

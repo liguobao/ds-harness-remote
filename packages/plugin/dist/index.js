@@ -127217,16 +127217,20 @@ var TerminalPolicy = class _TerminalPolicy {
   ownedRoster(session3, value) {
     const sessionKey = String(session3);
     const agentKeys = /* @__PURE__ */ new Set();
-    const roster = value.filter((item) => {
-      if (typeof item !== "object" || item === null || !("id" in item) || typeof item.id !== "string") return false;
+    const roster = [];
+    for (const item of value) {
+      if (typeof item !== "object" || item === null || !("id" in item) || typeof item.id !== "string") continue;
       const key = `${sessionKey}/${item.id}`;
-      if (this.owners.get(key) === this.deviceId) return true;
+      if (this.owners.get(key) === this.deviceId) {
+        roster.push(item);
+        continue;
+      }
       if ("origin" in item && item.origin === "agent") {
         agentKeys.add(key);
-        return true;
+        const { controllerId: _controllerId, ...readOnlyItem } = item;
+        roster.push(readOnlyItem);
       }
-      return false;
-    });
+    }
     if (agentKeys.size === 0) this.agentTerminals.delete(sessionKey);
     else this.agentTerminals.set(sessionKey, agentKeys);
     return roster;
@@ -143517,6 +143521,9 @@ var HarnessRemoteBridge = class {
         payload = locatedFilePayload(payload, workspaceHostId);
       }
       source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal, terminalCheck?.readOnly === true) : this.gateway.open(params.endpoint, payload, signal));
+      if (virtualSource === void 0 && params.endpoint === "terminal/follow" && terminalCheck?.readOnly === true && this.terminalCarrier === void 0) {
+        source = this.readOnlyTerminalFrames(source);
+      }
       signal.throwIfAborted();
     } catch (error62) {
       const cancelled = signal.aborted;
@@ -143545,6 +143552,16 @@ var HarnessRemoteBridge = class {
       sessionId
     );
     return { opened: true, streamId: params.streamId };
+  }
+  async *readOnlyTerminalFrames(source) {
+    for await (const value of source) {
+      if (isRecord32(value) && (value.type === "snapshot" || value.type === "state") && isRecord32(value.info)) {
+        const { controllerId: _controllerId, ...info } = value.info;
+        yield { ...value, writable: false, info };
+      } else {
+        yield value;
+      }
+    }
   }
   async *remoteEventsWithFallback(source, signal) {
     const iterator = source[Symbol.asyncIterator]();
