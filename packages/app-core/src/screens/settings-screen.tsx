@@ -552,10 +552,13 @@ function createStyles(colors: ThemeColors) {
     },
     settingsNav: { paddingTop: spacing.xs, paddingBottom: spacing.lg },
     sidebarGroup: { marginBottom: spacing.xs },
-    settingsNavItem: { borderRadius: radius.md, overflow: 'hidden', marginVertical: 1 },
+    // Keep the rounded clip stable on Android when switching the selected row.
+    settingsNavItem: {
+      borderRadius: radius.md, overflow: 'hidden', marginVertical: 1,
+      backgroundColor: colors.background, borderWidth: colors.outlineWidth, borderColor: colors.background,
+    },
     settingsNavSelected: {
       backgroundColor: colors.primarySoft,
-      borderWidth: colors.outlineWidth,
       borderColor: colors.outline,
     },
     settingsDetail: { flex: 1, minWidth: 0, backgroundColor: colors.background },
