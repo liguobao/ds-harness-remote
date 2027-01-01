@@ -145089,7 +145089,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes18 } from "node:crypto";
@@ -146777,7 +146777,8 @@ var CodexSubmissions = class {
   }
 };
 
-// packages/plugin/src/hive/host.ts
+// packages/plugin/src/hive/host-session.ts
+import { randomUUID as randomUUID29 } from "node:crypto";
 var maxDirectSessions = 8;
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
@@ -146834,28 +146835,6 @@ var hiveEnvelope = external_exports.object({ args: external_exports.object({ req
 var ownerSubscription = external_exports.object({
   args: external_exports.object({ request: external_exports.object({ key: hiveSessionKey }).strict() }).strict()
 }).strict();
-function* ownerPages(prefix, tail, pageBytes) {
-  const first2 = record5(tail[0]).seq;
-  let page2 = [];
-  let bytes = 0;
-  for (const events of [prefix, tail]) {
-    for (const event2 of events) {
-      if (events === prefix && typeof first2 === "number") {
-        const seq = record5(event2).seq;
-        if (typeof seq !== "number" || seq >= first2) continue;
-      }
-      const size2 = Buffer.byteLength(JSON.stringify(event2)) + 1;
-      if (page2.length && bytes + size2 > pageBytes) {
-        yield page2;
-        bytes = 0;
-        page2 = [];
-      }
-      page2.push(event2);
-      bytes += size2;
-    }
-  }
-  yield page2;
-}
 var hiveSubscription = external_exports.object({
   args: external_exports.object({
     request: external_exports.object({
@@ -146864,41 +146843,62 @@ var hiveSubscription = external_exports.object({
     }).strict()
   }).strict()
 }).strict();
+var ModeUnavailable = class extends Error {
+};
+var RoomLimit = class extends Error {
+};
+function modeRejectionMemberIndex(request2, field2, member, key) {
+  if (field2 !== "modes") return member;
+  if (Array.isArray(request2.agents)) return request2.agents.indexOf(key);
+  return array2(request2.members).findIndex((seat) => {
+    const entry2 = record5(seat);
+    return entry2.agent === key && entry2.mode === void 0;
+  });
+}
+function rejectionHint(request2, operation, field2, issue2) {
+  const reason = issue2.code;
+  const member = field2 === "members" && typeof issue2.path[3] === "number" ? issue2.path[3] : -1;
+  const memberKey = member >= 0 ? issue2.path[4] : void 0;
+  if (field2 === "decision" || operation === "ask-answer" && field2 === "option") {
+    return "This Host supports Allow once or Reject. Answer each pending request separately.";
+  }
+  if (field2 === "mode" || field2 === "modes" || memberKey === "mode") {
+    const index = modeRejectionMemberIndex(request2, field2, member, issue2.path[3]);
+    return (index >= 0 ? `Member #${index + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
+  }
+  if ((field2 === "agents" || field2 === "members" || field2 === "first") && reason === "too_big" && member < 0) {
+    return `Select at most ${issue2.maximum} members.`;
+  }
+  if (member >= 0 && reason === "too_big") {
+    return `Shorten Member #${member + 1}'s ${string4(memberKey) ?? "field"} to ${issue2.maximum} characters or fewer.`;
+  }
+  if (field2 === "text" && reason === "too_big") {
+    return `Shorten the room message to ${issue2.maximum} characters or fewer.`;
+  }
+  if (field2 === "cwd" || field2 === "folders" || memberKey === "cwd") {
+    return "Select an existing workspace on the host.";
+  }
+  if (reason === "custom" && issue2.message === "provide agents or members") {
+    return "Use agents or members for the seats of a new room.";
+  }
+  if (field2 === "placement") {
+    return "Wait for the current turn to finish before sending another message.";
+  }
+  if (field2 === "feed") {
+    return "Reconnect to Hive in DSH Go before opening this session.";
+  }
+  if (issue2.code === "unrecognized_keys" && (operation === "room-say" && issue2.keys.includes("files") || operation === "submit" && issue2.keys.includes("images"))) {
+    return "Only text messages are supported here.";
+  }
+  return "Unsupported Agent operation or arguments.";
+}
 function rejectedRequest(payload, issue2, logger2) {
   const request2 = record5(record5(record5(payload).args).request);
   const schema = hiveRequest.options.find((option) => option.shape.op.value === request2.op);
   const operation = schema?.shape.op.value ?? "unknown";
   const field2 = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
   const reason = issue2.code;
-  const member = field2 === "members" && typeof issue2.path[3] === "number" ? issue2.path[3] : -1;
-  const memberKey = member >= 0 ? issue2.path[4] : void 0;
-  let hint = "Unsupported Agent operation or arguments.";
-  if (field2 === "decision" || operation === "ask-answer" && field2 === "option") {
-    hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
-  } else if (field2 === "mode" || field2 === "modes" || memberKey === "mode") {
-    const key = issue2.path[3];
-    const index = field2 === "modes" ? Array.isArray(request2.agents) ? request2.agents.indexOf(key) : array2(request2.members).findIndex((seat) => {
-      const entry2 = record5(seat);
-      return entry2.agent === key && entry2.mode === void 0;
-    }) : member;
-    hint = (index >= 0 ? `Member #${index + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
-  } else if ((field2 === "agents" || field2 === "members" || field2 === "first") && reason === "too_big" && member < 0) {
-    hint = `Select at most ${issue2.maximum} members.`;
-  } else if (member >= 0 && reason === "too_big") {
-    hint = `Shorten Member #${member + 1}'s ${string4(memberKey) ?? "field"} to ${issue2.maximum} characters or fewer.`;
-  } else if (field2 === "text" && reason === "too_big") {
-    hint = `Shorten the room message to ${issue2.maximum} characters or fewer.`;
-  } else if (field2 === "cwd" || field2 === "folders" || memberKey === "cwd") {
-    hint = "Select an existing workspace on the host.";
-  } else if (reason === "custom" && issue2.message === "provide agents or members") {
-    hint = "Use agents or members for the seats of a new room.";
-  } else if (field2 === "placement") {
-    hint = "Wait for the current turn to finish before sending another message.";
-  } else if (field2 === "feed") {
-    hint = "Reconnect to Hive in DSH Go before opening this session.";
-  } else if (issue2.code === "unrecognized_keys" && (operation === "room-say" && issue2.keys.includes("files") || operation === "submit" && issue2.keys.includes("images"))) {
-    hint = "Only text messages are supported here.";
-  }
+  const hint = rejectionHint(request2, operation, field2, issue2);
   if (operation !== "unknown") logger2?.warn("hive request rejected", { operation, field: field2, reason });
   return { ok: false, error: { code: "unsupported", message: `${hint} [${operation}.${field2}/${reason}]` } };
 }
@@ -146906,10 +146906,6 @@ function goCodexUpdatedAt(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 864e13) return void 0;
   return Math.trunc(value < 1e11 ? value * 1e3 : value);
 }
-var ModeUnavailable = class extends Error {
-};
-var RoomLimit = class extends Error {
-};
 var Session2 = class {
   constructor(feeds, sessionId, cwd2, agent) {
     this.feeds = feeds;
@@ -147110,6 +147106,629 @@ var Session2 = class {
     }
   }
 };
+
+// packages/plugin/src/hive/host-session-open.ts
+async function findExistingResumeSession(ctx, agent, target3, mode2, forRoom) {
+  if (agent.id === "dsh") throw new Error("unsupported");
+  for (const existing of ctx.sessions.values()) {
+    if (existing.agent.id !== agent.id || existing.sessionId !== target3.sessionId) continue;
+    if (forRoom) throw new Error("already-live");
+    if (target3.cwd && target3.cwd !== "~" && target3.cwd !== existing.cwd) throw new Error("workspace-mismatch");
+    if (existing.visitor || existing.room && mode2) throw new ModeUnavailable();
+    if (mode2 && (existing.mode !== mode2 || existing.modeChange !== "idle")) await ctx.setMode(existing, mode2);
+    return existing;
+  }
+  return void 0;
+}
+async function resumeAcpTarget(ctx, backend, sessionId, cwd2) {
+  const history2 = await ctx.acpHistory(backend, sessionId, cwd2);
+  if (ctx.isClosed() || history2.running || ctx.acp.hasStreamFor(sessionId) || ctx.streams.has("session:" + sessionId)) {
+    throw new Error("busy");
+  }
+  const loaded = record5(await ctx.acp.call({ method: "session/load", params: { backend, sessionId } }));
+  return { result: { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } }, history: history2 };
+}
+async function resumeCodexTarget(ctx, sessionId, cwd2, forRoom, claim2) {
+  const history2 = await ctx.codexHistory(sessionId, cwd2, void 0, true, forRoom, () => {
+    if (claim2 && !claim2.current()) throw new Error("scope-changed");
+  });
+  if (history2.historyOnly || (forRoom || ctx.isDirectGo() || claim2) && history2.activeTurnId) {
+    throw new Error("busy");
+  }
+  if (claim2 && (!ctx.isDirectGo() || !claim2.current() || history2.cwd !== claim2.cwd)) {
+    throw new Error("scope-changed");
+  }
+  if (claim2 && ctx.peer.resumeHiveThread) {
+    const resumed = await ctx.peer.resumeHiveThread(sessionId);
+    return { result: resumed.result, history: history2, releaseResume: resumed.release };
+  }
+  const result = await ctx.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
+  return { result, history: history2 };
+}
+async function createDshTarget(ctx, cwd2) {
+  const created = await createDsh(ctx.dsh, cwd2, ctx.signal);
+  return { result: { thread: { id: created.sessionId, cwd: created.cwd } } };
+}
+async function createAcpTarget(ctx, backend, requestedCwd) {
+  let cwd2 = requestedCwd;
+  if (!cwd2 || cwd2 === "~") {
+    const roots = array2(await ctx.acp.call({ method: "dsh/workspaceList", params: { backend } }));
+    if (roots.length !== 1) throw new ChooseWorkspace();
+    cwd2 = hiveFolder.parse(record5(roots[0]).path);
+  }
+  if (ctx.isClosed()) throw new Error("closed");
+  const created = record5(await ctx.acp.callHive({ method: "session/new", params: { backend, cwd: cwd2 } }));
+  return { result: { thread: { id: created.sessionId, cwd: cwd2 } } };
+}
+async function createCodexTarget(ctx, requestedCwd, forRoom, mode2) {
+  let cwd2 = requestedCwd;
+  if (!cwd2 || cwd2 === "~") {
+    const projects = record5(await ctx.peer.call({ method: "project/list", params: { limit: 2 } }));
+    const roots = array2(projects.data).flatMap((project2) => array2(record5(project2).roots));
+    if (roots.length !== 1 || projects.nextCursor) throw new ChooseWorkspace();
+    cwd2 = hiveFolder.parse(record5(roots[0]).path);
+  }
+  if (ctx.isClosed()) throw new Error("closed");
+  const result = await ctx.peer.call({
+    method: "thread/start",
+    params: {
+      cwd: cwd2,
+      ...forRoom && mode2 === "full-access" ? { permissionPreset: "danger-full-access" } : {}
+    }
+  });
+  return { result };
+}
+function acquireBackendTarget(ctx, agent, target3, mode2, forRoom, claim2) {
+  if (target3.kind === "resume") {
+    return agent.acp ? resumeAcpTarget(ctx, agent.acp, target3.sessionId, target3.cwd) : resumeCodexTarget(ctx, target3.sessionId, target3.cwd, forRoom, claim2);
+  }
+  if (agent.id === "dsh") return createDshTarget(ctx, target3.cwd);
+  if (agent.acp) return createAcpTarget(ctx, agent.acp, target3.cwd);
+  return createCodexTarget(ctx, target3.cwd, forRoom, mode2);
+}
+function assertSessionAvailable(ctx, agent, target3, session3, history2) {
+  if (target3.kind === "resume" && (session3.sessionId !== target3.sessionId || history2?.cwd && session3.cwd !== history2.cwd)) {
+    throw new Error("session-mismatch");
+  }
+  for (const live of ctx.streams.values()) {
+    if ((live.agent.id === agent.id || agent.acp && live.agent.acp) && live.sessionId === session3.sessionId) {
+      throw new Error("session-collision");
+    }
+  }
+}
+async function hydrateSessionMetadata(ctx, session3, agent, result, thread, history2, forRoom, claim2) {
+  if (agent.id === "codex") {
+    session3.nativeMode = confirmedCodexMode(result);
+    session3.options = codexOptions;
+  } else if (agent.acp) {
+    const modes = await ctx.acp.callHive({
+      method: "dsh/sessionModes",
+      params: { backend: agent.acp, sessionId: session3.sessionId }
+    }).catch(() => void 0);
+    if (ctx.isClosed()) throw new Error("closed");
+    const catalog = acpModeCatalog(agent.acp, modes);
+    session3.options = catalog.options;
+    session3.nativeMode = catalog.current;
+  }
+  if (claim2 && (!ctx.isDirectGo() || !claim2.current() || !history2 || history2.activeTurnId || session3.cwd !== claim2.cwd || record5(thread.status).type === "active")) {
+    throw new Error("busy");
+  }
+  if (history2) {
+    session3.turn = history2.turn;
+    session3.seq = history2.seq;
+    session3.turnId = history2.activeTurnId;
+    session3.busy = !!session3.turnId;
+    for (const event2 of history2.events) ctx.feeds.append(session3.feed, event2);
+  }
+  if (!forRoom && ctx.isDirectGo() && agent.id === "codex") {
+    session3.observing = !!claim2;
+    session3.lastTerminal = !history2 || !history2.turn ? null : "terminal" in history2 ? history2.terminal?.id : void 0;
+    session3.title = history2 && "title" in history2 ? string4(history2.title) : void 0;
+    session3.replay = history2 ? [..."earlierEvents" in history2 ? array2(history2.earlierEvents) : [], ...history2.events] : [];
+  }
+}
+async function attachSessionStream(ctx, session3, agent, releaseHolder) {
+  if (agent.id === "dsh") {
+    session3.nativeMode = "default";
+    session3.native = new DshSession(ctx.dsh, session3.sessionId);
+    await session3.native.follow(ctx.signal, (kind, answer) => {
+      if (!session3.busy || ctx.isClosed()) return;
+      if (answer && kind === "completed") session3.message(String(session3.turn), answer);
+      session3.finish(kind);
+      ctx.publish();
+    }, () => ctx.forget(session3));
+    return;
+  }
+  if (agent.acp) {
+    ctx.streams.set("session:" + session3.sessionId, session3);
+    await ctx.acp.openStream({ streamId: session3.streamId, sessionId: session3.sessionId });
+    return;
+  }
+  await ctx.peer.openStream({ streamId: session3.streamId, threadId: session3.sessionId });
+  releaseHolder.release = void 0;
+}
+async function finalizeOpenedSession(ctx, session3, agent, target3, mode2, forRoom, claim2, history2) {
+  if (!ctx.streams.has(session3.streamId) || ctx.isClosed()) throw new Error("closed");
+  if (forRoom && target3.kind === "create" && agent.id === "codex" && mode2 === "full-access" && session3.mode !== mode2) {
+    throw new ModeUnavailable();
+  }
+  const backendDefault = mode2 === "default" && (!session3.options.length || forRoom && session3.mode && !session3.options.some((option) => option.id === "default"));
+  if (mode2 && session3.mode !== mode2 && !backendDefault) {
+    await ctx.setMode(session3, mode2);
+  }
+  if (claim2 && history2) {
+    if (!ctx.isDirectGo() || !claim2.current() || session3.busy) throw new Error("busy");
+    claim2.commit(history2);
+    ctx.feeds.remove(session3.feed);
+    session3.feed = claim2.feed;
+    session3.state();
+  } else if (agent.id === "codex") {
+    ctx.getObservers().drop(session3.key);
+  }
+}
+async function openHiveSession(ctx, agent, target3, mode2, forRoom = false, claim2) {
+  if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
+  if (agent.id === "codex" && target3.kind === "resume" && target3.sessionId.startsWith(archivedCodexPrefix)) {
+    throw new Error("history-only");
+  }
+  if (ctx.isClosed() || ctx.isOpening()) throw new Error("busy");
+  ctx.setOpening(true);
+  const releaseHolder = {};
+  try {
+    if (target3.kind === "resume") {
+      const existing = await findExistingResumeSession(ctx, agent, target3, mode2, forRoom);
+      if (existing) return existing;
+    }
+    const directCount = Array.from(ctx.sessions.values()).filter((s) => !s.room && !s.visitor).length;
+    if (!forRoom && directCount >= maxDirectSessions) throw new Error("busy");
+    const acquired = await acquireBackendTarget(ctx, agent, target3, mode2, forRoom, claim2);
+    releaseHolder.release = acquired.releaseResume;
+    if (ctx.isClosed()) throw new Error("closed");
+    const thread = record5(record5(acquired.result).thread);
+    const session3 = new Session2(ctx.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent);
+    assertSessionAvailable(ctx, agent, target3, session3, acquired.history);
+    await hydrateSessionMetadata(ctx, session3, agent, acquired.result, thread, acquired.history, forRoom, claim2);
+    ctx.streams.set(session3.streamId, session3);
+    session3.state();
+    try {
+      await attachSessionStream(ctx, session3, agent, releaseHolder);
+      await finalizeOpenedSession(ctx, session3, agent, target3, mode2, forRoom, claim2, acquired.history);
+    } catch (error62) {
+      ctx.forget(session3);
+      await ctx.closeStream(session3).catch(() => {
+      });
+      throw error62;
+    }
+    if (!forRoom) {
+      ctx.sessions.set(session3.key, session3);
+      ctx.publish();
+    }
+    return session3;
+  } finally {
+    await releaseHolder.release?.().catch(() => {
+    });
+    ctx.setOpening(false);
+  }
+}
+
+// packages/plugin/src/hive/host-dispatch.ts
+import { randomUUID as randomUUID30 } from "node:crypto";
+function handleList(ctx, req) {
+  return Promise.resolve({
+    // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
+    backends: ctx.agents().filter((a) => req.only ? req.only.includes(a.id) : !req.mode || a.id !== "dsh").map((a) => ({
+      id: a.id,
+      label: a.label,
+      kind: a.id.startsWith("acp:") ? "acp" : "native",
+      installed: true,
+      resumable: a.id === "codex" || !!a.acp
+    })),
+    live: Array.from(ctx.sessions.values(), (session3) => session3.view())
+  });
+}
+function handleFrames(ctx, req) {
+  ctx.feeds.receive(req.node, req.frames);
+  return Promise.resolve({});
+}
+async function handlePreview(ctx, req) {
+  const agent = ctx.agent(req.backend);
+  if (!agent.acp && agent.id !== "codex") throw new Error("unsupported");
+  const { events, hasEarlier } = agent.acp ? await ctx.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await ctx.codexHistory(req.sessionId, req.cwd, req.limit ?? 100);
+  return { events, hasEarlier };
+}
+async function collectCodexSessions(ctx, filter, lang2, archived, sessions) {
+  for await (const page2 of codexHistoryPages((params) => ctx.peer.call({ method: "thread/list", params: { ...params, ...filter, archived } }))) {
+    if (ctx.isClosed()) throw new Error("closed");
+    for (const thread of page2) {
+      const id7 = string4(thread.id);
+      if (!id7) continue;
+      const updatedAt = goCodexUpdatedAt(thread.updatedAt);
+      const previous = sessions.get(id7);
+      if (previous && (archived || (previous.updatedAt ?? -1) >= (updatedAt ?? -1))) continue;
+      const label2 = string4(thread.name) || string4(thread.preview)?.slice(0, 256);
+      const prefix = archived ? lang2 === "zh" ? "[\u5F52\u6863\xB7\u53EA\u8BFB] " : "[Archived] " : thread.historyOnly === true ? lang2 === "zh" ? "[\u53EA\u8BFB] " : "[Read only] " : "";
+      sessions.set(id7, {
+        id: archived ? archivedCodexPrefix + id7 : id7,
+        cwd: thread.cwd,
+        title: prefix ? prefix + (label2 || id7) : label2,
+        updatedAt
+      });
+    }
+  }
+}
+async function handleSessions(ctx, req) {
+  const agent = ctx.agent(req.backend);
+  if (agent.acp) return { sessions: (await ctx.acpSessionPage(agent.acp, req.cwd)).sessions };
+  if (agent.id !== "codex") return { sessions: [] };
+  const filter = req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {};
+  const sessions = /* @__PURE__ */ new Map();
+  await collectCodexSessions(ctx, filter, req.lang, false, sessions);
+  if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS === "1") {
+    await collectCodexSessions(ctx, filter, req.lang, true, sessions);
+  }
+  return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) };
+}
+async function handleOpen(ctx, req) {
+  return (await ctx.open(ctx.agent(req.backend), req.target, req.mode)).attachment();
+}
+function normalizeRoomSeats(req) {
+  if (req.members) {
+    return req.members.map((member) => ({
+      address: member.agent,
+      mode: member.mode ?? req.modes?.[member.agent],
+      cwd: member.cwd,
+      first: member.first ?? req.first?.includes(member.agent) ?? false
+    }));
+  }
+  return req.agents.map((address2) => ({
+    address: address2,
+    mode: req.modes?.[address2],
+    cwd: void 0,
+    first: req.first?.includes(address2) ?? false
+  }));
+}
+function validateRoomSeats(ctx, req, seats) {
+  const addresses = seats.map((seat) => seat.address);
+  if (addresses[0].includes("@") || ctx.rooms.size >= 16) throw new Error("invalid-room");
+  for (const id7 of Object.keys(req.modes ?? {})) {
+    if (!addresses.includes(id7)) throw new ModeUnavailable();
+  }
+  if (req.first?.some((a) => !addresses.includes(a))) throw new Error("unknown-seat");
+  for (const seat of seats) {
+    if (!seat.mode) continue;
+    if (seat.address.includes("@")) {
+      if (seat.mode !== (seat.address.startsWith("codex@") ? "auto" : "default")) throw new ModeUnavailable();
+    } else if (!acceptsMode(ctx.agent(seat.address), seat.mode)) {
+      throw new ModeUnavailable();
+    }
+  }
+  const agents = seats.map((seat) => {
+    const [id7, host] = seat.address.split("@");
+    if (!host) return ctx.agent(id7);
+    const remote = ctx.feeds.remoteAgent(host, id7);
+    return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: seat.cwd ?? req.folders?.[host] };
+  });
+  if (ctx.occupied() + agents.filter((a) => !("host" in a)).length > maxRoomMembers) throw new RoomLimit();
+  return agents;
+}
+async function openRoomMembers(ctx, req, seats, agents) {
+  const members2 = [];
+  try {
+    for (const [at, agent] of agents.entries()) {
+      if ("host" in agent) members2.push(agent);
+      else members2.push(await ctx.open(agent, { kind: "create", cwd: seats[at].cwd ?? req.cwd }, seats[at].mode, true));
+    }
+    for (const member of members2) {
+      if ("host" in member) ctx.feeds.remoteAgent(member.host, member.agent.id);
+      else if (!ctx.streams.has(member.streamId)) throw new Error("closed");
+    }
+    return members2;
+  } catch (error62) {
+    for (const member of members2) {
+      if ("host" in member) continue;
+      ctx.forget(member);
+      await ctx.closeStream(member).catch(() => {
+      });
+    }
+    throw error62;
+  }
+}
+async function handleRoomOpen(ctx, req) {
+  const seats = normalizeRoomSeats(req);
+  const agents = validateRoomSeats(ctx, req, seats);
+  const members2 = await openRoomMembers(ctx, req, seats, agents);
+  const room = new Room(
+    ctx.feeds,
+    members2,
+    req.title ?? req.text.slice(0, 80),
+    req.each === true,
+    async (key, text) => {
+      const result = await ctx.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID30() } });
+      if (!record5(result).accepted) throw new Error("not-accepted");
+    },
+    async (key) => {
+      const result = await ctx.dispatch({ op: "cancel", key });
+      if (record5(result).outcome !== "requested") throw new Error("unknown");
+    }
+  );
+  for (const member of members2) {
+    if (!("host" in member)) ctx.sessions.set(member.key, member);
+  }
+  ctx.rooms.set(room.id, room);
+  ctx.publish();
+  const starters = req.each ? [] : seats.flatMap((seat, at) => seat.first ? [room.seatOrder[at]] : []);
+  try {
+    await room.say(req.text, void 0, true, void 0, starters.length ? starters : void 0);
+  } catch (error62) {
+    await ctx.deleteRoom(room);
+    throw error62;
+  }
+  if (ctx.rooms.get(room.id) !== room) throw new Error("unknown-room");
+  return { room: room.id };
+}
+async function handleRoomOperation(ctx, req) {
+  if (req.op === "room-delete" && ctx.deletedRooms.has(req.room)) return {};
+  const room = ctx.rooms.get(req.room);
+  if (!room) throw new Error("unknown-room");
+  if (ctx.changingRooms.has(room.id)) throw new Error("busy");
+  switch (req.op) {
+    case "room-delete":
+      await ctx.deleteRoom(room);
+      return {};
+    case "room-seat-remove":
+    case "room-seat-rebind":
+      ctx.changingRooms.add(room.id);
+      try {
+        return await ctx.replaceSeat(room, req);
+      } finally {
+        ctx.changingRooms.delete(room.id);
+      }
+    case "room-seat-mode":
+      await room.setSeatMode(req.seat, req.mode, async (key) => {
+        const member = ctx.sessions.get(key);
+        if (!member || member.room !== room || member.seat !== req.seat) throw new ModeUnavailable();
+        await ctx.setMode(member, req.mode);
+      });
+      return {};
+    case "room-add":
+      return room.add(req.title, req.to);
+    case "room-assign":
+      await room.assign(req.task, req.to);
+      return {};
+    case "room-stop":
+      await room.stop();
+      return {};
+    case "room-say":
+      await room.say(req.text, req.to);
+      return {};
+  }
+}
+async function resolveObserverOperation(ctx, req) {
+  const observers = ctx.getObservers();
+  if (req.op === "attach") {
+    ctx.agent("codex");
+    return { handled: true, result: await observers.attach(req.key) };
+  }
+  if (!observers.has(req.key)) return { handled: false };
+  if (req.op === "close") {
+    observers.drop(req.key);
+    return { handled: true, result: {} };
+  }
+  if (req.op === "cancel") return { handled: true, result: { outcome: "unknown" } };
+  if (req.op === "mode") throw new ModeUnavailable();
+  if (req.op === "submit") {
+    const claim2 = observers.claim(req.key);
+    if (!claim2) return { handled: true, result: { accepted: false, reason: "busy" } };
+    try {
+      const session3 = await ctx.open(
+        ctx.agent("codex"),
+        { kind: "resume", sessionId: claim2.sessionId, cwd: claim2.cwd },
+        void 0,
+        false,
+        claim2
+      );
+      return { handled: false, session: session3 };
+    } finally {
+      claim2.release();
+    }
+  }
+  return { handled: false };
+}
+function validateLiveSession(ctx, req, session3, visitor) {
+  if (!session3 && req.op === "attach") throw new NotLive();
+  if (!session3) throw new Error("not-live");
+  if (session3.visitor && (req.op === "mode" || req.op === "close" || req.op === "submit" && visitor !== session3.visitor)) {
+    throw new Error("seat-unavailable");
+  }
+  if (session3.room && ctx.changingRooms.has(session3.room.id) && req.op !== "cancel") throw new Error("busy");
+  const backend = ctx.agent(session3.agent.id).acp;
+  if (req.op !== "mode" && (session3.modeChange === "pending" || req.op === "submit" && session3.modeChange === "unconfirmed")) {
+    throw new Error("mode-unconfirmed");
+  }
+  return { session: session3, backend };
+}
+async function handleSessionMode(ctx, req, session3) {
+  if (session3.room) throw new ModeUnavailable();
+  await ctx.setMode(session3, req.mode);
+  return { mode: session3.mode, synthetic: session3.syntheticBypass };
+}
+async function handleSessionAttach(ctx, req, session3) {
+  if (session3.submission?.unknown && ctx.isDirectGo()) {
+    await ctx.codexHistory(session3.sessionId, session3.cwd);
+    if (ctx.sessions.get(req.key) !== session3) throw new NotLive();
+  }
+  return session3.attachment();
+}
+async function submitToBackend(ctx, req, session3, backend, trackedSubmit, announce, getTurn) {
+  const { clientMessageId, text } = req.input;
+  const threadId = session3.sessionId;
+  const guarded = trackedSubmit && session3.agent.id === "codex" && ctx.peer.startHiveTurn;
+  if (!guarded) announce();
+  if (session3.native) {
+    await session3.native.submit(text);
+    return { accepted: true };
+  }
+  if (backend) {
+    const reply = record5(await ctx.acp.callHive({
+      method: "session/prompt",
+      params: { backend, sessionId: threadId, prompt: [{ type: "text", text }] }
+    }));
+    if (!reply.accepted) throw new Error("not-accepted");
+    const turn = getTurn();
+    if (session3.busy && session3.turn === turn) session3.turnId = string4(reply.turnId) ?? String(turn);
+    return { accepted: true };
+  }
+  const params = { threadId, input: [{ type: "text", text }] };
+  const result = record5(guarded ? await guarded.call(ctx.peer, params, () => {
+    if (!ctx.isDirectGo() || ctx.sessions.get(req.key) !== session3 || !session3.pendingSubmit || session3.turnId || session3.busy || session3.turn !== getTurn()) {
+      throw new Error("scope-changed");
+    }
+    announce();
+  }) : await ctx.peer.call({ method: "turn/start", params }));
+  const turnId = string4(record5(result.turn).id);
+  if (turnId && trackedSubmit) ctx.submissions.confirm(ctx.peerDeviceId, req.key, clientMessageId, turnId);
+  if (session3.busy && session3.turn === getTurn()) session3.turnId ??= turnId;
+  return { accepted: true };
+}
+function handleSubmitFailure(ctx, session3, clientMessageId, trackedSubmit, dispatched, turn, error62) {
+  if (!dispatched) {
+    session3.submitted.delete(clientMessageId);
+    session3.pendingSubmit = false;
+    throw error62;
+  }
+  const refused2 = record5(error62).code === "CODEX_THREAD_BUSY";
+  if (trackedSubmit && (!refused2 || session3.turnId)) throw new SubmissionUnknown();
+  if (session3.busy && session3.turn === turn && !session3.turnId) {
+    session3.submission = void 0;
+    session3.submitted.delete(clientMessageId);
+    session3.finish("failed");
+    ctx.publish();
+  }
+  throw error62;
+}
+async function handleSessionSubmit(ctx, req, session3, backend, trackedSubmit) {
+  const { clientMessageId, text } = req.input;
+  if (session3.busy || session3.pendingSubmit || session3.submitted.has(clientMessageId) || session3.submitted.size >= 2048) {
+    return { accepted: false, reason: "busy" };
+  }
+  session3.submitted.add(clientMessageId);
+  session3.pendingSubmit = true;
+  let dispatched = false;
+  let turn = session3.turn;
+  const announce = () => {
+    dispatched = true;
+    if (trackedSubmit) {
+      trackedSubmit.previous = session3.lastTerminal;
+      session3.submission = trackedSubmit;
+      session3.observing = false;
+    }
+    session3.pendingSubmit = false;
+    session3.busy = true;
+    turn = ++session3.turn;
+    session3.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
+    session3.emit("turn.start", { origin: "user" });
+    session3.state();
+    ctx.publish();
+  };
+  try {
+    return await submitToBackend(ctx, req, session3, backend, trackedSubmit, announce, () => turn);
+  } catch (error62) {
+    return handleSubmitFailure(ctx, session3, clientMessageId, trackedSubmit, dispatched, turn, error62);
+  }
+}
+async function handleSessionCancel(ctx, req, session3, backend) {
+  if (req.target && (req.target.instanceId !== session3.instanceId || req.target.turnToken !== session3.turn)) {
+    return { outcome: "unknown" };
+  }
+  if (session3.native) return { outcome: await session3.native.cancel() ? "requested" : "unknown" };
+  if (session3.observing || !session3.turnId) return { outcome: "unknown" };
+  if (backend) await ctx.acp.call({ method: "session/cancel", params: { sessionId: session3.sessionId } });
+  else await ctx.peer.call({ method: "turn/interrupt", params: { threadId: session3.sessionId, turnId: session3.turnId } });
+  return { outcome: "requested" };
+}
+async function handleSessionApproval(ctx, req, session3) {
+  if (session3.observing) throw new Error("unknown-approval");
+  const requestHandle = req.op === "permission" ? req.requestId : Array.from(session3.approvals).find(([, ask]) => ask.id === req.ask)?.[0];
+  const chosen = req.op === "permission" ? req.decision.kind : req.option;
+  if (!requestHandle || !session3.approvals.has(requestHandle)) {
+    const previous = req.op === "permission" ? session3.consumed.get(req.requestId) : Array.from(session3.consumed.values()).includes(req.ask);
+    if (chosen === "allow-once" && previous) return { already: "allowed" };
+    throw new Error("unknown-approval");
+  }
+  await ctx.answer(session3, requestHandle, chosen === "allow-once");
+  return {};
+}
+async function handleSessionClose(ctx, session3) {
+  if (session3.room || session3.busy || session3.pendingSubmit || session3.approvals.size) throw new Error("busy");
+  ctx.forget(session3);
+  await ctx.closeStream(session3);
+  return {};
+}
+function withSession(handler) {
+  return async (ctx, req, extra2) => {
+    let session3 = ctx.sessions.get(req.key);
+    if (!session3 && ctx.isDirectGo() && req.key.startsWith("codex/") && ctx.peer.readHiveHistory && !extra2.visitor) {
+      const observed = await resolveObserverOperation(ctx, req);
+      if (observed.handled) return observed.result;
+      session3 = observed.session;
+    }
+    const { session: live, backend } = validateLiveSession(ctx, req, session3, extra2.visitor);
+    return handler(ctx, req, live, backend, extra2);
+  };
+}
+var dispatchTable = {
+  list: (ctx, req) => handleList(ctx, req),
+  frames: (ctx, req) => handleFrames(ctx, req),
+  preview: (ctx, req) => handlePreview(ctx, req),
+  sessions: (ctx, req) => handleSessions(ctx, req),
+  open: (ctx, req) => handleOpen(ctx, req),
+  "room-open": (ctx, req) => handleRoomOpen(ctx, req),
+  "room-delete": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-seat-remove": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-seat-rebind": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-seat-mode": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-add": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-assign": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-stop": (ctx, req) => handleRoomOperation(ctx, req),
+  "room-say": (ctx, req) => handleRoomOperation(ctx, req),
+  mode: withSession((ctx, req, session3) => handleSessionMode(ctx, req, session3)),
+  attach: withSession((ctx, req, session3) => handleSessionAttach(ctx, req, session3)),
+  submit: withSession((ctx, req, session3, backend, extra2) => handleSessionSubmit(ctx, req, session3, backend, extra2.trackedSubmit)),
+  cancel: withSession((ctx, req, session3, backend) => handleSessionCancel(ctx, req, session3, backend)),
+  permission: withSession((ctx, req, session3) => handleSessionApproval(ctx, req, session3)),
+  "ask-answer": withSession((ctx, req, session3) => handleSessionApproval(ctx, req, session3)),
+  close: withSession((ctx, _req, session3) => handleSessionClose(ctx, session3))
+};
+async function dispatchHiveRequest(ctx, req, visitor, trackedSubmit) {
+  if (ctx.isClosed()) throw new Error("closed");
+  const handler = dispatchTable[req.op];
+  if (!handler) throw new Error("unsupported");
+  return handler(ctx, req, { visitor, trackedSubmit });
+}
+
+// packages/plugin/src/hive/host.ts
+function* ownerPages(prefix, tail, pageBytes) {
+  const first2 = record5(tail[0]).seq;
+  let page2 = [];
+  let bytes = 0;
+  for (const events of [prefix, tail]) {
+    for (const event2 of events) {
+      if (events === prefix && typeof first2 === "number") {
+        const seq = record5(event2).seq;
+        if (typeof seq !== "number" || seq >= first2) continue;
+      }
+      const size2 = Buffer.byteLength(JSON.stringify(event2)) + 1;
+      if (page2.length && bytes + size2 > pageBytes) {
+        yield page2;
+        bytes = 0;
+        page2 = [];
+      }
+      page2.push(event2);
+      bytes += size2;
+    }
+  }
+  yield page2;
+}
 var HiveHost = class {
   constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => [], submissions = new CodexSubmissions(), peerDeviceId = "local", goOwnerWatch = false) {
     this.peer = peer;
@@ -147183,7 +147802,7 @@ var HiveHost = class {
       session3 = created;
     }
     if (session3.mode === "full-access" || session3.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session3.key, input: { text, clientMessageId: randomUUID29() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session3.key, input: { text, clientMessageId: randomUUID31() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -147622,157 +148241,64 @@ var HiveHost = class {
     if (this.closed) throw new Error("closed");
     return goCodexHistory(page2, threadId, cwd2);
   }
-  async open(agent, target3, mode2, forRoom = false, claim2) {
-    if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
-    if (agent.id === "codex" && target3.kind === "resume" && target3.sessionId.startsWith(archivedCodexPrefix)) {
-      throw new Error("history-only");
-    }
-    if (this.closed || this.opening) throw new Error("busy");
-    this.opening = true;
-    let releaseResume;
-    try {
-      let result;
-      let history2;
-      if (target3.kind === "resume") {
-        if (agent.id === "dsh") throw new Error("unsupported");
-        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target3.sessionId) {
-          if (forRoom) throw new Error("already-live");
-          if (target3.cwd && target3.cwd !== "~" && target3.cwd !== s.cwd) throw new Error("workspace-mismatch");
-          if (s.visitor || s.room && mode2) throw new ModeUnavailable();
-          if (mode2 && (s.mode !== mode2 || s.modeChange !== "idle")) await this.setMode(s, mode2);
-          return s;
-        }
-      }
-      if (!forRoom && Array.from(this.sessions.values()).filter((s) => !s.room && !s.visitor).length >= maxDirectSessions) throw new Error("busy");
-      if (target3.kind === "resume") {
-        const { sessionId } = target3;
-        if (agent.acp) {
-          const page2 = await this.acpHistory(agent.acp, sessionId, target3.cwd);
-          if (this.closed || page2.running || this.acp.hasStreamFor(sessionId) || this.streams.has("session:" + sessionId)) throw new Error("busy");
-          history2 = page2;
-          const loaded = record5(await this.acp.call({ method: "session/load", params: { backend: agent.acp, sessionId } }));
-          result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } };
-        } else {
-          history2 = await this.codexHistory(sessionId, target3.cwd, void 0, true, forRoom, () => {
-            if (claim2 && !claim2.current()) throw new Error("scope-changed");
-          });
-          if (history2.historyOnly || (forRoom || this.directGo || claim2) && history2.activeTurnId) throw new Error("busy");
-          if (claim2 && (!this.directGo || !claim2.current() || history2.cwd !== claim2.cwd)) throw new Error("scope-changed");
-          if (claim2 && this.peer.resumeHiveThread) {
-            const resumed = await this.peer.resumeHiveThread(sessionId);
-            releaseResume = resumed.release;
-            result = resumed.result;
-          } else result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
-        }
-      } else if (agent.id === "dsh") {
-        const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);
-        result = { thread: { id: created.sessionId, cwd: created.cwd } };
-      } else if (agent.acp) {
-        let cwd2 = target3.cwd;
-        if (!cwd2 || cwd2 === "~") {
-          const roots = array2(await this.acp.call({ method: "dsh/workspaceList", params: { backend: agent.acp } }));
-          if (roots.length !== 1) throw new ChooseWorkspace();
-          cwd2 = hiveFolder.parse(record5(roots[0]).path);
-        }
-        if (this.closed) throw new Error("closed");
-        const created = record5(await this.acp.callHive({ method: "session/new", params: { backend: agent.acp, cwd: cwd2 } }));
-        result = { thread: { id: created.sessionId, cwd: cwd2 } };
-      } else {
-        let cwd2 = target3.cwd;
-        if (!cwd2 || cwd2 === "~") {
-          const projects = record5(await this.peer.call({ method: "project/list", params: { limit: 2 } }));
-          const roots = array2(projects.data).flatMap((project2) => array2(record5(project2).roots));
-          if (roots.length !== 1 || projects.nextCursor) throw new ChooseWorkspace();
-          cwd2 = hiveFolder.parse(record5(roots[0]).path);
-        }
-        if (this.closed) throw new Error("closed");
-        result = await this.peer.call({ method: "thread/start", params: {
-          cwd: cwd2,
-          ...forRoom && mode2 === "full-access" ? { permissionPreset: "danger-full-access" } : {}
-        } });
-      }
-      if (this.closed) throw new Error("closed");
-      const thread = record5(record5(result).thread);
-      const session3 = new Session2(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent);
-      if (target3.kind === "resume" && (session3.sessionId !== target3.sessionId || history2?.cwd && session3.cwd !== history2.cwd)) throw new Error("session-mismatch");
-      for (const live of this.streams.values()) {
-        if ((live.agent.id === agent.id || agent.acp && live.agent.acp) && live.sessionId === session3.sessionId) throw new Error("session-collision");
-      }
-      if (agent.id === "codex") {
-        session3.nativeMode = confirmedCodexMode(result);
-        session3.options = codexOptions;
-      } else if (agent.acp) {
-        const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
-          backend: agent.acp,
-          sessionId: session3.sessionId
-        } }).catch(() => void 0);
-        if (this.closed) throw new Error("closed");
-        const catalog = acpModeCatalog(agent.acp, modes);
-        session3.options = catalog.options;
-        session3.nativeMode = catalog.current;
-      }
-      if (claim2 && (!this.directGo || !claim2.current() || !history2 || history2.activeTurnId || session3.cwd !== claim2.cwd || record5(thread.status).type === "active")) throw new Error("busy");
-      if (history2) {
-        session3.turn = history2.turn;
-        session3.seq = history2.seq;
-        session3.turnId = history2.activeTurnId;
-        session3.busy = !!session3.turnId;
-        for (const event2 of history2.events) this.feeds.append(session3.feed, event2);
-      }
-      if (!forRoom && this.directGo && agent.id === "codex") {
-        session3.observing = !!claim2;
-        session3.lastTerminal = !history2 || !history2.turn ? null : "terminal" in history2 ? history2.terminal?.id : void 0;
-        session3.title = history2 && "title" in history2 ? string4(history2.title) : void 0;
-        session3.replay = history2 ? [..."earlierEvents" in history2 ? array2(history2.earlierEvents) : [], ...history2.events] : [];
-      }
-      this.streams.set(session3.streamId, session3);
-      session3.state();
-      try {
-        if (agent.id === "dsh") {
-          session3.nativeMode = "default";
-          session3.native = new DshSession(this.dsh, session3.sessionId);
-          await session3.native.follow(this.lifetime.signal, (kind, answer) => {
-            if (!session3.busy || this.closed) return;
-            if (answer && kind === "completed") session3.message(String(session3.turn), answer);
-            session3.finish(kind);
-            this.publish();
-          }, () => this.forget(session3));
-        } else if (agent.acp) {
-          this.streams.set("session:" + session3.sessionId, session3);
-          await this.acp.openStream({ streamId: session3.streamId, sessionId: session3.sessionId });
-        } else {
-          await this.peer.openStream({ streamId: session3.streamId, threadId: session3.sessionId });
-          releaseResume = void 0;
-        }
-        if (!this.streams.has(session3.streamId) || this.closed) throw new Error("closed");
-        if (forRoom && target3.kind === "create" && agent.id === "codex" && mode2 === "full-access" && session3.mode !== mode2) throw new ModeUnavailable();
-        const backendDefault = mode2 === "default" && (!session3.options.length || forRoom && session3.mode && !session3.options.some((option) => option.id === "default"));
-        if (mode2 && session3.mode !== mode2 && !backendDefault) {
-          await this.setMode(session3, mode2);
-        }
-        if (claim2 && history2) {
-          if (!this.directGo || !claim2.current() || session3.busy) throw new Error("busy");
-          claim2.commit(history2);
-          this.feeds.remove(session3.feed);
-          session3.feed = claim2.feed;
-          session3.state();
-        } else if (agent.id === "codex") this.observers.drop(session3.key);
-      } catch (error62) {
-        this.forget(session3);
-        await this.closeStream(session3).catch(() => {
-        });
-        throw error62;
-      }
-      if (!forRoom) {
-        this.sessions.set(session3.key, session3);
-        this.publish();
-      }
-      return session3;
-    } finally {
-      await releaseResume?.().catch(() => {
-      });
-      this.opening = false;
-    }
+  openContext() {
+    return {
+      feeds: this.feeds,
+      peer: this.peer,
+      acp: this.acp,
+      dsh: this.dsh,
+      sessions: this.sessions,
+      streams: this.streams,
+      signal: this.lifetime.signal,
+      isClosed: () => this.closed,
+      isDirectGo: () => this.directGo,
+      isOpening: () => this.opening,
+      setOpening: (opening) => {
+        this.opening = opening;
+      },
+      getObservers: () => this.observers,
+      setMode: (session3, mode2) => this.setMode(session3, mode2),
+      acpHistory: (backend, sessionId, cwd2, limit) => this.acpHistory(backend, sessionId, cwd2, limit),
+      codexHistory: (threadId, cwd2, limit, prepareResume, room, check2) => this.codexHistory(threadId, cwd2, limit, prepareResume, room, check2),
+      forget: (session3) => this.forget(session3),
+      closeStream: (session3) => this.closeStream(session3),
+      publish: () => this.publish()
+    };
+  }
+  dispatchContext() {
+    return {
+      feeds: this.feeds,
+      peer: this.peer,
+      acp: this.acp,
+      rooms: this.rooms,
+      deletedRooms: this.deletedRooms,
+      changingRooms: this.changingRooms,
+      sessions: this.sessions,
+      streams: this.streams,
+      submissions: this.submissions,
+      peerDeviceId: this.peerDeviceId,
+      isClosed: () => this.closed,
+      isDirectGo: () => this.directGo,
+      getObservers: () => this.observers,
+      agents: () => this.agents(),
+      agent: (id7) => this.agent(id7),
+      occupied: () => this.occupied(),
+      open: (agent, target3, mode2, forRoom, claim2) => this.open(agent, target3, mode2, forRoom, claim2),
+      dispatch: (req, visitor, trackedSubmit) => this.dispatch(req, visitor, trackedSubmit),
+      acpSessionPage: (backend, cwd2, offset2) => this.acpSessionPage(backend, cwd2, offset2),
+      acpHistory: (backend, sessionId, cwd2, limit) => this.acpHistory(backend, sessionId, cwd2, limit),
+      codexHistory: (threadId, cwd2, limit, prepareResume, room, check2) => this.codexHistory(threadId, cwd2, limit, prepareResume, room, check2),
+      setMode: (session3, mode2) => this.setMode(session3, mode2),
+      answer: (session3, requestHandle, allow, automatic) => this.answer(session3, requestHandle, allow, automatic),
+      forget: (session3) => this.forget(session3),
+      closeStream: (session3) => this.closeStream(session3),
+      publish: () => this.publish(),
+      deleteRoom: (room) => this.deleteRoom(room),
+      replaceSeat: (room, req) => this.replaceSeat(room, req)
+    };
+  }
+  open(agent, target3, mode2, forRoom = false, claim2) {
+    return openHiveSession(this.openContext(), agent, target3, mode2, forRoom, claim2);
   }
   async call(payload, logger2) {
     if (this.directGo) {
@@ -147815,311 +148341,8 @@ var HiveHost = class {
       return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };
     }
   }
-  async dispatch(req, visitor, trackedSubmit) {
-    if (this.closed) throw new Error("closed");
-    if (req.op === "list") return {
-      // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
-      backends: this.agents().filter((a) => req.only ? req.only.includes(a.id) : !req.mode || a.id !== "dsh").map((a) => ({
-        id: a.id,
-        label: a.label,
-        kind: a.id.startsWith("acp:") ? "acp" : "native",
-        installed: true,
-        resumable: a.id === "codex" || !!a.acp
-      })),
-      live: Array.from(this.sessions.values(), (session4) => session4.view())
-    };
-    if (req.op === "frames") {
-      this.feeds.receive(req.node, req.frames);
-      return {};
-    }
-    if (req.op === "preview") {
-      const agent = this.agent(req.backend);
-      if (!agent.acp && agent.id !== "codex") throw new Error("unsupported");
-      const { events, hasEarlier } = agent.acp ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await this.codexHistory(req.sessionId, req.cwd, req.limit ?? 100);
-      return { events, hasEarlier };
-    }
-    if (req.op === "sessions") {
-      const agent = this.agent(req.backend);
-      if (agent.acp) return { sessions: (await this.acpSessionPage(agent.acp, req.cwd)).sessions };
-      if (agent.id !== "codex") return { sessions: [] };
-      const filter = req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {};
-      const sessions = /* @__PURE__ */ new Map();
-      const collect = async (archived) => {
-        for await (const page2 of codexHistoryPages((params) => this.peer.call({ method: "thread/list", params: { ...params, ...filter, archived } }))) {
-          if (this.closed) throw new Error("closed");
-          for (const thread of page2) {
-            const id7 = string4(thread.id);
-            if (!id7) continue;
-            const updatedAt = goCodexUpdatedAt(thread.updatedAt);
-            const previous = sessions.get(id7);
-            if (previous && (archived || (previous.updatedAt ?? -1) >= (updatedAt ?? -1))) continue;
-            const label2 = string4(thread.name) || string4(thread.preview)?.slice(0, 256);
-            const prefix = archived ? req.lang === "zh" ? "[\u5F52\u6863\xB7\u53EA\u8BFB] " : "[Archived] " : thread.historyOnly === true ? req.lang === "zh" ? "[\u53EA\u8BFB] " : "[Read only] " : "";
-            sessions.set(id7, {
-              id: archived ? archivedCodexPrefix + id7 : id7,
-              cwd: thread.cwd,
-              title: prefix ? prefix + (label2 || id7) : label2,
-              updatedAt
-            });
-          }
-        }
-      };
-      await collect(false);
-      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS === "1") await collect(true);
-      return { sessions: [...sessions.values()].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)) };
-    }
-    if (req.op === "open") {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).attachment();
-    }
-    if (req.op === "room-open") {
-      const seats = req.members ? req.members.map((member) => ({
-        address: member.agent,
-        mode: member.mode ?? req.modes?.[member.agent],
-        cwd: member.cwd,
-        first: member.first ?? req.first?.includes(member.agent) ?? false
-      })) : req.agents.map((address2) => ({
-        address: address2,
-        mode: req.modes?.[address2],
-        cwd: void 0,
-        first: req.first?.includes(address2) ?? false
-      }));
-      const addresses = seats.map((seat) => seat.address);
-      if (addresses[0].includes("@") || this.rooms.size >= 16) throw new Error("invalid-room");
-      for (const id7 of Object.keys(req.modes ?? {})) {
-        if (!addresses.includes(id7)) throw new ModeUnavailable();
-      }
-      if (req.first?.some((a) => !addresses.includes(a))) throw new Error("unknown-seat");
-      for (const seat of seats) {
-        if (!seat.mode) continue;
-        if (seat.address.includes("@")) {
-          if (seat.mode !== (seat.address.startsWith("codex@") ? "auto" : "default")) throw new ModeUnavailable();
-        } else if (!acceptsMode(this.agent(seat.address), seat.mode)) throw new ModeUnavailable();
-      }
-      const agents = seats.map((seat) => {
-        const [id7, host] = seat.address.split("@");
-        if (!host) return this.agent(id7);
-        const remote = this.feeds.remoteAgent(host, id7);
-        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: seat.cwd ?? req.folders?.[host] };
-      });
-      const occupied = this.occupied();
-      if (occupied + agents.filter((a) => !("host" in a)).length > maxRoomMembers) throw new RoomLimit();
-      const members2 = [];
-      try {
-        for (const [at, agent] of agents.entries()) {
-          if ("host" in agent) members2.push(agent);
-          else members2.push(await this.open(agent, { kind: "create", cwd: seats[at].cwd ?? req.cwd }, seats[at].mode, true));
-        }
-        for (const member of members2) {
-          if ("host" in member) this.feeds.remoteAgent(member.host, member.agent.id);
-          else if (!this.streams.has(member.streamId)) throw new Error("closed");
-        }
-      } catch (error62) {
-        for (const member of members2) {
-          if ("host" in member) continue;
-          this.forget(member);
-          await this.closeStream(member).catch(() => {
-          });
-        }
-        throw error62;
-      }
-      const room = new Room(
-        this.feeds,
-        members2,
-        req.title ?? req.text.slice(0, 80),
-        req.each === true,
-        async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
-          if (!record5(result).accepted) throw new Error("not-accepted");
-        },
-        async (key) => {
-          const result = await this.dispatch({ op: "cancel", key });
-          if (record5(result).outcome !== "requested") throw new Error("unknown");
-        }
-      );
-      for (const member of members2) if (!("host" in member)) this.sessions.set(member.key, member);
-      this.rooms.set(room.id, room);
-      this.publish();
-      const starters = req.each ? [] : seats.flatMap((seat, at) => seat.first ? [room.seatOrder[at]] : []);
-      try {
-        await room.say(req.text, void 0, true, void 0, starters.length ? starters : void 0);
-      } catch (error62) {
-        await this.deleteRoom(room);
-        throw error62;
-      }
-      if (this.rooms.get(room.id) !== room) throw new Error("unknown-room");
-      return { room: room.id };
-    }
-    if ("room" in req) {
-      if (req.op === "room-delete" && this.deletedRooms.has(req.room)) return {};
-      const room = this.rooms.get(req.room);
-      if (!room) throw new Error("unknown-room");
-      if (this.changingRooms.has(room.id)) throw new Error("busy");
-      if (req.op === "room-delete") {
-        await this.deleteRoom(room);
-        return {};
-      }
-      if (req.op === "room-seat-remove" || req.op === "room-seat-rebind") {
-        this.changingRooms.add(room.id);
-        try {
-          return await this.replaceSeat(room, req);
-        } finally {
-          this.changingRooms.delete(room.id);
-        }
-      }
-      if (req.op === "room-seat-mode") {
-        await room.setSeatMode(req.seat, req.mode, async (key) => {
-          const member = this.sessions.get(key);
-          if (!member || member.room !== room || member.seat !== req.seat) throw new ModeUnavailable();
-          await this.setMode(member, req.mode);
-        });
-        return {};
-      }
-      if (req.op === "room-add") return room.add(req.title, req.to);
-      if (req.op === "room-assign") await room.assign(req.task, req.to);
-      if (req.op === "room-stop") await room.stop();
-      if (req.op === "room-say") await room.say(req.text, req.to);
-      return {};
-    }
-    let session3 = this.sessions.get(req.key);
-    if (!session3 && this.directGo && req.key.startsWith("codex/") && this.peer.readHiveHistory && !visitor) {
-      if (req.op === "attach") {
-        this.agent("codex");
-        return this.observers.attach(req.key);
-      }
-      if (this.observers.has(req.key)) {
-        if (req.op === "close") {
-          this.observers.drop(req.key);
-          return {};
-        }
-        if (req.op === "cancel") return { outcome: "unknown" };
-        if (req.op === "mode") throw new ModeUnavailable();
-        if (req.op === "submit") {
-          const claim2 = this.observers.claim(req.key);
-          if (!claim2) return { accepted: false, reason: "busy" };
-          try {
-            session3 = await this.open(
-              this.agent("codex"),
-              { kind: "resume", sessionId: claim2.sessionId, cwd: claim2.cwd },
-              void 0,
-              false,
-              claim2
-            );
-          } finally {
-            claim2.release();
-          }
-        }
-      }
-    }
-    if (!session3 && req.op === "attach") throw new NotLive();
-    if (!session3) throw new Error("not-live");
-    if (session3.visitor && (req.op === "mode" || req.op === "close" || req.op === "submit" && visitor !== session3.visitor)) throw new Error("seat-unavailable");
-    if (session3.room && this.changingRooms.has(session3.room.id) && req.op !== "cancel") throw new Error("busy");
-    const threadId = session3.sessionId;
-    const backend = this.agent(session3.agent.id).acp;
-    if (req.op === "mode") {
-      if (session3.room) throw new ModeUnavailable();
-      await this.setMode(session3, req.mode);
-      return { mode: session3.mode, synthetic: session3.syntheticBypass };
-    }
-    if (session3.modeChange === "pending" || req.op === "submit" && session3.modeChange === "unconfirmed") throw new Error("mode-unconfirmed");
-    if (req.op === "attach") {
-      if (session3.submission?.unknown && this.directGo) {
-        await this.codexHistory(threadId, session3.cwd);
-        if (this.sessions.get(req.key) !== session3) throw new NotLive();
-      }
-      return session3.attachment();
-    }
-    if (req.op === "submit") {
-      const { clientMessageId, text } = req.input;
-      if (session3.busy || session3.pendingSubmit || session3.submitted.has(clientMessageId) || session3.submitted.size >= 2048) {
-        return { accepted: false, reason: "busy" };
-      }
-      session3.submitted.add(clientMessageId);
-      session3.pendingSubmit = true;
-      let dispatched = false;
-      let turn = session3.turn;
-      const announce = () => {
-        dispatched = true;
-        if (trackedSubmit) {
-          trackedSubmit.previous = session3.lastTerminal;
-          session3.submission = trackedSubmit;
-          session3.observing = false;
-        }
-        session3.pendingSubmit = false;
-        session3.busy = true;
-        turn = ++session3.turn;
-        session3.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
-        session3.emit("turn.start", { origin: "user" });
-        session3.state();
-        this.publish();
-      };
-      const guarded = trackedSubmit && session3.agent.id === "codex" && this.peer.startHiveTurn;
-      try {
-        if (!guarded) announce();
-        if (session3.native) {
-          await session3.native.submit(text);
-          return { accepted: true };
-        }
-        if (backend) {
-          const reply = record5(await this.acp.callHive({ method: "session/prompt", params: { backend, sessionId: threadId, prompt: [{ type: "text", text }] } }));
-          if (!reply.accepted) throw new Error("not-accepted");
-          if (session3.busy && session3.turn === turn) session3.turnId = string4(reply.turnId) ?? String(turn);
-          return { accepted: true };
-        }
-        const params = { threadId, input: [{ type: "text", text }] };
-        const result = record5(guarded ? await guarded.call(this.peer, params, () => {
-          if (!this.directGo || this.sessions.get(req.key) !== session3 || !session3.pendingSubmit || session3.turnId || session3.busy || session3.turn !== turn) {
-            throw new Error("scope-changed");
-          }
-          announce();
-        }) : await this.peer.call({ method: "turn/start", params }));
-        const turnId = string4(record5(result.turn).id);
-        if (turnId && trackedSubmit) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId);
-        if (session3.busy && session3.turn === turn) session3.turnId ??= turnId;
-        return { accepted: true };
-      } catch (error62) {
-        if (!dispatched) {
-          session3.submitted.delete(clientMessageId);
-          session3.pendingSubmit = false;
-          throw error62;
-        }
-        const refused2 = record5(error62).code === "CODEX_THREAD_BUSY";
-        if (trackedSubmit && (!refused2 || session3.turnId)) throw new SubmissionUnknown();
-        if (session3.busy && session3.turn === turn && !session3.turnId) {
-          session3.submission = void 0;
-          session3.submitted.delete(clientMessageId);
-          session3.finish("failed");
-          this.publish();
-        }
-        throw error62;
-      }
-    }
-    if (req.op === "cancel") {
-      if (req.target && (req.target.instanceId !== session3.instanceId || req.target.turnToken !== session3.turn)) return { outcome: "unknown" };
-      if (session3.native) return { outcome: await session3.native.cancel() ? "requested" : "unknown" };
-      if (session3.observing || !session3.turnId) {
-        return { outcome: "unknown" };
-      }
-      if (backend) await this.acp.call({ method: "session/cancel", params: { sessionId: threadId } });
-      else await this.peer.call({ method: "turn/interrupt", params: { threadId, turnId: session3.turnId } });
-      return { outcome: "requested" };
-    }
-    if (req.op === "permission" || req.op === "ask-answer") {
-      if (session3.observing) throw new Error("unknown-approval");
-      const requestHandle = req.op === "permission" ? req.requestId : Array.from(session3.approvals).find(([, ask]) => ask.id === req.ask)?.[0];
-      const chosen = req.op === "permission" ? req.decision.kind : req.option;
-      if (!requestHandle || !session3.approvals.has(requestHandle)) {
-        const previous = req.op === "permission" ? session3.consumed.get(req.requestId) : Array.from(session3.consumed.values()).includes(req.ask);
-        if (chosen === "allow-once" && previous) return { already: "allowed" };
-        throw new Error("unknown-approval");
-      }
-      await this.answer(session3, requestHandle, chosen === "allow-once");
-      return {};
-    }
-    if (session3.room || session3.busy || session3.pendingSubmit || session3.approvals.size) throw new Error("busy");
-    this.forget(session3);
-    await this.closeStream(session3);
-    return {};
+  dispatch(req, visitor, trackedSubmit) {
+    return dispatchHiveRequest(this.dispatchContext(), req, visitor, trackedSubmit);
   }
   async deleteRoom(room) {
     this.rooms.delete(room.id);
@@ -150235,7 +150458,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID33 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -150281,7 +150504,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID33) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -150409,7 +150632,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID31 } from "node:crypto";
+import { randomUUID as randomUUID34 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -150472,7 +150695,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID31();
+  const id7 = randomUUID34();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
