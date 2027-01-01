@@ -626,13 +626,26 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   )
 }
 
-/** Only the detail pane of split settings uses denser groups and wrapping labels. */
+/** Apply the split detail pane layout to nested settings controls. */
 export const SettingsDetailContext = createContext(false)
 
-export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function SectionTitle({ children, action, density }: {
+  children: ReactNode
+  action?: ReactNode
+  density?: 'compact' | 'short'
+}) {
   const styles = useThemedStyles(createStyles)
   const inSettingsDetail = useContext(SettingsDetailContext)
-  return <View style={[styles.sectionTitleRow, inSettingsDetail && styles.detailSectionTitleRow]}><Text style={styles.sectionTitle}>{children}</Text>{action}</View>
+  return (
+    <View style={[
+      styles.sectionTitleRow,
+      (inSettingsDetail || density !== undefined) && styles.compactSectionTitleRow,
+      density === 'short' && styles.shortSectionTitleRow,
+    ]}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{children}</Text>
+      {action}
+    </View>
+  )
 }
 
 export function SectionFooter({ children }: { children: ReactNode }) {
@@ -672,7 +685,9 @@ export function GroupCard({ children, style, raised = false }: { children: React
  * or accessory and a chevron when pressable. Rows after the first draw an
  * inset separator aligned with the label.
  */
-export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, accessibilityLabel, disabled = false }: {
+export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
+  /** Compact navigation row with a spoken summary and persistent selection. */
+  sidebar?: boolean
   icon?: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
   /** Keep the icon column empty so the label lines up with iconed sibling rows. */
   iconSpace?: boolean
@@ -691,18 +706,27 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const inSettingsDetail = useContext(SettingsDetailContext)
+  const compact = inSettingsDetail || sidebar
+  const highlighted = sidebar && selected
+  const iconColor = danger ? colors.danger : highlighted ? colors.primary : colors.ink
   const showChevron = chevron ?? (onPress !== undefined && accessory === undefined)
   const content = ({ pressed }: { pressed: boolean }) => (
-    <View style={[styles.groupRow, inSettingsDetail && styles.detailRow, pressed && styles.groupRowPressed]}>
+    <View style={[
+      styles.groupRow,
+      compact && styles.compactRow,
+      sidebar && styles.sidebarRow,
+      highlighted && styles.sidebarRowSelected,
+      pressed && styles.groupRowPressed,
+    ]}>
       {Icon !== undefined
-        ? <View style={styles.groupRowIcon}><Icon size={21} color={danger ? colors.danger : colors.ink} strokeWidth={1.8} /></View>
+        ? <View style={styles.groupRowIcon}><Icon size={21} color={iconColor} strokeWidth={highlighted ? 2.2 : 1.8} /></View>
         : iconSpace && <View style={styles.groupRowIcon} />}
-      <View style={[styles.groupRowBody, inSettingsDetail && styles.detailRow, !first && styles.groupRowDivider]}>
+      <View style={[styles.groupRowBody, compact && styles.compactRow, !first && styles.groupRowDivider]}>
         <View style={styles.groupRowCopy}>
-          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }]} numberOfLines={inSettingsDetail ? 2 : 1}>{label}</Text>
+          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }, highlighted && styles.sidebarLabelSelected]} numberOfLines={sidebar ? undefined : inSettingsDetail ? 2 : 1}>{label}</Text>
           {detail !== undefined && <Text style={styles.groupRowDetail} numberOfLines={3}>{detail}</Text>}
         </View>
-        {value !== undefined && <Text style={[styles.groupRowValue, inSettingsDetail && styles.detailValue]} numberOfLines={inSettingsDetail ? 2 : 1}>{value}</Text>}
+        {!sidebar && value !== undefined && <Text style={[styles.groupRowValue, inSettingsDetail && styles.detailValue]} numberOfLines={inSettingsDetail ? 2 : 1}>{value}</Text>}
         {accessory}
         {showChevron && <ChevronRight size={19} color={colors.subtle} />}
       </View>
@@ -713,6 +737,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityValue={sidebar && value ? { text: value } : undefined}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -880,8 +905,13 @@ function createStyles(colors: ThemeColors) {
     emptyTitle: { ...type.heading, color: colors.ink, textAlign: 'center' },
     emptyBody: { ...type.body, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 320 },
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },
-    detailSectionTitleRow: { minHeight: 26, marginTop: spacing.md },
-    detailRow: { minHeight: 52 },
+    compactSectionTitleRow: { minHeight: 26, marginTop: spacing.md },
+    shortSectionTitleRow: { marginTop: spacing.sm },
+    compactRow: { minHeight: 52 },
+    // Keep the same background and border layers when Android redraws the previous selection.
+    sidebarRow: { backgroundColor: colors.card, borderWidth: colors.outlineWidth, borderColor: colors.card },
+    sidebarRowSelected: { backgroundColor: colors.primarySoft, borderColor: colors.outline },
+    sidebarLabelSelected: { color: colors.primary },
     detailValue: { textAlign: 'right' },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted },

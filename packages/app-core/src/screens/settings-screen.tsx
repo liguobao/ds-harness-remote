@@ -1,7 +1,7 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import * as Application from 'expo-application'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { Bell, Bot, Database, Info, Languages, MessageSquare, Network, Palette, Server, type LucideIcon } from 'lucide-react-native'
+import { StyleSheet, View } from 'react-native'
+import { Bell, Bot, Database, Info, Languages, MessageSquare, Network, Palette, Server } from 'lucide-react-native'
 import {
   isSettingsDetailSubpage,
   sectionForSettingsPage,
@@ -19,10 +19,10 @@ import {
   type TransportPreference,
 } from '../types'
 import { Alert } from '../ui/alert'
-import { BlurHeaderFrame, GroupCard, GroupRow, Screen, SectionTitle, SettingsDetailContext, TopBar } from '../ui/components'
+import { BlurHeaderFrame, Screen, SettingsDetailContext, TopBar } from '../ui/components'
 import { useResponsiveLayout } from '../ui/responsive'
-import { radius, spacing, type, type ActivityDockMode, type ChatBubbleStyle, type ChatCodeTheme, type HighContrastPreference } from '../ui/theme'
-import { useTheme, type ThemeColors } from '../ui/theme-context'
+import type { ActivityDockMode, ChatBubbleStyle, ChatCodeTheme, HighContrastPreference } from '../ui/theme'
+import type { ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { AboutScreen } from './about-screen'
 import { DsBotSettingsModal, type DsBotSettingsGroup, type DsBotSettingsTab } from './bot/ds-bot-settings-screen'
@@ -39,14 +39,8 @@ import {
   SettingsPickerScreen,
   languageOptions,
 } from './settings/settings-picker-screen'
+import { SettingsIndex, type SettingsIndexItems } from './settings/settings-index'
 import { StorageSettingsScreen } from './settings/storage-screen'
-
-const SIDEBAR_ICON_SIZE = 20
-const SIDEBAR_GROUPS: ReadonlyArray<{ key: string; title: () => string; ids: readonly SettingsSectionId[] }> = [
-  { key: 'remote', title: () => zhCN.settings.sectionRemoteAndConnection, ids: ['account', 'connection', 'bots'] },
-  { key: 'prefs', title: () => zhCN.settings.sectionPreferences, ids: ['appearance', 'picker:language', 'chat', 'notifications'] },
-  { key: 'data', title: () => zhCN.settings.sectionDataAndAbout, ids: ['storage', 'about'] },
-]
 
 export function SettingsScreen({
   active = true,
@@ -94,7 +88,6 @@ export function SettingsScreen({
   const botTeamState = useBotTeamStore(state => state.state)
   const { latestVersion } = useUpdateCheck()
   const styles = useThemedStyles(createStyles)
-  const { colors } = useTheme()
   const { contentMaxWidth, splitNav, width, height } = useResponsiveLayout()
 
   const [signingOut, setSigningOut] = useState(false)
@@ -433,7 +426,7 @@ export function SettingsScreen({
     }
   }
 
-  const indexItems: Record<SettingsSectionId, { label: string; icon: LucideIcon; value?: string }> = {
+  const indexItems: SettingsIndexItems = {
     account: { label: zhCN.settings.accountAndServer, icon: Server, value: hostLabel },
     connection: { label: zhCN.settings.connectionAndSecurity, icon: Network, value: currentTransportLabel },
     bots: { label: zhCN.bots.dsBotSettings, icon: Bot, value: botSummary },
@@ -470,38 +463,12 @@ export function SettingsScreen({
         <View style={[styles.settingsSidebar, { width: sidebarWidth }]}>
           <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : (onExitSettings ?? onBack)} />}>
             <Screen>
-              <View style={[styles.settingsNav, height < 760 && styles.shortNav]}>
-                {SIDEBAR_GROUPS.map((group, groupIndex) => (
-                  <View key={group.key} style={styles.sidebarGroup}>
-                    <Text accessibilityRole="header" style={styles.sidebarHeading}>{group.title()}</Text>
-                    {group.ids.map(id => {
-                      const selected = id === selectedSection
-                      const { icon: Icon, label, value } = indexItems[id]
-                      return (
-                        <Fragment key={id}>
-                          <View style={styles.sidebarDivider} />
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={label}
-                            accessibilityValue={value ? { text: value } : undefined}
-                            accessibilityState={{ selected }}
-                            onPress={() => onSelectSection?.(id)}
-                            style={({ pressed }) => [
-                              styles.settingsNavItem,
-                              selected && styles.settingsNavSelected,
-                              pressed && styles.settingsNavPressed,
-                            ]}
-                          >
-                            <Icon size={SIDEBAR_ICON_SIZE} color={selected ? colors.primary : colors.ink} strokeWidth={selected ? 2.2 : 1.8} />
-                            <Text style={[styles.sidebarLabel, selected && styles.sidebarLabelSelected]}>{label}</Text>
-                          </Pressable>
-                        </Fragment>
-                      )
-                    })}
-                    {groupIndex < SIDEBAR_GROUPS.length - 1 && <View style={styles.sidebarDivider} />}
-                  </View>
-                ))}
-              </View>
+              <SettingsIndex
+                items={indexItems}
+                selectedSection={selectedSection}
+                short={height < 760}
+                onSelect={id => onSelectSection?.(id)}
+              />
             </Screen>
           </BlurHeaderFrame>
         </View>
@@ -525,27 +492,7 @@ export function SettingsScreen({
       <BlurHeaderFrame hasHeaderChip header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : onBack} />}>
         <Screen>
           <View style={[styles.contentColumn, { maxWidth: contentMaxWidth }]}>
-            {SIDEBAR_GROUPS.map(group => (
-              <View key={group.key}>
-                <SectionTitle>{group.title()}</SectionTitle>
-                <GroupCard>
-                  {group.ids.map((id, index) => {
-                    const item = indexItems[id]
-                    return (
-                      <GroupRow
-                        key={id}
-                        first={index === 0}
-                        icon={item.icon}
-                        label={item.label}
-                        value={item.value}
-                        chevron
-                        onPress={() => pushPage(id)}
-                      />
-                    )
-                  })}
-                </GroupCard>
-              </View>
-            ))}
+            <SettingsIndex items={indexItems} onSelect={pushPage} />
           </View>
         </Screen>
       </BlurHeaderFrame>
@@ -563,24 +510,6 @@ function createStyles(colors: ThemeColors) {
       borderRightWidth: 1,
       borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
-    settingsNav: { gap: spacing.xl, paddingTop: spacing.sm, marginHorizontal: -spacing.xs },
-    shortNav: { gap: spacing.sm },
-    sidebarGroup: { gap: spacing.xxs / 2 },
-    sidebarDivider: {
-      marginHorizontal: spacing.sm,
-      height: 1,
-      backgroundColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-    },
-    sidebarHeading: { ...type.heading, fontSize: 17, color: colors.muted, paddingHorizontal: spacing.sm, marginBottom: spacing.xxs },
-    settingsNavItem: {
-      minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-      paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radius.md,
-      backgroundColor: colors.background, borderWidth: colors.outlineWidth, borderColor: colors.background,
-    },
-    settingsNavSelected: { backgroundColor: colors.primarySoft, borderColor: colors.outline },
-    settingsNavPressed: { backgroundColor: colors.surfaceStrong },
-    sidebarLabel: { ...type.body, flex: 1, color: colors.ink },
-    sidebarLabelSelected: { fontWeight: '600', color: colors.primary },
     settingsDetail: { flex: 1, minWidth: 0, backgroundColor: colors.background },
   })
 }
