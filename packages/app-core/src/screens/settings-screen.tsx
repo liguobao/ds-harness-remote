@@ -471,15 +471,15 @@ export function SettingsScreen({
           <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : (onExitSettings ?? onBack)} />}>
             <Screen>
               <View style={[styles.settingsNav, height < 760 && styles.shortNav]}>
-                {SIDEBAR_GROUPS.map(group => (
+                {SIDEBAR_GROUPS.map((group, groupIndex) => (
                   <View key={group.key} style={styles.sidebarGroup}>
                     <Text accessibilityRole="header" style={styles.sidebarHeading}>{group.title()}</Text>
-                    {group.ids.map((id, index) => {
+                    {group.ids.map(id => {
                       const selected = id === selectedSection
                       const { icon: Icon, label, value } = indexItems[id]
                       return (
                         <Fragment key={id}>
-                          {index > 0 && <View style={styles.sidebarDivider} />}
+                          <View style={styles.sidebarDivider} />
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={label}
@@ -498,6 +498,7 @@ export function SettingsScreen({
                         </Fragment>
                       )
                     })}
+                    {groupIndex < SIDEBAR_GROUPS.length - 1 && <View style={styles.sidebarDivider} />}
                   </View>
                 ))}
               </View>
