@@ -66246,6 +66246,7 @@ var pluginHttpCallSchema = external_exports.object({
 var REMOTE_COMPACTION_CAPABILITY = "remote.compaction.async.v1";
 var REMOTE_SESSION_EVENTS_CAPABILITY = "remote.session.events.v1";
 var REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = "remote.session.list.archive-filter.v1";
+var REMOTE_SESSION_LIST_COMPACT_CAPABILITY = "remote.session.list.compact.v1";
 var sessionListArchivedFilters = ["active", "archived", "all"];
 var rpcMethodSchema = external_exports.enum(rpcMethods);
 var messageTypeSchema = external_exports.enum(messageTypes);
@@ -139509,6 +139510,7 @@ var describeParamsSchema = external_exports.object({
   sameLinkIpv6Pair: sameLinkIpv6PairSchema.optional()
 }).strict();
 var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
+  REMOTE_SESSION_LIST_COMPACT_CAPABILITY,
   BINARY_UPLOAD_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
   BINARY_WORKSPACE_READ_CAPABILITY,
@@ -139531,6 +139533,7 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   const extras = ["remote.history.compact.v1", "remote.history.filter-tools.v1"];
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
+  if (remoteAvailable && deps.harnessRemote?.supportsCompactSessionList?.()) extras.push(REMOTE_SESSION_LIST_COMPACT_CAPABILITY);
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
     if (deps.enableLargeSecureMessages) extras.push(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
     extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
@@ -142436,6 +142439,40 @@ function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
     return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? filtered.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : filtered;
   });
 }
+var DIRECTORY_PROJECTIONS = /* @__PURE__ */ new Set([
+  "title",
+  "sessionListMetadata",
+  "turnOutline",
+  "inbox",
+  "agentTeam",
+  "subagentCatalog",
+  "subagentTiming",
+  "subagent",
+  "modelSelection",
+  "model",
+  "agentPreset",
+  "remoteStatusKnown",
+  "status",
+  "codexStatus",
+  "activeTurnId",
+  "turnState",
+  "conversationContinuation",
+  "permissions",
+  "userQuestions"
+]);
+function compactSessionList(result) {
+  return transformSessionListResult(result, (rows) => rows.map((row) => {
+    if (!isRecord31(row) || !isRecord31(row.projections) || !isRecord31(row.projections.values)) return row;
+    const values = Object.fromEntries(
+      Object.entries(row.projections.values).filter(([key]) => DIRECTORY_PROJECTIONS.has(key))
+    );
+    if (!nonEmptyTitle(values.title)) {
+      const title = extractArchivedTitle(row);
+      if (title !== void 0) values.title = title;
+    }
+    return { ...row, projections: { ...row.projections, values } };
+  }));
+}
 function sanitizeSessionListResult(result) {
   return transformSessionListResult(result, (items) => items.map(filterSessionProjections).map(withSessionRowTitle));
 }
@@ -143003,7 +143040,8 @@ var cardActionSchema = external_exports.object({ args: external_exports.object({
 var callSchema2 = external_exports.object({
   endpoint: endpointSchema,
   payload: external_exports.unknown(),
-  archivedFilter: archivedFilterSchema.optional()
+  archivedFilter: archivedFilterSchema.optional(),
+  compactSessionList: external_exports.literal(true).optional()
 }).strict();
 var streamOpenSchema3 = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
@@ -143352,6 +143390,9 @@ var HarnessRemoteBridge = class {
   }
   async call(input4, binaryWorkspaceRead = false, options) {
     let params = callSchema2.parse(input4);
+    if (params.compactSessionList && (params.endpoint !== "session/list" || !isDefaultSessionListPayload(params.payload))) {
+      throw new RpcError("INVALID_MESSAGE", "compactSessionList requires a default session/list request.");
+    }
     if (params.archivedFilter !== void 0 && params.endpoint !== "session/list") {
       throw new RpcError("INVALID_MESSAGE", "archivedFilter is only supported for session/list.");
     }
@@ -143579,7 +143620,7 @@ var HarnessRemoteBridge = class {
         return { ...result, value: { ...result.value, canCreateDirectory: true } };
       }
       const archivedSessionIds = params.endpoint === "session/list" && sessionListLookup === void 0 ? readArchivedSessionIdsSafe(this.readArchivedSessionIds) : void 0;
-      const filteredResult = sessionListLookup !== void 0 ? result : filterSessionListProjections(
+      let filteredResult = sessionListLookup !== void 0 ? result : filterSessionListProjections(
         params.endpoint,
         result,
         params.endpoint === "session/list" ? { archivedSessionIds, archivedFilter: effectiveArchivedFilter } : void 0
@@ -143595,6 +143636,7 @@ var HarnessRemoteBridge = class {
           ok: filteredResult.ok
         };
         this.logger?.debug("harness session/list completed", logFields);
+        if (params.compactSessionList && this.supportsCompactSessionList()) filteredResult = compactSessionList(filteredResult);
       }
       const wireResult = normalizeWorkspaceBinaryResult2(
         params.endpoint,
@@ -143769,6 +143811,9 @@ var HarnessRemoteBridge = class {
     if (bytes > limit) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
+  }
+  supportsCompactSessionList() {
+    return this.workspaceReadTransport?.mode?.() === "Relay";
   }
   supportsBinaryWorkspaceRead() {
     return isDshV022OrNewer(this.harnessVersion);

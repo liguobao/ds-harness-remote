@@ -51,6 +51,7 @@ import { isAdditionalRemoteRpcEndpointAllowed } from './remote-rpc-allowlist.js'
 import { createTransferSchemas, PeerTransferStore } from './virtual-peer-transfer.js'
 import { extractSessionIdFromGatewayPayload } from './session-history-cache.js'
 import {
+  compactSessionList,
   countSessionListRows,
   filterSessionListProjections,
   isDefaultSessionListPayload,
@@ -86,6 +87,7 @@ const callSchema = z.object({
   endpoint: endpointSchema,
   payload: z.unknown(),
   archivedFilter: archivedFilterSchema.optional(),
+  compactSessionList: z.literal(true).optional(),
 }).strict()
 const streamOpenSchema = z.object({
   streamId: z.string().min(1).max(128),
@@ -517,6 +519,9 @@ export class HarnessRemoteBridge {
 
   async call(input: unknown, binaryWorkspaceRead = false, options?: { additional?: boolean }): Promise<TypertRpcResult> {
     let params = callSchema.parse(input) as HarnessRemoteCallParams
+    if (params.compactSessionList && (params.endpoint !== 'session/list' || !isDefaultSessionListPayload(params.payload))) {
+      throw new RpcError('INVALID_MESSAGE', 'compactSessionList requires a default session/list request.')
+    }
     if (params.archivedFilter !== undefined && params.endpoint !== 'session/list') {
       throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
     }
@@ -776,7 +781,7 @@ export class HarnessRemoteBridge {
       const archivedSessionIds = params.endpoint === 'session/list' && sessionListLookup === undefined
         ? readArchivedSessionIdsSafe(this.readArchivedSessionIds)
         : undefined
-      const filteredResult = sessionListLookup !== undefined
+      let filteredResult = sessionListLookup !== undefined
         ? result
         : filterSessionListProjections(
             params.endpoint,
@@ -796,6 +801,7 @@ export class HarnessRemoteBridge {
           ok: filteredResult.ok,
         }
         this.logger?.debug('harness session/list completed', logFields)
+        if (params.compactSessionList && this.supportsCompactSessionList()) filteredResult = compactSessionList(filteredResult)
       }
 
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
@@ -996,6 +1002,10 @@ export class HarnessRemoteBridge {
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
     }
+  }
+
+  supportsCompactSessionList(): boolean {
+    return this.workspaceReadTransport?.mode?.() === 'Relay'
   }
 
   supportsBinaryWorkspaceRead(): boolean {

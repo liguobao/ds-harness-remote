@@ -384,6 +384,31 @@ export function filterSessionListProjections(
   })
 }
 
+// Opt-in directory view. Keep the search corpus and model/queue/child data
+// verbatim. Clients fetch usage, editor and plugin details on session open.
+const DIRECTORY_PROJECTIONS = new Set([
+  'title', 'sessionListMetadata', 'turnOutline', 'inbox', 'agentTeam',
+  'subagentCatalog', 'subagentTiming', 'subagent', 'modelSelection', 'model',
+  'agentPreset', 'remoteStatusKnown', 'status', 'codexStatus', 'activeTurnId',
+  'turnState', 'conversationContinuation', 'permissions', 'userQuestions',
+])
+
+/** Apply after sanitization and archive filtering, never to the shared scan. */
+export function compactSessionList(result: TypertRpcResult): TypertRpcResult {
+  return transformSessionListResult(result, rows => rows.map(row => {
+    if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
+    const values = Object.fromEntries(
+      Object.entries(row.projections.values).filter(([key]) => DIRECTORY_PROJECTIONS.has(key)),
+    )
+    // Some clients read only the projection title, others use the row title.
+    if (!nonEmptyTitle(values.title)) {
+      const title = extractArchivedTitle(row)
+      if (title !== undefined) values.title = title
+    }
+    return { ...row, projections: { ...row.projections, values } }
+  }))
+}
+
 function sanitizeSessionListResult(result: TypertRpcResult): TypertRpcResult {
   return transformSessionListResult(result, items => items
     .map(filterSessionProjections)

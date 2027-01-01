@@ -9,6 +9,7 @@ import {
   LAN_UPLOAD_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY,
   REMOTE_COMPACTION_CAPABILITY,
+  REMOTE_SESSION_LIST_COMPACT_CAPABILITY,
   USAGE_QUOTA_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
@@ -32,6 +33,7 @@ const describeParamsSchema = z.object({
 }).strict()
 
 const STRIPPED_HOST_CAPABILITIES = new Set<string>([
+  REMOTE_SESSION_LIST_COMPACT_CAPABILITY,
   BINARY_UPLOAD_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
   BINARY_WORKSPACE_READ_CAPABILITY,
@@ -62,6 +64,7 @@ function collectGatewayCapabilities(
   const extras: string[] = ['remote.history.compact.v1', 'remote.history.filter-tools.v1']
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY)
   if (deps.harnessRemote !== undefined && remoteAvailable) extras.push('harness.remote.stream.transfer.v1', 'harness.remote.core03.v1')
+  if (remoteAvailable && deps.harnessRemote?.supportsCompactSessionList?.()) extras.push(REMOTE_SESSION_LIST_COMPACT_CAPABILITY)
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
     if (deps.enableLargeSecureMessages) extras.push(WORKSPACE_DOWNLOAD_4M_CAPABILITY)
     extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
