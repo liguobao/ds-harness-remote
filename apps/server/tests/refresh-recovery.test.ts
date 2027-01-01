@@ -552,6 +552,31 @@ it('slides a legacy grant, recovers once across restart and respects its origina
   await expect(store.refresh(d.deviceId, last.refreshToken)).rejects.toThrow('TOKEN_EXPIRED')
 })
 
+it('stops recovery at a shortened successor deadline even after pruning and restart', async () => {
+  const day = 86_400_000, start = now, d = descriptor()
+  store = new Store(file, account, password, true, { sliding: true })
+  const first = await store.register(d)
+  now += 10 * day
+  const previous = await store.refresh(d.deviceId, first.refreshToken)
+  expect(previous.refreshTokenExpiresAt).toBe(start + 40 * day)
+
+  const policy = { sliding: true, maxLifetimeDays: 30 }
+  store = new Store(file, account, password, true, policy)
+  now += 10 * day
+  const next = await store.refresh(d.deviceId, previous.refreshToken)
+  expect(next.refreshTokenExpiresAt).toBe(start + 30 * day)
+  const recover = () => store.refresh(d.deviceId, previous.refreshToken)
+  now = next.refreshTokenExpiresAt - 1
+  expect(await recover()).toEqual(next)
+  now++
+  const expired = { code: 'TOKEN_EXPIRED', status: 401 }
+  await expect(recover()).rejects.toMatchObject(expired)
+  await store.register(descriptor())
+  expect(saved().tokens[hash(next.refreshToken)]).toBeUndefined()
+  store = new Store(file, account, password, true, policy)
+  await expect(recover()).rejects.toMatchObject(expired)
+})
+
 it('bounds sliding history and rejects inactive or revoked credentials', async () => {
   store = new Store(file, account, password, true, { sliding: true })
   const d = descriptor(), idle = descriptor(), inactive = await store.register(idle)
