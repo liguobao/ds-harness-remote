@@ -137933,7 +137933,23 @@ var KNOWN_ERROR_CODES = /* @__PURE__ */ new Set([
   "ECONNRESET",
   "ETIMEDOUT",
   "EPIPE",
-  "ECONNREFUSED"
+  "ECONNREFUSED",
+  "ENOENT",
+  "EACCES",
+  "EEXIST",
+  "ENOTDIR",
+  "EISDIR",
+  "EPERM",
+  "EROFS",
+  "ENOSPC",
+  "ELOOP",
+  "ENAMETOOLONG",
+  "EMFILE",
+  "ENFILE",
+  "EBUSY",
+  "EXDEV",
+  "ENODEV",
+  "EINVAL"
 ]);
 function safeErrorDiagnostic(error62) {
   if (error62 instanceof RpcError) return {};

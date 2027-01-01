@@ -115,6 +115,20 @@ describe('RpcRouter', () => {
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(secret)
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('SensitiveError')
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('SECRET_CODE')
+
+    vi.mocked(logger.warn).mockClear()
+    const filesystemFailure = Object.assign(new Error(secret), { code: 'ENOENT' })
+    const filesystemRouter = createRouter({ call: vi.fn(async () => { throw filesystemFailure }) }, undefined, logger)
+    await filesystemRouter.handle(createRpcRequest('harness.remote.call', {
+      method: 'session.list', rpcId: 'native-fs', payload: {},
+    }))
+    expect(logger.warn).toHaveBeenCalledWith('host rpc failed', expect.objectContaining({
+      method: 'harness.remote.call',
+      code: 'INTERNAL_ERROR',
+      errorName: 'Error',
+      errorCode: 'ENOENT',
+    }))
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(secret)
   })
 
   it('routes Codex only through the optional independent domain bridge', async () => {
