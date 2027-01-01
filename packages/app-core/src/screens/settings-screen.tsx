@@ -571,7 +571,7 @@ function createStyles(colors: ThemeColors) {
       height: 1,
       backgroundColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
-    sidebarHeading: { ...type.smallStrong, color: colors.muted, paddingHorizontal: spacing.sm, marginBottom: spacing.xxs },
+    sidebarHeading: { ...type.heading, fontSize: 17, color: colors.muted, paddingHorizontal: spacing.sm, marginBottom: spacing.xxs },
     settingsNavItem: {
       minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.md,
       paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radius.md,
