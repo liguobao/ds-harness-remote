@@ -18,6 +18,9 @@ import {
   sessionItemId,
   setBoundedLru,
   type AttentionInteractionInfo,
+  type AttentionObservationReason,
+  type AttentionObservationState,
+  type AttentionObserverSnapshot,
   type AttentionSessionInfo,
 } from './helpers.js'
 
@@ -47,6 +50,7 @@ type BaselineStateEntry = [string, ControlStateKey, unknown]
 
 interface HarnessObserverHost {
   isClosed: () => boolean
+  now: () => number
   observerBackoffMs: readonly number[]
   logger?: SafeLogger
   onHarnessSessionCatalogChanged?: () => void
@@ -91,10 +95,31 @@ export class HarnessObserver {
   private readonly harnessQuestionProjectionSeqs = new Map<string, number>()
   private readonly harnessQuestionEventToItemId = new Map<string, string>()
   private readonly controlRunning = new Set<string>()
+  private readonly controlRosterRunningBySource = new Map<string, Set<string>>()
+  private readonly knownRosterFailedBySource = new Map<string, Set<string>>()
   private readonly observedControlSessionIds = new Set<string>()
   private readonly observedControlSessionStates = new Map<string, { status?: string; turnState?: string }>()
+  private observationState: AttentionObservationState = 'unavailable'
+  private observationReason: AttentionObservationReason | undefined = 'not_started'
+  private passiveSubscription = false
+  private lastSyncedAt: number | undefined
 
   constructor(private readonly host: HarnessObserverHost) {}
+
+  observability(): AttentionObserverSnapshot {
+    return {
+      observation: this.observationState,
+      passiveSubscription: this.passiveSubscription,
+      ...(this.observationReason === undefined ? {} : { reason: this.observationReason }),
+      ...(this.lastSyncedAt === undefined ? {} : { syncedAt: this.lastSyncedAt }),
+    }
+  }
+
+  markUnavailable(reason: AttentionObservationReason): void {
+    this.observationState = 'unavailable'
+    this.passiveSubscription = false
+    this.observationReason = reason
+  }
 
   /** Desktop publishes lifecycle events even when session/control has no status projection. */
   observeLocalTurn(sessionId: unknown, status: 'running' | 'idle' | 'failed'): void {
@@ -109,6 +134,9 @@ export class HarnessObserver {
   start(observerGateway: LocalTypertGateway): void {
     if (this.host.isClosed() || this.started) return
     this.started = true
+    this.observationState = 'connecting'
+    this.passiveSubscription = true
+    this.observationReason = 'awaiting_baseline'
     this.host.onTaskStarted()
     this.task = this.runHarnessObserver(observerGateway).finally(() => {
       if (this.task !== undefined) this.task = undefined
@@ -144,8 +172,11 @@ export class HarnessObserver {
     this.observedControlSessionIds.clear()
     this.observedControlSessionStates.clear()
     this.controlRunning.clear()
+    this.controlRosterRunningBySource.clear()
+    this.knownRosterFailedBySource.clear()
     this.hasControlBaseline = false
     this.activeHarnessEventStreams = 0
+    this.markUnavailable('closed')
   }
 
   clearHarnessTurnFailed(sessionId: string): void {
@@ -157,6 +188,8 @@ export class HarnessObserver {
     this.controlRunning.delete(sessionId)
     this.projectedHarnessQuestionIds.delete(sessionId)
     this.harnessQuestionProjectionSeqs.delete(sessionId)
+    this.observedControlSessionStates.delete(sessionId)
+    this.clearRosterStateForSession(sessionId)
   }
 
   unmapResolvedInteraction(itemId: string): void {
@@ -208,6 +241,9 @@ export class HarnessObserver {
     this.harnessQuestionEventToItemId.clear()
     this.harnessTurnFailed.clear()
     const keep = new Set(Array.from(this.controlRunning, id => sessionItemId('harness', id)))
+    for (const children of this.controlRosterRunningBySource.values()) {
+      for (const childId of children) keep.add(sessionItemId('harness', childId))
+    }
     this.host.deleteHarnessTurnStarted(keep)
     const staleIds: string[] = []
     for (const item of this.host.getItems().values()) {
@@ -230,7 +266,14 @@ export class HarnessObserver {
     while (!this.host.isClosed()) {
       const outcome = await this.runHarnessObserverAttempt(gateway, attempt)
       attempt = outcome.attempt
-      if (this.host.isClosed() || outcome.terminal) break
+      if (this.host.isClosed()) break
+      if (outcome.terminal) {
+        this.markUnavailable('terminal_error')
+        break
+      }
+      this.observationState = 'connecting'
+      this.passiveSubscription = true
+      this.observationReason = 'reconnecting'
       const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 60_000
       attempt += 1
       await this.backoff.wait(delayMs, this.host.isClosed)
@@ -306,44 +349,78 @@ export class HarnessObserver {
   }
 
   private handleHarnessBaselineFrame(projections: Record<string, unknown>): void {
+    const isInitialBaseline = !this.hasControlBaseline
     const nextIds = new Set<string>()
     const sessionsWithUserQuestions = new Set<string>()
+    const seenRosterSources = new Set<string>()
     const baselineStates: BaselineStateEntry[] = []
     for (const [sessionId, block] of Object.entries(projections)) {
       if (sessionId.length === 0) continue
       addBoundedLru(nextIds, sessionId, MAX_TRACKED_TITLES)
-      this.applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates)
+      this.applyBaselineProjectionBlock(
+        sessionId,
+        block,
+        sessionsWithUserQuestions,
+        seenRosterSources,
+        baselineStates,
+        isInitialBaseline,
+      )
     }
     this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions)
+    this.reconcileRemovedBaselineRosters(seenRosterSources)
     this.reconcileBaselineCatalog(nextIds, baselineStates)
-    for (const id of this.controlRunning) {
+    for (const id of [...this.controlRunning]) {
       if (!Object.hasOwn(projections, id)) this.forgetControlTurn(id)
     }
+    this.observationState = 'live'
+    this.passiveSubscription = true
+    this.observationReason = undefined
+    this.lastSyncedAt = Math.max(0, Math.floor(this.host.now()))
   }
 
   private applyBaselineProjectionBlock(
     sessionId: string,
     block: unknown,
     sessionsWithUserQuestions: Set<string>,
+    seenRosterSources: Set<string>,
     baselineStates: BaselineStateEntry[],
+    isInitialBaseline: boolean,
   ): void {
-    if (!isRecord(block) || !isRecord(block.values)) return
+    if (!isRecord(block) || !isRecord(block.values)) {
+      if (this.controlRunning.has(sessionId)) this.forgetControlTurn(sessionId)
+      return
+    }
     const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
+    const previouslyFailed = this.wasControlSessionFailed(sessionId)
     // Apply own-title sources low-to-high priority so the generated `title`
     // wins over descriptor labels within the same block (mirrors upsert order).
     for (const key of ['sessionListMetadata', 'subagent', 'descriptor', 'subagentCatalog', 'agentTeam'] as const) {
       if (Object.hasOwn(block.values, key)) {
-        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq)
+        if (key === 'subagentCatalog' || key === 'agentTeam') {
+          seenRosterSources.add(rosterSourceKey(sessionId, key))
+        }
+        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq, isInitialBaseline)
       }
     }
     if (Object.hasOwn(block.values, 'title')) {
-      this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq)
+      this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq, isInitialBaseline)
     }
     if (Object.hasOwn(block.values, 'userQuestions')) {
       sessionsWithUserQuestions.add(sessionId)
-      this.applyHarnessControlProjection(sessionId, 'userQuestions', block.values.userQuestions, seq)
+      this.applyHarnessControlProjection(sessionId, 'userQuestions', block.values.userQuestions, seq, isInitialBaseline)
     }
-    this.observeControlTurn(sessionId, block.values.status, block.values.turnState)
+    const rawStatus = block.values.status
+    const rawTurnState = block.values.turnState
+    const clearedRunning = this.controlRunning.has(sessionId)
+      && rawStatus !== 'running' && rawTurnState !== 'running'
+      && rawStatus !== 'failed' && rawTurnState !== 'failed'
+      && rawStatus !== 'idle' && rawTurnState !== 'idle'
+    this.observeControlTurn(
+      sessionId,
+      clearedRunning ? 'idle' : rawStatus,
+      rawTurnState,
+      { isInitialBaseline, previouslyFailed },
+    )
     if (Object.hasOwn(block.values, 'status')) {
       baselineStates.push([sessionId, 'status', block.values.status])
     }
@@ -400,11 +477,14 @@ export class HarnessObserver {
       return
     }
     if (typeof frame.key === 'string') {
+      const previouslyFailed = this.wasControlSessionFailed(sessionId)
       if (this.checkCatalogProjectionChange(sessionId, frame.key, frame.value)) {
         catalogChanged = true
       }
-      this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq)
-      if (frame.key === 'status' || frame.key === 'turnState') this.observeControlTurn(sessionId, frame.value)
+      this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq, false)
+      if (frame.key === 'status' || frame.key === 'turnState') {
+        this.observeControlTurn(sessionId, frame.value, undefined, { previouslyFailed })
+      }
     }
     if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
   }
@@ -413,6 +493,7 @@ export class HarnessObserver {
     let catalogChanged = false
     let status: unknown
     let turnState: unknown
+    const previouslyFailed = this.wasControlSessionFailed(sessionId)
     const deferredOwnTitles = new Map<string, unknown>()
     for (const change of changes) {
       if (!isRecord(change) || typeof change.key !== 'string') continue
@@ -420,7 +501,7 @@ export class HarnessObserver {
         || change.key === 'descriptor') {
         deferredOwnTitles.set(change.key, change.val)
       } else if (change.key === 'subagentCatalog' || change.key === 'agentTeam') {
-        this.applyHarnessControlProjection(sessionId, change.key, change.val, seq)
+        this.applyHarnessControlProjection(sessionId, change.key, change.val, seq, false)
       }
       if (change.key === 'status') status = change.val
       if (change.key === 'turnState') turnState = change.val
@@ -431,20 +512,27 @@ export class HarnessObserver {
     // Own title sources apply low-to-high regardless of list order.
     for (const key of ['sessionListMetadata', 'subagent', 'descriptor', 'title'] as const) {
       if (deferredOwnTitles.has(key)) {
-        this.applyHarnessControlProjection(sessionId, key, deferredOwnTitles.get(key), seq)
+        this.applyHarnessControlProjection(sessionId, key, deferredOwnTitles.get(key), seq, false)
       }
     }
     for (const change of changes) {
       if (isRecord(change) && change.key === 'userQuestions') {
-        this.applyHarnessControlProjection(sessionId, 'userQuestions', change.val, seq)
+        this.applyHarnessControlProjection(sessionId, 'userQuestions', change.val, seq, false)
       }
     }
-    this.observeControlTurn(sessionId, status, turnState)
+    this.observeControlTurn(sessionId, status, turnState, { previouslyFailed })
     return catalogChanged
   }
 
-  // Resolve both fields once per frame. Historical idle sessions are not unread.
-  private observeControlTurn(sessionId: string, status: unknown, turnState?: unknown): void {
+  // Resolve both fields once per frame. Historical idle/failed sessions in the
+  // initial baseline are not unread, whereas live transitions and reconnect
+  // failures on previously non-failed sessions are surfaced.
+  private observeControlTurn(
+    sessionId: string,
+    status: unknown,
+    turnState?: unknown,
+    options?: { isInitialBaseline?: boolean; previouslyFailed?: boolean },
+  ): void {
     const failed = status === 'failed' || turnState === 'failed'
     if (!failed && (status === 'running' || turnState === 'running')) {
       if (this.controlRunning.has(sessionId)) return
@@ -459,17 +547,34 @@ export class HarnessObserver {
       return
     }
     if (!failed && status !== 'idle' && turnState !== 'idle') return
-    const wasRunning = this.controlRunning.delete(sessionId)
+    const wasControlRunning = this.controlRunning.delete(sessionId)
     const key = sessionItemId('harness', sessionId)
+    const existingStatus = this.host.getItems().get(key)?.status
     // A live stop or a separate idle projection can precede the failure.
     // Only upgrade an unread result, never resurrect acknowledged history.
-    if (failed && this.host.getItems().get(key)?.status === 'completed_unread') {
+    if (failed && existingStatus === 'completed_unread') {
       this.host.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId, failed: true })
       return
     }
-    if (!wasRunning) return
-    if (failed && this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId)
+    const wasLiveRunning = existingStatus === 'running' || this.host.hasTurnStarted(key)
+    if (failed) {
+      if (wasControlRunning || wasLiveRunning) {
+        if (this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId)
+        this.handleHarnessSessionStatusEmit(sessionId, false)
+        return
+      }
+      if (!options?.isInitialBaseline && options?.previouslyFailed !== true && existingStatus !== 'failed_unread') {
+        this.host.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId, failed: true })
+      }
+      return
+    }
+    if (!wasControlRunning && (!wasLiveRunning || this.isControlRosterRunning(sessionId))) return
     this.handleHarnessSessionStatusEmit(sessionId, false)
+  }
+
+  private wasControlSessionFailed(sessionId: string): boolean {
+    const prev = this.observedControlSessionStates.get(sessionId)
+    return prev?.status === 's:failed' || prev?.turnState === 's:failed'
   }
 
   private forgetControlTurn(sessionId: string): void {
@@ -516,7 +621,13 @@ export class HarnessObserver {
     }
   }
 
-  private applyHarnessControlProjection(sessionId: string, key: string, value: unknown, seq?: number): void {
+  private applyHarnessControlProjection(
+    sessionId: string,
+    key: string,
+    value: unknown,
+    seq?: number,
+    isInitialBaseline = false,
+  ): void {
     if (key === 'title') {
       this.applyHarnessTitleProjection(sessionId, value)
       return
@@ -532,7 +643,7 @@ export class HarnessObserver {
       return
     }
     if (key === 'subagentCatalog' || key === 'agentTeam') {
-      this.rememberRosterTitles(key, value)
+      this.reconcileRosterProjection(sessionId, key, value, { fromControl: true, isInitialBaseline })
       return
     }
     if (key === 'userQuestions') {
@@ -578,6 +689,157 @@ export class HarnessObserver {
         learned += 1
       }
       this.rememberSessionTitle(entry.id, title)
+    }
+  }
+
+  /**
+   * Reconcile child/member lifecycle from a parent's `subagentCatalog` or
+   * `agentTeam.members` projection so an idle parent with running/provisioning
+   * or independently failed children is surfaced accurately without waiting
+   * for child-only status events.
+   */
+  private reconcileRosterProjection(
+    parentSessionId: string,
+    key: 'subagentCatalog' | 'agentTeam',
+    value: unknown,
+    options: { fromControl: boolean; isInitialBaseline: boolean },
+  ): void {
+    this.rememberRosterTitles(key, value)
+    const entries = key === 'subagentCatalog'
+      ? (Array.isArray(value) ? value : undefined)
+      : (isRecord(value) && Array.isArray(value.members) ? value.members : undefined)
+    const sourceKey = rosterSourceKey(parentSessionId, key)
+    if (entries === undefined) {
+      if (options.fromControl) this.releaseControlRosterSource(sourceKey)
+      this.knownRosterFailedBySource.delete(sourceKey)
+      return
+    }
+
+    const nextRunning = new Set<string>()
+    const nextCompleted = new Set<string>()
+    const nextFailed = new Map<string, string | undefined>()
+    for (const entry of entries) {
+      if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id.length === 0) continue
+      if (entry.mode === 'external') continue
+      const isFailed = entry.phase === 'failed' || entry.status === 'failed'
+      if (isFailed) {
+        nextFailed.set(entry.id, firstNonEmptyString(entry.error))
+        continue
+      }
+      const isCompleted = entry.phase === 'completed' || entry.phase === 'settled'
+      if (isCompleted) {
+        nextCompleted.add(entry.id)
+        continue
+      }
+      // In `agentTeam.members`, `phase: 'active'` means provisioned/ready (idle
+      // unless its own session is running), whereas `provisioning` is active work.
+      const isActive = key === 'agentTeam'
+        ? entry.phase === 'provisioning'
+        : entry.phase === 'provisioning'
+          || entry.phase === 'running'
+          || entry.status === 'running'
+          || entry.running === true
+      if (isActive) nextRunning.add(entry.id)
+    }
+
+    const prevRunning = options.fromControl ? this.controlRosterRunningBySource.get(sourceKey) : undefined
+    if (options.fromControl) {
+      if (nextRunning.size === 0) this.controlRosterRunningBySource.delete(sourceKey)
+      else setBoundedLru(this.controlRosterRunningBySource, sourceKey, nextRunning, MAX_TRACKED_TITLES)
+    }
+
+    for (const childId of nextRunning) {
+      if (!this.host.hasTurnStarted(sessionItemId('harness', childId))) {
+        this.host.onSessionRunning(
+          { backend: 'harness', mode: 'agent', sessionId: childId },
+          options.fromControl ? 'control' : undefined,
+        )
+      }
+    }
+
+    if (prevRunning !== undefined) {
+      for (const childId of prevRunning) {
+        if (nextRunning.has(childId) || nextFailed.has(childId)) continue
+        if (this.controlRunning.has(childId) || this.isControlRosterRunning(childId)) continue
+        if (nextCompleted.has(childId)) {
+          this.handleHarnessSessionStatusEmit(childId, false)
+        } else {
+          this.host.onHarnessTurnCancelled(childId)
+        }
+      }
+    }
+
+    const prevFailed = this.knownRosterFailedBySource.get(sourceKey)
+    if (nextFailed.size === 0) {
+      this.knownRosterFailedBySource.delete(sourceKey)
+    } else {
+      setBoundedLru(this.knownRosterFailedBySource, sourceKey, new Set(nextFailed.keys()), MAX_TRACKED_TITLES)
+    }
+    if (!options.isInitialBaseline) {
+      for (const [childId, summary] of nextFailed) {
+        if (prevFailed?.has(childId)) continue
+        this.controlRunning.delete(childId)
+        this.host.onSessionCompleted({
+          backend: 'harness',
+          mode: 'agent',
+          sessionId: childId,
+          failed: true,
+          ...(summary === undefined ? {} : { summary }),
+        })
+      }
+    }
+  }
+
+  private isControlRosterRunning(sessionId: string): boolean {
+    for (const children of this.controlRosterRunningBySource.values()) {
+      if (children.has(sessionId)) return true
+    }
+    return false
+  }
+
+  private releaseControlRosterSource(sourceKey: string): void {
+    const previous = this.controlRosterRunningBySource.get(sourceKey)
+    if (previous === undefined) return
+    this.controlRosterRunningBySource.delete(sourceKey)
+    for (const childId of previous) {
+      if (!this.controlRunning.has(childId) && !this.isControlRosterRunning(childId)) {
+        this.host.onHarnessTurnCancelled(childId)
+      }
+    }
+  }
+
+  private reconcileRemovedBaselineRosters(seenRosterSources: ReadonlySet<string>): void {
+    for (const sourceKey of [...this.controlRosterRunningBySource.keys()]) {
+      if (!seenRosterSources.has(sourceKey)) this.releaseControlRosterSource(sourceKey)
+    }
+    for (const sourceKey of [...this.knownRosterFailedBySource.keys()]) {
+      if (!seenRosterSources.has(sourceKey)) this.knownRosterFailedBySource.delete(sourceKey)
+    }
+  }
+
+  private clearRosterStateForSession(sessionId: string): void {
+    const prefix = `${sessionId}\0`
+    for (const sourceKey of [...this.controlRosterRunningBySource.keys()]) {
+      if (sourceKey.startsWith(prefix)) {
+        this.releaseControlRosterSource(sourceKey)
+      } else {
+        const children = this.controlRosterRunningBySource.get(sourceKey)
+        children?.delete(sessionId)
+        if (children !== undefined && children.size === 0) {
+          this.controlRosterRunningBySource.delete(sourceKey)
+        }
+      }
+    }
+    for (const sourceKey of [...this.knownRosterFailedBySource.keys()]) {
+      if (sourceKey.startsWith(prefix)) {
+        this.knownRosterFailedBySource.delete(sourceKey)
+      } else {
+        const failedIds = this.knownRosterFailedBySource.get(sourceKey)
+        failedIds?.delete(sessionId)
+        if (failedIds !== undefined && failedIds.size === 0) {
+          this.knownRosterFailedBySource.delete(sourceKey)
+        }
+      }
     }
   }
 
@@ -747,10 +1009,20 @@ export class HarnessObserver {
       ...(workspaceLabel === undefined ? {} : { workspaceLabel }),
     }
     this.host.rememberMeta(sessionItemId('harness', sessionId), info)
-    // A parent upsert carries the roster names of its subagent children; learn
-    // them so child items never fall back to the bare session id.
-    this.rememberRosterTitles('subagentCatalog', projections?.subagentCatalog)
-    this.rememberRosterTitles('agentTeam', projections?.agentTeam)
+    // A parent upsert carries the roster names and lifecycle of its subagent
+    // children; reconcile them so child items get titles and state immediately.
+    if (projections !== undefined && Object.hasOwn(projections, 'subagentCatalog')) {
+      this.reconcileRosterProjection(sessionId, 'subagentCatalog', projections.subagentCatalog, {
+        fromControl: false,
+        isInitialBaseline: false,
+      })
+    }
+    if (projections !== undefined && Object.hasOwn(projections, 'agentTeam')) {
+      this.reconcileRosterProjection(sessionId, 'agentTeam', projections.agentTeam, {
+        fromControl: false,
+        isInitialBaseline: false,
+      })
+    }
     if (raw.running === true) {
       this.host.onSessionRunning(info)
     }
@@ -854,4 +1126,8 @@ export class HarnessObserver {
       ...(summary === undefined ? {} : { summary }),
     })
   }
+}
+
+function rosterSourceKey(parentSessionId: string, key: 'subagentCatalog' | 'agentTeam'): string {
+  return `${parentSessionId}\0${key}`
 }

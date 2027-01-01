@@ -112894,12 +112894,32 @@ var DsBotFeedObserver = class {
   stateSyncPendingLive = false;
   stateRevision;
   stateLiveKey;
+  observationState = "unavailable";
+  observationReason = "not_started";
+  passiveSubscription = false;
+  lastSyncedAt;
+  observability() {
+    return {
+      observation: this.observationState,
+      passiveSubscription: this.passiveSubscription,
+      ...this.observationReason === void 0 ? {} : { reason: this.observationReason },
+      ...this.lastSyncedAt === void 0 ? {} : { syncedAt: this.lastSyncedAt }
+    };
+  }
+  markUnavailable(reason) {
+    this.observationState = "unavailable";
+    this.passiveSubscription = false;
+    this.observationReason = reason;
+  }
   isStarted() {
     return this.started;
   }
   start(observerGateway) {
     if (this.host.isClosed() || this.started) return;
     this.started = true;
+    this.observationState = "connecting";
+    this.passiveSubscription = true;
+    this.observationReason = "awaiting_baseline";
     this.host.onTaskStarted();
     this.task = this.runDsBotObserver(observerGateway).finally(() => {
       if (this.task !== void 0) this.task = void 0;
@@ -112930,13 +112950,21 @@ var DsBotFeedObserver = class {
     this.stateSyncInFlight = false;
     this.stateSyncPendingFull = false;
     this.stateSyncPendingLive = false;
+    this.markUnavailable("closed");
   }
   async runDsBotObserver(gateway) {
     let attempt = 0;
     while (!this.host.isClosed()) {
       const outcome = await this.runDsBotObserverAttempt(gateway, attempt);
       attempt = outcome.attempt;
-      if (this.host.isClosed() || outcome.terminal) break;
+      if (this.host.isClosed()) break;
+      if (outcome.terminal) {
+        this.markUnavailable("terminal_error");
+        break;
+      }
+      this.observationState = "connecting";
+      this.passiveSubscription = true;
+      this.observationReason = "reconnecting";
       const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 6e4;
       attempt += 1;
       await this.backoff.wait(delayMs, this.host.isClosed);
@@ -113051,6 +113079,10 @@ var DsBotFeedObserver = class {
     if (!isRecord15(envelope) || envelope.ok !== true || !isRecord15(envelope.value)) return;
     if (typeof envelope.value.revision === "number") this.stateRevision = envelope.value.revision;
     if (typeof envelope.value.liveKey === "string") this.stateLiveKey = envelope.value.liveKey;
+    this.observationState = "live";
+    this.passiveSubscription = true;
+    this.observationReason = void 0;
+    this.lastSyncedAt = Math.max(0, Math.floor(this.host.now()));
     this.host.observeBotResponse(
       "api/bot",
       { endpoint: "state", payload },
@@ -113559,8 +113591,27 @@ var HarnessObserver = class {
   harnessQuestionProjectionSeqs = /* @__PURE__ */ new Map();
   harnessQuestionEventToItemId = /* @__PURE__ */ new Map();
   controlRunning = /* @__PURE__ */ new Set();
+  controlRosterRunningBySource = /* @__PURE__ */ new Map();
+  knownRosterFailedBySource = /* @__PURE__ */ new Map();
   observedControlSessionIds = /* @__PURE__ */ new Set();
   observedControlSessionStates = /* @__PURE__ */ new Map();
+  observationState = "unavailable";
+  observationReason = "not_started";
+  passiveSubscription = false;
+  lastSyncedAt;
+  observability() {
+    return {
+      observation: this.observationState,
+      passiveSubscription: this.passiveSubscription,
+      ...this.observationReason === void 0 ? {} : { reason: this.observationReason },
+      ...this.lastSyncedAt === void 0 ? {} : { syncedAt: this.lastSyncedAt }
+    };
+  }
+  markUnavailable(reason) {
+    this.observationState = "unavailable";
+    this.passiveSubscription = false;
+    this.observationReason = reason;
+  }
   /** Desktop publishes lifecycle events even when session/control has no status projection. */
   observeLocalTurn(sessionId, status2) {
     if (this.host.isClosed() || typeof sessionId !== "string" || !sessionId) return;
@@ -113572,6 +113623,9 @@ var HarnessObserver = class {
   start(observerGateway) {
     if (this.host.isClosed() || this.started) return;
     this.started = true;
+    this.observationState = "connecting";
+    this.passiveSubscription = true;
+    this.observationReason = "awaiting_baseline";
     this.host.onTaskStarted();
     this.task = this.runHarnessObserver(observerGateway).finally(() => {
       if (this.task !== void 0) this.task = void 0;
@@ -113600,8 +113654,11 @@ var HarnessObserver = class {
     this.observedControlSessionIds.clear();
     this.observedControlSessionStates.clear();
     this.controlRunning.clear();
+    this.controlRosterRunningBySource.clear();
+    this.knownRosterFailedBySource.clear();
     this.hasControlBaseline = false;
     this.activeHarnessEventStreams = 0;
+    this.markUnavailable("closed");
   }
   clearHarnessTurnFailed(sessionId) {
     this.harnessTurnFailed.delete(sessionId);
@@ -113611,6 +113668,8 @@ var HarnessObserver = class {
     this.controlRunning.delete(sessionId);
     this.projectedHarnessQuestionIds.delete(sessionId);
     this.harnessQuestionProjectionSeqs.delete(sessionId);
+    this.observedControlSessionStates.delete(sessionId);
+    this.clearRosterStateForSession(sessionId);
   }
   unmapResolvedInteraction(itemId) {
     for (const [eventId, mappedId] of this.harnessQuestionEventToItemId) {
@@ -113653,6 +113712,9 @@ var HarnessObserver = class {
     this.harnessQuestionEventToItemId.clear();
     this.harnessTurnFailed.clear();
     const keep = new Set(Array.from(this.controlRunning, (id7) => sessionItemId("harness", id7)));
+    for (const children of this.controlRosterRunningBySource.values()) {
+      for (const childId of children) keep.add(sessionItemId("harness", childId));
+    }
     this.host.deleteHarnessTurnStarted(keep);
     const staleIds = [];
     for (const item of this.host.getItems().values()) {
@@ -113673,7 +113735,14 @@ var HarnessObserver = class {
     while (!this.host.isClosed()) {
       const outcome = await this.runHarnessObserverAttempt(gateway, attempt);
       attempt = outcome.attempt;
-      if (this.host.isClosed() || outcome.terminal) break;
+      if (this.host.isClosed()) break;
+      if (outcome.terminal) {
+        this.markUnavailable("terminal_error");
+        break;
+      }
+      this.observationState = "connecting";
+      this.passiveSubscription = true;
+      this.observationReason = "reconnecting";
       const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 6e4;
       attempt += 1;
       await this.backoff.wait(delayMs, this.host.isClosed);
@@ -113737,36 +113806,65 @@ var HarnessObserver = class {
     }
   }
   handleHarnessBaselineFrame(projections) {
+    const isInitialBaseline = !this.hasControlBaseline;
     const nextIds = /* @__PURE__ */ new Set();
     const sessionsWithUserQuestions = /* @__PURE__ */ new Set();
+    const seenRosterSources = /* @__PURE__ */ new Set();
     const baselineStates = [];
     for (const [sessionId, block] of Object.entries(projections)) {
       if (sessionId.length === 0) continue;
       addBoundedLru(nextIds, sessionId, MAX_TRACKED_TITLES);
-      this.applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates);
+      this.applyBaselineProjectionBlock(
+        sessionId,
+        block,
+        sessionsWithUserQuestions,
+        seenRosterSources,
+        baselineStates,
+        isInitialBaseline
+      );
     }
     this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions);
+    this.reconcileRemovedBaselineRosters(seenRosterSources);
     this.reconcileBaselineCatalog(nextIds, baselineStates);
-    for (const id7 of this.controlRunning) {
+    for (const id7 of [...this.controlRunning]) {
       if (!Object.hasOwn(projections, id7)) this.forgetControlTurn(id7);
     }
+    this.observationState = "live";
+    this.passiveSubscription = true;
+    this.observationReason = void 0;
+    this.lastSyncedAt = Math.max(0, Math.floor(this.host.now()));
   }
-  applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates) {
-    if (!isRecord15(block) || !isRecord15(block.values)) return;
+  applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, seenRosterSources, baselineStates, isInitialBaseline) {
+    if (!isRecord15(block) || !isRecord15(block.values)) {
+      if (this.controlRunning.has(sessionId)) this.forgetControlTurn(sessionId);
+      return;
+    }
     const seq = typeof block.asOfSeq === "number" ? block.asOfSeq : void 0;
+    const previouslyFailed = this.wasControlSessionFailed(sessionId);
     for (const key of ["sessionListMetadata", "subagent", "descriptor", "subagentCatalog", "agentTeam"]) {
       if (Object.hasOwn(block.values, key)) {
-        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq);
+        if (key === "subagentCatalog" || key === "agentTeam") {
+          seenRosterSources.add(rosterSourceKey(sessionId, key));
+        }
+        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq, isInitialBaseline);
       }
     }
     if (Object.hasOwn(block.values, "title")) {
-      this.applyHarnessControlProjection(sessionId, "title", block.values.title, seq);
+      this.applyHarnessControlProjection(sessionId, "title", block.values.title, seq, isInitialBaseline);
     }
     if (Object.hasOwn(block.values, "userQuestions")) {
       sessionsWithUserQuestions.add(sessionId);
-      this.applyHarnessControlProjection(sessionId, "userQuestions", block.values.userQuestions, seq);
+      this.applyHarnessControlProjection(sessionId, "userQuestions", block.values.userQuestions, seq, isInitialBaseline);
     }
-    this.observeControlTurn(sessionId, block.values.status, block.values.turnState);
+    const rawStatus = block.values.status;
+    const rawTurnState = block.values.turnState;
+    const clearedRunning = this.controlRunning.has(sessionId) && rawStatus !== "running" && rawTurnState !== "running" && rawStatus !== "failed" && rawTurnState !== "failed" && rawStatus !== "idle" && rawTurnState !== "idle";
+    this.observeControlTurn(
+      sessionId,
+      clearedRunning ? "idle" : rawStatus,
+      rawTurnState,
+      { isInitialBaseline, previouslyFailed }
+    );
     if (Object.hasOwn(block.values, "status")) {
       baselineStates.push([sessionId, "status", block.values.status]);
     }
@@ -113820,11 +113918,14 @@ var HarnessObserver = class {
       return;
     }
     if (typeof frame.key === "string") {
+      const previouslyFailed = this.wasControlSessionFailed(sessionId);
       if (this.checkCatalogProjectionChange(sessionId, frame.key, frame.value)) {
         catalogChanged = true;
       }
-      this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq);
-      if (frame.key === "status" || frame.key === "turnState") this.observeControlTurn(sessionId, frame.value);
+      this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq, false);
+      if (frame.key === "status" || frame.key === "turnState") {
+        this.observeControlTurn(sessionId, frame.value, void 0, { previouslyFailed });
+      }
     }
     if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
   }
@@ -113832,13 +113933,14 @@ var HarnessObserver = class {
     let catalogChanged = false;
     let status2;
     let turnState;
+    const previouslyFailed = this.wasControlSessionFailed(sessionId);
     const deferredOwnTitles = /* @__PURE__ */ new Map();
     for (const change of changes) {
       if (!isRecord15(change) || typeof change.key !== "string") continue;
       if (change.key === "title" || change.key === "sessionListMetadata" || change.key === "subagent" || change.key === "descriptor") {
         deferredOwnTitles.set(change.key, change.val);
       } else if (change.key === "subagentCatalog" || change.key === "agentTeam") {
-        this.applyHarnessControlProjection(sessionId, change.key, change.val, seq);
+        this.applyHarnessControlProjection(sessionId, change.key, change.val, seq, false);
       }
       if (change.key === "status") status2 = change.val;
       if (change.key === "turnState") turnState = change.val;
@@ -113848,19 +113950,21 @@ var HarnessObserver = class {
     }
     for (const key of ["sessionListMetadata", "subagent", "descriptor", "title"]) {
       if (deferredOwnTitles.has(key)) {
-        this.applyHarnessControlProjection(sessionId, key, deferredOwnTitles.get(key), seq);
+        this.applyHarnessControlProjection(sessionId, key, deferredOwnTitles.get(key), seq, false);
       }
     }
     for (const change of changes) {
       if (isRecord15(change) && change.key === "userQuestions") {
-        this.applyHarnessControlProjection(sessionId, "userQuestions", change.val, seq);
+        this.applyHarnessControlProjection(sessionId, "userQuestions", change.val, seq, false);
       }
     }
-    this.observeControlTurn(sessionId, status2, turnState);
+    this.observeControlTurn(sessionId, status2, turnState, { previouslyFailed });
     return catalogChanged;
   }
-  // Resolve both fields once per frame. Historical idle sessions are not unread.
-  observeControlTurn(sessionId, status2, turnState) {
+  // Resolve both fields once per frame. Historical idle/failed sessions in the
+  // initial baseline are not unread, whereas live transitions and reconnect
+  // failures on previously non-failed sessions are surfaced.
+  observeControlTurn(sessionId, status2, turnState, options) {
     const failed = status2 === "failed" || turnState === "failed";
     if (!failed && (status2 === "running" || turnState === "running")) {
       if (this.controlRunning.has(sessionId)) return;
@@ -113875,15 +113979,31 @@ var HarnessObserver = class {
       return;
     }
     if (!failed && status2 !== "idle" && turnState !== "idle") return;
-    const wasRunning = this.controlRunning.delete(sessionId);
+    const wasControlRunning = this.controlRunning.delete(sessionId);
     const key = sessionItemId("harness", sessionId);
-    if (failed && this.host.getItems().get(key)?.status === "completed_unread") {
+    const existingStatus = this.host.getItems().get(key)?.status;
+    if (failed && existingStatus === "completed_unread") {
       this.host.onSessionCompleted({ backend: "harness", mode: "agent", sessionId, failed: true });
       return;
     }
-    if (!wasRunning) return;
-    if (failed && this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId);
+    const wasLiveRunning = existingStatus === "running" || this.host.hasTurnStarted(key);
+    if (failed) {
+      if (wasControlRunning || wasLiveRunning) {
+        if (this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId);
+        this.handleHarnessSessionStatusEmit(sessionId, false);
+        return;
+      }
+      if (!options?.isInitialBaseline && options?.previouslyFailed !== true && existingStatus !== "failed_unread") {
+        this.host.onSessionCompleted({ backend: "harness", mode: "agent", sessionId, failed: true });
+      }
+      return;
+    }
+    if (!wasControlRunning && (!wasLiveRunning || this.isControlRosterRunning(sessionId))) return;
     this.handleHarnessSessionStatusEmit(sessionId, false);
+  }
+  wasControlSessionFailed(sessionId) {
+    const prev = this.observedControlSessionStates.get(sessionId);
+    return prev?.status === "s:failed" || prev?.turnState === "s:failed";
   }
   forgetControlTurn(sessionId) {
     this.controlRunning.delete(sessionId);
@@ -113919,7 +114039,7 @@ var HarnessObserver = class {
     } catch {
     }
   }
-  applyHarnessControlProjection(sessionId, key, value, seq) {
+  applyHarnessControlProjection(sessionId, key, value, seq, isInitialBaseline = false) {
     if (key === "title") {
       this.applyHarnessTitleProjection(sessionId, value);
       return;
@@ -113933,7 +114053,7 @@ var HarnessObserver = class {
       return;
     }
     if (key === "subagentCatalog" || key === "agentTeam") {
-      this.rememberRosterTitles(key, value);
+      this.reconcileRosterProjection(sessionId, key, value, { fromControl: true, isInitialBaseline });
       return;
     }
     if (key === "userQuestions") {
@@ -113969,6 +114089,133 @@ var HarnessObserver = class {
         learned += 1;
       }
       this.rememberSessionTitle(entry2.id, title);
+    }
+  }
+  /**
+   * Reconcile child/member lifecycle from a parent's `subagentCatalog` or
+   * `agentTeam.members` projection so an idle parent with running/provisioning
+   * or independently failed children is surfaced accurately without waiting
+   * for child-only status events.
+   */
+  reconcileRosterProjection(parentSessionId, key, value, options) {
+    this.rememberRosterTitles(key, value);
+    const entries = key === "subagentCatalog" ? Array.isArray(value) ? value : void 0 : isRecord15(value) && Array.isArray(value.members) ? value.members : void 0;
+    const sourceKey = rosterSourceKey(parentSessionId, key);
+    if (entries === void 0) {
+      if (options.fromControl) this.releaseControlRosterSource(sourceKey);
+      this.knownRosterFailedBySource.delete(sourceKey);
+      return;
+    }
+    const nextRunning = /* @__PURE__ */ new Set();
+    const nextCompleted = /* @__PURE__ */ new Set();
+    const nextFailed = /* @__PURE__ */ new Map();
+    for (const entry2 of entries) {
+      if (!isRecord15(entry2) || typeof entry2.id !== "string" || entry2.id.length === 0) continue;
+      if (entry2.mode === "external") continue;
+      const isFailed = entry2.phase === "failed" || entry2.status === "failed";
+      if (isFailed) {
+        nextFailed.set(entry2.id, firstNonEmptyString(entry2.error));
+        continue;
+      }
+      const isCompleted = entry2.phase === "completed" || entry2.phase === "settled";
+      if (isCompleted) {
+        nextCompleted.add(entry2.id);
+        continue;
+      }
+      const isActive = key === "agentTeam" ? entry2.phase === "provisioning" : entry2.phase === "provisioning" || entry2.phase === "running" || entry2.status === "running" || entry2.running === true;
+      if (isActive) nextRunning.add(entry2.id);
+    }
+    const prevRunning = options.fromControl ? this.controlRosterRunningBySource.get(sourceKey) : void 0;
+    if (options.fromControl) {
+      if (nextRunning.size === 0) this.controlRosterRunningBySource.delete(sourceKey);
+      else setBoundedLru(this.controlRosterRunningBySource, sourceKey, nextRunning, MAX_TRACKED_TITLES);
+    }
+    for (const childId of nextRunning) {
+      if (!this.host.hasTurnStarted(sessionItemId("harness", childId))) {
+        this.host.onSessionRunning(
+          { backend: "harness", mode: "agent", sessionId: childId },
+          options.fromControl ? "control" : void 0
+        );
+      }
+    }
+    if (prevRunning !== void 0) {
+      for (const childId of prevRunning) {
+        if (nextRunning.has(childId) || nextFailed.has(childId)) continue;
+        if (this.controlRunning.has(childId) || this.isControlRosterRunning(childId)) continue;
+        if (nextCompleted.has(childId)) {
+          this.handleHarnessSessionStatusEmit(childId, false);
+        } else {
+          this.host.onHarnessTurnCancelled(childId);
+        }
+      }
+    }
+    const prevFailed = this.knownRosterFailedBySource.get(sourceKey);
+    if (nextFailed.size === 0) {
+      this.knownRosterFailedBySource.delete(sourceKey);
+    } else {
+      setBoundedLru(this.knownRosterFailedBySource, sourceKey, new Set(nextFailed.keys()), MAX_TRACKED_TITLES);
+    }
+    if (!options.isInitialBaseline) {
+      for (const [childId, summary3] of nextFailed) {
+        if (prevFailed?.has(childId)) continue;
+        this.controlRunning.delete(childId);
+        this.host.onSessionCompleted({
+          backend: "harness",
+          mode: "agent",
+          sessionId: childId,
+          failed: true,
+          ...summary3 === void 0 ? {} : { summary: summary3 }
+        });
+      }
+    }
+  }
+  isControlRosterRunning(sessionId) {
+    for (const children of this.controlRosterRunningBySource.values()) {
+      if (children.has(sessionId)) return true;
+    }
+    return false;
+  }
+  releaseControlRosterSource(sourceKey) {
+    const previous = this.controlRosterRunningBySource.get(sourceKey);
+    if (previous === void 0) return;
+    this.controlRosterRunningBySource.delete(sourceKey);
+    for (const childId of previous) {
+      if (!this.controlRunning.has(childId) && !this.isControlRosterRunning(childId)) {
+        this.host.onHarnessTurnCancelled(childId);
+      }
+    }
+  }
+  reconcileRemovedBaselineRosters(seenRosterSources) {
+    for (const sourceKey of [...this.controlRosterRunningBySource.keys()]) {
+      if (!seenRosterSources.has(sourceKey)) this.releaseControlRosterSource(sourceKey);
+    }
+    for (const sourceKey of [...this.knownRosterFailedBySource.keys()]) {
+      if (!seenRosterSources.has(sourceKey)) this.knownRosterFailedBySource.delete(sourceKey);
+    }
+  }
+  clearRosterStateForSession(sessionId) {
+    const prefix = `${sessionId}\0`;
+    for (const sourceKey of [...this.controlRosterRunningBySource.keys()]) {
+      if (sourceKey.startsWith(prefix)) {
+        this.releaseControlRosterSource(sourceKey);
+      } else {
+        const children = this.controlRosterRunningBySource.get(sourceKey);
+        children?.delete(sessionId);
+        if (children !== void 0 && children.size === 0) {
+          this.controlRosterRunningBySource.delete(sourceKey);
+        }
+      }
+    }
+    for (const sourceKey of [...this.knownRosterFailedBySource.keys()]) {
+      if (sourceKey.startsWith(prefix)) {
+        this.knownRosterFailedBySource.delete(sourceKey);
+      } else {
+        const failedIds = this.knownRosterFailedBySource.get(sourceKey);
+        failedIds?.delete(sessionId);
+        if (failedIds !== void 0 && failedIds.size === 0) {
+          this.knownRosterFailedBySource.delete(sourceKey);
+        }
+      }
     }
   }
   applyHarnessUserQuestionsProjection(sessionId, value, seq) {
@@ -114120,8 +114367,18 @@ var HarnessObserver = class {
       ...workspaceLabel === void 0 ? {} : { workspaceLabel }
     };
     this.host.rememberMeta(sessionItemId("harness", sessionId), info);
-    this.rememberRosterTitles("subagentCatalog", projections?.subagentCatalog);
-    this.rememberRosterTitles("agentTeam", projections?.agentTeam);
+    if (projections !== void 0 && Object.hasOwn(projections, "subagentCatalog")) {
+      this.reconcileRosterProjection(sessionId, "subagentCatalog", projections.subagentCatalog, {
+        fromControl: false,
+        isInitialBaseline: false
+      });
+    }
+    if (projections !== void 0 && Object.hasOwn(projections, "agentTeam")) {
+      this.reconcileRosterProjection(sessionId, "agentTeam", projections.agentTeam, {
+        fromControl: false,
+        isInitialBaseline: false
+      });
+    }
     if (raw.running === true) {
       this.host.onSessionRunning(info);
     }
@@ -114203,6 +114460,9 @@ var HarnessObserver = class {
     });
   }
 };
+function rosterSourceKey(parentSessionId, key) {
+  return `${parentSessionId}\0${key}`;
+}
 
 // packages/plugin/src/attention-tracker.ts
 var DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 6e4;
@@ -114244,6 +114504,7 @@ var HostAttentionTracker = class {
     });
     this.dsBotFeedObserver = new DsBotFeedObserver({
       isClosed: () => this.closed,
+      now: () => this.now(),
       observerBackoffMs,
       logger: options.logger,
       observeBotResponse: (route, body, result) => this.observeBotResponse(route, body, result),
@@ -114256,6 +114517,7 @@ var HostAttentionTracker = class {
     });
     this.harnessObserver = new HarnessObserver({
       isClosed: () => this.closed,
+      now: () => this.now(),
       observerBackoffMs,
       logger: options.logger,
       onHarnessSessionCatalogChanged: options.onHarnessSessionCatalogChanged,
@@ -114312,9 +114574,19 @@ var HostAttentionTracker = class {
   start(harnessVersion) {
     if (this.closed || this.harnessObserver.isStarted()) return;
     const gateway = this.options.localGateway;
-    if (gateway?.supportsCarrier !== true || !isLiveSessionEventsHarnessVersion(harnessVersion)) return;
+    if (gateway?.supportsCarrier !== true) {
+      this.harnessObserver.markUnavailable("no_carrier");
+      return;
+    }
+    if (!isLiveSessionEventsHarnessVersion(harnessVersion)) {
+      this.harnessObserver.markUnavailable("unsupported_version");
+      return;
+    }
     const observerGateway = this.observerGateway ?? gateway.createPeer?.({ interactions: "none" });
-    if (observerGateway === void 0 || observerGateway === gateway) return;
+    if (observerGateway === void 0 || observerGateway === gateway) {
+      this.harnessObserver.markUnavailable("no_observer_peer");
+      return;
+    }
     this.observerGateway = observerGateway;
     this.harnessObserver.start(observerGateway);
   }
@@ -114322,9 +114594,15 @@ var HostAttentionTracker = class {
   startBotFeed() {
     if (this.closed || this.dsBotFeedObserver.isStarted()) return;
     const gateway = this.options.localGateway;
-    if (gateway?.supportsCarrier !== true) return;
+    if (gateway?.supportsCarrier !== true) {
+      this.dsBotFeedObserver.markUnavailable("no_carrier");
+      return;
+    }
     const observerGateway = this.observerGateway ?? gateway.createPeer?.({ interactions: "none" });
-    if (observerGateway === void 0 || observerGateway === gateway) return;
+    if (observerGateway === void 0 || observerGateway === gateway) {
+      this.dsBotFeedObserver.markUnavailable("no_observer_peer");
+      return;
+    }
     this.observerGateway = observerGateway;
     this.dsBotFeedObserver.start(observerGateway);
   }
@@ -114400,6 +114678,44 @@ var HostAttentionTracker = class {
   }
   currentDigest() {
     return { ...this.lastDigest };
+  }
+  /**
+   * Distinguish confirmed idle from unknown when passive status subscription
+   * is unavailable, degraded, or still awaiting its initial baseline.
+   */
+  observability() {
+    const hasItemFor = (backend) => {
+      for (const item of this.items.values()) {
+        if (item.backend === backend) return true;
+      }
+      return false;
+    };
+    const resolveBackend = (backend, snapshot2) => {
+      const status3 = hasItemFor(backend) ? "active" : snapshot2.observation === "live" ? "idle" : "unknown";
+      return { backend, status: status3, ...snapshot2 };
+    };
+    const harness = resolveBackend("harness", this.harnessObserver.observability());
+    const dsBot = resolveBackend("ds-bot", this.dsBotFeedObserver.observability());
+    const codex = resolveBackend("codex", {
+      observation: "unavailable",
+      passiveSubscription: false,
+      reason: this.closed ? "closed" : "unsupported"
+    });
+    const acp = resolveBackend("acp", {
+      observation: "unavailable",
+      passiveSubscription: false,
+      reason: this.closed ? "closed" : "unsupported"
+    });
+    const status2 = this.items.size > 0 ? "active" : harness.observation === "live" && dsBot.observation !== "connecting" ? "idle" : "unknown";
+    return {
+      status: status2,
+      backends: {
+        harness,
+        "ds-bot": dsBot,
+        codex,
+        acp
+      }
+    };
   }
   follow(connectionId, send, enabled = true) {
     if (this.closed || !enabled) {

@@ -6,10 +6,14 @@ import {
   TERMINAL_OBSERVER_ERROR_CODES,
   isRecord,
   unwrapDsBotEnvelope,
+  type AttentionObservationReason,
+  type AttentionObservationState,
+  type AttentionObserverSnapshot,
 } from './helpers.js'
 
 interface DsBotFeedObserverHost {
   isClosed: () => boolean
+  now: () => number
   observerBackoffMs: readonly number[]
   logger?: SafeLogger
   observeBotResponse: (
@@ -38,8 +42,27 @@ export class DsBotFeedObserver {
   private stateSyncPendingLive = false
   private stateRevision: number | undefined
   private stateLiveKey: string | undefined
+  private observationState: AttentionObservationState = 'unavailable'
+  private observationReason: AttentionObservationReason | undefined = 'not_started'
+  private passiveSubscription = false
+  private lastSyncedAt: number | undefined
 
   constructor(private readonly host: DsBotFeedObserverHost) {}
+
+  observability(): AttentionObserverSnapshot {
+    return {
+      observation: this.observationState,
+      passiveSubscription: this.passiveSubscription,
+      ...(this.observationReason === undefined ? {} : { reason: this.observationReason }),
+      ...(this.lastSyncedAt === undefined ? {} : { syncedAt: this.lastSyncedAt }),
+    }
+  }
+
+  markUnavailable(reason: AttentionObservationReason): void {
+    this.observationState = 'unavailable'
+    this.passiveSubscription = false
+    this.observationReason = reason
+  }
 
   isStarted(): boolean {
     return this.started
@@ -48,6 +71,9 @@ export class DsBotFeedObserver {
   start(observerGateway: LocalTypertGateway): void {
     if (this.host.isClosed() || this.started) return
     this.started = true
+    this.observationState = 'connecting'
+    this.passiveSubscription = true
+    this.observationReason = 'awaiting_baseline'
     this.host.onTaskStarted()
     this.task = this.runDsBotObserver(observerGateway).finally(() => {
       if (this.task !== undefined) this.task = undefined
@@ -85,6 +111,7 @@ export class DsBotFeedObserver {
     this.stateSyncInFlight = false
     this.stateSyncPendingFull = false
     this.stateSyncPendingLive = false
+    this.markUnavailable('closed')
   }
 
   private async runDsBotObserver(gateway: LocalTypertGateway): Promise<void> {
@@ -92,7 +119,14 @@ export class DsBotFeedObserver {
     while (!this.host.isClosed()) {
       const outcome = await this.runDsBotObserverAttempt(gateway, attempt)
       attempt = outcome.attempt
-      if (this.host.isClosed() || outcome.terminal) break
+      if (this.host.isClosed()) break
+      if (outcome.terminal) {
+        this.markUnavailable('terminal_error')
+        break
+      }
+      this.observationState = 'connecting'
+      this.passiveSubscription = true
+      this.observationReason = 'reconnecting'
       const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 60_000
       attempt += 1
       await this.backoff.wait(delayMs, this.host.isClosed)
@@ -232,6 +266,10 @@ export class DsBotFeedObserver {
     if (!isRecord(envelope) || envelope.ok !== true || !isRecord(envelope.value)) return
     if (typeof envelope.value.revision === 'number') this.stateRevision = envelope.value.revision
     if (typeof envelope.value.liveKey === 'string') this.stateLiveKey = envelope.value.liveKey
+    this.observationState = 'live'
+    this.passiveSubscription = true
+    this.observationReason = undefined
+    this.lastSyncedAt = Math.max(0, Math.floor(this.host.now()))
     this.host.observeBotResponse(
       'api/bot',
       { endpoint: 'state', payload },
