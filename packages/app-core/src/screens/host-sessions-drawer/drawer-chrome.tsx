@@ -8,8 +8,8 @@ import {
   ChevronsUpDown,
   FolderPlus,
   Laptop,
-  LayoutGrid,
   Monitor,
+  MoreHorizontal,
   MoreVertical,
   Search,
   Server,
@@ -348,7 +348,7 @@ export function DrawerHostFooter({
               onPress={() => { Keyboard.dismiss(); onOpenInlineMenu() }}
               style={({ pressed }) => [styles.inlineToolSlot, pressed && styles.pressedBg]}
             >
-              <LayoutGrid size={18} color={colors.ink} strokeWidth={1.9} />
+              <MoreHorizontal size={20} color={colors.ink} strokeWidth={2} />
             </Pressable>
           )}
           {onOpenSettings !== undefined && (
