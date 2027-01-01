@@ -217,12 +217,17 @@ export function useChatScroll({
     () => resolveDisplaySections(visibleSections, effectiveTailLimit),
     [visibleSections, effectiveTailLimit],
   )
+  const displaySectionsRef = useRef(displaySections)
+  displaySectionsRef.current = displaySections
+  const positionRef = useRef(position)
+  positionRef.current = position
   // A reader returning to a measured window needs a fresh native scroll view:
   // a reused one can clamp its first offset to the outgoing content height.
   // Keep reusing the list for the common bottom-to-bottom switch.
   const readingListKey = Platform.OS === 'android' && position?.atBottom === false ? memoryKey : undefined
   const initialContentOffset = useMemo(() => {
-    const y = savedWindowOffset(displaySections, position)
+    void memoryKey
+    const y = savedWindowOffset(displaySectionsRef.current, positionRef.current)
     return y === undefined ? undefined : { x: 0, y }
   }, [memoryKey])
   const maintainVisibleContentPosition = effectiveAnchorEnabled ? MAINTAIN_VISIBLE_POSITION : undefined
@@ -240,8 +245,6 @@ export function useChatScroll({
   tailLimitRef.current = effectiveTailLimit
   const visibleSectionsRef = useRef(visibleSections)
   visibleSectionsRef.current = visibleSections
-  const displaySectionsRef = useRef(displaySections)
-  displaySectionsRef.current = displaySections
   const displaySectionsLengthRef = useRef(displaySections.length)
   displaySectionsLengthRef.current = displaySections.length
   const isTailSliced = displaySections.length < visibleSections.length
@@ -522,6 +525,8 @@ export function useChatScroll({
     setAwayFromLatest(away)
   }, [])
 
+  const sessionUpdatedAt = session?.updatedAt
+
   // Re-enable follow mode before jumping, so a reply that streams in right
   // after the tap keeps appending at the end. The queued follow pass also
   // re-asserts the end once the rows below finish re-measuring, which a single
@@ -544,14 +549,14 @@ export function useChatScroll({
     setNewContent(false)
     restoringPosition.current = false
     releaseTailAnchor()
-    if (session !== undefined) {
-      updateBrowseEntry(memoryScope, session.sessionId, {
-        position: { offset: 0, atBottom: true }, seenAt: session.updatedAt,
+    if (sessionId !== undefined) {
+      updateBrowseEntry(memoryScope, sessionId, {
+        position: { offset: 0, atBottom: true }, seenAt: sessionUpdatedAt,
       })
     }
     scrollListToBottom()
     scheduleScrollToBottom()
-  }, [cancelPendingScroll, releaseTailAnchor, scheduleScrollToBottom, scrollListToBottom, memoryScope, session?.sessionId, session?.updatedAt])
+  }, [cancelPendingScroll, releaseTailAnchor, scheduleScrollToBottom, scrollListToBottom, memoryScope, sessionId, sessionUpdatedAt])
 
   // Restore reading position before the reused list can emit scroll events.
   // Keep `listViewportRef` intact because a reused FlatList does not re-fire
@@ -1028,17 +1033,17 @@ export function useChatScroll({
     // initial tail window.
     const effectiveAtBottom = atBottom || pinToBottomRef.current
     const shouldSavePosition = atBottom || (!pinToBottomRef.current && !initialPinRef.current) || userScrollingRef.current
-    if (session !== undefined && shouldSavePosition && (final || Date.now() - lastPositionSave.current > 200 || atBottom)) {
+    if (sessionId !== undefined && shouldSavePosition && (final || Date.now() - lastPositionSave.current > 200 || atBottom)) {
       lastPositionSave.current = Date.now()
       const windowStartKey = Platform.OS === 'android' && !effectiveAtBottom && displaySectionsLengthRef.current <= MAX_ANCHORED_ROWS
         ? displaySectionsRef.current[0]?.key
         : undefined
-      updateBrowseEntry(memoryScope, session.sessionId, {
+      updateBrowseEntry(memoryScope, sessionId, {
         position: { key: visibleAnchor.current, windowStartKey, offset: contentOffset.y, atBottom: effectiveAtBottom },
-        ...(effectiveAtBottom ? { seenAt: session.updatedAt } : {}),
+        ...(effectiveAtBottom ? { seenAt: sessionUpdatedAt } : {}),
       })
     }
-  }, [busy, loadOlder, panelOpen, searchActive, drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, releaseTailAnchor, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
+  }, [busy, loadOlder, panelOpen, searchActive, drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, releaseTailAnchor, scheduleScrollToBottom, sessionId, sessionUpdatedAt, syncLatestTurnIndicator])
   useEffect(() => {
     if (contentBefore.current.key === memoryKey && contentBefore.current.version !== undefined
       && contentBefore.current.version !== lastContentVersion && !pinToBottomRef.current) setNewContent(true)

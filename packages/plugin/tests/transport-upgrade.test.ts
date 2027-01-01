@@ -5,7 +5,6 @@ import {
   createRpcRequest,
   createRpcResponse,
   decodeMessage,
-  encodeMessage,
   type RemoteMessage,
 } from '@ds-harness-remote/protocol'
 import { ClientLiveTransportUpgrader, RemoteClientCore, type UpgradeableSecureChannel } from '@ds-harness-remote/client-core'

@@ -277,7 +277,7 @@ describe('hello payload rejection', () => {
       {
         name: 'rejects missing role',
         run: () => {
-          const { role, ...noRole } = validPayloads['hello'] as HelloPayload
+          const { role: _role, ...noRole } = validPayloads['hello'] as HelloPayload
           expect(() => parseControlFrame(makeFrame('hello', noRole))).toThrow()
         },
       },
@@ -297,7 +297,7 @@ describe('hello payload rejection', () => {
       {
         name: 'rejects missing accessToken',
         run: () => {
-          const { accessToken, ...noToken } = validPayloads['hello'] as HelloPayload
+          const { accessToken: _accessToken, ...noToken } = validPayloads['hello'] as HelloPayload
           expect(() => parseControlFrame(makeFrame('hello', noToken))).toThrow()
         },
       },
@@ -359,7 +359,7 @@ describe('hello payload rejection', () => {
       {
         name: 'rejects missing protocols',
         run: () => {
-          const { protocols, ...noProtocols } = validPayloads['hello'] as HelloPayload
+          const { protocols: _protocols, ...noProtocols } = validPayloads['hello'] as HelloPayload
           expect(() => parseControlFrame(makeFrame('hello', noProtocols))).toThrow()
         },
       },
@@ -436,7 +436,7 @@ describe('connect.incoming payload rejection', () => {
       {
         name: 'rejects missing authorization',
         run: () => {
-          const { authorization, ...noAuth } = valid
+          const { authorization: _authorization, ...noAuth } = valid
           expect(() => parseControlFrame(makeFrame('connect.incoming', noAuth))).toThrow()
         },
       },
@@ -608,7 +608,7 @@ describe('transport.selected payload rejection', () => {
       {
         name: 'rejects missing transport',
         run: () => {
-          const { transport, ...noTransport } = valid
+          const { transport: _transport, ...noTransport } = valid
           expect(() => parseControlFrame(makeFrame('transport.selected', noTransport))).toThrow()
         },
       },
@@ -685,14 +685,14 @@ describe('error payload rejection', () => {
       {
         name: 'rejects missing code',
         run: () => {
-          const { code, ...noCode } = valid
+          const { code: _code, ...noCode } = valid
           expect(() => parseControlFrame(makeFrame('error', noCode))).toThrow()
         },
       },
       {
         name: 'rejects missing message',
         run: () => {
-          const { message, ...noMessage } = valid
+          const { message: _message, ...noMessage } = valid
           expect(() => parseControlFrame(makeFrame('error', noMessage))).toThrow()
         },
       },
