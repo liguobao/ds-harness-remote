@@ -109,6 +109,8 @@ function createPool(options: {
   isClosed?: () => boolean
   canPrewarm?: () => boolean
   awaitCloseOnReturn?: () => boolean
+  onLoadConfirmed?: () => void
+  onLoaded?: () => Promise<void> | void
   idleTtlMs?: number
   maxRetiring?: number
 }) {
@@ -123,6 +125,8 @@ function createPool(options: {
     createTooLargeError: () => new TestPoolError('POOL_TOO_LARGE', 'too large'),
     createInvalidSessionError: () => new TestPoolError('POOL_INVALID_SESSION', 'invalid session'),
     awaitCloseOnReturn: options.awaitCloseOnReturn,
+    onLoadConfirmed: options.onLoadConfirmed,
+    onLoaded: options.onLoaded,
     idleTtlMs: options.idleTtlMs,
     maxRetiring: options.maxRetiring,
   })
@@ -363,6 +367,103 @@ describe('AcpHistoryReaderPool', () => {
 
     await expect(pool.runExclusive(async () => 'exclusive-ok')).resolves.toBe('exclusive-ok')
     await pool.close()
+  })
+
+  it('invokes onLoadConfirmed before overflow checks without running onLoaded, and skips it on failure or mismatch', async () => {
+    // 1. Streaming overflow where session/load still resolves: confirms load, skips onLoaded, rejects TOO_LARGE.
+    const confirmedStream = vi.fn()
+    const loadedStream = vi.fn()
+    let streamReader!: FakeReader
+    const streamPool = createPool({
+      onLoadConfirmed: confirmedStream,
+      onLoaded: loadedStream,
+      readers: () => {
+        streamReader = createFakeReader({
+          call: async () => {
+            for (let i = 0; i < 17; i++) {
+              streamReader.emitInbound({
+                kind: 'notification',
+                method: 'session/update',
+                params: {
+                  sessionId: 'ses-stream-overflow',
+                  update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(1024 * 1024) } },
+                },
+              })
+            }
+            expect(streamReader.closeMock).toHaveBeenCalledOnce()
+            return { sessionId: 'ses-stream-overflow' }
+          },
+        })
+        return streamReader
+      },
+    })
+    await expect(streamPool.read('ses-stream-overflow', '/tmp')).rejects.toMatchObject({ code: 'POOL_TOO_LARGE' })
+    expect(confirmedStream).toHaveBeenCalledOnce()
+    expect(loadedStream).not.toHaveBeenCalled()
+    await streamPool.close()
+
+    // 2. Folded overflow during accumulator.finish(): confirms load, skips onLoaded, rejects TOO_LARGE.
+    const confirmedFolded = vi.fn()
+    const loadedFolded = vi.fn()
+    let foldedReader!: FakeReader
+    const foldedPool = createPool({
+      onLoadConfirmed: confirmedFolded,
+      onLoaded: loadedFolded,
+      readers: () => {
+        foldedReader = createFakeReader({
+          call: async () => {
+            foldedReader.emitInbound({
+              kind: 'notification',
+              method: 'session/update',
+              params: {
+                sessionId: 'ses-folded-overflow',
+                update: {
+                  sessionUpdate: 'agent_message_chunk',
+                  content: { type: 'text', text: 'y'.repeat(16 * 1024 * 1024 - 450) },
+                },
+              },
+            })
+            expect(foldedReader.closeMock).not.toHaveBeenCalled()
+            return { sessionId: 'ses-folded-overflow' }
+          },
+        })
+        return foldedReader
+      },
+    })
+    await expect(foldedPool.read('ses-folded-overflow', '/tmp')).rejects.toMatchObject({ code: 'POOL_TOO_LARGE' })
+    expect(confirmedFolded).toHaveBeenCalledOnce()
+    expect(loadedFolded).not.toHaveBeenCalled()
+    await foldedPool.close()
+
+    // 3. session/load failure must not invoke onLoadConfirmed or onLoaded.
+    const confirmedFail = vi.fn()
+    const loadedFail = vi.fn()
+    const failPool = createPool({
+      onLoadConfirmed: confirmedFail,
+      onLoaded: loadedFail,
+      readers: () => createFakeReader({
+        call: async () => { throw new Error('load-failed') },
+      }),
+    })
+    await expect(failPool.read('ses-fail', '/tmp')).rejects.toThrow('load-failed')
+    expect(confirmedFail).not.toHaveBeenCalled()
+    expect(loadedFail).not.toHaveBeenCalled()
+    await failPool.close()
+
+    // 4. Mismatched sessionId must not invoke onLoadConfirmed or onLoaded.
+    const confirmedMismatch = vi.fn()
+    const loadedMismatch = vi.fn()
+    const mismatchPool = createPool({
+      onLoadConfirmed: confirmedMismatch,
+      onLoaded: loadedMismatch,
+      readers: () => createFakeReader({
+        call: async () => ({ sessionId: 'wrong-id' }),
+      }),
+    })
+    await expect(mismatchPool.read('ses-expected', '/tmp')).rejects.toMatchObject({ code: 'POOL_INVALID_SESSION' })
+    expect(confirmedMismatch).not.toHaveBeenCalled()
+    expect(loadedMismatch).not.toHaveBeenCalled()
+    await mismatchPool.close()
   })
 })
 

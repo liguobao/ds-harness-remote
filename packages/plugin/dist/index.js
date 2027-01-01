@@ -125179,10 +125179,11 @@ var AcpHistoryReaderPool = class {
       if (loadedId !== void 0 && loadedId !== sessionId) {
         throw this.options.createInvalidSessionError();
       }
+      const context = { reader: reader2, result, sessionId, signal };
+      this.options.onLoadConfirmed?.(context);
       if (overflow) throw this.options.createTooLargeError();
       const folded = accumulator.finish();
       if (folded.overflow) throw this.options.createTooLargeError();
-      const context = { reader: reader2, result, sessionId, signal };
       await this.options.onLoaded?.(context);
       await hooks?.onLoaded?.(context);
       signal?.throwIfAborted();
@@ -127367,8 +127368,10 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       createInvalidSessionError: () => new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`),
       createFilter: () => this.createHistoryFilter(),
       awaitCloseOnReturn: () => this.awaitHistoryCloseOnReturn,
-      onLoaded: async ({ reader: reader2, sessionId, signal }) => {
+      onLoadConfirmed: () => {
         this.markAuthConfirmed();
+      },
+      onLoaded: async ({ reader: reader2, sessionId, signal }) => {
         await this.populateHistoryMetadata(
           sessionId,
           (method, params) => reader2.call(method, params),

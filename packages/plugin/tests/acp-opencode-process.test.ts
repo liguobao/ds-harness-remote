@@ -581,6 +581,64 @@ describe('OpencodeAcpClient', () => {
       await client.close()
     }
   })
+
+  it('retains -32600 interception for same-session permission requests during history load while pool rejects other requests with -32601', async () => {
+    const readerOutbound: Array<Record<string, unknown>> = []
+    let loadRequestId: number | undefined
+    const client = new OpencodeAcpClient('opencode', logger(), () => {
+      const fake = fakeProcess()
+      fake.child.stdin.on('data', chunk => {
+        for (const line of String(chunk).trim().split('\n')) {
+          if (!line) continue
+          const message = JSON.parse(line) as Record<string, unknown>
+          readerOutbound.push(message)
+          if (message.method === 'initialize') {
+            fake.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1 } })}\n`)
+          } else if (message.method === 'session/load') {
+            loadRequestId = message.id as number
+            fake.stdout.write(`${JSON.stringify({
+              jsonrpc: '2.0',
+              id: 'perm-same-session',
+              method: 'session/request_permission',
+              params: { sessionId: 'ses_perm', options: [] },
+            })}\n`)
+            fake.stdout.write(`${JSON.stringify({
+              jsonrpc: '2.0',
+              id: 'fs-other',
+              method: 'fs/read_text_file',
+              params: { path: '/etc/passwd' },
+            })}\n`)
+            fake.stdout.write(`${JSON.stringify({
+              jsonrpc: '2.0',
+              method: 'session/update',
+              params: { sessionId: 'ses_perm', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } },
+            })}\n`)
+          } else if (message.id === 'fs-other' && loadRequestId !== undefined) {
+            const replyId = loadRequestId
+            loadRequestId = undefined
+            fake.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: replyId, result: { sessionId: 'ses_perm' } })}\n`)
+          }
+        }
+      })
+      return fake.child
+    })
+    try {
+      const events = await client.history('ses_perm', '/tmp/project')
+      expect(events.length).toBeGreaterThan(0)
+      expect(readerOutbound.find(m => m.id === 'perm-same-session')).toEqual({
+        jsonrpc: '2.0',
+        id: 'perm-same-session',
+        error: { code: -32600, message: 'OpenCode session is not loaded.' },
+      })
+      expect(readerOutbound.find(m => m.id === 'fs-other')).toEqual({
+        jsonrpc: '2.0',
+        id: 'fs-other',
+        error: { code: -32601, message: 'History reader does not support requests.' },
+      })
+    } finally {
+      await client.close()
+    }
+  })
 })
 
 function fakeProcess(): {

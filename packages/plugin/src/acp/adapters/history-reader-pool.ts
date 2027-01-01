@@ -50,6 +50,7 @@ export interface AcpHistoryReaderPoolOptions<TClient extends AcpHistoryReaderCli
   createFilter?: () => (message: CursorAcpInbound) => boolean
   resolveOutcome?: (sessionId: string, key: string) => AcpTurnOutcome | undefined
   awaitCloseOnReturn?: () => boolean
+  onLoadConfirmed?: (context: AcpHistoryLoadedContext<TClient>) => void
   onLoaded?: (context: AcpHistoryLoadedContext<TClient>) => Promise<void> | void
   onError?: (error: unknown) => void
   onReaderCleanup?: (client: TClient) => void
@@ -239,10 +240,11 @@ export class AcpHistoryReaderPool<TClient extends AcpHistoryReaderClient> {
       if (loadedId !== undefined && loadedId !== sessionId) {
         throw this.options.createInvalidSessionError()
       }
+      const context: AcpHistoryLoadedContext<TClient> = { reader, result, sessionId, signal }
+      this.options.onLoadConfirmed?.(context)
       if (overflow) throw this.options.createTooLargeError()
       const folded = accumulator.finish()
       if (folded.overflow) throw this.options.createTooLargeError()
-      const context: AcpHistoryLoadedContext<TClient> = { reader, result, sessionId, signal }
       await this.options.onLoaded?.(context)
       await hooks?.onLoaded?.(context)
       signal?.throwIfAborted()

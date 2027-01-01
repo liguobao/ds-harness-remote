@@ -76,8 +76,10 @@ export class ClaudeAcpClient extends CursorAcpClient {
       createInvalidSessionError: () => new CursorAcpError('ACP_INVALID_SESSION', `${this.label} returned an invalid history session.`),
       createFilter: () => this.createHistoryFilter(),
       awaitCloseOnReturn: () => this.awaitHistoryCloseOnReturn,
-      onLoaded: async ({ reader, sessionId, signal }) => {
+      onLoadConfirmed: () => {
         this.markAuthConfirmed()
+      },
+      onLoaded: async ({ reader, sessionId, signal }) => {
         await this.populateHistoryMetadata(
           sessionId,
           (method, params) => reader.call(method, params),
