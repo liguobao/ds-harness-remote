@@ -491,10 +491,7 @@ export function SettingsScreen({
                           ]}
                         >
                           <Icon size={20} color={selected ? colors.primary : colors.ink} strokeWidth={selected ? 2.2 : 1.8} />
-                          <View style={styles.sidebarCopy}>
-                            <Text style={[styles.sidebarLabel, selected && styles.sidebarLabelSelected]}>{label}</Text>
-                            {!!value && <Text numberOfLines={2} style={styles.sidebarValue}>{value}</Text>}
-                          </View>
+                          <Text style={[styles.sidebarLabel, selected && styles.sidebarLabelSelected]}>{label}</Text>
                         </Pressable>
                       )
                     })}
@@ -562,21 +559,19 @@ function createStyles(colors: ThemeColors) {
       borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
-    settingsNav: { gap: spacing.md, paddingTop: spacing.xs, marginHorizontal: -spacing.xs },
+    settingsNav: { gap: spacing.xl, paddingTop: spacing.sm, marginHorizontal: -spacing.xs },
     shortNav: { gap: spacing.sm },
-    sidebarGroup: { gap: 2 },
+    sidebarGroup: { gap: spacing.xxs },
     sidebarHeading: { ...type.smallStrong, color: colors.muted, paddingHorizontal: spacing.sm, marginBottom: spacing.xxs },
     settingsNavItem: {
-      minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+      minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.md,
       paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radius.md,
       backgroundColor: colors.background, borderWidth: colors.outlineWidth, borderColor: colors.background,
     },
     settingsNavSelected: { backgroundColor: colors.primarySoft, borderColor: colors.outline },
     settingsNavPressed: { backgroundColor: colors.surfaceStrong },
-    sidebarCopy: { flex: 1, minWidth: 0 },
-    sidebarLabel: { ...type.body, color: colors.ink },
+    sidebarLabel: { ...type.body, flex: 1, color: colors.ink },
     sidebarLabelSelected: { fontWeight: '600', color: colors.primary },
-    sidebarValue: { ...type.caption, color: colors.muted },
     settingsDetail: { flex: 1, minWidth: 0, backgroundColor: colors.background },
   })
 }
