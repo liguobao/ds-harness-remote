@@ -427,6 +427,20 @@ describe('account and device authorization', () => {
     expect(extra.data.error.code).toBe('INVALID_MESSAGE')
   })
 
+  it('reports MEMBERSHIP_REQUIRED for revoked target device detail and presence', async () => {
+    const host = await device('host'), client = await device()
+    expect((await request(`/devices/${host.deviceId}/presence`, 'GET', undefined, client.accessToken)).status).toBe(200)
+    expect((await request(`/account/devices/${host.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+    for (const path of [`/devices/${host.deviceId}`, `/devices/${host.deviceId}/presence`]) {
+      const result = await request(path, 'GET', undefined, client.accessToken)
+      expect(result.status).toBe(403)
+      expect(result.data.error.code).toBe('MEMBERSHIP_REQUIRED')
+    }
+    const missing = await request('/devices/does-not-exist', 'GET', undefined, client.accessToken)
+    expect(missing.status).toBe(404)
+    expect(missing.data.error.code).toBe('DEVICE_NOT_FOUND')
+  })
+
   it('closes an online device socket and rejects its refresh token after revocation', async () => {
     const target = await device('host')
     const wire = await socket(target)

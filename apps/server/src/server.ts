@@ -522,7 +522,11 @@ export function createRemoteServer(config: Config) {
     }
     const match = /^\/api\/v1\/devices\/([^/]+)(\/presence)?$/.exec(path)
     if (method === 'GET' && match) {
-      const source = deviceAuth(req), target = store.get(match[1]!)
+      const source = deviceAuth(req)
+      const rawTarget = store.getRaw(match[1]!)
+      if (!rawTarget) throw new ApiError('DEVICE_NOT_FOUND', 404)
+      if (rawTarget.revoked) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const target = store.get(rawTarget.descriptor.deviceId)
       const membership = store.membershipFor(source.descriptor.deviceId, target.descriptor.deviceId)
       if (!membership) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       const d = descriptor(target, membership.membershipId)
