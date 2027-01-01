@@ -15,6 +15,7 @@ const DAY_WORDS: Record<string, [string, string]> = {
   'ru-RU': ['Сегодня', 'Вчера'],
   'uk-UA': ['Сьогодні', 'Учора'],
   'pt-BR': ['Hoje', 'Ontem'],
+  'vi-VN': ['Hôm nay', 'Hôm qua'],
 }
 
 function dayWords(): [string, string] {

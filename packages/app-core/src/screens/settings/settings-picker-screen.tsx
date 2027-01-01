@@ -47,6 +47,7 @@ export function languageOptions(): Array<{ value: LanguagePreference; name: stri
     { value: 'ru-RU', name: 'Русский' },
     { value: 'uk-UA', name: 'Українська' },
     { value: 'pt-BR', name: 'Português (Brasil)' },
+    { value: 'vi-VN', name: 'Tiếng Việt' },
   ]
 }
 
