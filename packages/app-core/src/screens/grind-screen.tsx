@@ -8,11 +8,12 @@ import { grindHtml, grindInfo, grindNotices } from '../generated/grind-html'
 import { getActiveLanguage, strings } from '../locales/i18n'
 import { getConnectionGeneration, requireConnectionRpc, requireProxy, useAppStore } from '../state/store'
 import type { RemoteSession } from '../types'
-import { ErrorBanner, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
+import { GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
 import { browseScope } from '../services/browse-memory'
 import { loadGrindPreferences, saveGrindPreferences } from '../services/storage'
 import { iosSpeech, saveGrindFile, type GrindSpeech } from '../services/grind-native'
 import { openSettingsUrl } from '../services/membership'
+import { PluginInstallCard } from './plugin-install-card'
 import { GrindIcon } from '../ui/grind-icon'
 import { SETTINGS_DETAIL_MAX_WIDTH } from '../ui/responsive'
 import { spacing, type } from '../ui/theme'
@@ -197,13 +198,26 @@ export function GrindScreen({ workspaceId, onClose, onChat }: {
             </ScrollView>
           )}
           {page === 'licenses' && <ScrollView contentContainerStyle={{ padding: spacing.lg }}><Text selectable style={{ color: colors.ink }}>{grindNotices}</Text></ScrollView>}
-          {failed ? page === 'class' && <ErrorBanner message={strings.grindUnavailable} onRetry={() => {
-            setInitialPrefs(undefined)
-            setNavigation(null)
-            last.current = 0
-            setAttempt(n => n + 1)
-            setPhase('loading')
-          }} /> : <View style={{ flex: 1, display: page === 'class' ? 'flex' : 'none' }}>
+          {failed ? page === 'class' && (
+            <ScrollView contentContainerStyle={{ padding: spacing.sm, maxWidth: SETTINGS_DETAIL_MAX_WIDTH, width: '100%', alignSelf: 'center' }}>
+              <PluginInstallCard
+                packageName="dsh-grind"
+                github={grindInfo.url}
+                status={strings.grindUnavailable}
+                onRetry={() => {
+                  setInitialPrefs(undefined)
+                  setNavigation(null)
+                  last.current = 0
+                  setAttempt(n => n + 1)
+                  setPhase('loading')
+                }}
+              />
+              <Text accessibilityRole="link" onPress={() => void openSettingsUrl(grindInfo.url)}
+                style={[type.caption, { color: colors.primary, textAlign: 'center', padding: spacing.md }]}>
+                {grindInfo.credit}
+              </Text>
+            </ScrollView>
+          ) : <View style={{ flex: 1, display: page === 'class' ? 'flex' : 'none' }}>
             {initialPrefs !== undefined && <WebView key={attempt} ref={web} source={source}
               automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never" bounces={false}
               {...(Platform.OS === 'ios' ? { dataDetectorTypes: 'none' as const, allowsLinkPreview: false } : {})}
