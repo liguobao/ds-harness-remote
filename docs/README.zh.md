@@ -10,6 +10,10 @@
   <a href="README.ja.md">日本語</a>
   &nbsp;·&nbsp;
   <a href="README.pt-BR.md">Português</a>
+  &nbsp;·&nbsp;
+  <a href="README.ru.md">Русский</a>
+  &nbsp;·&nbsp;
+  <a href="README.es.md">Español</a>
 </p>
 
 <p align="center">
@@ -319,7 +323,7 @@ DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件�
 无论你的技术背景如何，任何形式的参与都同样珍贵：
 
 - **提交 Issue**：发现异常、有新功能设想，或对使用体验有更好的建议？欢迎随时发起讨论。
-- **文档与多语言**：完善使用指南、修正表述细节，或协助保持中文、英文与日文文档同步。
+- **文档与多语言**：完善使用指南、修正表述细节，或协助保持各语言版本的文档同步。
 - **测试与多端体验**：在你的实际环境中（Desktop / Web / Android）体验运行，反馈真实场景下的表现。
 - **代码与代码审查**：认领待办事项、修复缺陷、实现新特性，或是协助 Review 社区的 Pull Request。
 

@@ -10,6 +10,10 @@
   <a href="README.ja.md">日本語</a>
   &nbsp;·&nbsp;
   <strong>Português</strong>
+  &nbsp;·&nbsp;
+  <a href="README.ru.md">Русский</a>
+  &nbsp;·&nbsp;
+  <a href="README.es.md">Español</a>
 </p>
 
 <p align="center">

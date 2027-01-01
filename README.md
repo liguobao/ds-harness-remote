@@ -10,6 +10,10 @@
   <a href="docs/README.ja.md">日本語</a>
   &nbsp;·&nbsp;
   <a href="docs/README.pt-BR.md">Português</a>
+  &nbsp;·&nbsp;
+  <a href="docs/README.ru.md">Русский</a>
+  &nbsp;·&nbsp;
+  <a href="docs/README.es.md">Español</a>
 </p>
 
 <p align="center">
@@ -313,7 +317,7 @@ From your local DSH workspace, use agents such as Codex, DSH, and Claude Code ru
 No matter your background, your involvement is deeply valued:
 
 - **Submit Issues**: Share bug reports, feature proposals, or user experience thoughts.
-- **Docs & Localization**: Improve guides, polish explanations, or help keep English, Chinese, and Japanese docs in sync.
+- **Docs & Localization**: Improve guides, polish explanations, or help keep the different language versions in sync.
 - **Testing & Cross-Platform**: Run the project across your devices (Desktop / Web / Android) and tell us how it feels in real environments.
 - **Code & Review**: Tackle open tasks, fix bugs, implement features, or help review community Pull Requests.
 
