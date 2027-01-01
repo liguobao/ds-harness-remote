@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import * as Application from 'expo-application'
-import { StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Bell, Bot, Database, Info, Languages, MessageSquare, Network, Palette, Server, type LucideIcon } from 'lucide-react-native'
 import {
   isSettingsDetailSubpage,
@@ -19,10 +19,10 @@ import {
   type TransportPreference,
 } from '../types'
 import { Alert } from '../ui/alert'
-import { BlurHeaderFrame, GroupCard, GroupRow, Screen, SectionTitle, TopBar } from '../ui/components'
+import { BlurHeaderFrame, GroupCard, GroupRow, Screen, SectionTitle, SettingsDetailContext, TopBar } from '../ui/components'
 import { useResponsiveLayout } from '../ui/responsive'
-import { radius, spacing, type ActivityDockMode, type ChatBubbleStyle, type ChatCodeTheme, type HighContrastPreference } from '../ui/theme'
-import { type ThemeColors } from '../ui/theme-context'
+import { radius, spacing, type, type ActivityDockMode, type ChatBubbleStyle, type ChatCodeTheme, type HighContrastPreference } from '../ui/theme'
+import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { AboutScreen } from './about-screen'
 import { DsBotSettingsModal, type DsBotSettingsGroup, type DsBotSettingsTab } from './bot/ds-bot-settings-screen'
@@ -93,7 +93,8 @@ export function SettingsScreen({
   const botTeamState = useBotTeamStore(state => state.state)
   const { latestVersion } = useUpdateCheck()
   const styles = useThemedStyles(createStyles)
-  const { contentMaxWidth, splitNav } = useResponsiveLayout()
+  const { colors } = useTheme()
+  const { contentMaxWidth, splitNav, width, height } = useResponsiveLayout()
 
   const [signingOut, setSigningOut] = useState(false)
   const [activityDockSaving, setActivityDockSaving] = useState(false)
@@ -459,33 +460,42 @@ export function SettingsScreen({
 
   // Wide splitNav master-detail view driven by the exact same navigation stack as narrow mode
   if (splitNav) {
+    const sidebarWidth = Math.max(264, Math.min(336, Math.round(width * 0.29)))
     const selectedSection = sectionForSettingsPage(page)
     const activeDetailPage: SettingsPageId = page === 'root' ? 'account' : page
     const canDetailBack = isSettingsDetailSubpage(page, botTab, botGroup)
     return (
       <View style={styles.settingsSplit} pointerEvents={signingOut ? 'none' : 'auto'}>
-        <View style={styles.settingsSidebar}>
+        <View style={[styles.settingsSidebar, { width: sidebarWidth }]}>
           <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : (onExitSettings ?? onBack)} />}>
             <Screen>
-              <View style={styles.settingsNav}>
+              <View style={[styles.settingsNav, height < 760 && styles.shortNav]}>
                 {SIDEBAR_GROUPS.map(group => (
                   <View key={group.key} style={styles.sidebarGroup}>
-                    <SectionTitle>{group.title()}</SectionTitle>
+                    <Text accessibilityRole="header" style={styles.sidebarHeading}>{group.title()}</Text>
                     {group.ids.map(id => {
                       const selected = id === selectedSection
-                      const item = indexItems[id]
+                      const { icon: Icon, label, value } = indexItems[id]
                       return (
-                        <View key={id} style={[styles.settingsNavItem, selected && styles.settingsNavSelected]}>
-                          <GroupRow
-                            first
-                            icon={item.icon}
-                            label={item.label}
-                            value={item.value}
-                            selected={selected}
-                            chevron={false}
-                            onPress={() => onSelectSection?.(id)}
-                          />
-                        </View>
+                        <Pressable
+                          key={id}
+                          accessibilityRole="button"
+                          accessibilityLabel={label}
+                          accessibilityValue={value ? { text: value } : undefined}
+                          accessibilityState={{ selected }}
+                          onPress={() => onSelectSection?.(id)}
+                          style={({ pressed }) => [
+                            styles.settingsNavItem,
+                            selected && styles.settingsNavSelected,
+                            pressed && styles.settingsNavPressed,
+                          ]}
+                        >
+                          <Icon size={20} color={selected ? colors.primary : colors.ink} strokeWidth={selected ? 2.2 : 1.8} />
+                          <View style={styles.sidebarCopy}>
+                            <Text style={[styles.sidebarLabel, selected && styles.sidebarLabelSelected]}>{label}</Text>
+                            {!!value && <Text numberOfLines={2} style={styles.sidebarValue}>{value}</Text>}
+                          </View>
+                        </Pressable>
                       )
                     })}
                   </View>
@@ -495,12 +505,14 @@ export function SettingsScreen({
           </BlurHeaderFrame>
         </View>
         <View style={styles.settingsDetail}>
-          {renderPage(activeDetailPage, {
-            embedded: true,
-            onBackPage: canDetailBack ? onBack : undefined,
-            onPushPage: pushPage,
-            activePage: active,
-          })}
+          <SettingsDetailContext.Provider value>
+            {renderPage(activeDetailPage, {
+              embedded: true,
+              onBackPage: canDetailBack ? onBack : undefined,
+              onPushPage: pushPage,
+              activePage: active,
+            })}
+          </SettingsDetailContext.Provider>
         </View>
       </View>
     )
@@ -546,21 +558,25 @@ function createStyles(colors: ThemeColors) {
     contentColumn: { width: '100%', alignSelf: 'center' },
     settingsSplit: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
     settingsSidebar: {
-      width: 312,
+      flexShrink: 0,
       borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
-    settingsNav: { paddingTop: spacing.xs, paddingBottom: spacing.lg },
-    sidebarGroup: { marginBottom: spacing.xs },
-    // Keep the rounded clip stable on Android when switching the selected row.
+    settingsNav: { gap: spacing.md, paddingTop: spacing.xs, marginHorizontal: -spacing.xs },
+    shortNav: { gap: spacing.sm },
+    sidebarGroup: { gap: 2 },
+    sidebarHeading: { ...type.smallStrong, color: colors.muted, paddingHorizontal: spacing.sm, marginBottom: spacing.xxs },
     settingsNavItem: {
-      borderRadius: radius.md, overflow: 'hidden', marginVertical: 1,
+      minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+      paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radius.md,
       backgroundColor: colors.background, borderWidth: colors.outlineWidth, borderColor: colors.background,
     },
-    settingsNavSelected: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.outline,
-    },
+    settingsNavSelected: { backgroundColor: colors.primarySoft, borderColor: colors.outline },
+    settingsNavPressed: { backgroundColor: colors.surfaceStrong },
+    sidebarCopy: { flex: 1, minWidth: 0 },
+    sidebarLabel: { ...type.body, color: colors.ink },
+    sidebarLabelSelected: { fontWeight: '600', color: colors.primary },
+    sidebarValue: { ...type.caption, color: colors.muted },
     settingsDetail: { flex: 1, minWidth: 0, backgroundColor: colors.background },
   })
 }
