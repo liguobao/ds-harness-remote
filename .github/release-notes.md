@@ -36,9 +36,9 @@ Mobile settings are grouped by function. Streaming replies, history loading and 
 
 ## 升级说明 / Upgrade notes
 
-升级前请停止所有 Harness 进程并备份配置与凭据，建议同时升级 Client 和 Host。使用课堂需在 Host 启用 `dsh-grind`，先加载 Remote。此前通过环境变量启用 DSH Go 单聊跟随的用户，请在设置中重新开启并重连。
+升级前请停止所有 Harness 进程并备份配置与凭据，建议同时升级 Client 和 Host。使用课堂需在 Host 启用 `dsh-grind`。
 
-Stop all Harness processes and back up profiles and credentials before upgrading the Client and Host together. For classes, enable `dsh-grind` on the Host and load Remote first. If you used an environment variable for DSH Go updates, enable them again in settings and reconnect.
+Stop all Harness processes and back up profiles and credentials before upgrading the Client and Host together. For classes, enable `dsh-grind` on the Host.
 
 ## 鸣谢 / Acknowledgments
 

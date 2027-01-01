@@ -76990,7 +76990,7 @@ function withSignal(pending, signal) {
 // packages/plugin/src/plugin-http.ts
 var webOwners = /* @__PURE__ */ new WeakMap();
 var webPrefixOwners = /* @__PURE__ */ new WeakMap();
-function observeWebRoutes(ctx) {
+async function observeWebRoutes(ctx) {
   const server = ctx.reflect._getImpl("webServer")?.value;
   if (!server || !(server.exact instanceof Map) || typeof server.register !== "function" || !Object.isExtensible(server)) return;
   const target3 = server;
@@ -77030,19 +77030,40 @@ function observeWebRoutes(ctx) {
       else Reflect.deleteProperty(target3, "register");
     };
   }, "Remote WebServer route ownership");
+  try {
+    await remountGrindRoutes(ctx, server);
+  } catch {
+    ctx.logger.warn("Grind HTTP routes could not be remounted.");
+  }
 }
-function loaderName(ctx, fiber) {
+async function remountGrindRoutes(ctx, server) {
+  const study = server.prefixes instanceof Map && server.prefixes.get("/diagnostic-tutor/study");
+  if (!study || webOwners.has(study)) return;
+  let mount;
+  for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+    if (!Object.hasOwn(fiber.inject, "webServer") || Object.keys(fiber.inject).length !== 1 || fiber.ctx.reflect._getImpl("webServer")?.value !== server) continue;
+    const entry2 = activeEntry(ctx, fiber);
+    if (entry2?.options.name !== "dsh-grind" || entry2.fiber?.ctx.fiber !== fiber.parent.fiber) continue;
+    if (mount) return;
+    mount = fiber;
+  }
+  if (mount) await mount.restart();
+}
+function activeEntry(ctx, fiber) {
   if (fiber.uid === null || fiber.state !== 2) return;
   const loader = ctx.get("loader");
   if (!loader) return;
   const id7 = loader.locate(fiber);
   if (!id7) return;
   try {
-    const { options } = loader.resolve(id7);
-    if (!options.disabled) return options.name;
+    const entry2 = loader.resolve(id7);
+    if (!entry2.options.disabled) return entry2;
   } catch {
     return;
   }
+}
+function loaderName(ctx, fiber) {
+  return activeEntry(ctx, fiber)?.options.name;
 }
 function* labels(effects) {
   for (const { label: label2, children } of effects) {
@@ -119590,13 +119611,13 @@ var WorkspaceGitHost = class {
       const done = new Promise((resolveDone) => {
         markDone = resolveDone;
       });
-      const activeEntry = { child, done };
-      this.activeChildren.add(activeEntry);
+      const activeEntry2 = { child, done };
+      this.activeChildren.add(activeEntry2);
       const cleanup = () => {
         clearTimeout(timer2);
         this.lifetime.signal.removeEventListener("abort", onAbort);
         options.signal?.removeEventListener("abort", onAbort);
-        this.activeChildren.delete(activeEntry);
+        this.activeChildren.delete(activeEntry2);
         markDone();
       };
       const onAbort = () => {
