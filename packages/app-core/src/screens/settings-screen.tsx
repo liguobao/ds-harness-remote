@@ -566,8 +566,7 @@ function createStyles(colors: ThemeColors) {
     shortNav: { gap: spacing.sm },
     sidebarGroup: { gap: spacing.xxs / 2 },
     sidebarDivider: {
-      marginStart: spacing.sm + SIDEBAR_ICON_SIZE + spacing.md + colors.outlineWidth,
-      marginEnd: spacing.sm,
+      marginHorizontal: spacing.sm,
       height: 1,
       backgroundColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
