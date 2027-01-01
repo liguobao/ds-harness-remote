@@ -122,18 +122,30 @@ function safeLogEndpoint(method: string, params: unknown): string | undefined {
   return typeof endpoint === 'string' && endpoint.length > 0 ? endpoint : undefined
 }
 
-const SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/
-const SAFE_ERROR_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/
+const KNOWN_ERROR_NAMES = new Set([
+  'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError',
+  'AbortError', 'TimeoutError', 'DOMException', 'ZodError',
+  'RtcConnectError', 'ControlConnectionError', 'ServerApiError', 'ClientModeError', 'SafeCodedError',
+])
+const KNOWN_ERROR_CODES = new Set([
+  'INVALID_MESSAGE', 'METHOD_NOT_FOUND', 'METHOD_NOT_ALLOWED', 'FEATURE_NOT_SUPPORTED', 'REQUEST_CONFLICT',
+  'TIMEOUT', 'INTERNAL_ERROR', 'RATE_LIMITED',
+  'AUTH_INVALID', 'TOKEN_EXPIRED', 'ACCOUNT_AUTH_REQUIRED', 'CONNECTION_FAILED', 'CONNECTION_NOT_FOUND',
+  'DEVICE_REVOKED', 'DEVICE_OWNERSHIP_REQUIRED', 'UNSUPPORTED_VERSION',
+  'RTC_CLOSED', 'RTC_FAILED', 'RTC_ABORTED', 'RTC_INVALID_STATE', 'RTC_CONNECT_TIMEOUT', 'RTC_SEND_TIMEOUT',
+  'ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_VALUE', 'ERR_INVALID_STATE', 'ERR_STREAM_PREMATURE_CLOSE',
+  'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNREFUSED',
+])
 
 function safeErrorDiagnostic(error: unknown): { errorName?: string; errorCode?: string } {
   if (error instanceof RpcError) return {}
   if (error instanceof z.ZodError) return { errorName: 'ZodError' }
   if (!(error instanceof Error)) return {}
-  const errorName = SAFE_ERROR_NAME_RE.test(error.name) ? error.name : 'Error'
+  const errorName = KNOWN_ERROR_NAMES.has(error.name) ? error.name : 'Error'
   const code = (error as { code?: unknown }).code
   return {
     errorName,
-    ...(typeof code === 'string' && SAFE_ERROR_CODE_RE.test(code) ? { errorCode: code } : {}),
+    ...(typeof code === 'string' && KNOWN_ERROR_CODES.has(code) ? { errorCode: code } : {}),
   }
 }
 

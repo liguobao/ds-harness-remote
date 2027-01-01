@@ -137884,17 +137884,66 @@ function safeLogEndpoint(method, params) {
   const endpoint = params?.endpoint;
   return typeof endpoint === "string" && endpoint.length > 0 ? endpoint : void 0;
 }
-var SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
-var SAFE_ERROR_CODE_RE2 = /^[A-Z][A-Z0-9_]{2,63}$/;
+var KNOWN_ERROR_NAMES = /* @__PURE__ */ new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "EvalError",
+  "URIError",
+  "AggregateError",
+  "AbortError",
+  "TimeoutError",
+  "DOMException",
+  "ZodError",
+  "RtcConnectError",
+  "ControlConnectionError",
+  "ServerApiError",
+  "ClientModeError",
+  "SafeCodedError"
+]);
+var KNOWN_ERROR_CODES = /* @__PURE__ */ new Set([
+  "INVALID_MESSAGE",
+  "METHOD_NOT_FOUND",
+  "METHOD_NOT_ALLOWED",
+  "FEATURE_NOT_SUPPORTED",
+  "REQUEST_CONFLICT",
+  "TIMEOUT",
+  "INTERNAL_ERROR",
+  "RATE_LIMITED",
+  "AUTH_INVALID",
+  "TOKEN_EXPIRED",
+  "ACCOUNT_AUTH_REQUIRED",
+  "CONNECTION_FAILED",
+  "CONNECTION_NOT_FOUND",
+  "DEVICE_REVOKED",
+  "DEVICE_OWNERSHIP_REQUIRED",
+  "UNSUPPORTED_VERSION",
+  "RTC_CLOSED",
+  "RTC_FAILED",
+  "RTC_ABORTED",
+  "RTC_INVALID_STATE",
+  "RTC_CONNECT_TIMEOUT",
+  "RTC_SEND_TIMEOUT",
+  "ERR_INVALID_ARG_TYPE",
+  "ERR_INVALID_ARG_VALUE",
+  "ERR_INVALID_STATE",
+  "ERR_STREAM_PREMATURE_CLOSE",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ECONNREFUSED"
+]);
 function safeErrorDiagnostic(error62) {
   if (error62 instanceof RpcError) return {};
   if (error62 instanceof external_exports.ZodError) return { errorName: "ZodError" };
   if (!(error62 instanceof Error)) return {};
-  const errorName = SAFE_ERROR_NAME_RE.test(error62.name) ? error62.name : "Error";
+  const errorName = KNOWN_ERROR_NAMES.has(error62.name) ? error62.name : "Error";
   const code = error62.code;
   return {
     errorName,
-    ...typeof code === "string" && SAFE_ERROR_CODE_RE2.test(code) ? { errorCode: code } : {}
+    ...typeof code === "string" && KNOWN_ERROR_CODES.has(code) ? { errorCode: code } : {}
   };
 }
 function errorResponse2(requestId2, error62) {
@@ -138828,55 +138877,7 @@ var HostServerConnection = class {
           void this.dropTunnel(tunnel.connectionId, "SECURE_CHANNEL_FAILED");
         }
       },
-      adoptRtc: async (rtc, upgradedMode, attemptId, adoptOptions) => {
-        const prevRtc = tunnel.rtc;
-        const drainingRtc = prevRtc !== void 0 && prevRtc !== rtc ? prevRtc : void 0;
-        const drainingDataSocket = drainingRtc === void 0 ? tunnel.dataSocket : void 0;
-        tunnel.rtc = rtc;
-        tunnel.transport = wireFromTransportTier(upgradedMode);
-        tunnel.transportMode = upgradedMode;
-        rtc.onClose(() => this.handleRtcClosed(tunnel, rtc));
-        rtc.onError((error62) => {
-          void this.handleRtcFailed(tunnel, rtc, asError2(error62));
-        });
-        if (drainingRtc !== void 0) {
-          tunnel.drainingRtcs ??= /* @__PURE__ */ new Set();
-          tunnel.drainingRtcs.add(drainingRtc);
-        }
-        let unsubscribeDrainingClose;
-        if (drainingRtc !== void 0) {
-          unsubscribeDrainingClose = drainingRtc.onClose(() => {
-            unsubscribeDrainingClose?.();
-            unsubscribeDrainingClose = void 0;
-            tunnel.drainingRtcs?.delete(drainingRtc);
-            channel.releaseDrainingLeg(drainingRtc);
-            void drainingRtc.close().catch(() => void 0);
-          });
-        }
-        const endCounter = drainingRtc !== void 0 ? await channel.upgradeTransport(
-          upgradedMode,
-          (counter2, ciphertext) => rtc.send(wrapUpgradedTransportFrame(counter2, ciphertext)),
-          drainingRtc,
-          attemptId,
-          (stale) => {
-            unsubscribeDrainingClose?.();
-            unsubscribeDrainingClose = void 0;
-            tunnel.drainingRtcs?.delete(stale);
-            void stale.close().catch(() => void 0);
-          },
-          adoptOptions?.awaitPeerCloseBeforeDispose
-        ) : await channel.upgradeTransport(
-          upgradedMode,
-          (counter2, ciphertext) => rtc.send(wrapUpgradedTransportFrame(counter2, ciphertext)),
-          drainingDataSocket,
-          attemptId,
-          drainingDataSocket === void 0 ? void 0 : (stale) => {
-            this.retireDataSocket(tunnel, stale);
-          },
-          adoptOptions?.awaitPeerCloseBeforeDispose
-        );
-        return endCounter;
-      },
+      adoptRtc: (rtc, upgradedMode, attemptId, adoptOptions) => this.adoptUpgradedRtc(tunnel, channel, rtc, upgradedMode, attemptId, adoptOptions),
       confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
       logger: this.logger
@@ -139238,17 +139239,78 @@ var HostServerConnection = class {
       void this.dropTunnel(tunnel.connectionId, "SECURE_CHANNEL_FAILED");
     });
   }
+  async adoptUpgradedRtc(tunnel, channel, rtc, upgradedMode, attemptId, adoptOptions) {
+    this.clearShareCloseTimer(tunnel);
+    const prevRtc = tunnel.rtc;
+    const drainingRtc = prevRtc !== void 0 && prevRtc !== rtc ? prevRtc : void 0;
+    const drainingDataSocket = drainingRtc === void 0 ? tunnel.dataSocket : void 0;
+    tunnel.rtc = rtc;
+    tunnel.transport = wireFromTransportTier(upgradedMode);
+    tunnel.transportMode = upgradedMode;
+    rtc.onClose(() => this.handleRtcClosed(tunnel, rtc));
+    rtc.onError((error62) => {
+      void this.handleRtcFailed(tunnel, rtc, asError2(error62));
+    });
+    if (drainingRtc !== void 0) {
+      tunnel.drainingRtcs ??= /* @__PURE__ */ new Set();
+      tunnel.drainingRtcs.add(drainingRtc);
+    }
+    let unsubscribeDrainingClose;
+    if (drainingRtc !== void 0) {
+      unsubscribeDrainingClose = drainingRtc.onClose(() => {
+        unsubscribeDrainingClose?.();
+        unsubscribeDrainingClose = void 0;
+        tunnel.drainingRtcs?.delete(drainingRtc);
+        channel.releaseDrainingLeg(drainingRtc);
+        void drainingRtc.close().catch(() => void 0);
+      });
+    }
+    const endCounter = drainingRtc !== void 0 ? await channel.upgradeTransport(
+      upgradedMode,
+      (counter2, ciphertext) => rtc.send(wrapUpgradedTransportFrame(counter2, ciphertext)),
+      drainingRtc,
+      attemptId,
+      (stale) => {
+        unsubscribeDrainingClose?.();
+        unsubscribeDrainingClose = void 0;
+        tunnel.drainingRtcs?.delete(stale);
+        void stale.close().catch(() => void 0);
+      },
+      adoptOptions?.awaitPeerCloseBeforeDispose
+    ) : await channel.upgradeTransport(
+      upgradedMode,
+      (counter2, ciphertext) => rtc.send(wrapUpgradedTransportFrame(counter2, ciphertext)),
+      drainingDataSocket,
+      attemptId,
+      drainingDataSocket === void 0 ? void 0 : (stale) => {
+        this.retireDataSocket(tunnel, stale);
+      },
+      adoptOptions?.awaitPeerCloseBeforeDispose
+    );
+    return endCounter;
+  }
+  clearShareCloseTimer(tunnel) {
+    if (tunnel.shareCloseTimer === void 0) return;
+    clearTimeout(tunnel.shareCloseTimer);
+    tunnel.shareCloseTimer = void 0;
+  }
   handleRtcClosed(tunnel, rtc) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return;
     const failed = () => {
       void this.handleRtcFailed(tunnel, rtc, new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
     };
     if (tunnel.share && this.negotiatedCapabilities.includes(AGENT_SHARE_CLOSE_CAPABILITY)) {
-      tunnel.shareCloseTimer ??= setTimeout(failed, 1e3);
+      if (tunnel.shareCloseTimer === void 0) {
+        tunnel.shareCloseTimer = setTimeout(() => {
+          tunnel.shareCloseTimer = void 0;
+          failed();
+        }, 1e3);
+      }
     } else failed();
   }
   async handleRtcFailed(tunnel, rtc, error62) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return;
+    this.clearShareCloseTimer(tunnel);
     const diagnostics = rtcDiagnostics(rtc);
     if (tunnel.transport === "lan" || tunnel.transport === "p2p" || tunnel.transport === "turn") {
       this.logger.warn("webrtc data channel failed; disconnecting peer", {
@@ -139523,7 +139585,7 @@ var HostServerConnection = class {
   }
   async closeTunnelTransport(tunnel) {
     tunnel.iceRequest?.controller.abort();
-    clearTimeout(tunnel.shareCloseTimer);
+    this.clearShareCloseTimer(tunnel);
     tunnel.share?.stop();
     tunnel.lease?.stop();
     tunnel.abortDataSocketOpen?.();

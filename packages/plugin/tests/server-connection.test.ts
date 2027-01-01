@@ -1718,6 +1718,92 @@ describe('HostServerConnection', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('clears a pending share close timer when a new RTC takes over and still tears down once on its close', async () => {
+    vi.useFakeTimers()
+    try {
+      const closeConnection = vi.fn(async () => true)
+      const log = logger()
+      const server = new HostServerConnection(
+        config(),
+        { schemaVersion: 1, deviceId: 'host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+        {} as IdentityStore,
+        { baseUrl: 'https://dsh.r2049.cn' } as HostServerApi,
+        { closeConnection } as unknown as ConnectionController,
+        log,
+        () => new FakeWebSocket(),
+      )
+      const state = server as unknown as {
+        tunnels: Map<string, unknown>
+        negotiatedCapabilities: string[]
+        handleRtcClosed(tunnel: unknown, rtc: unknown): void
+        adoptUpgradedRtc(
+          tunnel: unknown,
+          channel: unknown,
+          rtc: unknown,
+          mode: 'LAN' | 'P2P' | 'TURN',
+          attemptId: string,
+        ): Promise<number>
+      }
+      state.negotiatedCapabilities = ['agent-share-v1', 'agent-share.close.v1']
+      const oldRtc = {
+        onClose: vi.fn(() => () => undefined),
+        onError: vi.fn(() => () => undefined),
+        close: vi.fn(async () => undefined),
+        send: vi.fn(),
+      }
+      let newRtcClose: (() => void) | undefined
+      const newRtc = {
+        onClose: vi.fn((handler: () => void) => { newRtcClose = handler; return () => undefined }),
+        onError: vi.fn(() => () => undefined),
+        close: vi.fn(async () => undefined),
+        send: vi.fn(),
+      }
+      const channel = {
+        upgradeTransport: vi.fn(async () => 0),
+        releaseDrainingLeg: vi.fn(),
+        close: vi.fn(async () => undefined),
+      }
+      const tunnel = {
+        connectionId: 'shared-upgrade',
+        transport: 'p2p',
+        transportMode: 'P2P',
+        rtc: oldRtc,
+        channel,
+        share: { stop: vi.fn() },
+        drainingRtcs: undefined as Set<unknown> | undefined,
+      }
+      state.tunnels.set(tunnel.connectionId, tunnel)
+      state.handleRtcClosed(tunnel, oldRtc)
+      expect(vi.getTimerCount()).toBe(1)
+
+      await state.adoptUpgradedRtc(tunnel, channel, newRtc, 'LAN', 'att-1')
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(closeConnection).not.toHaveBeenCalled()
+      expect(state.tunnels.has(tunnel.connectionId)).toBe(true)
+
+      const closeHandler = newRtcClose
+      if (closeHandler === undefined) throw new Error('Missing upgraded RTC close handler')
+      closeHandler()
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(closeConnection).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(closeConnection).toHaveBeenCalledTimes(1)
+      expect(closeConnection).toHaveBeenCalledWith('shared-upgrade', 'CONNECTION_FAILED')
+      expect(state.tunnels.has(tunnel.connectionId)).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(log.warn).toHaveBeenCalledWith('webrtc data channel failed; disconnecting peer', expect.objectContaining({
+        reasonCode: 'RTC_CLOSED',
+      }))
+      closeHandler()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(closeConnection).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('closes an established WebRTC peer when the Server Control socket closes', async () => {
     const socket = new FakeWebSocket()
     const rtc = { close: vi.fn(async () => undefined) }
