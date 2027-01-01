@@ -92,8 +92,8 @@ export function RouteLayer({
     let cancelled = false
     const animation = Animated.timing(exitProgress, {
       toValue: 1,
-      duration: reduceMotion ? motionTokens.duration.reduced : 180,
-      easing: Easing.bezier(...easingCurve('retreat')),
+      duration: reduceMotion ? 0 : 220,
+      easing: Easing.bezier(...easingCurve('expand')),
       useNativeDriver: true,
     })
     animation.start(() => {
@@ -182,12 +182,8 @@ export function RouteLayer({
     [animateEnter, progress, reduceMotion],
   )
   const exitTranslateX = useMemo(
-    () => exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, reduceMotion ? 0 : 28] }),
+    () => exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, reduceMotion ? 0 : 24] }),
     [exitProgress, reduceMotion],
-  )
-  const exitOpacity = useMemo(
-    () => exitProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-    [exitProgress],
   )
   const translateX = useMemo(
     () => Animated.add(Animated.add(enterTranslateX, swipeX), exitTranslateX),
@@ -207,7 +203,6 @@ export function RouteLayer({
         {
           backgroundColor: colors.background,
           zIndex,
-          opacity: exiting ? exitOpacity : 1,
           transform: [{ translateX }],
         },
       ]}
