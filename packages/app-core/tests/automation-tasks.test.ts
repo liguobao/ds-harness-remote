@@ -426,3 +426,327 @@ describe('Automation task RPCs', () => {
   })
 
 })
+
+describe('Schedule mutation requestSeq invalidation', () => {
+  const baseTask: ScheduleCatalogEntry = {
+    id: 'task-1',
+    sessionId: 'session-1',
+    kind: 'daily',
+    title: 'Initial Task',
+    prompt: 'Initial prompt',
+    time: '08:00:00.000',
+    timeZone: 'UTC',
+    scheduledAt: '2026-10-29T08:00:00.000Z',
+    status: 'active',
+    updatedAt: '2026-10-28T08:00:00.000Z',
+  }
+
+  function createHarness(proxy: Record<string, unknown>, initialTasks: ScheduleCatalogEntry[] = [baseTask]) {
+    let state: any = {
+      connection: { phase: 'connected' },
+      scheduleTasks: initialTasks,
+      scheduleLoading: false,
+      scheduleError: undefined,
+    }
+    const set = vi.fn((patch: any) => {
+      state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
+    })
+    const get = vi.fn(() => state)
+    const runtime: any = { connection: { requireProxy: () => proxy } }
+    const actions = createScheduleActions({
+      get,
+      set,
+      runtime,
+      getConnectionGeneration: () => 1,
+    })
+    return {
+      actions,
+      getState: () => state,
+      setPhase: (phase: string) => {
+        state = { ...state, connection: { phase } }
+      },
+    }
+  }
+
+  it('invalidates overlapping loadScheduleTasks on confirmed createScheduleTask (refresh and fallback) and preserves in-flight load on create failure', async () => {
+    const createdRecord = {
+      id: 'task-new',
+      kind: 'daily' as const,
+      title: 'Created Task',
+      prompt: 'New prompt',
+      time: '09:00:00.000',
+      timeZone: 'UTC',
+      scheduledAt: '2026-10-29T09:00:00.000Z',
+    }
+    const refreshedCatalog: ScheduleCatalogEntry[] = [
+      baseTask,
+      { ...createdRecord, sessionId: 'session-1', status: 'active' },
+    ]
+
+    // 1) Confirmed create with successful post-create catalog refresh
+    const staleCatalog1 = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy1 = {
+      scheduleCatalog: vi.fn()
+        .mockImplementationOnce(() => staleCatalog1.promise)
+        .mockResolvedValueOnce(refreshedCatalog),
+      scheduleCreate: vi.fn(async () => createdRecord),
+    }
+    const h1 = createHarness(proxy1, [baseTask])
+
+    const load1 = h1.actions.loadScheduleTasks()
+    expect(h1.getState().scheduleLoading).toBe(true)
+
+    await expect(h1.actions.createScheduleTask('session-1', { title: 'Created Task', prompt: 'New prompt' })).resolves.toEqual(createdRecord)
+    expect(h1.getState().scheduleLoading).toBe(false)
+    expect(h1.getState().scheduleTasks).toEqual(refreshedCatalog)
+
+    staleCatalog1.resolve([baseTask])
+    await load1
+    expect(h1.getState().scheduleTasks).toEqual(refreshedCatalog)
+    expect(h1.getState().scheduleLoading).toBe(false)
+
+    // 2) Confirmed create when post-create catalog refresh fails (optimistic fallback)
+    const staleCatalog2 = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy2 = {
+      scheduleCatalog: vi.fn()
+        .mockImplementationOnce(() => staleCatalog2.promise)
+        .mockRejectedValueOnce(new Error('Refresh failed')),
+      scheduleCreate: vi.fn(async () => createdRecord),
+    }
+    const h2 = createHarness(proxy2, [baseTask])
+
+    const load2 = h2.actions.loadScheduleTasks()
+    expect(h2.getState().scheduleLoading).toBe(true)
+
+    await expect(h2.actions.createScheduleTask('session-1', { title: 'Created Task', prompt: 'New prompt' })).resolves.toEqual(createdRecord)
+    expect(h2.getState().scheduleLoading).toBe(false)
+    expect(h2.getState().scheduleTasks.map((t: ScheduleCatalogEntry) => t.id)).toEqual(['task-1', 'task-new'])
+
+    staleCatalog2.resolve([baseTask])
+    await load2
+    expect(h2.getState().scheduleTasks.map((t: ScheduleCatalogEntry) => t.id)).toEqual(['task-1', 'task-new'])
+    expect(h2.getState().scheduleLoading).toBe(false)
+
+    // 3) Failed scheduleCreate must not invalidate in-flight loadScheduleTasks
+    const activeCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const freshTasks: ScheduleCatalogEntry[] = [{ ...baseTask, title: 'Fresh From Host' }]
+    const proxy3 = {
+      scheduleCatalog: vi.fn(() => activeCatalog.promise),
+      scheduleCreate: vi.fn(async () => {
+        throw new Error('Create failed')
+      }),
+    }
+    const h3 = createHarness(proxy3, [baseTask])
+
+    const load3 = h3.actions.loadScheduleTasks()
+    await expect(h3.actions.createScheduleTask('session-1', { title: 'Failed', prompt: 'Failed' })).resolves.toBeNull()
+    activeCatalog.resolve(freshTasks)
+    await load3
+    expect(h3.getState().scheduleTasks).toEqual(freshTasks)
+    expect(h3.getState().scheduleLoading).toBe(false)
+  })
+
+  it('suppresses stale post-create catalog refresh and fallback when a newer request advances requestSeq', async () => {
+    const createdRecord = {
+      id: 'task-new',
+      kind: 'daily' as const,
+      title: 'Created Task',
+      prompt: 'New prompt',
+      time: '09:00:00.000',
+      timeZone: 'UTC',
+      scheduledAt: '2026-10-29T09:00:00.000Z',
+    }
+    const newerCatalog: ScheduleCatalogEntry[] = [
+      { ...baseTask, title: 'Newer Catalog' },
+    ]
+
+    // 1) Post-create catalog refresh resolves after a newer loadScheduleTasks
+    const postCreateCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy1 = {
+      scheduleCreate: vi.fn(async () => createdRecord),
+      scheduleCatalog: vi.fn()
+        .mockImplementationOnce(() => postCreateCatalog.promise)
+        .mockResolvedValueOnce(newerCatalog),
+    }
+    const h1 = createHarness(proxy1, [baseTask])
+
+    const createPromise1 = h1.actions.createScheduleTask('session-1', { title: 'Created Task', prompt: 'New prompt' })
+    await vi.waitFor(() => expect(proxy1.scheduleCatalog).toHaveBeenCalledTimes(1))
+
+    await h1.actions.loadScheduleTasks()
+    expect(h1.getState().scheduleTasks).toEqual(newerCatalog)
+
+    postCreateCatalog.resolve([baseTask, { ...createdRecord, sessionId: 'session-1', status: 'active' }])
+    await expect(createPromise1).resolves.toEqual(createdRecord)
+    expect(h1.getState().scheduleTasks).toEqual(newerCatalog)
+
+    // 2) Post-create catalog refresh rejects after a newer deleteScheduleTask
+    const postCreateFail = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy2 = {
+      scheduleCreate: vi.fn(async () => createdRecord),
+      scheduleCatalog: vi.fn(() => postCreateFail.promise),
+      scheduleDelete: vi.fn(async () => ({ id: 'task-1', deleted: true })),
+    }
+    const h2 = createHarness(proxy2, [baseTask])
+
+    const createPromise2 = h2.actions.createScheduleTask('session-1', { title: 'Created Task', prompt: 'New prompt' })
+    await vi.waitFor(() => expect(proxy2.scheduleCatalog).toHaveBeenCalledTimes(1))
+
+    await expect(h2.actions.deleteScheduleTask('session-1', 'task-1')).resolves.toBe(true)
+    expect(h2.getState().scheduleTasks).toEqual([])
+
+    postCreateFail.reject(new Error('Post-create refresh failed'))
+    await expect(createPromise2).resolves.toEqual(createdRecord)
+    expect(h2.getState().scheduleTasks).toEqual([])
+  })
+
+  it('invalidates overlapping loadScheduleTasks only on confirmed updateScheduleTask, not on conflict or failure', async () => {
+    const expectedRecord = {
+      id: baseTask.id,
+      kind: 'daily' as const,
+      title: baseTask.title,
+      prompt: baseTask.prompt,
+      time: '08:00:00.000',
+      timeZone: 'UTC',
+      scheduledAt: baseTask.scheduledAt,
+    }
+    const updatedRecord = {
+      ...expectedRecord,
+      title: 'Updated Title',
+    }
+
+    // 1) Confirmed update invalidates stale catalog read and clears scheduleLoading
+    const staleCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy1 = {
+      scheduleCatalog: vi.fn(() => staleCatalog.promise),
+      scheduleUpdate: vi.fn(async () => ({
+        id: 'task-1',
+        updated: true,
+        record: updatedRecord,
+      })),
+    }
+    const h1 = createHarness(proxy1, [baseTask])
+
+    const load1 = h1.actions.loadScheduleTasks()
+    expect(h1.getState().scheduleLoading).toBe(true)
+
+    const res1 = await h1.actions.updateScheduleTask('session-1', 'task-1', expectedRecord, { title: 'Updated Title' })
+    expect(res1).toMatchObject({ id: 'task-1', updated: true })
+    expect(h1.getState().scheduleLoading).toBe(false)
+    expect(h1.getState().scheduleTasks[0].title).toBe('Updated Title')
+
+    staleCatalog.resolve([baseTask])
+    await load1
+    expect(h1.getState().scheduleTasks[0].title).toBe('Updated Title')
+    expect(h1.getState().scheduleLoading).toBe(false)
+
+    // 2) schedule_conflict must not invalidate in-flight loadScheduleTasks
+    const conflictCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const hostTask: ScheduleCatalogEntry = { ...baseTask, title: 'Host Authoritative Title' }
+    const proxy2 = {
+      scheduleCatalog: vi.fn(() => conflictCatalog.promise),
+      scheduleUpdate: vi.fn(async () => ({
+        id: 'task-1',
+        updated: false,
+        code: 'schedule_conflict' as const,
+      })),
+    }
+    const h2 = createHarness(proxy2, [baseTask])
+
+    const load2 = h2.actions.loadScheduleTasks()
+    const conflictRes = await h2.actions.updateScheduleTask('session-1', 'task-1', expectedRecord, { title: 'Conflicted' })
+    expect(conflictRes).toMatchObject({ id: 'task-1', updated: false, code: 'schedule_conflict' })
+
+    conflictCatalog.resolve([hostTask])
+    await load2
+    expect(h2.getState().scheduleTasks).toEqual([hostTask])
+    expect(h2.getState().scheduleLoading).toBe(false)
+
+    // 3) Failed update must not invalidate in-flight loadScheduleTasks
+    const errorCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy3 = {
+      scheduleCatalog: vi.fn(() => errorCatalog.promise),
+      scheduleUpdate: vi.fn(async () => {
+        throw new Error('Update failed')
+      }),
+    }
+    const h3 = createHarness(proxy3, [baseTask])
+
+    const load3 = h3.actions.loadScheduleTasks()
+    await expect(h3.actions.updateScheduleTask('session-1', 'task-1', expectedRecord, { title: 'Boom' })).resolves.toBeNull()
+
+    errorCatalog.resolve([hostTask])
+    await load3
+    expect(h3.getState().scheduleTasks).toEqual([hostTask])
+    expect(h3.getState().scheduleLoading).toBe(false)
+  })
+
+  it('invalidates overlapping loadScheduleTasks only on confirmed deleteScheduleTask and guards disconnected state', async () => {
+    // 1) Confirmed delete invalidates stale catalog read and clears scheduleLoading
+    const staleCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy1 = {
+      scheduleCatalog: vi.fn(() => staleCatalog.promise),
+      scheduleDelete: vi.fn(async () => ({ id: 'task-1', deleted: true })),
+    }
+    const h1 = createHarness(proxy1, [baseTask])
+
+    const load1 = h1.actions.loadScheduleTasks()
+    expect(h1.getState().scheduleLoading).toBe(true)
+
+    await expect(h1.actions.deleteScheduleTask('session-1', 'task-1')).resolves.toBe(true)
+    expect(h1.getState().scheduleLoading).toBe(false)
+    expect(h1.getState().scheduleTasks).toEqual([])
+
+    staleCatalog.resolve([baseTask])
+    await load1
+    expect(h1.getState().scheduleTasks).toEqual([])
+    expect(h1.getState().scheduleLoading).toBe(false)
+
+    // 2) deleted: false must not invalidate in-flight loadScheduleTasks
+    const notDeletedCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const refreshedTasks: ScheduleCatalogEntry[] = [{ ...baseTask, title: 'Refreshed' }]
+    const proxy2 = {
+      scheduleCatalog: vi.fn(() => notDeletedCatalog.promise),
+      scheduleDelete: vi.fn(async () => ({ id: 'task-1', deleted: false, code: 'schedule_not_found' })),
+    }
+    const h2 = createHarness(proxy2, [baseTask])
+
+    const load2 = h2.actions.loadScheduleTasks()
+    await expect(h2.actions.deleteScheduleTask('session-1', 'task-1')).resolves.toBe(false)
+
+    notDeletedCatalog.resolve(refreshedTasks)
+    await load2
+    expect(h2.getState().scheduleTasks).toEqual(refreshedTasks)
+    expect(h2.getState().scheduleLoading).toBe(false)
+
+    // 3) Rejected delete must not invalidate in-flight loadScheduleTasks
+    const failedDeleteCatalog = Promise.withResolvers<ScheduleCatalogEntry[]>()
+    const proxy3 = {
+      scheduleCatalog: vi.fn(() => failedDeleteCatalog.promise),
+      scheduleDelete: vi.fn(async () => {
+        throw new Error('Delete failed')
+      }),
+    }
+    const h3 = createHarness(proxy3, [baseTask])
+
+    const load3 = h3.actions.loadScheduleTasks()
+    await expect(h3.actions.deleteScheduleTask('session-1', 'task-1')).resolves.toBe(false)
+
+    failedDeleteCatalog.resolve(refreshedTasks)
+    await load3
+    expect(h3.getState().scheduleTasks).toEqual(refreshedTasks)
+    expect(h3.getState().scheduleLoading).toBe(false)
+
+    // 4) Disconnected deleteScheduleTask returns false without calling proxy or invalidating requestSeq
+    const disconnectedProxy = {
+      scheduleCatalog: vi.fn(),
+      scheduleDelete: vi.fn(async () => ({ id: 'task-1', deleted: true })),
+    }
+    const h4 = createHarness(disconnectedProxy, [baseTask])
+    h4.setPhase('disconnected')
+
+    await expect(h4.actions.deleteScheduleTask('session-1', 'task-1')).resolves.toBe(false)
+    expect(disconnectedProxy.scheduleDelete).not.toHaveBeenCalled()
+    expect(h4.getState().scheduleTasks).toEqual([baseTask])
+  })
+})
