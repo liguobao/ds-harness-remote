@@ -451,17 +451,17 @@ export class HarnessAlphaClient {
     return this.host.capabilities?.includes(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY) === true
   }
 
-  async sessionList(options?: { archivedFilter?: SessionListArchivedFilter }): Promise<HarnessRemoteSession[]> {
+  async sessionList(options?: { archivedFilter?: SessionListArchivedFilter; fresh?: boolean }): Promise<HarnessRemoteSession[]> {
     const wireArchivedFilter = this.supportsSessionListArchiveFilter()
       ? (options?.archivedFilter ?? 'active')
       : undefined
     const filterKey: SessionListArchivedFilter = wireArchivedFilter ?? 'active'
     const settled = this.settledSessionLists.get(filterKey)
-    if (settled !== undefined && performance.now() - settled.settledAt < SESSION_LIST_SETTLED_REUSE_MS) {
+    if (!options?.fresh && settled !== undefined && performance.now() - settled.settledAt < SESSION_LIST_SETTLED_REUSE_MS) {
       return [...settled.items]
     }
     const existing = this.pendingSessionLists.get(filterKey)
-    if (existing !== undefined && (performance.now() - existing.startedAt) < SESSION_LIST_COALESCE_WINDOW_MS) {
+    if (!options?.fresh && existing !== undefined && (performance.now() - existing.startedAt) < SESSION_LIST_COALESCE_WINDOW_MS) {
       return [...await existing.promise]
     }
     const epoch = this.sessionListEpoch
@@ -478,10 +478,8 @@ export class HarnessAlphaClient {
       promise: Promise.resolve([]),
     }
     entry.promise = (async () => {
-      const result = await this.callValue<{ items: HarnessRemoteSession[] }>(
+      const result = await this.readCatalogue<{ items: HarnessRemoteSession[] }>(
         'session/list',
-        { _request: {} },
-        undefined,
         wireArchivedFilter === undefined ? undefined : { archivedFilter: wireArchivedFilter },
       )
       const items = Array.isArray(result.items)
@@ -1296,13 +1294,13 @@ export class HarnessAlphaClient {
 
   /** Official plugin inventory; the Host hides its own Remote transport rows. */
   async pluginListBundles(): Promise<unknown[]> {
-    const result = await this.callValue<unknown>('pluginManager/listBundles', {})
+    const result = await this.readCatalogue<unknown>('pluginManager/listBundles')
     if (!Array.isArray(result)) throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid plugin bundle list.')
     return result
   }
 
   async pluginListPlugins(): Promise<unknown[]> {
-    const result = await this.callValue<unknown>('pluginManager/listPlugins', {})
+    const result = await this.readCatalogue<unknown>('pluginManager/listPlugins')
     if (!Array.isArray(result)) throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid plugin list.')
     return result
   }
@@ -1410,6 +1408,24 @@ export class HarnessAlphaClient {
         outcome,
       },
     })
+  }
+
+  // The Host can decline a queued directory response. Retry only that
+  // read, never the surrounding create/fork/settings operation.
+  private async readCatalogue<T>(
+    endpoint: 'session/list' | 'pluginManager/listBundles' | 'pluginManager/listPlugins',
+    options?: RemoteGatewayOptions,
+  ): Promise<T> {
+    const epoch = this.sessionListEpoch
+    const read = () => this.callValue<T>(endpoint, endpoint === 'session/list' ? { _request: {} } : {}, undefined, options)
+    try {
+      return await read()
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'RATE_LIMITED')) throw error
+      await waitFor(1_500, undefined)
+      if (epoch !== this.sessionListEpoch) throw error
+      return await read()
+    }
   }
 
   private async callValue<T>(

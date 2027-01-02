@@ -431,6 +431,10 @@ export class AppRuntime {
   draftQuotes: Record<string, string[]> = {};
   draftRevision: number = 0;
   private connectedHostIdentity: string = '';
+  // Only acknowledged IDs, never a mutation or its payload. A receipt with
+  // no verified identity is discarded together with its connection.
+  private pendingOpens: Map<string, string> = new Map<string, string>();
+  private openingMutation: boolean = false;
   private composerTarget: ComposerTarget = new ComposerTarget();
   private botTargets: Map<string, BotCatalogRow> = new Map<string, BotCatalogRow>();
   private pendingBotSends: Set<ComposerTarget> = new Set<ComposerTarget>();
@@ -1564,6 +1568,7 @@ export class AppRuntime {
   }
 
   async logout(): Promise<void> {
+    this.pendingOpens.clear();
     this.cancelQrLogin();
     try {
       await this.commitAuth(async () => {
@@ -2010,53 +2015,76 @@ export class AppRuntime {
   }
 
   async createNewSession(): Promise<void> {
-    if (this.phase !== PHASE_CHAT) {
-      return;
-    }
+    await this.createOrFork();
+  }
+
+  private async createOrFork(atSeq?: number, retryKey?: string): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
-    if (harness === undefined) {
-      return;
-    }
-    // 当前会话还空着就顺手归档：否则连点几次「新建」会在列表里堆一串「新会话」。
-    this.archiveBlankCurrentSession();
+    const source: string = this.currentSessionId;
+    if (this.phase !== PHASE_CHAT || harness === undefined || this.openingMutation
+      || (atSeq !== undefined && source.length === 0)) return;
+    const workspaceId: string = this.selectedWorkspaceId;
+    const cwd: string = atSeq === undefined ? this.resolveNewSessionCwd() : '';
+    const scope: string = this.sessionKey('receipt');
+    const key: string = atSeq === undefined
+      ? JSON.stringify([scope, 'create', workspaceId, workspaceId.length > 0 ? '' : cwd])
+      : JSON.stringify([scope, 'fork', source, atSeq]);
+    const pending: string | undefined = this.pendingOpens.get(key);
+    if (retryKey !== undefined && (retryKey !== key || pending === undefined)) return;
+    const current = (): boolean => this.harness === harness && this.phase === PHASE_CHAT
+      && this.sessionKey('receipt') === scope;
+    this.openingMutation = true;
     this.setBusy(true);
+    this.clearRetry();
     this.errorMsg = '';
     this.notify();
     try {
-      // 空 cwd 会让主机把会话建到用户主目录（不是工程工作区），agent 起不来，
-      // 表现就是「消息发出去了但永远没回复，切回来还消失」。
-      const cwd: string = this.resolveNewSessionCwd();
-      const workspaceId: string = this.selectedWorkspaceId;
-      logInfo('session/create workspace=' + (workspaceId.length > 0 ? workspaceId : '(cwd)')
-        + ' cwd=' + (cwd.length > 0 ? cwd : '(empty)'));
-      const sessionId: string = await harness.sessionCreate(cwd, workspaceId);
-      logInfo('session/create -> ' + sessionId);
-      // 用完即清：这个选择只服务于「在某个工作区新建」这一次动作，
-      // 留着会让之后每次新建（包括右上角那个）都继续落在这个工作区。
-      this.selectedWorkspaceId = '';
-      this.currentSessionId = sessionId;
-      this.currentSessionTitle = '新会话';
-      this.messages = [];
-      this.historyHasMore = false;
-      this.oldestHistorySeq = -1;
-      this.generating = false;
-      this.notify();
-      const page: HistoryPage = await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
-      if (this.currentSessionId === sessionId) {
-        this.messages = foldHistory(page.entries);
-        this.rememberHistory(sessionId, this.messages);
+      let id: string;
+      if (pending !== undefined) {
+        id = pending;
+        const rows: HarnessRemoteSession[] = await this.sessionListWithRetry(harness);
+        if (!current() || this.currentSessionId !== source) return;
+        const target: HarnessRemoteSession | undefined = rows.find((row: HarnessRemoteSession) => row.sessionId === id);
+        if (target === undefined) throw new Error('会话列表待刷新');
+        if (atSeq === undefined && (!target.blank || target.running || this.draftOf(id).trim().length > 0)) {
+          this.pendingOpens.delete(key);
+          throw new Error('会话已被使用，请重新选择');
+        }
+      } else {
+        id = atSeq === undefined ? await harness.sessionCreate(cwd, workspaceId)
+          : await harness.sessionFork(source, atSeq);
+        if (scope.length > 0 || current()) this.pendingOpens.set(key, id);
+      }
+      if (!current() || this.currentSessionId !== source) return;
+      // Keep the source selected until the read succeeds. A failed history
+      // read must never turn the retry button into another create or fork.
+      const page: HistoryPage = await harness.sessionHistory(id, -1, HISTORY_PAGE_SIZE);
+      if (!current() || this.currentSessionId !== source) return;
+      if (atSeq === undefined) {
+        if (this.selectedWorkspaceId !== workspaceId) return;
+        this.archiveBlankCurrentSession();
+        this.selectedWorkspaceId = '';
+      }
+      this.pendingOpens.delete(key);
+      await this.openSessionInternal(harness, id, atSeq === undefined ? '新会话' : '', page);
+      if (!current() || this.currentSessionId !== id) return;
+      if (atSeq !== undefined) this.rememberRecentSession(id);
+      this.refreshSessionsSoon();
+    } catch (error) {
+      if (!current() || this.currentSessionId !== source) return;
+      this.errorMsg = errorMessage(error);
+      if (this.pendingOpens.has(key)) {
+        this.setRetry('重新打开会话', () => {
+          if (current() && this.currentSessionId === source) this.createOrFork(atSeq, key).catch(() => undefined);
+        });
+      }
+    } finally {
+      if (this.harness === harness) {
+        this.openingMutation = false;
+        this.setBusy(false);
         this.notify();
       }
-      this.refreshSessionsSoon();
-      this.clearRetry();
-    } catch (error) {
-      this.errorMsg = errorMessage(error);
-      this.setRetry('新建会话', () => {
-        this.createNewSession();
-      });
     }
-    this.setBusy(false);
-    this.notify();
   }
 
   async openSession(sessionId: string): Promise<void> {
@@ -3472,19 +3500,7 @@ export class AppRuntime {
 
   /** 从当前会话的某条消息处分叉出新会话并切过去。 */
   async forkCurrentSession(atSeq: number): Promise<void> {
-    const harness: HarnessAlphaClient | undefined = this.harness;
-    const sessionId: string = this.currentSessionId;
-    if (harness === undefined || sessionId.length === 0) {
-      return;
-    }
-    try {
-      const forkedId: string = await harness.sessionFork(sessionId, atSeq);
-      await this.refreshSessionsSoon();
-      await this.openSession(forkedId);
-    } catch (error) {
-      this.errorMsg = errorMessage(error);
-      this.notify();
-    }
+    await this.createOrFork(atSeq);
   }
 
   async sendPrompt(text: string, images: PromptImagePart[] = []): Promise<void> {
@@ -4666,9 +4682,21 @@ export class AppRuntime {
       }
       await this.pickInitialSession();
     } catch (error) {
+      if (this.harness !== harness || this.phase !== PHASE_CHAT) {
+        return;
+      }
       this.lastListError = error;
       logError('session list failed after connect');
-      if (this.harness !== harness || this.phase !== PHASE_CHAT) {
+      // A saturated directory queue does not invalidate the live chat or
+      // the independently resumed stream. The read has already backed off.
+      if (error instanceof RemoteGatewayError && error.code === 'RATE_LIMITED') {
+        this.sessionsLoadFailed = true;
+        this.setBusy(false);
+        this.errorMsg = '会话列表加载失败：' + errorMessage(error);
+        this.setRetry('重试', () => {
+          if (this.harness === harness) this.retrySessionLoad().catch(() => undefined);
+        });
+        this.notify();
         return;
       }
       // 同一台主机的上一次结果还留着：显示它并标成「待刷新」，
@@ -4742,7 +4770,7 @@ export class AppRuntime {
       }
       this.notify();
       this.ensureArchivedSessionsLoaded().catch(() => undefined);
-      await this.pickInitialSession();
+      if (this.currentSessionId.length === 0) await this.pickInitialSession();
     } catch (error) {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
         return;
@@ -4833,7 +4861,7 @@ export class AppRuntime {
   }
 
   private async openSessionInternal(harness: HarnessAlphaClient, sessionId: string,
-    title: string): Promise<void> {
+    title: string, loaded?: HistoryPage): Promise<void> {
     this.currentSessionId = sessionId;
     this.sessionAttachments();
     this.currentSessionTitle = title;
@@ -4853,7 +4881,7 @@ export class AppRuntime {
     this.generating = false;
     this.messages = cached !== undefined ? cached.slice() : [];
     this.notify();
-    const page: HistoryPage = await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
+    const page: HistoryPage = loaded ?? await harness.sessionHistory(sessionId, -1, HISTORY_PAGE_SIZE);
     if (this.harness !== harness || this.currentSessionId !== sessionId) {
       return;
     }
@@ -4924,6 +4952,8 @@ export class AppRuntime {
       });
     }
     const harness: HarnessAlphaClient | undefined = this.harness;
+    if (this.sessionKey('receipt').length === 0) this.pendingOpens.clear();
+    this.openingMutation = false;
     this.harness = undefined;
     this.promptAttempts.clear();
     this.hostFeatures = undefined;

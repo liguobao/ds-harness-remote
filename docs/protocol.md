@@ -1317,12 +1317,14 @@ Relay 连接上，Host 可短暂延后 `session/list`、`pluginManager/listBundl
 目录请求返回 `rpc.error`，错误码为 `RATE_LIMITED`，`retryable: true`。升级直连后停止主动
 延后，原队列排空前仍按同一顺序和容量限制处理大目录。
 
-限流只影响该次目录读取。若 `session/fork` 或 `session/create` 已返回 `sessionId`，Client
+限流只影响该次目录读取。客户端可退避后仅重试一次被限流的只读目录请求，失败后保留当前会话。
+若 `session/fork` 或 `session/create` 已返回 `sessionId`，Client
 应保留该回执。重连后仅在 Server、账号、Host 设备 ID 和身份密钥均可核实且一致时复用。
 重试确认时只重新读取会话及所需的工作区列表，按原 ID 核对，不能因目录
 限流再次分叉、新建会话或重放已执行的权限设置。未经目录确认，不得虚构会话条目。
-权限请求结果未知时只读回核对。只有 Host 明确以 `COMMAND_FAILED` 拒绝时，用户再次操作
-才可在确认原会话仍为空、未运行且权限尚未生效后重新申请。恢复新建会话交接时，若目标
+权限请求结果未知时只读回核对。只有权限命令明确返回 `kind: "error"` 时（客户端将该结果
+映射为本地 `COMMAND_FAILED`，并非 Host 的 RPC 错误码），用户再次操作
+才可在确认原会话仍为空、未运行且权限尚未生效后重新申请。恢复新建会话或交接时，若目标
 已被使用、正在运行或已有草稿，须停止交接并保留原内容供用户重新选择。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前

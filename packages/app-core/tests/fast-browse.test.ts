@@ -659,6 +659,23 @@ describe('session pin, unpin, rename, unarchive, and fork actions', () => {
     expect(proxy.sessionSelectPermission.mock.calls).toEqual([['child', 'workspace-write']])
   })
 
+  it('rejects an occupied ordinary create receipt even with matching default permissions', async () => {
+    const child = { ...session('child', false), blank: true, running: true }
+    state.defaultPermissionPreset = 'default'
+    state.workspaces = []
+    state.archivedSessionIds = []
+    state.openSession = vi.fn(async () => true)
+    proxy.sessionCreate.mockResolvedValueOnce({ sessionId: child.sessionId })
+    proxy.sessionList.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'RATE_LIMITED' }))
+      .mockResolvedValueOnce([child])
+    expect(await state.createSession('workspace-a')).toBe(false)
+    expect(await state.createSession('workspace-a')).toBe(false)
+    expect(proxy.sessionList).toHaveBeenLastCalledWith({ fresh: true })
+    expect(state.openSession).not.toHaveBeenCalled()
+    expect(proxy.sessionCreate).toHaveBeenCalledOnce()
+    expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
+  })
+
   it('confirms a committed session fork after directory throttling', async () => {
     const source = session('source', false)
     const child = session('child', false)

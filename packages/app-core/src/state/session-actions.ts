@@ -253,7 +253,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const confirmation = proxy && sessionConfirmation(proxy, [
         'create', targetWorkspaceId, defaultPermission, state.selectedSession?.sessionId, excludeSessionId,
       ], confirmationScope(generation))
-      const scope = excludeSavedDraft ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
+      const recovering = confirmation?.sessionId !== undefined
+      const scope = excludeSavedDraft || recovering ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
       const isUnused = (item: RemoteSession) => {
         const current = get()
         if (item.sessionId === excludeSessionId || (item.backend ?? 'harness') !== backend
@@ -267,13 +268,30 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         return entry?.handoff === undefined && !entry?.draft?.trim()
           && !entry?.images?.length && !entry?.quotes?.length && !entry?.messages?.length
       }
+      const openBlankTarget = async (target: RemoteSession, guard: boolean) => {
+        const previous = get().selectedSession
+        const opened = await openOnSameHost(target)
+        if (!opened.ok || !guard) return opened
+        const current = get()
+        const latest = current.sessions.find(item => item.sessionId === target.sessionId) ?? target
+        if (isUnused(latest)) return opened
+        // A live frame can claim the target while its history is opening.
+        // Only undo our own navigation, never a newer selection or reconnect.
+        if (current.selectedSession?.sessionId === target.sessionId
+          && current.connection.phase === 'connected' && generation === runtime.connectionGeneration
+          && previous?.sessionId !== target.sessionId) {
+          if (previous) await current.openSession(previous)
+          else set({ selectedSession: undefined, sessionModels: undefined, historyHasMore: false, oldestLoadedSeq: undefined })
+        }
+        return { ok: false, error: zhCN.errors.FULL_RESYNC_REQUIRED } as const
+      }
       const reusable = workspace === undefined ? undefined : state.sessions
         .filter(item => workspace.sessionIds.includes(item.sessionId) && isUnused(item))
         .sort((a, b) => b.updatedAt - a.updatedAt)[0]
       // A catalogue event may have exposed a blank session before the retry.
       // Confirm the exact receipt and its permissions before opening it.
       if (reusable !== undefined && confirmation?.sessionId === undefined) {
-        return await openOnSameHost(reusable)
+        return await openBlankTarget(reusable, excludeSavedDraft && backend === 'harness')
       }
       const explicitPath = typeof workspace?.path === 'string' && workspace.path.trim().length > 0
         ? workspace.path
@@ -351,11 +369,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       }
       // Re-read before changing permissions on a recovered target. The ID
       // proves creation, not that another device has left the session unused.
-      let sessions = confirmation.sessionId === undefined ? undefined : await proxy.sessionList()
+      let sessions = recovering ? await proxy.sessionList({ fresh: true }) : undefined
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const recovered = sessions?.find(session => session.sessionId === sessionId)
       if (sessions !== undefined && recovered === undefined) return { ok: false }
-      if (recovered && (excludeSavedDraft || !permissionMatches(recovered)) && !isUnused(recovered)) return occupied()
+      if (recovered && !isUnused(recovered)) return occupied()
       if (defaultPermission !== 'default' && (!recovered || !permissionMatches(recovered))) {
         const sent = await confirmation.selectPermission(sessionId, defaultPermission)
         if (generation !== runtime.connectionGeneration) return { ok: false }
@@ -365,7 +383,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const created = sessions.find(session => session.sessionId === sessionId)
       if (created === undefined) return { ok: false }
-      if (excludeSavedDraft && !isUnused(created)) return occupied()
+      if ((excludeSavedDraft || recovering) && !isUnused(created)) return occupied()
       if (!permissionMatches(created)) throw new Error(zhCN.settings.defaultPermissionNotConfirmed)
       confirmation.confirmed(sessionId)
       set(currentState => ({
@@ -381,11 +399,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             : item),
         }),
       }))
-      const opened = await openOnSameHost(created)
-      if (opened.ok && excludeSavedDraft && !isUnused(get().sessions.find(item => item.sessionId === sessionId) ?? created)) {
-        return occupied()
-      }
-      return opened
+      return await openBlankTarget(created, recovering || excludeSavedDraft)
     } catch (error) {
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const message = friendlyError(error)

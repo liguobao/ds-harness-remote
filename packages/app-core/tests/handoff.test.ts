@@ -1095,6 +1095,7 @@ describe('session-actions handoff integration', () => {
           expect((await useAppStore.getState().handoffSession(request)).ok).toBe(false)
           expect(sendMessage).not.toHaveBeenCalled()
           expect(openSession).toHaveBeenCalledTimes(reason === 'during-open' ? 1 : 0)
+          expect(useAppStore.getState().selectedSession).toBeUndefined()
           expect(proxy.sessionCreate).toHaveBeenCalledOnce()
           expect(useBrowseMemory.getState().entries[key]?.draft).toBe(reason === 'draft' ? 'Existing draft' : undefined)
           expect(useBrowseMemory.getState().entries[key]?.handoff).toBeUndefined()
