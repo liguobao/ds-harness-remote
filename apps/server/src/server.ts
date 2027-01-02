@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, registerOwnedRoleRequestSchema } from '@ds-harness-remote/protocol'
 import { ApiError, Store, equal, hash, redactPersistError, secret } from './store.js'
 import { Gateway } from './gateway.js'
+import { isHostsNavigation } from './hosts-navigation.js'
 import {
   PAIRING_PROTOCOL,
   PAIRING_QR_FORMAT,
@@ -297,7 +298,7 @@ export function createRemoteServer(config: Config) {
     const path = requestUrl.pathname
     const method = req.method
     if (req.headers.origin && req.headers.origin !== url.origin) throw new ApiError('AUTH_INVALID', 403)
-    if (req.headers['sec-fetch-site'] === 'cross-site') throw new ApiError('AUTH_INVALID', 403)
+    if (req.headers['sec-fetch-site'] === 'cross-site' && !isHostsNavigation(req)) throw new ApiError('AUTH_INVALID', 403)
     if (method === 'GET' && path === '/pair' && pairingEnabled) {
       res.setHeader('Content-Security-Policy', PAIR_PAGE_CSP)
       res.setHeader('Content-Type', 'text/html; charset=utf-8')

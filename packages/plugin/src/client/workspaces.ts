@@ -139,6 +139,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [status, setStatus] = React.useState<RemoteStatus | undefined>(undefined)
     const [devices, setDevices] = React.useState<RemoteDevice[]>([])
     const [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(false)
+    const [deviceDiscoveryLoaded, setDeviceDiscoveryLoaded] = React.useState(false)
     const [selectedHost, setSelectedHost] = React.useState<RemoteDevice | undefined>(undefined)
     // The Host being connected right now: its row stays visible as a collapsed
     // summary so the progress panel below it is on screen without scrolling.
@@ -484,7 +485,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 if (devicesResult.status === 'fulfilled') {
                   setDevices(devicesResult.value)
                   setDiscoveryUnavailable(false)
+                  setDeviceDiscoveryLoaded(true)
                 } else {
+                  setDeviceDiscoveryLoaded(false)
                   const reason = devicesResult.reason
                   const code = typeof reason === 'object' && reason !== null && 'code' in reason
                     ? String((reason as { code: unknown }).code) : ''
@@ -800,6 +803,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const refreshRemote = async (): Promise<void> => {
       setBusy(true)
       setRefreshingHosts(true)
+      setDeviceDiscoveryLoaded(false)
       setNotice(undefined)
       setError(undefined)
       try {
@@ -812,6 +816,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         }
         if (nextStatus.startupError !== undefined) {
           setDevices([])
+          setDeviceDiscoveryLoaded(false)
           setNeedsAuthorization(undefined)
           setSelectedHost(undefined)
           setWorkspaces([])
@@ -857,11 +862,13 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           setNeedsAuthorization(!nextStatus.host.authorized || nextStatus.host.accountRequired)
           setDevices([])
           setDiscoveryUnavailable(false)
+          setDeviceDiscoveryLoaded(false)
           chooseAnotherHost()
           return
         }
         if (!nextStatus.available) {
           setDevices([])
+          setDeviceDiscoveryLoaded(false)
           setNeedsAuthorization(false)
           setSelectedHost(undefined)
           setWorkspaces([])
@@ -914,6 +921,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           const nextDevices = await props.control<RemoteDevice[]>('devices')
           setDevices(nextDevices)
           setDiscoveryUnavailable(false)
+          setDeviceDiscoveryLoaded(true)
           if (selectedHost !== undefined) {
             const nextSelectedHost = nextDevices.find(device => device.deviceId === selectedHost.deviceId)
             if (nextSelectedHost === undefined) {
@@ -1021,6 +1029,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             setAddingWorkspace(false)
             setDirectory(undefined)
           } else {
+            setDeviceDiscoveryLoaded(false)
             const unavailable = code === 'CONNECTION_FAILED' || messageOf(reason, t) === t('serverUnavailableError')
             if (unavailable) {
               setDiscoveryUnavailable(true)
@@ -1074,11 +1083,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         if (next.host?.pairingHostOnly) {
           setNeedsAuthorization(!next.host.authorized || next.host.accountRequired)
           setDevices([])
+          setDeviceDiscoveryLoaded(false)
           setSelectedHost(undefined)
           setConnectingHost(undefined)
-        }
-        if (next.host?.online) {
-          setDiscoveryUnavailable(false)
         }
       })
     }, [props.statusFeed, props.control, props.sidebarEntry])
@@ -1186,6 +1193,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         }
         clientVerification.clear()
         setDevices(await props.control<RemoteDevice[]>('devices'))
+        setDiscoveryUnavailable(false)
+        setDeviceDiscoveryLoaded(true)
         setStatus(await props.control<RemoteStatus>('status'))
         setNeedsAuthorization(false)
         setPassword('')
@@ -1252,6 +1261,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       try {
         await props.control('settings.logout')
         setDevices([])
+        setDeviceDiscoveryLoaded(false)
         setSelectedHost(undefined)
         setConnectingHost(undefined)
         setWorkspaces([])
@@ -1543,6 +1553,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const serverUnavailable = discoveryUnavailable || (status?.host?.online === false
       && status.host.reconnecting && (status.host.lastActiveAt !== undefined || status.host.error === 'CONNECTION_FAILED'))
     const listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === undefined ? devices : [connectingHost]
+    const emptyHostMessage = status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail'
+      : serverUnavailable ? 'serverUnavailableShort'
+      : deviceDiscoveryLoaded && status?.host?.online === true && status.host.authorized === true ? 'localOnlineOnly' : 'noRemoteHosts'
     const showHeaderDescription = !(needsAuthorization === false && selectedHost === undefined && connectingHost === undefined)
     const computerIcon = React.createElement('svg', {
       className: 'dshRemoteComputerIcon',
@@ -1851,7 +1864,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   'aria-busy': refreshingHosts || connectingHost !== undefined,
                 }, listedHosts.length === 0
                   ? (error !== undefined || refreshingHosts ? null : React.createElement('p', { role: 'status' },
-                    t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : serverUnavailable ? 'serverUnavailableShort' : 'noRemoteHosts')))
+                    t(emptyHostMessage)))
                   : listedHosts.map(device => React.createElement('button', {
                     type: 'button',
                     key: device.deviceId,
