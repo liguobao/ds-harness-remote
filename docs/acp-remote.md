@@ -73,7 +73,7 @@ SessionStore。批量读取列表不触发预热，选中目录才预热。原�
 
 ### OpenCode 与原生归档
 
-Host 通过 `opencode acp` 标准握手接入，优先探测官方安装目录与 PATH。v1 npm 包为 `opencode-ai`，v2 为 `@opencode/cli`；运行前按同一命令的 `--help` 检测参数能力，不凭版本猜测接口。
+Host 通过 `opencode acp` 标准握手接入，优先探测官方安装目录、OpenCode Desktop 自带 CLI 与 PATH：Windows 为 `%LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-cli.exe`，macOS 为 `/Applications/OpenCode.app/Contents/Resources/opencode-cli`（或用户目录下的 `Applications/OpenCode.app/Contents/Resources/opencode-cli`），Linux 为 `/usr/share/opencode/opencode-cli`。v1 npm 包为 `opencode-ai`，v2 为 `@opencode/cli`；运行前按同一命令的 `--help` 检测参数能力，不凭版本猜测接口。
 
 仅当同时声明 `--hostname`、`--port`、`--mdns` 时，Host 在同一 ACP 进程启用 `127.0.0.1` 临时端口、`--mdns=false` 和每进程随机 Basic auth。三者均不支持时移除旧网络参数，使用纯 stdio；部分支持、检测失败或超限则明确拒绝启动，关闭后端会取消检测。不另起 opencode serve，也不暴露其 HTTP listener。
 

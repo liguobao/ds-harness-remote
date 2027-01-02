@@ -106,6 +106,50 @@ describe('acp-backend-installer candidate paths & safety', () => {
     expect(copilotCandidates).toContain('/mock-env/custom-npm/bin/copilot')
     expect(copilotCandidates).toContain('/mock-env/fixture-user/.local/bin/copilot')
   })
+
+  it('includes OpenCode Desktop bundled CLI in Windows candidate paths', () => {
+    const candidates = candidateBinaryPaths('opencode', {
+      platform: 'win32',
+      env: { LOCALAPPDATA: 'C:\\mock-env\\fixture-user\\AppData\\Local' },
+      homedir: 'C:\\mock-env\\fixture-user',
+    })
+    expect(candidates).toContain(
+      'C:\\mock-env\\fixture-user\\AppData\\Local\\Programs\\ai.opencode.desktop\\opencode-cli.exe',
+    )
+  })
+
+  it('includes OpenCode Desktop bundled CLI in macOS candidate paths', () => {
+    const candidates = candidateBinaryPaths('opencode', {
+      platform: 'darwin',
+      homedir: '/mock-env/fixture-user',
+    })
+    expect(candidates).toContain('/Applications/OpenCode.app/Contents/Resources/opencode-cli')
+    expect(candidates).toContain('/mock-env/fixture-user/Applications/OpenCode.app/Contents/Resources/opencode-cli')
+  })
+
+  it('includes OpenCode Desktop bundled CLI in Linux candidate paths', () => {
+    const candidates = candidateBinaryPaths('opencode', {
+      platform: 'linux',
+      homedir: '/mock-env/fixture-user',
+    })
+    expect(candidates).toContain('/usr/share/opencode/opencode-cli')
+  })
+
+  it('configures OpenCode from the Desktop bundled CLI without running npm install', async () => {
+    const desktopCliPath =
+      'C:\\mock-env\\fixture-user\\AppData\\Local\\Programs\\ai.opencode.desktop\\opencode-cli.exe'
+    const execFileImpl = vi.fn(async () => ({ stdout: '', stderr: '' }))
+    const outcome = await installOrConfigureBackend('opencode', {
+      platform: 'win32',
+      env: { LOCALAPPDATA: 'C:\\mock-env\\fixture-user\\AppData\\Local' },
+      homedir: 'C:\\mock-env\\fixture-user',
+      npmPrefix: 'C:\\mock-npm',
+      checkExecutable: candidate => candidate === desktopCliPath,
+      execFileImpl,
+    })
+    expect(outcome).toMatchObject({ action: 'configured', detectedCommand: desktopCliPath })
+    expect(execFileImpl).not.toHaveBeenCalled()
+  })
 })
 
 describe('settings.acp.installOrConfigure endpoint & workflow', () => {

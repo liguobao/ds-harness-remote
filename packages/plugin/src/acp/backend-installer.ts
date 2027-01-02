@@ -309,6 +309,7 @@ function buildCandidateBinaryPaths(
         candidates.push(
           pJoin(home, '.opencode', 'bin', 'opencode.exe'),
           pJoin(localAppData, 'opencode', 'bin', 'opencode.exe'),
+          pJoin(localAppData, 'Programs', 'ai.opencode.desktop', 'opencode-cli.exe'),
         )
         for (const dir of npmBinDirs) {
           candidates.push(pJoin(dir, 'opencode.exe'), pJoin(dir, 'opencode.cmd'))
@@ -370,6 +371,14 @@ function buildCandidateBinaryPaths(
           pJoin(home, '.opencode', 'bin', 'opencode'),
           pJoin(home, '.local', 'bin', 'opencode'),
         )
+        if (platform === 'darwin') {
+          candidates.push(
+            '/Applications/OpenCode.app/Contents/Resources/opencode-cli',
+            pJoin(home, 'Applications', 'OpenCode.app', 'Contents', 'Resources', 'opencode-cli'),
+          )
+        } else if (platform === 'linux') {
+          candidates.push('/usr/share/opencode/opencode-cli')
+        }
         for (const dir of npmBinDirs) {
           candidates.push(pJoin(dir, 'opencode'))
         }
