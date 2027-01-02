@@ -2090,6 +2090,51 @@ describe('HostServerConnection', () => {
     }))
   })
 
+  it('refreshes the connected channel mode when the Host resolves LAN after handshake', () => {
+    const server = new HostServerConnection(
+      config(),
+      {} as HostIdentity,
+      {} as IdentityStore,
+      {} as HostServerApi,
+      {} as ConnectionController,
+      logger(),
+    )
+    const socket = new FakeWebSocket()
+    socket.open()
+    const rtc = {
+      selectedPathMode: vi.fn(() => 'LAN' as const),
+      diagnostics: vi.fn(() => undefined),
+    }
+    const channel = { mode: 'P2P' as 'LAN' | 'P2P' | 'TURN' | 'Relay' }
+    const tunnel = {
+      connectionId: 'connection-lan-sync',
+      peer: { deviceId: 'client-1' },
+      noise: { destroy: vi.fn() },
+      rtc,
+      channel,
+      transport: 'p2p',
+      transportMode: undefined as 'LAN' | 'P2P' | 'TURN' | undefined,
+    }
+    const internals = server as unknown as {
+      socket: FakeWebSocket
+      negotiatedCapabilities: string[]
+      tunnels: Map<string, unknown>
+      handleRtcOpened(value: unknown, transport: 'lan' | 'p2p' | 'turn'): void
+    }
+    internals.socket = socket
+    internals.negotiatedCapabilities = ['transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay']
+    internals.tunnels.set(tunnel.connectionId, tunnel)
+
+    internals.handleRtcOpened(tunnel, 'p2p')
+
+    expect(tunnel.transportMode).toBe('LAN')
+    expect(channel.mode).toBe('LAN')
+    expect(socket.sent.map(frame => JSON.parse(frame))).toContainEqual(expect.objectContaining({
+      type: 'transport.selected',
+      payload: expect.objectContaining({ transport: 'p2p' }),
+    }))
+  })
+
   it('rejects selected transports outside negotiated capabilities', async () => {
     const rows = [
       { negotiated: 'transport.turn', selected: 'p2p' as const, relay: true },

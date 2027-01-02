@@ -1572,6 +1572,7 @@ export class HostServerConnection {
     }
     tunnel.transport = wireSelected
     tunnel.transportMode = tunnel.rtc.selectedPathMode()
+    if (tunnel.channel !== undefined && tunnel.transportMode !== undefined) tunnel.channel.mode = tunnel.transportMode
     this.sendTransportSelected(tunnel, wireSelected)
     const diagnostics = rtcDiagnostics(tunnel.rtc)
     this.logger.info('webrtc data channel ready', {
