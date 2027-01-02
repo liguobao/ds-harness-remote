@@ -683,9 +683,10 @@ export function GroupCard({ children, style, raised = false }: { children: React
 /**
  * One row of a `GroupCard`: leading line icon, label, optional trailing value
  * or accessory and a chevron when pressable. Rows after the first draw an
- * inset separator aligned with the label.
+ * inset separator aligned with the label by default.
  */
-export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
+export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, fullWidthDivider = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
+  fullWidthDivider?: boolean
   /** Compact navigation row with a spoken summary and persistent selection. */
   sidebar?: boolean
   icon?: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
@@ -714,6 +715,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
     <View style={[
       styles.groupRow,
       compact && styles.compactRow,
+      !first && fullWidthDivider && styles.groupRowDivider,
       sidebar && styles.sidebarRow,
       highlighted && styles.sidebarRowSelected,
       pressed && styles.groupRowPressed,
@@ -721,7 +723,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
       {Icon !== undefined
         ? <View style={styles.groupRowIcon}><Icon size={21} color={iconColor} strokeWidth={highlighted ? 2.2 : 1.8} /></View>
         : iconSpace && <View style={styles.groupRowIcon} />}
-      <View style={[styles.groupRowBody, compact && styles.compactRow, !first && styles.groupRowDivider]}>
+      <View style={[styles.groupRowBody, compact && styles.compactRow, !first && !fullWidthDivider && styles.groupRowDivider]}>
         <View style={styles.groupRowCopy}>
           <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }, highlighted && styles.sidebarLabelSelected]} numberOfLines={sidebar ? undefined : inSettingsDetail ? 2 : 1}>{label}</Text>
           {detail !== undefined && <Text style={styles.groupRowDetail} numberOfLines={3}>{detail}</Text>}
@@ -908,7 +910,7 @@ function createStyles(colors: ThemeColors) {
     compactSectionTitleRow: { minHeight: 26, marginTop: spacing.md },
     shortSectionTitleRow: { marginTop: spacing.sm },
     compactRow: { minHeight: 52 },
-    // Keep an explicit background for Android redraws. The card and inset dividers own the borders.
+    // Keep an explicit background for Android redraws. The card and dividers own the borders.
     sidebarRow: { backgroundColor: colors.card },
     sidebarRowSelected: { backgroundColor: colors.primarySoft },
     sidebarLabelSelected: { color: colors.primary },

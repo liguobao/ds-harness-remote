@@ -30,6 +30,7 @@ export function SettingsIndex({ items, selectedSection, short, onSelect }: {
               <GroupRow
                 key={id}
                 first={index === 0}
+                fullWidthDivider
                 icon={items[id].icon}
                 label={items[id].label}
                 value={items[id].value}
