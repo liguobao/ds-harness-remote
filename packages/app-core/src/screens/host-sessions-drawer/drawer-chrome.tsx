@@ -153,7 +153,7 @@ export function DrawerTopDeviceBar({
               accessibilityRole="button"
               accessibilityLabel={strings.sessions.viewOptions}
               accessibilityState={{ expanded: showConfigModal }}
-              hitSlop={{ top: 4, bottom: 4, left: 2, right: 1 }}
+              hitSlop={{ top: 3, bottom: 3, left: 2, right: 1 }}
               onPress={() => {
                 Keyboard.dismiss()
                 onToggleConfig()
@@ -177,7 +177,7 @@ export function DrawerTopDeviceBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={strings.settings.more}
-            hitSlop={{ top: 4, bottom: 4, left: 1, right: 2 }}
+            hitSlop={{ top: 3, bottom: 3, left: 1, right: 2 }}
             onPress={() => {
               Keyboard.dismiss()
               onOpenAppMenu()
@@ -249,7 +249,7 @@ export function DrawerContextBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${hostTitle} · ${strings.devices.openInfo}`}
-            hitSlop={{ top: 3, bottom: 3, left: 2, right: 0 }}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 0 }}
             onPress={() => {
               Keyboard.dismiss()
               onOpenDeviceInfo()
@@ -269,7 +269,7 @@ export function DrawerContextBar({
           accessibilityLabel={`${hostTitle} · ${statusLabel} · ${strings.remoteHosts.switchTitle}`}
           accessibilityState={{ disabled: onOpenHostSwitcher === undefined }}
           disabled={onOpenHostSwitcher === undefined}
-          hitSlop={{ top: 3, bottom: 3, left: 0, right: 2 }}
+          hitSlop={{ top: 2, bottom: 2, left: 0, right: 2 }}
           onPress={() => {
             Keyboard.dismiss()
             onOpenHostSwitcher?.()
@@ -298,7 +298,7 @@ export function DrawerContextBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${strings.sessions.agentPlatform} · ${agentLabel}`}
-            hitSlop={{ top: 3, bottom: 3, left: 2, right: 2 }}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
             onPress={() => {
               Keyboard.dismiss()
               onOpenHarnessPicker()
@@ -315,7 +315,7 @@ export function DrawerContextBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isOnline ? strings.sessions.addWorkspace : `${strings.sessions.addWorkspace} · ${strings.plugins.connectHostFirst}`}
-            hitSlop={{ top: 3, bottom: 3, left: 3, right: 3 }}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
             onPress={() => {
               Keyboard.dismiss()
               if (!isOnline) {
