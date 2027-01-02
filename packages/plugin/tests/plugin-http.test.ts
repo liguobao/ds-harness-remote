@@ -1000,9 +1000,15 @@ describe('package-scoped plugin HTTP', () => {
       expect(catalog.list()).toEqual([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }])
       expect(catalog.resolveHttp(TIMELINE_EDIT_ENDPOINT)).toEqual({ kind: 'forwardable', packageName: TIMELINE_PACKAGE })
 
-      // Verify grant schema boundary: only @deepseek-ai/dsh-timeline may hold web POST /timeline/edit.
+      // Verify grant schema boundary: only @deepseek-ai/dsh-timeline may hold web POST /timeline/edit,
+      // while existing third-party snapshots with unrelated /timeline/* paths remain intact on upgrade.
       expect(storedRemoteRpcPlugins([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }]))
         .toEqual([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }])
+      const legacyThirdPartyGrants = [
+        { packageName: 'sample-timeline-viewer', endpoints: ['web GET /timeline/export', 'fetch POST /api/timeline/items'] },
+        { packageName, endpoints: [endpoint] },
+      ]
+      expect(storedRemoteRpcPlugins(legacyThirdPartyGrants)).toEqual(legacyThirdPartyGrants)
       for (const rejected of [
         [{ packageName: TIMELINE_PACKAGE, endpoints: ['timeline/edit'] }],
         [{ packageName: TIMELINE_PACKAGE, endpoints: ['stream timeline/edit'] }],
@@ -1011,7 +1017,6 @@ describe('package-scoped plugin HTTP', () => {
         [{ packageName: '@deepseek-ai/dsh-other', endpoints: [TIMELINE_EDIT_ENDPOINT] }],
         [{ packageName: 'dsh-timeline', endpoints: [TIMELINE_EDIT_ENDPOINT] }],
         [{ packageName: 'sample-notes', endpoints: [TIMELINE_EDIT_ENDPOINT] }],
-        [{ packageName: 'sample-notes', endpoints: ['web POST /timeline/other'] }],
       ]) {
         expect(storedRemoteRpcPlugins(rejected)).toEqual([])
       }

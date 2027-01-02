@@ -76846,17 +76846,11 @@ function isAdditionalRemoteRpcEndpointAllowed(endpoint, allowlist) {
 
 // packages/plugin/src/plugin-http-policy.ts
 var BOT_ENDPOINT = "fetch POST /api/bot";
-var TIMELINE_PACKAGE = "@deepseek-ai/dsh-timeline";
-var TIMELINE_CHANNEL = "/timeline";
-var TIMELINE_EDIT_ENDPOINT = "web POST /timeline/edit";
 var marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]);
 var forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
 var httpMethodPattern = /^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]{0,31}$/;
 function isBuiltInPluginPackage(name2) {
   return name2.startsWith("@deepseek-ai/") || name2 === "ds-harness-remote" || name2 === "@dsh-remote/plugin";
-}
-function isGrantableBuiltInHttpEndpoint(packageName2, endpoint) {
-  return packageName2 === TIMELINE_PACKAGE && endpoint === TIMELINE_EDIT_ENDPOINT;
 }
 function parseHttpEndpointKey(key) {
   if (typeof key !== "string" || key.length === 0) return;
@@ -76872,7 +76866,7 @@ function parseHttpEndpointKey(key) {
   return { kind, method, path };
 }
 function validHttpEndpoint(key) {
-  if (key === BOT_ENDPOINT || key === TIMELINE_EDIT_ENDPOINT) return true;
+  if (key === BOT_ENDPOINT) return true;
   if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return false;
   const [kind, method, path] = key.split(" ");
   if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return false;
@@ -76880,7 +76874,13 @@ function validHttpEndpoint(key) {
   const segments = path.slice(1).split("/");
   if (segments[0] === "api" || segments[0] === "plugin") segments.shift();
   const ns = segments[0].toLowerCase();
-  return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && ns !== "timeline" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
+  return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
+}
+var TIMELINE_PACKAGE = "@deepseek-ai/dsh-timeline";
+var TIMELINE_CHANNEL = "/timeline";
+var TIMELINE_EDIT_ENDPOINT = "web POST /timeline/edit";
+function isGrantableBuiltInHttpEndpoint(packageName2, endpoint) {
+  return packageName2 === TIMELINE_PACKAGE && endpoint === TIMELINE_EDIT_ENDPOINT;
 }
 
 // packages/plugin/src/plugin-route-dispatcher.ts

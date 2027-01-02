@@ -5637,14 +5637,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   ]);
 
   // packages/plugin/src/plugin-http-policy.ts
-  var BOT_ENDPOINT = "fetch POST /api/bot";
-  var TIMELINE_EDIT_ENDPOINT = "web POST /timeline/edit", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
+  var BOT_ENDPOINT = "fetch POST /api/bot", marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]), forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
   var staticPathPattern = /^\/(?:assets|static|node_modules)\//, staticFilePattern = /\.(?:js|css|html|map|svg|woff2?|png|jpg|ico)$/i;
   function isLocalOnlyBypassPath(path, method = "GET", controlPrefix = "/ds-harness-remote") {
     return path === controlPrefix || path.startsWith(`${controlPrefix}/`) || path === "/__remote" || path.startsWith("/__remote/") || path === "/connect" ? !0 : method !== "GET" && method !== "HEAD" || path.startsWith("/api/") ? !1 : path === "/" || staticPathPattern.test(path) || staticFilePattern.test(path);
   }
   function validHttpEndpoint(key) {
-    if (key === BOT_ENDPOINT || key === TIMELINE_EDIT_ENDPOINT) return !0;
+    if (key === BOT_ENDPOINT) return !0;
     if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return !1;
     let [kind, method, path] = key.split(" ");
     if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return !1;
@@ -5652,7 +5651,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     let segments = path.slice(1).split("/");
     (segments[0] === "api" || segments[0] === "plugin") && segments.shift();
     let ns = segments[0].toLowerCase();
-    return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && ns !== "timeline" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
+    return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
   }
 
   // packages/plugin/src/sidebar-entry.ts
