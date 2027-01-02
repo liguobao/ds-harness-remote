@@ -112805,7 +112805,9 @@ function botInboxItemId(kind, itemId) {
 }
 function truncateText(value, maxChars2) {
   const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length <= maxChars2 ? normalized : normalized.slice(0, maxChars2);
+  if (normalized.length <= maxChars2) return normalized;
+  const end = normalized.codePointAt(maxChars2 - 1) > 65535 ? maxChars2 - 1 : maxChars2;
+  return normalized.slice(0, end);
 }
 function truncateId(value, maxChars2) {
   return value.length <= maxChars2 ? value : value.slice(0, maxChars2);
