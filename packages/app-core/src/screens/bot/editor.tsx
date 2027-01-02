@@ -25,6 +25,7 @@ import {
   resolveAvatarFill,
   resolveAvatarShape,
 } from './avatar-look'
+import { ModeChoices, WorkerModelChoice } from './worker-settings'
 import { BotChoice } from './controls'
 import { BotFolderPickerModal } from './folder-picker-modal'
 import { folderBasename } from './panel-utils'
@@ -301,6 +302,8 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
   const [notice, setNotice] = useState(room?.notice ?? '')
   const [members, setMembers] = useState(room?.members ?? [])
   const [admin, setAdmin] = useState(room?.admin ?? '')
+  const [workMode, setWorkMode] = useState<'direct' | 'router'>(state.prefs?.defaultWorkMode === 'router' ? 'router' : 'direct')
+  const [workerModel, setWorkerModel] = useState('')
   const [model, setModel] = useState(bot?.model ?? '')
   const [effort, setEffort] = useState(bot?.effort ?? '')
   const [workDir, setWorkDir] = useState(bot?.workDir ?? room?.workDir ?? '')
@@ -426,6 +429,8 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
     const payload = kind === 'bot'
       ? {
           ...(bot ? { id: bot.id } : {}),
+          ...(!bot && state.workerRoutes && selectedModelEngine === undefined
+            ? { workMode, ...(workMode === 'router' && workerModel ? { workerModel } : {}) } : {}),
           name: name.trim(),
           ...(botColorChanged ? { color: avatarColor } : {}),
           ...(avatarPayload !== undefined ? { avatar: avatarPayload } : {}),
@@ -566,6 +571,11 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
           <Text style={styles.heading}>{s.bots.model}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={s.bots.model} accessibilityState={{ expanded: modelPicker }} style={[styles.input, styles.row]} disabled={busy} onPress={() => setModelPicker(value => !value)}>{selectedModelEngine !== undefined && <BotAgentBadge engine={selectedModelEngine} size={16} />}<Text style={[styles.body, styles.grow]} numberOfLines={1}>{model ? text(selectedModelEntry?.name) || text(selectedModelEntry?.label) || model : s.bots.defaultModel}</Text>{modelPicker ? <ChevronUp size={18} color={colors.muted} /> : <ChevronDown size={18} color={colors.muted} />}</Pressable>
           {modelPicker && <View style={styles.field}><BotChoice label={s.bots.defaultModel} checked={model === ''} disabled={busy} onPress={() => { setModel(''); setEffort(''); setModelPicker(false) }} />{groupedModels.map(group => <View key={group.provider} style={localStyles.providerGroup}><View style={localStyles.providerHeader}><BotAgentBadge engine={group.provider} size={14} /><Text style={localStyles.providerTitle}>{group.label}</Text></View>{group.items.map((entry, i) => { const ref = text(entry.ref); const isDefault = state.defaultModel !== undefined && ref === state.defaultModel; const labelText = text(entry.name) || text(entry.label) || ref; return <BotChoice key={ref || i} label={isDefault ? `${labelText} (${s.bots.defaultEffort})` : labelText} checked={model === ref} disabled={busy || ref === ''} onPress={() => { setModel(ref); setEffort(''); setModelPicker(false) }} /> })}</View>)}</View>}
+          {!bot && state.workerRoutes && selectedModelEngine === undefined && <>
+            <Text style={styles.body}>{s.bots.workMode}</Text>
+            <ModeChoices value={workMode} disabled={busy} onChange={setWorkMode} />
+            {workMode === 'router' && <WorkerModelChoice state={state} value={workerModel} disabled={busy} onChange={setWorkerModel} />}
+          </>}
           {state.models.length === 0 && <Text style={styles.muted}>{s.bots.noModel}</Text>}
           {efforts.length > 0 && <BotEffortBar efforts={efforts} defaultEffort={defaultEffort} current={effort} disabled={busy} onPick={setEffort} />}
           {presets.length > 0 && selectedModelEngine === undefined && (

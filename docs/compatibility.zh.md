@@ -10,7 +10,7 @@
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
 | peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3、0.3.0-alpha.1 起的 0.3.0 预发布版、0.4.0-alpha.1 起的 0.4.0 预发布版、0.4.1 至 0.4.9 的预发布版及 0.3.0 起的正式版（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包复用 DSH 安装中的官方 Host API；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
-| DS-Bot | 固定路由对齐 0.4.6（含 <0.4.6 旧版兼容端点）；0.4.5+ 主机的后台任务端点返回 `bot/unsupported`；覆盖命名接口不代表所有接口均完成手机端到端验证 |
+| DS-Bot | 保留 0.4.6 固定路由与旧版兼容端点，新增 0.5.0 的 Router 和 Worker Sessions（需要原生 RPC）；0.4.5+ 主机的后台任务端点返回 `bot/unsupported`；覆盖命名接口不代表所有接口均完成手机端到端验证 |
 
 Harness 0.3.0-rc.4 的 Web 和 Desktop 使用 React 19，Remote 复用 Harness 提供的 React 和插槽注册表。上表的跨设备 Relay 验收使用 0.2.2-rc.1。
 

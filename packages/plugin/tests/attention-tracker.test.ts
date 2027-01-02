@@ -961,6 +961,57 @@ describe('HostAttentionTracker', () => {
     expect(unavailableObserver.dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('restores waiting Workers without reporting a completion or resurrecting them from late steps', async () => {
+    const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
+    const observe = (value: unknown) => tracker.observeBotResponse('api/bot', { endpoint: 'state' },
+      { status: 200, json: { ok: true, value } })
+    const work = { bots: {}, rooms: {}, workers: {} }
+    const snapshot = (status: string, askRouter = false) => ({
+      bots: [{ id: 'b', sessionId: 's', workers: [{ id: 'w', status, report: { askRouter } }] }], rooms: [], work,
+    })
+    observe(snapshot('running'))
+    observe(snapshot('needs_input'))
+    observe(snapshot('needs_input'))
+    expect(tracker.list().items.map(item => item.status)).toEqual(['waiting_question'])
+    observe(snapshot('blocked', true))
+    expect(tracker.list().items).toEqual([])
+    // A waiting Worker must not swallow the next independent foreground completion.
+    observe({ work: { ...work, bots: { b: { active: true } } } })
+    observe(snapshot('blocked', true))
+    expect(tracker.list().items.map(item => item.status)).toEqual(['completed_unread'])
+    observe(snapshot('running'))
+    observe(snapshot('stopped'))
+    observe({ work: { ...work, workers: { w: { since: 1 } } } })
+    expect(tracker.list().items).toEqual([])
+    observe(snapshot('running'))
+    observe(snapshot('needs_verification'))
+    expect(tracker.list().items.map(item => item.status)).toEqual(['failed_unread'])
+    await tracker.close()
+  })
+
+  it('aggregates Worker activity by Bot and room, ignoring stale failures and premature notices', async () => {
+    const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
+    const observe = (value: unknown, endpoint = 'state') => tracker.observeBotResponse(
+      'api/bot', { endpoint }, { status: 200, json: { ok: true, value } },
+    )
+    const snapshot = (status: string) => ({
+      bots: [{ id: 'b', sessionId: 'bot', workers: [{ id: 'a', status }, { id: 'old', status: 'failed' }] }],
+      rooms: [{ id: 'r', sessionId: 'room', workers: [{ id: 'c', status: 'running' }] }],
+      work: { bots: {}, rooms: {}, workers: { c: { since: 1 } } },
+    })
+    observe(snapshot('queued'))
+    observe({ notices: [{ kind: 'done', botId: 'b' }] }, 'notices')
+    observe({ work: { bots: {}, rooms: {}, workers: { a: { since: 1 } } } })
+    expect(tracker.list().items.map(i => i.status)).toEqual(['running', 'running'])
+    observe(snapshot('failed'))
+    observe(snapshot('failed'))
+    expect(tracker.list().items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sessionId: 'bot', status: 'failed_unread' }),
+      expect.objectContaining({ sessionId: 'room', status: 'running' }),
+    ]))
+    await tracker.close()
+  })
+
   it('observes DS-Bot PluginRouteBridge responses with zero idle polling', async () => {
     const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
     const dispatch = vi.fn(async (_route: string, body: unknown) => {

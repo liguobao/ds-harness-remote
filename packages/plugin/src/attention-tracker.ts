@@ -171,6 +171,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       getItems: () => this.items,
       rememberMeta: (key, info) => this.rememberMeta(key, info),
       onSessionRunning: info => this.onSessionRunning(info),
+      onSessionCancelled: sessionId => this.onSessionCancelled('ds-bot', sessionId),
       onSessionCompleted: info => this.onSessionCompleted(info),
       onInteractionPending: info => this.onInteractionPending(info),
       onInteractionResolved: itemId => this.onInteractionResolved(itemId),

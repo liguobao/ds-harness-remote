@@ -6,6 +6,9 @@ export interface BotEntry {
   id: string
   sessionId: string
   parts?: string[]
+  workers?: BotObject[]
+  workMode?: 'router' | 'direct'
+  workerModel?: string
   tasks?: BotObject[]
   extraDirs?: string[]
   blocked?: BotObject
@@ -36,6 +39,7 @@ export interface BotEntry {
   createdAt?: number
 }
 export interface BotRoom {
+  workers?: BotObject[]
   preview?: string
   id: string
   sessionId: string
@@ -65,6 +69,8 @@ export interface BotAgent {
   createdAt?: number
 }
 export interface BotState {
+  workerRoutes?: boolean
+  archivedTasks?: boolean
   revision?: number
   liveKey?: string
   modelsKey?: string
@@ -83,6 +89,7 @@ export interface BotState {
   sideChats: BotObject
   activity: BotObject
   work: {
+    workers?: BotObject
     bots: BotObject
     rooms: BotObject
     waiting: BotObject
@@ -128,6 +135,7 @@ export interface BotState {
 
 // Android only exposes the reviewed Bot workflows, never arbitrary plugin routes.
 export const BOT_OPERATIONS = [
+  'worker-page', 'worker-inspect', 'worker-start', 'worker-send', 'worker-stop', 'set-all-work-mode',
   'state', 'hello', 'avatar', 'avatar-library', 'avatar-import', 'avatar-delete',
   'models', 'efforts', 'presets', 'providers', 'local-agents',
   'exchange', 'exchange-text', 'file-text', 'file-download', 'image', 'markdown-image',
@@ -169,7 +177,23 @@ export interface BotRpcTransport {
   openFeed(signal?: AbortSignal): Promise<AsyncIterable<{ event: string; data: unknown }>>
 }
 
+export class BotOperationError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+  }
+}
+
+function unwrapBotResult(response: BotObject): unknown {
+  if (response.ok === true) return response.value
+  const { code, message } = object(response.error)
+  const detail = code === 'bot/stale' ? strings.bots.stale
+    : code === 'bot/unsupported' ? strings.bots.operationDenied
+      : text(message) || strings.bots.unavailable
+  throw new BotOperationError(text(code), detail)
+}
+
 export class BotRemoteClient {
+  private archivedTasks = false
   private readonly avatarCache = new Map<string, string>()
   private helloPromise?: Promise<BotHelloInfo | null>
   private helloInfo?: BotHelloInfo | null
@@ -206,6 +230,10 @@ export class BotRemoteClient {
           this.helloInfo = null
           return null
         }
+        // Legacy tasks remain readable after the upstream retirement in 0.4.5.
+        const version = /^(\d+)\.(\d+)\.(\d+)/.exec(text(object(raw.plugin).version))
+        this.archivedTasks = !!version && (Number(version[1]) > 0 || Number(version[2]) > 4
+          || (Number(version[2]) === 4 && Number(version[3]) >= 5))
         const capabilities = new Set(
           Array.isArray(raw.capabilities)
             ? raw.capabilities.filter((item): item is string => typeof item === 'string' && item.length > 0)
@@ -233,9 +261,9 @@ export class BotRemoteClient {
         this.assertCurrent()
         checkAborted(signal)
         if (error instanceof Error && (
-          error.message === strings.bots.notInstalled
+          (error instanceof BotOperationError && ['bot/not-found', 'bot/unsupported'].includes(error.code))
+          || error.message === strings.bots.notInstalled
           || error.message === strings.bots.unsupported
-          || /unknown endpoint|not found/i.test(error.message)
         )) {
           this.helloInfo = null
           return null
@@ -289,12 +317,7 @@ export class BotRemoteClient {
       this.assertCurrent()
       checkAborted(signal)
       if (!isBotObject(response)) throw new Error(strings.bots.invalid)
-      if (response.ok !== true) {
-        const error = object(response.error)
-        if (error.code === 'bot/stale') throw new Error(strings.bots.stale)
-        throw new Error(typeof error.message === 'string' ? error.message : strings.bots.unavailable)
-      }
-      return response.value
+      return unwrapBotResult(response)
     }
     const response = await this.dispatch({ endpoint, payload }, signal)
     this.assertCurrent()
@@ -303,13 +326,7 @@ export class BotRemoteClient {
     if (response.status === 404) throw new Error(strings.bots.notInstalled)
     if (response.status === 503) throw new Error(strings.bots.unsupported)
     if (response.status !== 200 || !isBotObject(response.json)) throw new Error(strings.bots.unavailable)
-    const envelope = response.json
-    if (envelope.ok !== true) {
-      const error = object(envelope.error)
-      if (error.code === 'bot/stale') throw new Error(strings.bots.stale)
-      throw new Error(typeof error.message === 'string' ? error.message : strings.bots.unavailable)
-    }
-    return envelope.value
+    return unwrapBotResult(response.json)
   }
 
   async state(signal?: AbortSignal, withPreviews = false, previous?: BotState): Promise<BotState> {
@@ -334,6 +351,13 @@ export class BotRemoteClient {
       }
     }
     const parsed = parseBotState(raw)
+    if (this.rpcTransport && (parsed.work.workers || parsed.bots.some(bot => bot.tasks?.length) || parsed.work.canBackground)) {
+      await this.negotiate(signal)
+      this.assertCurrent()
+      checkAborted(signal)
+      parsed.workerRoutes = !!parsed.work.workers && this.useRpcCall && this.hasCapability('remote-worker-routes')
+      parsed.archivedTasks = this.archivedTasks || !!parsed.work.workers
+    }
     const preserved = previous !== undefined
       ? preserveIncrementalFields(parsed, previous, raw, !withPreviews)
       : parsed
@@ -437,6 +461,9 @@ export function parseBotState(value: unknown): BotState {
       id: entry.id,
       sessionId: entry.sessionId,
       ...(Array.isArray(entry.parts) ? { parts: entry.parts.filter(nonempty) } : {}),
+      ...(Array.isArray(entry.workers) ? { workers: objects(entry.workers) } : {}),
+      ...(entry.workMode === 'router' ? { workMode: 'router' as const } : {}),
+      ...(nonempty(entry.workerModel) ? { workerModel: entry.workerModel } : {}),
       ...(Array.isArray(entry.tasks) ? { tasks: objects(entry.tasks) } : {}),
       ...(Array.isArray(entry.extraDirs) ? { extraDirs: entry.extraDirs.filter(nonempty) } : {}),
       ...(isBotObject(entry.blocked) ? { blocked: entry.blocked } : {}),
@@ -485,6 +512,7 @@ export function parseBotState(value: unknown): BotState {
       preview: compactPreview(text(entry.preview)),
       id: entry.id,
       sessionId,
+      ...(Array.isArray(entry.workers) ? { workers: objects(entry.workers) } : {}),
       ...(Array.isArray(entry.ownParts) ? { ownParts: entry.ownParts.filter(nonempty) } : {}),
       ...(Array.isArray(entry.parts) ? { parts: entry.parts.filter(nonempty) } : {}),
       name: text(entry.name) || entry.id,
@@ -538,6 +566,7 @@ export function parseBotState(value: unknown): BotState {
     activity: object(value.activity),
     work: {
       bots: object(workObj.bots),
+      ...(isBotObject(workObj.workers) ? { workers: workObj.workers } : {}),
       rooms: object(workObj.rooms),
       waiting: object(workObj.waiting),
       turns: object(workObj.turns),
@@ -694,6 +723,7 @@ export function mergeBotStateDelta(previous: BotState, raw: unknown): BotState |
     ...(nextWorkObj !== undefined ? {
       work: {
         bots: object(nextWorkObj.bots),
+        ...(isBotObject(nextWorkObj.workers) ? { workers: nextWorkObj.workers } : {}),
         rooms: object(nextWorkObj.rooms),
         waiting: object(nextWorkObj.waiting),
         turns: object(nextWorkObj.turns),

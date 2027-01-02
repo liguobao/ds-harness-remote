@@ -36,7 +36,7 @@ export function BotApprovalCard({
   const codeText = text(detail.code)
   const noteText = text(detail.text)
   const displayReason = reviewReasonText(approval.displayReason) || text(approval.reason)
-  const taskTitle = text(approval.taskTitle)
+  const taskTitle = text(approval.workerTitle) || text(approval.taskTitle)
 
   return (
     <View style={styles.card}>

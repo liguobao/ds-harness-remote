@@ -37,8 +37,11 @@ const COMPUTER_ONLY_REMOVED = [
   'computer-user-active',
 ]
 
+const workerOperations = ['worker-page', 'worker-inspect', 'worker-start', 'worker-send', 'worker-stop', 'set-all-work-mode']
+const rpcOnly = [...workerOperations, 'file-text', 'markdown-image']
+
 describe('PluginRouteBridge', () => {
-  it('keeps the bot operation allowlist exactly at the v0.4.6 snapshot plus the legacy compat entries', () => {
+  it('keeps the bot operation allowlist exactly at the v0.4.6 snapshot plus reviewed Worker routes and legacy compat entries', () => {
     // Snapshot source: DS-Bot v0.4.6 ds-bot/src/shared/remote-endpoints.js TEAM_ENDPOINTS
     // minus the Host-only dsh-update-install and push-register/push-unregister.
     // Legacy compat on top: pre-DS-Bot Hosts (btw et al.) and provider-models-save
@@ -49,8 +52,8 @@ describe('PluginRouteBridge', () => {
     for (const endpoint of ['provider-detail', 'provider-save', 'bot-task-read', 'bot-task-send']) {
       expect(upstreamEndpoints).toContain(endpoint)
     }
-    expect(new Set(BOT_REMOTE_OPERATIONS)).toEqual(new Set([...upstreamEndpoints, ...legacyCompat]))
-    expect(BOT_REMOTE_OPERATIONS).toHaveLength(178 + legacyCompat.length)
+    expect(new Set(BOT_REMOTE_OPERATIONS)).toEqual(new Set([...upstreamEndpoints, ...workerOperations, ...legacyCompat]))
+    expect(BOT_REMOTE_OPERATIONS).toHaveLength(178 + workerOperations.length + legacyCompat.length)
   })
 
   it('forwards valid calls to the dispatcher and returns the bounded status/json envelope', async () => {
@@ -82,11 +85,14 @@ describe('PluginRouteBridge', () => {
 
   it('admits DS-Bot v0.4.6 team endpoints and refuses computer-only, host-upgrade, and unknown operations', async () => {
     const nonApprovalAllowed = [...upstreamEndpoints, 'btw', 'btw-cancel', 'room-continue', 'bot-new-part', 'bot-open-part', 'provider-models-save']
-      .filter(endpoint => endpoint !== 'approval-answer')
+      .filter(endpoint => !['approval-answer', 'computer-app-answer', ...rpcOnly].includes(endpoint))
     await runScenarios([
       ...nonApprovalAllowed.map(endpoint => ({
         name: `admit ${endpoint}`, body: { endpoint, payload: {} }, allowed: true,
       })),
+      { name: 'permit once', body: { endpoint: 'computer-app-answer', payload: { answer: 'once' } }, allowed: true },
+      { name: 'deny full access', body: { endpoint: 'computer-app-answer', payload: { answer: 'full' } }, allowed: false },
+      { name: 'deny script schedules', body: { endpoint: 'schedule-create', payload: { mode: 'script' } }, allowed: false },
       { name: 'one-time approval', body: { endpoint: 'approval-answer', payload: { choice: 'allow' } }, allowed: true },
       { name: 'deny approval', body: { endpoint: 'approval-answer', payload: { choice: 'reject' } }, allowed: true },
       ...[
@@ -148,6 +154,50 @@ describe('PluginRouteBridge', () => {
         }
       },
     })))
+  })
+
+  it('requires native RPC for remote-scoped reads and Worker operations even in cooldown', async () => {
+    const dispatch = dispatcher()
+    const local = vi.fn(async () => ({ ok: false as const, code: 'gateway/not-found' }))
+    const bridge = new PluginRouteBridge(dispatch, undefined, undefined, local)
+    for (const endpoint of [...rpcOnly, 'update-bot', 'set-prefs']) {
+      const payload = endpoint === 'update-bot' ? { workMode: 'router' } : { workerChange: {} }
+      await expect(bridge.call({ route: 'api/bot', body: { endpoint, payload } }))
+        .rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+    }
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(local).toHaveBeenCalledOnce()
+  })
+
+  it('keeps desktop diagnostics and native capabilities out of HTTP fallback responses', async () => {
+    const fallback = async (endpoint: string, value: unknown) => {
+      const bridge = new PluginRouteBridge(dispatcher({ json: { ok: true, value } }))
+      return (await bridge.call({ route: 'api/bot', body: { endpoint } })).json
+    }
+    expect(await fallback('hello', { capabilities: ['rpc'] })).toEqual({ ok: true, value: { capabilities: ['rpc'] } })
+    expect(await fallback('schedules', { error: 'local', canEnable: true, tasks: [] }))
+      .toEqual({ ok: true, value: { tasks: [] } })
+    expect(await fallback('update-check', { rollbackSupported: true })).toEqual({ ok: true, value: { rollbackSupported: false } })
+    const error = { code: 'bot/refused', message: 'local', details: { path: 'local' } }
+    const bridge = new PluginRouteBridge(dispatcher({ json: { ok: false, error } }))
+    expect((await bridge.call({ route: 'api/bot', body: { endpoint: 'state' } })).json)
+      .toEqual({ ok: false, error: { code: 'bot/refused', details: {} } })
+  })
+
+  it('redacts state-shaped mutations and allows the reviewed Worker RPCs', async () => {
+    const phone = { customServer: 'private', diagnostic: {}, error: 'private', errorCode: 'bad value', dshAuth: {} }
+    const local = vi.fn(async () => ({ ok: true as const, value: { ok: true, value: {
+      phone, cloudAuth: {}, resolvedViews: {}, sideAppOpens: [], corruptSessions: {}, announcements: [],
+    } } }))
+    const bridge = new PluginRouteBridge(dispatcher(), undefined, undefined, local)
+    for (const endpoint of ['delete-room', 'goal-control', 'state']) {
+      expect((await bridge.call({ route: 'api/bot', body: { endpoint } })).json)
+        .toEqual({ ok: true, value: { phone: {} } })
+    }
+    for (const endpoint of workerOperations) {
+      await bridge.call({ route: 'api/bot', body: { endpoint } })
+      expect(local).toHaveBeenLastCalledWith(endpoint, null, expect.any(AbortSignal))
+    }
   })
 
   it('enforces DS-Bot remote=true sanitization on set-prefs, state, and folders', async () => {

@@ -134,6 +134,7 @@ export function BotConversationOverlays({
       {bot !== undefined && (
         <BotTaskDetailModal
           task={selectedTask}
+          archived={state.archivedTasks}
           botId={bot.id}
           client={client}
           busy={disabled}

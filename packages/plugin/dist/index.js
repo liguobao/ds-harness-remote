@@ -87246,6 +87246,15 @@ var worktreeNameSchema = external_exports.string().min(1).max(256).refine((value
 
 // packages/plugin/src/plugin-route-bridge.ts
 var PLUGIN_ROUTE_ALLOWLIST = ["api/bot", "api/session/uploadFileBinary", "plugin/git-worktree/worktree"];
+var WORKER_OPERATIONS = [
+  "worker-page",
+  "worker-inspect",
+  "worker-start",
+  "worker-send",
+  "worker-stop",
+  "set-all-work-mode"
+];
+var RPC_ONLY = /* @__PURE__ */ new Set([...WORKER_OPERATIONS, "file-text", "markdown-image"]);
 var BOT_REMOTE_OPERATIONS = [
   "abandon-work",
   "add-agent",
@@ -87425,6 +87434,7 @@ var BOT_REMOTE_OPERATIONS = [
   "usage",
   "usage-summary",
   "view-reply",
+  ...WORKER_OPERATIONS,
   // Legacy compat: pre-DS-Bot Hosts.
   "btw",
   "btw-cancel",
@@ -87481,12 +87491,42 @@ var COMPUTER_APPEARANCE_KEYS = /* @__PURE__ */ new Set([
   "material"
 ]);
 var REMOTE_STATE_OMIT_KEYS = /* @__PURE__ */ new Set([
+  "announcements",
+  "sideAppOpens",
+  "corruptSessions",
+  "cloudAuth",
+  "resolvedViews",
+  "resolvedViewsRev",
   "userQuestions",
   "sessionQueues",
   "api",
   "telemetryPrompt",
   "releaseNotes"
 ]);
+var STATE_RESPONSES = /* @__PURE__ */ new Set([
+  "state",
+  "delete-bot",
+  "private-release",
+  "set-main",
+  "remove-agent",
+  "section-order",
+  "section-delete",
+  "delete-room",
+  "goal-draft",
+  "goal-control",
+  "task-note",
+  "task-cancel"
+]);
+var LOCAL_PHONE_FIELDS = [
+  "pairing",
+  "customServer",
+  "ssh",
+  "probe",
+  "tailscale",
+  "listening",
+  "diagnostic",
+  "dshAuth"
+];
 function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -87498,7 +87538,13 @@ function sanitizeBotRequestBody(body) {
       throw new RpcError("INVALID_MESSAGE", "The approval choice is invalid for the remote channel.");
     }
   }
-  if (body.endpoint === "image" && typeof payload?.parent === "string" && payload.parent.trim() !== "") {
+  if (body.endpoint === "computer-app-answer" && payload?.answer !== "once" && payload?.answer !== "deny") {
+    throw new RpcError("INVALID_MESSAGE", "The app decision is invalid for the remote channel.");
+  }
+  if (body.endpoint === "schedule-create" && payload?.mode === "script") {
+    throw new RpcError("INVALID_MESSAGE", "Script schedules are managed on the computer.");
+  }
+  if (body.endpoint === "image" && payload?.parent != null && (typeof payload.parent !== "string" || payload.parent.trim() !== "")) {
     throw new RpcError("INVALID_MESSAGE", "Session logs are read on the computer.");
   }
   if (body.endpoint === "set-prefs" && payload !== void 0) {
@@ -87520,14 +87566,26 @@ function sanitizeBotRequestBody(body) {
   }
   return body;
 }
-function sanitizeBotPayloadValue(endpoint, value) {
+function sanitizeBotPayloadValue(endpoint, value, native) {
+  if (endpoint === "hello" && Array.isArray(value.capabilities)) {
+    const capabilities = value.capabilities.filter((key) => key !== "remote-worker-routes");
+    if (native && capabilities.includes("rpc")) capabilities.push("remote-worker-routes");
+    return { ...value, capabilities };
+  }
+  if (endpoint === "update-check") return { ...value, rollbackSupported: false };
+  if (["schedules", "schedule-create", "schedule-delete", "schedule-pause"].includes(endpoint)) {
+    const view2 = { ...value };
+    delete view2.canEnable;
+    delete view2.error;
+    return view2;
+  }
   if (endpoint === "folders") {
     if (!Object.hasOwn(value, "data")) return value;
     const nextValue2 = { ...value };
     delete nextValue2.data;
     return nextValue2;
   }
-  if (endpoint !== "state") return value;
+  if (!STATE_RESPONSES.has(endpoint)) return value;
   let nextValue;
   const ensureCopy = () => {
     nextValue ??= { ...value };
@@ -87536,10 +87594,12 @@ function sanitizeBotPayloadValue(endpoint, value) {
   for (const key of REMOTE_STATE_OMIT_KEYS) {
     if (Object.hasOwn(value, key)) delete ensureCopy()[key];
   }
-  if (isPlainRecord(value.phone) && Object.hasOwn(value.phone, "pairing")) {
-    const nextPhone = { ...value.phone };
-    delete nextPhone.pairing;
-    ensureCopy().phone = nextPhone;
+  if (isPlainRecord(value.phone)) {
+    const phone = { ...value.phone };
+    if (Object.hasOwn(phone, "diagnostic")) delete phone.error;
+    for (const key of LOCAL_PHONE_FIELDS) delete phone[key];
+    if (typeof phone.errorCode !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(phone.errorCode)) delete phone.errorCode;
+    ensureCopy().phone = phone;
   }
   if (isPlainRecord(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry2) => isPlainRecord(entry2) && Object.hasOwn(entry2, "alwaysAllow"))) {
     ensureCopy().work = {
@@ -87554,14 +87614,21 @@ function sanitizeBotPayloadValue(endpoint, value) {
   }
   return nextValue ?? value;
 }
-function sanitizeBotResponseJson(endpoint, json2) {
+function sanitizeBotResponseJson(endpoint, json2, native = true) {
   if (!isPlainRecord(json2)) return json2;
   if (typeof json2.ok === "boolean") {
+    if (!native && !json2.ok) {
+      const code = isPlainRecord(json2.error) ? json2.error.code : void 0;
+      return { ok: false, error: {
+        code: typeof code === "string" && /^bot\/[a-z-]{1,64}$/.test(code) ? code : "bot/error",
+        details: {}
+      } };
+    }
     if (json2.ok !== true || !isPlainRecord(json2.value)) return json2;
-    const nextValue = sanitizeBotPayloadValue(endpoint, json2.value);
+    const nextValue = sanitizeBotPayloadValue(endpoint, json2.value, native);
     return nextValue === json2.value ? json2 : { ...json2, value: nextValue };
   }
-  return sanitizeBotPayloadValue(endpoint, json2);
+  return sanitizeBotPayloadValue(endpoint, json2, native);
 }
 var TERMINAL_LOCAL_DS_BOT_CODES = /* @__PURE__ */ new Set([
   "gateway/not-found",
@@ -87664,6 +87731,12 @@ var PluginRouteBridge = class _PluginRouteBridge {
       }
     }
     if (result === void 0 && (fallbackToHttp || !canTryLocalDsBot)) {
+      if (params.route === "api/bot") {
+        const { endpoint, payload } = params.body;
+        if (RPC_ONLY.has(endpoint) || payload && ["update-bot", "create-bot", "set-prefs"].includes(endpoint) && ["workMode", "workerModel", "workerConfig", "workerChange", "defaultWorkMode"].some((key) => Object.hasOwn(payload, key))) {
+          throw new RpcError("FEATURE_NOT_SUPPORTED", "This operation requires DS Bot RPC.");
+        }
+      }
       try {
         const body = params.route === "plugin/git-worktree/worktree" ? (({ workspaceId: _workspaceId, ...upstream }) => ({ ...upstream, repoPath: worktreeRoot }))(
           dispatchBody
@@ -87680,7 +87753,12 @@ var PluginRouteBridge = class _PluginRouteBridge {
     if (result === void 0) {
       throw new RpcError("INTERNAL_ERROR", "The plugin route call produced no result.");
     }
-    const sanitizedJson = worktreeRoot !== void 0 && result.status === 200 ? await validateWorktreeResult(worktreeRoot, result.json, signal) : params.route === "api/bot" && result.status === 200 ? sanitizeBotResponseJson(params.body.endpoint, result.json) : result.json;
+    let sanitizedJson = result.json;
+    if (worktreeRoot !== void 0 && result.status === 200) {
+      sanitizedJson = await validateWorktreeResult(worktreeRoot, result.json, signal);
+    } else if (params.route === "api/bot") {
+      sanitizedJson = result.status === 200 ? sanitizeBotResponseJson(params.body.endpoint, result.json, canTryLocalDsBot && !fallbackToHttp) : result.status === 404 ? "not found" : null;
+    }
     const output2 = { status: result.status, json: sanitizedJson };
     if (serializedBytes(output2) > MAX_SECURE_MESSAGE_BYTES) {
       throw new RpcError("RESPONSE_TOO_LARGE", "The plugin route response exceeds the bounded remote limit.");
@@ -113670,6 +113748,9 @@ var DsBotReconciler = class {
   roomNamesById = /* @__PURE__ */ new Map();
   titleBySessionId = /* @__PURE__ */ new Map();
   taskOwnerBySessionId = /* @__PURE__ */ new Map();
+  workers = /* @__PURE__ */ new Map();
+  cancelledTransitions = /* @__PURE__ */ new Set();
+  failedOwners = /* @__PURE__ */ new Set();
   botWorkspaceId;
   /** Observe live DS-Bot PluginRouteBridge / RPC responses without idle polling. */
   observeBotResponse(route, body, result) {
@@ -113695,6 +113776,9 @@ var DsBotReconciler = class {
     this.roomNamesById.clear();
     this.titleBySessionId.clear();
     this.taskOwnerBySessionId.clear();
+    this.workers.clear();
+    this.failedOwners.clear();
+    this.cancelledTransitions.clear();
     this.botWorkspaceId = void 0;
   }
   dispatchBotEndpoint(endpoint, payload, value) {
@@ -113801,6 +113885,9 @@ var DsBotReconciler = class {
     }
     const workspaceId = this.botWorkspaceId;
     this.reconcileBotCatalog(state2, workspaceId);
+    if (Array.isArray(state2.bots) && Array.isArray(state2.rooms)) {
+      this.reconcileWorkers([...state2.bots, ...state2.rooms]);
+    }
     const work = isRecord15(state2.work) ? state2.work : void 0;
     const rawApprovals = Array.isArray(work?.approvals) ? work.approvals : Array.isArray(state2.approvals) ? state2.approvals : void 0;
     if (rawApprovals !== void 0) {
@@ -113888,6 +113975,9 @@ var DsBotReconciler = class {
       if (approval.answerable === false) continue;
       if (isRecord15(approval.review) && approval.review.status === "reviewing") continue;
       const { sessionId, sessionTitle } = this.resolveBotTarget(approval, [approval.sessionId, approval.botId, approval.id]);
+      if (typeof approval.workerId === "string" && this.workers.get(approval.workerId)?.sessionId === sessionId && typeof approval.sessionId === "string" && typeof approval.botId === "string") {
+        setBoundedLru(this.taskOwnerBySessionId, approval.sessionId, { botId: approval.botId, sessionId, name: sessionTitle }, MAX_TRACKED_TITLES);
+      }
       const itemId = botApprovalItemId(approval.id);
       activeApprovalIds.add(itemId);
       const tool = typeof approval.tool === "string" ? approval.tool.trim() : "";
@@ -113958,6 +114048,44 @@ var DsBotReconciler = class {
     }
     this.resolveStalePrefixItems("ds-bot:inbox:", activeInboxIds);
   }
+  // Aggregate into the navigable owner session. Worker IDs are not Harness sessions.
+  reconcileWorkers(owners) {
+    const questions = /* @__PURE__ */ new Set();
+    const previous = new Map(this.workers);
+    this.workers.clear();
+    for (const owner of owners) {
+      if (!isRecord15(owner) || !Array.isArray(owner.workers)) continue;
+      const sessionId = firstNonEmptyString(owner.sessionId, owner.id);
+      if (!sessionId) continue;
+      for (const row of owner.workers) {
+        if (!isRecord15(row) || typeof row.id !== "string") continue;
+        const active2 = ["queued", "starting", "running", "stopping"].includes(String(row.status));
+        const report = isRecord15(row.report) ? row.report : void 0;
+        const waiting = row.status === "blocked" || row.status === "needs_input";
+        if (waiting && report?.askRouter !== true) {
+          const id7 = truncateId("ds-bot:worker:" + row.id, 256);
+          questions.add(id7);
+          const summary3 = firstNonEmptyString(report?.summary, row.title);
+          this.host.onInteractionPending({
+            id: id7,
+            backend: "ds-bot",
+            mode: "bot",
+            sessionId,
+            status: "waiting_question",
+            sessionTitle: this.titleBySessionId.get(sessionId) ?? "DS-Bot",
+            ...this.botWorkspaceId ? { workspaceId: this.botWorkspaceId } : {},
+            ...summary3 ? { summary: summary3 } : {}
+          });
+        }
+        if (previous.get(row.id)?.active) {
+          if (row.status === "failed" || row.status === "needs_verification") this.failedOwners.add(sessionId);
+          if (row.status === "stopped" || waiting) this.cancelledTransitions.add(sessionId);
+        }
+        this.workers.set(row.id, { sessionId, active: active2 });
+      }
+    }
+    this.resolveStalePrefixItems("ds-bot:worker:", questions);
+  }
   collectActiveBotWork(entries, lookup, workspaceId, activeSessionIds) {
     if (!isRecord15(entries)) return;
     for (const [id7, workEntry] of Object.entries(entries)) {
@@ -113978,17 +114106,35 @@ var DsBotReconciler = class {
     const activeSessionIds = /* @__PURE__ */ new Set();
     this.collectActiveBotWork(work.bots, this.botNamesById, workspaceId, activeSessionIds);
     this.collectActiveBotWork(work.rooms, this.roomNamesById, workspaceId, activeSessionIds);
+    for (const { sessionId, active: active2 } of this.workers.values()) {
+      if (!active2 || activeSessionIds.has(sessionId)) continue;
+      activeSessionIds.add(sessionId);
+      this.host.onSessionRunning({
+        backend: "ds-bot",
+        mode: "bot",
+        sessionId,
+        sessionTitle: this.titleBySessionId.get(sessionId) ?? "DS-Bot",
+        ...workspaceId === void 0 ? {} : { workspaceId }
+      });
+    }
     for (const item of [...this.host.getItems().values()]) {
       if (item.backend === "ds-bot" && item.status === "running" && !activeSessionIds.has(item.sessionId)) {
+        if (!this.failedOwners.has(item.sessionId) && this.cancelledTransitions.has(item.sessionId)) {
+          this.host.onSessionCancelled(item.sessionId);
+          continue;
+        }
         this.host.onSessionCompleted({
           backend: "ds-bot",
           mode: "bot",
           ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
           sessionId: item.sessionId,
-          sessionTitle: item.sessionTitle
+          sessionTitle: item.sessionTitle,
+          failed: this.failedOwners.has(item.sessionId)
         });
       }
     }
+    this.cancelledTransitions.clear();
+    for (const id7 of this.failedOwners) if (!activeSessionIds.has(id7)) this.failedOwners.delete(id7);
   }
   /**
    * Removes harness items for bot-owned sessions after the bot ownership map is
@@ -114035,6 +114181,13 @@ var DsBotReconciler = class {
     const context = this.resolveNoticeContext(entry2);
     if (context === void 0) return;
     const { sessionId, title, summary: summary3, kind } = context;
+    if (COMPLETED_NOTICE_KINDS.has(kind) || FAILED_NOTICE_KINDS.has(kind)) {
+      for (const worker of this.workers.values()) {
+        if (worker.sessionId !== sessionId || !worker.active) continue;
+        if (FAILED_NOTICE_KINDS.has(kind)) this.failedOwners.add(sessionId);
+        return;
+      }
+    }
     if (kind === "approval" || kind === "waiting_approval") {
       this.handleApprovalNotice(entry2, sessionId, title, summary3);
     } else if (kind === "question" || kind === "waiting_question") {
@@ -115065,6 +115218,7 @@ var HostAttentionTracker = class {
       getItems: () => this.items,
       rememberMeta: (key, info) => this.rememberMeta(key, info),
       onSessionRunning: (info) => this.onSessionRunning(info),
+      onSessionCancelled: (sessionId) => this.onSessionCancelled("ds-bot", sessionId),
       onSessionCompleted: (info) => this.onSessionCompleted(info),
       onInteractionPending: (info) => this.onInteractionPending(info),
       onInteractionResolved: (itemId) => this.onInteractionResolved(itemId),
@@ -145337,7 +145491,7 @@ var HarnessRemoteBridge = class {
       }
       throw error62;
     }
-    if (params.endpoint === "dsBot/feed" && this.botAllowed) source = this.authorizedBotFeed(source);
+    if (params.endpoint === "dsBot/feed") source = this.authorizedBotFeed(source);
     if (params.endpoint === "$events") source = this.remoteEventsWithFallback(source, signal);
     if (params.endpoint === "terminal/watch") source = this.terminal.watch(params.payload, source);
     const historyFollow = params.endpoint === "session/follow";
@@ -145457,7 +145611,11 @@ var HarnessRemoteBridge = class {
   async *authorizedBotFeed(source) {
     for await (const frame of source) {
       this.assertAllowed("dsBot/feed");
-      yield frame;
+      if (isRecord31(frame) && (frame.event === "live" || frame.event === "state") && isRecord31(frame.data)) {
+        yield { ...frame, data: sanitizeBotResponseJson("state", frame.data) };
+      } else {
+        yield frame;
+      }
     }
   }
   async pump(streamId2, source, signal, historyFollow = false, transferFrames = false, forwardedEvents = false, sessionId) {
