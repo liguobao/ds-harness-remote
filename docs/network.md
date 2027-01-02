@@ -298,6 +298,13 @@ Android 和 iOS 的连接日志保留当前进程最近 500 条事件。排查�
 
 当前路径、后端与平台的已知限制统一维护在 [TODO](TODO.md)。已有 P2P/TURN 互操作不保证所有 NAT、代理、休眠和移动网络条件均可用。
 
+### 独立 LAN 下载数据通道
+
+Android 在 LAN 模式下可通过已选 Host 的 RFC1918 IPv4 地址，用独立 Noise/TCP WebSocket
+下载至少 1 MiB 的原文件。双方须支持 `workspace.download.lan.v1`，手机须支持原生二进制
+WebSocket 发送。打开文件、领取一次性票据和关闭下载仍走原认证连接，仅下载分块走新通道。
+IPv6、P2P、TURN、Relay、小文件和旧版本沿用原传输。见[下载协议](protocol.md#可选-lan-tcp-下载扩展)。
+
 ### 独立 LAN 上传数据通道
 
 具备 `workspace.upload.lan.v1` 时，Android 可为至少 1 MiB 的二进制文件临时打开独立 Noise/TCP WebSocket。入口只绑定实际 LAN 网卡的 RFC1918 IPv4，票据经原认证通道协商，并绑定原连接、设备、会话和上传。小文件、P2P、TURN/Relay、IPv6 或旧客户端继续使用原上传通道。

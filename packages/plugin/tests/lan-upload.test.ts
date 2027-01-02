@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { generateKeyPair, NoiseIkSession } from '@ds-harness-remote/crypto'
-import { SecureMessageCodec, createLanUploadPrologue, createRpcRequest, decodeMessage, encodeMessage, type LanUploadOffer } from '@ds-harness-remote/protocol'
+import type { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { WorkspaceDownloadPeer } from '../src/workspace-download-peer.js'
+import { SecureMessageCodec, createLanTransferPrologue, type LanDownloadOffer, createRpcRequest, decodeMessage, encodeMessage, type LanUploadOffer } from '@ds-harness-remote/protocol'
 import { LanUploadHost } from '../src/lan-upload.js'
 import { WorkspaceUploadHost } from '../src/workspace-upload.js'
 import { ConnectionController } from '../src/connection-controller.js'
@@ -39,9 +41,9 @@ async function setup(){
  const host=new LanUploadHost(upload,{connectionId:'connection-1',peerIdentityKey:client.publicKey,identity:()=>({...server,deviceId:'host',name:'host',fingerprint:'fp',schemaVersion:1}),mode:()=>mode},()=>[address]);hosts.push(host)
  return {root,host,upload,client,server,setMode:(value:string)=>{mode=value},scope:{sessionId:'session-1',uploadId:randomUUID()},offer:(scope:{sessionId:string;uploadId:string})=>host.open({...scope,address})}
 }
-async function connect(offer:LanUploadOffer,client:ReturnType<typeof generateKeyPair>,server:ReturnType<typeof generateKeyPair>){
+async function connect(offer:LanUploadOffer | LanDownloadOffer,client:ReturnType<typeof generateKeyPair>,server:ReturnType<typeof generateKeyPair>){
  const socket=new WebSocket(offer.url.replace(address,'127.0.0.1'));sockets.push(socket)
- const noise=new NoiseIkSession({role:'initiator',localPrivateKey:client.privateKey,localPublicKey:client.publicKey,remotePublicKey:server.publicKey,prologue:createLanUploadPrologue(offer)})
+ const noise=new NoiseIkSession({role:'initiator',localPrivateKey:client.privateKey,localPublicKey:client.publicKey,remotePublicKey:server.publicKey,prologue:createLanTransferPrologue(offer)})
  const incoming=new SecureMessageCodec(),outgoing=new SecureMessageCodec()
  const pending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>()
  let ready!:()=>void,fail!:(e:Error)=>void
@@ -183,4 +185,46 @@ it('retires real TCP listeners and partial files through controller replacement,
    await expect(client.rpc('workspace.upload.commit',s.scope)).rejects.toThrow()
   } finally { await controller.close() }
  }
+})
+
+it('allows only the bound open download on a pinned socket and retires it with its owner', async () => {
+  const s = await setup()
+  const file = { bytes: 1048576, absolutePath: '/fixture', version: '1' }
+  const peer = new WorkspaceDownloadPeer(async (method, args) => {
+    if (method === 'stat') return { ok: true, value: file }
+    const { offset, length } = args.range as { offset: number; length: number }
+    return { ok: true, value: { ...file, offset, data: new Uint8Array(length).fill(42), eof: offset + length === file.bytes } }
+  }, () => file.bytes)
+  const sessionId = s.scope.sessionId
+  const { transferId } = await peer.open({ sessionId, path: 'fixture' })
+  const scope = { sessionId, transferId, address }
+  await expect(s.host.openDownload({ ...scope, sessionId: 'foreign' }, peer)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+  const harnessRemote = {
+    supportsBinaryWorkspaceRead: () => true, supportsCodexDownload: () => true, workspaceDownloads: peer,
+  } as unknown as HarnessRemoteBridge
+  const capabilities = () => ['harness.remote.v3', 'workspace.download.lan.v1']
+  const router = new RpcRouter({ harnessRemote, capabilities, lanUpload: s.host })
+  const describe = createRpcRequest('harness.transport.describe', {})
+  const advertised = (value: unknown) => expect.objectContaining({ payload: expect.objectContaining({
+    result: expect.objectContaining({ capabilities: value }),
+  }) })
+  const lan = expect.arrayContaining(['workspace.download.lan.v1'])
+  expect(await router.handle(describe)).toEqual(advertised(lan))
+  expect(await new RpcRouter({ harnessRemote, capabilities }).handle(describe)).not.toEqual(advertised(lan))
+  const response = await router.handle(createRpcRequest('workspace.download.lan.open', scope))
+  expect(response.type).toBe('rpc.response')
+  const offer = (response.payload as { result: LanDownloadOffer }).result
+  const client = await connect(offer, s.client, s.server)
+  await expect(connect(offer, s.client, s.server)).rejects.toThrow()
+  const first = await client.rpc('workspace.download.chunk', { transferId, index: 0 })
+  expect(first.data).toBeInstanceOf(Uint8Array)
+  expect(first.data[0]).toBe(42)
+  await expect(client.rpc('workspace.download.chunk', { transferId: randomUUID(), index: 1 })).rejects.toThrow()
+  await expect(s.host.openDownload(scope, peer)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+  const next = await peer.open({ sessionId, path: 'fixture' })
+  const nextOffer = await s.host.openDownload({ ...scope, transferId: next.transferId }, peer)
+  const second = await connect(nextOffer, s.client, s.server)
+  await router.handle(createRpcRequest('workspace.download.close', { transferId: next.transferId }))
+  await expect(second.rpc('workspace.download.chunk', { transferId: next.transferId, index: 0 })).rejects.toThrow()
+  peer.closeAll()
 })

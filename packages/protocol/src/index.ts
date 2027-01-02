@@ -1,6 +1,7 @@
 import type { ImageFragment } from './image-frame.js'
 export { imageFrameReceiver, imageFragmentSchema, MAX_IMAGE_FRAME_LENGTH, MAX_IMAGE_FRAME_PARTS, type ImageFragment } from './image-frame.js'
 export { acpContentBlocks, acpReplyImages, codexImagePath, codexToolImageSources } from './reply-images.js'
+export { LAN_DOWNLOAD_CAPABILITY, LAN_DOWNLOAD_MIN_BYTES, lanDownloadRequestSchema, lanDownloadOfferSchema, validateLanDownloadOffer, createLanTransferPrologue, type LanDownloadOffer } from './lan-upload.js'
 export { LAN_UPLOAD_CAPABILITY, LAN_UPLOAD_MIN_BYTES, LAN_UPLOAD_TICKET_MS, LAN_UPLOAD_CONNECT_MS, lanUploadScopeSchema, lanUploadRequestSchema, lanUploadOfferSchema, isLanUploadAddress, validateLanUploadOffer, createLanUploadPrologue, type LanUploadOffer } from './lan-upload.js'
 import { TRANSPORT_UPGRADE_METHODS } from './transport-upgrade.js'
 export {
@@ -314,6 +315,7 @@ export const rpcMethods = [
   'harness.remote.transfer.read',
   'workspace.read.binary.open',
   'workspace.read.binary.chunk',
+  'workspace.download.lan.open',
   'workspace.download.open',
   'workspace.download.chunk',
   'workspace.download.close',

@@ -64659,6 +64659,8 @@ function codexImagePath(item) {
 }
 
 // packages/protocol/dist/lan-upload.js
+var LAN_DOWNLOAD_CAPABILITY = "workspace.download.lan.v1";
+var LAN_DOWNLOAD_MIN_BYTES = 1024 * 1024;
 var LAN_UPLOAD_CAPABILITY = "workspace.upload.lan.v1";
 var LAN_UPLOAD_MIN_BYTES = 1024 * 1024;
 var LAN_UPLOAD_TICKET_MS = 1e4;
@@ -64672,12 +64674,20 @@ var lanUploadOfferSchema = lanUploadScopeSchema.extend({
   url: external_exports.string().max(512),
   expiresInMs: external_exports.number().int().positive().max(LAN_UPLOAD_TICKET_MS)
 }).strict();
+var lanDownloadRequestSchema = lanUploadRequestSchema.omit({ uploadId: true }).extend({ transferId: external_exports.string().uuid() });
+var lanDownloadOfferSchema = lanUploadOfferSchema.omit({ uploadId: true }).extend({ transferId: external_exports.string().uuid() });
 function isLanUploadAddress(address2) {
   const parts = address2.split(".");
   if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255 || String(Number(p)) !== p))
     return false;
   const [a, b] = parts.map(Number);
   return a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168;
+}
+function createLanTransferPrologue(offer) {
+  if ("uploadId" in offer)
+    return createLanUploadPrologue(offer);
+  const ticket = new URL(offer.url).pathname.split("/").at(-1);
+  return new TextEncoder().encode(JSON.stringify(["ds-harness-remote/lan-download/v1", offer.connectionId, offer.sessionId, offer.transferId, ticket]));
 }
 function createLanUploadPrologue(offer) {
   const ticket = new URL(offer.url).pathname.split("/").at(-1);
@@ -66035,6 +66045,7 @@ var rpcMethods = [
   "harness.remote.transfer.read",
   "workspace.read.binary.open",
   "workspace.read.binary.chunk",
+  "workspace.download.lan.open",
   "workspace.download.open",
   "workspace.download.chunk",
   "workspace.download.close",
@@ -82528,6 +82539,11 @@ var WorkspaceDownloadPeer = class {
     if (!sameFile(download.file, chunk2) || chunk2.offset !== offset2 || chunk2.data.byteLength !== length || chunk2.eof !== (offset2 + length === download.file.bytes)) throw changedFile();
     return chunk2.data;
   }
+  canOpenLan(sessionId, transferId2) {
+    this.prune();
+    const download = this.active.get(transferId2);
+    return !!download && !download.pdf && download.args.workspaceFileScopeId === sessionId && download.file.bytes >= LAN_DOWNLOAD_MIN_BYTES && !download.index && !download.pending;
+  }
   async chunk(input4) {
     const { transferId: transferId2, index } = chunkRequest.parse(input4);
     this.prune();
@@ -84651,6 +84667,7 @@ function invalid() {
 }
 var WorkspaceDownloads = class {
   client;
+  openLan;
   binary;
   office;
   windowed;
@@ -84660,8 +84677,10 @@ var WorkspaceDownloads = class {
   direct2m;
   direct4m;
   codexBinary;
-  constructor(client, capabilities) {
+  constructor(client, capabilities, openLan) {
     this.client = client;
+    if (capabilities.includes(LAN_DOWNLOAD_CAPABILITY))
+      this.openLan = openLan;
     this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
     this.direct2m = capabilities.includes(WORKSPACE_DOWNLOAD_2M_CAPABILITY);
     this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY);
@@ -84723,6 +84742,7 @@ var WorkspaceDownloads = class {
     if (!id7.success)
       throw invalid();
     const transferId2 = id7.data;
+    let lan;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal?.addEventListener("abort", cancel, { once: true });
@@ -84735,7 +84755,12 @@ var WorkspaceDownloads = class {
         throw invalid();
       const step = chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES;
       check2(totalBytes);
-      const fetchChunk = (index) => this.client.rpc("workspace.download.chunk", { transferId: transferId2, index }, controller.signal).then((chunk2) => ({ chunk: chunk2 }), (error62) => ({ error: error62 }));
+      if (!render && this.openLan && totalBytes >= LAN_DOWNLOAD_MIN_BYTES && this.client.getStats().mode === "LAN") {
+        lan = await this.openLan(sessionId, transferId2, controller.signal);
+        check2(totalBytes);
+      }
+      const channel = lan ?? this.client;
+      const fetchChunk = (index) => channel.rpc("workspace.download.chunk", { transferId: transferId2, index }, controller.signal).then((chunk2) => ({ chunk: chunk2 }), (error62) => ({ error: error62 }));
       const pending = [];
       let next = 0;
       for (let offset2 = 0, index = 0; offset2 < totalBytes; index += 1) {
@@ -84758,6 +84783,7 @@ var WorkspaceDownloads = class {
     } finally {
       signal?.removeEventListener("abort", cancel);
       cancel();
+      await lan?.close().catch(() => void 0);
       await this.client.rpc("workspace.download.close", { transferId: transferId2 }, void 0, { timeoutMs: 5e3 }).catch(() => void 0);
     }
   }
@@ -137242,9 +137268,22 @@ var LanUploadHost = class {
   closed = false;
   entries = /* @__PURE__ */ new Set();
   async open(input4) {
-    const p = lanUploadRequestSchema.parse(input4);
+    return this.listen(lanUploadRequestSchema.parse(input4));
+  }
+  async openDownload(input4, download) {
+    const p = lanDownloadRequestSchema.parse(input4);
+    if (!download.canOpenLan(p.sessionId, p.transferId)) throw unavailable2();
+    return this.listen(p, download);
+  }
+  closeDownload(transferId2) {
+    for (const entry2 of this.entries) {
+      if (entry2.download && entry2.transferId === transferId2) void this.dispose(entry2);
+    }
+  }
+  async listen(p, download) {
+    const transferId2 = "transferId" in p ? p.transferId : p.uploadId;
     if (!this.live() || !isLanUploadAddress(p.address) || !this.localAddresses().includes(p.address) || this.entries.size >= 2) throw unavailable2();
-    if ([...this.entries].some((e) => e.uploadId === p.uploadId)) throw unavailable2();
+    if ([...this.entries].some((e) => e.transferId === transferId2)) throw unavailable2();
     const server = createServer5((_request, response) => {
       response.writeHead(404).end();
     });
@@ -137253,7 +137292,7 @@ var LanUploadHost = class {
     server.requestTimeout = 5e3;
     server.keepAliveTimeout = 1e3;
     const wss = new import_websocket_server.default({ noServer: true, maxPayload: 65535, perMessageDeflate: false });
-    const entry2 = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
+    const entry2 = { server, wss, sessionId: p.sessionId, transferId: transferId2, download, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry2);
     try {
       await new Promise((resolve12, reject) => {
@@ -137272,14 +137311,14 @@ var LanUploadHost = class {
       const address2 = server.address();
       if (!address2 || typeof address2 === "string") throw unavailable2();
       const token = randomBytes16(32).toString("base64url");
-      const path = `/ds-harness-remote/upload/${token}`;
-      const offer = {
+      const path = `/ds-harness-remote/${download ? "download" : "upload"}/${token}`;
+      const scope3 = {
         sessionId: p.sessionId,
-        uploadId: p.uploadId,
         connectionId: this.owner.connectionId,
         url: `ws://${p.address}:${address2.port}${path}`,
         expiresInMs: LAN_UPLOAD_TICKET_MS
       };
+      const offer = download ? { ...scope3, transferId: transferId2 } : { ...scope3, uploadId: transferId2 };
       entry2.timer = setTimeout(() => {
         void this.dispose(entry2);
       }, LAN_UPLOAD_TICKET_MS);
@@ -137332,10 +137371,11 @@ var LanUploadHost = class {
       localPrivateKey: identity3.privateKey,
       localPublicKey: identity3.publicKey,
       remotePublicKey: this.owner.peerIdentityKey,
-      prologue: createLanUploadPrologue(offer)
+      prologue: createLanTransferPrologue(offer)
     });
     entry2.noise = noise;
     const incoming = new SecureMessageCodec(), outgoing = new SecureMessageCodec();
+    if (entry2.download) outgoing.enableLargeMessages();
     let tail = Promise.resolve();
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
@@ -137371,7 +137411,10 @@ var LanUploadHost = class {
         const message = decodeMessage(data2);
         const payload = message.payload;
         const params = payload?.params;
-        if (message.type !== "rpc.request" || !params || params.sessionId !== entry2.sessionId || params.uploadId !== entry2.uploadId || !["workspace.upload.open", "workspace.upload.chunk.binary", "workspace.upload.commit", "workspace.upload.abort"].includes(String(payload.method))) throw unavailable2();
+        if (message.type !== "rpc.request" || !params || typeof payload.method !== "string") throw unavailable2();
+        if (entry2.download) {
+          if (payload.method !== "workspace.download.chunk" || params.transferId !== entry2.transferId || data2.byteLength > 8192 || entry2.requests >= 4) throw unavailable2();
+        } else if (params.sessionId !== entry2.sessionId || params.uploadId !== entry2.transferId || !["workspace.upload.open", "workspace.upload.chunk.binary", "workspace.upload.commit", "workspace.upload.abort"].includes(payload.method)) throw unavailable2();
         entry2.queuedBytes += data2.byteLength;
         entry2.requests++;
         touch();
@@ -137379,13 +137422,18 @@ var LanUploadHost = class {
           if (!this.live() || entry2.disposed) return;
           const method = payload.method;
           try {
+            if (entry2.download) {
+              const chunk2 = await entry2.download.chunk(params);
+              await send(createRpcResponse(message.id, chunk2));
+              return;
+            }
             if (entry2.committed || (method === "workspace.upload.open" ? entry2.opened || params.encoding !== "binary-v1" : !entry2.opened)) throw unavailable2();
             if (method === "workspace.upload.open") entry2.opened = true;
             const result = await this.upload.call(method, params);
             if (method === "workspace.upload.commit") entry2.committed = true;
             await send(createRpcResponse(message.id, result));
           } catch (error62) {
-            await send(createRpcError(message.id, safeErrorCode(error62), "The LAN upload could not be completed.")).catch(() => void 0);
+            await send(createRpcError(message.id, safeErrorCode(error62), "The LAN transfer could not be completed.")).catch(() => void 0);
             await this.dispose(entry2);
           } finally {
             entry2.queuedBytes -= data2.byteLength;
@@ -137413,11 +137461,11 @@ var LanUploadHost = class {
     entry2.wss.close();
     entry2.server.closeAllConnections();
     entry2.server.close();
-    if (entry2.opened && !entry2.committed) await this.upload.call("workspace.upload.abort", { sessionId: entry2.sessionId, uploadId: entry2.uploadId }).catch(() => void 0);
+    if (!entry2.download && entry2.opened && !entry2.committed) await this.upload.call("workspace.upload.abort", { sessionId: entry2.sessionId, uploadId: entry2.transferId }).catch(() => void 0);
   }
 };
 function unavailable2() {
-  return new RpcError("FEATURE_NOT_SUPPORTED", "LAN upload is unavailable on this connection.");
+  return new RpcError("FEATURE_NOT_SUPPORTED", "LAN transfer is unavailable on this connection.");
 }
 
 // packages/plugin/src/host-pairing.ts
@@ -139222,8 +139270,17 @@ function buildHarnessRoutes(deps) {
       }
       return bridge.workspaceDownloads.open(params);
     }],
+    ["workspace.download.lan.open", (params) => {
+      const bridge = requireRemoteGateway(deps);
+      if (!bridge.supportsBinaryWorkspaceRead()) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace downloads are unavailable.");
+      return requireFeature(deps.lanUpload, "LAN download is unavailable.").openDownload(params, bridge.workspaceDownloads);
+    }],
     ["workspace.download.chunk", (params) => requireRemoteGateway(deps).workspaceDownloads.chunk(params)],
-    ["workspace.download.close", (params) => requireRemoteGateway(deps).workspaceDownloads.close(params)],
+    ["workspace.download.close", (params) => {
+      const result = requireRemoteGateway(deps).workspaceDownloads.close(params);
+      deps.lanUpload?.closeDownload(params.transferId);
+      return result;
+    }],
     ["harness.remote.compaction.submit", (params) => {
       const route = requireCompaction(deps);
       return route.operations.submit(compactionSubmitSchema.parse(params), route.owner);
@@ -139515,6 +139572,7 @@ var describeParamsSchema = external_exports.object({
 }).strict();
 var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
   BINARY_UPLOAD_CAPABILITY,
+  LAN_DOWNLOAD_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
   BINARY_WORKSPACE_READ_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY,
@@ -139538,6 +139596,7 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
+    if (deps.lanUpload) extras.push(LAN_DOWNLOAD_CAPABILITY);
     if (deps.harnessRemote.supportsCodexDownload()) extras.push(CODEX_DOWNLOAD_CAPABILITY);
     if (deps.enableLargeSecureMessages) extras.push(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
     extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);

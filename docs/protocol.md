@@ -1996,6 +1996,24 @@ workspace.upload.commit
 以上 Params/Result 仍使用 §16 的 `rpc.request` / `rpc.response` / `rpc.error` envelope，
 每次调用各有独立 request ID；上传顺序由 `uploadId`、`offset` 和 Host 状态共同约束。
 
+#### 可选 LAN TCP 下载扩展
+
+Host 在认证后的 `harness.transport.describe` 中同时声明 `workspace.download.binary.v1`
+和 `workspace.download.lan.v1` 时，Android 可为至少 1 MiB 的原文件申请独立数据通道。
+Codex 仍需 `workspace.download.codex.v1`。转换后的 Office 文档不使用此通道。
+
+1. Client 在原加密连接调用 `workspace.download.open` 并校验描述符。首块前调用
+   `workspace.download.lan.open`，传入 `{sessionId,transferId,address}`。Host 只接受本连接、
+   同一会话、未开始读块的有效下载。返回 `{sessionId,transferId,connectionId,url,expiresInMs}`。
+2. 地址限制、握手和超时复用下节上传规则，上传与下载合计每连接最多两个临时监听。
+   路径限定为 `/ds-harness-remote/download/<32-byte base64url ticket>`。
+   独立 Noise IK 的 prologue 为 UTF-8 JSON 数组
+   `["ds-harness-remote/lan-download/v1", connectionId, sessionId, transferId, ticket]`。
+3. 新通道只接受该 transferId 的 `workspace.download.chunk`，沿用原连接的下载描述符、
+   授权、窗口、分块和文件版本检查。关闭仍在原连接调用 `workspace.download.close`。
+   原连接关闭时销毁子连接。票据协商不可用或建连超时可在首块前沿用原通道；
+   身份、票据或协议校验失败、已发送分块请求后断线均终止，不跨通道重放。
+
 #### 可选 LAN TCP 上传扩展
 
 `workspace.upload.lan.v1` 依赖基础与二进制上传能力，只能通过已认证的
