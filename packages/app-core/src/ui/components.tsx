@@ -626,8 +626,8 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   )
 }
 
-/** Apply the split detail pane layout to nested settings controls. */
-export const SettingsDetailContext = createContext(false)
+/** Settings pages use full-width dividers. Only the split detail pane uses compact rows. */
+export const SettingsLayoutContext = createContext<'page' | 'pane' | null>(null)
 
 export function SectionTitle({ children, action, density }: {
   children: ReactNode
@@ -635,7 +635,7 @@ export function SectionTitle({ children, action, density }: {
   density?: 'compact' | 'short'
 }) {
   const styles = useThemedStyles(createStyles)
-  const inSettingsDetail = useContext(SettingsDetailContext)
+  const inSettingsDetail = useContext(SettingsLayoutContext) === 'pane'
   return (
     <View style={[
       styles.sectionTitleRow,
@@ -685,8 +685,7 @@ export function GroupCard({ children, style, raised = false }: { children: React
  * or accessory and a chevron when pressable. Rows after the first draw an
  * inset separator aligned with the label by default.
  */
-export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, fullWidthDivider = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
-  fullWidthDivider?: boolean
+export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
   /** Compact navigation row with a spoken summary and persistent selection. */
   sidebar?: boolean
   icon?: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
@@ -706,7 +705,9 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const inSettingsDetail = useContext(SettingsDetailContext)
+  const settingsLayout = useContext(SettingsLayoutContext)
+  const fullWidthDivider = settingsLayout !== null
+  const inSettingsDetail = settingsLayout === 'pane'
   const compact = inSettingsDetail || sidebar
   const highlighted = sidebar && selected
   const iconColor = danger ? colors.danger : highlighted ? colors.primary : colors.ink
