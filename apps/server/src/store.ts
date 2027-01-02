@@ -728,9 +728,13 @@ export class Store {
     return this.enqueue(async () => {
       options?.authorize?.()
       const device = this.get(id)
+      const descriptor = { ...device.descriptor, name }
+      if (!accountDeviceDescriptorSchema.safeParse(descriptor).success) {
+        throw new ApiError('INVALID_MESSAGE')
+      }
       const candidateDevices: Record<string, SavedDevice> = {
         ...this.state.devices,
-        [id]: { ...device, descriptor: { ...device.descriptor, name } },
+        [id]: { ...device, descriptor },
       }
       await this.save({ devices: candidateDevices })
       device.descriptor.name = name
