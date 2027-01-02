@@ -401,7 +401,7 @@ async function refreshSessionModels(ctx: DispatchContext, session: Session) {
       method: 'dsh/sessionModels',
       params: { backend, sessionId: session.sessionId },
     })
-    if (ctx.isClosed()) return
+    if (ctx.isClosed() || ctx.sessions.get(session.key) !== session) return
     session.setModels(models)
   } catch {
     session.modelsChecked = true
@@ -440,6 +440,8 @@ async function changeHiveModel(
   const backend = session.agent.acp
   if (!backend || !ctx.acp) throw new ModelChangeRefused()
   if (session.busy || session.pendingSubmit) throw new ModelChangeRefused('busy')
+  const live = () => !ctx.isClosed() && ctx.sessions.get(session.key) === session
+  const before = JSON.stringify([session.models, session.effort])
   let reply: unknown
   try {
     reply = await ctx.acp.callHive({
@@ -454,14 +456,16 @@ async function changeHiveModel(
   } catch {
     throw new ModelChangeRefused()
   }
-  if (ctx.isClosed()) throw new ModelChangeRefused()
+  if (!live()) throw new ModelChangeRefused()
   await refreshSessionModels(ctx, session)
-  if (session.models?.current !== model) {
-    const selected = record(record(reply).selected)
-    const nextModel = string(selected.model) ?? model
-    const nextEffort = string(selected.reasoningEffort) ?? reasoningEffort
-    if (session.noteModelSelection(nextModel, nextEffort)) session.state()
+  if (!live()) throw new ModelChangeRefused()
+  const selected = record(record(reply).selected)
+  const nextModel = string(selected.model) ?? model
+  const nextEffort = string(selected.reasoningEffort) ?? reasoningEffort
+  if (session.models?.current !== nextModel || (nextEffort !== undefined && session.effort?.current !== nextEffort)) {
+    session.noteModelSelection(nextModel, nextEffort)
   }
+  if (before !== JSON.stringify([session.models, session.effort])) session.state()
   if (session.models?.options.length) ctx.modelMenus.set(backend, session.modelMenu())
   return session.models?.options.length
     ? {

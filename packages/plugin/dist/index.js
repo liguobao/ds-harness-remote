@@ -112544,7 +112544,7 @@ function parseBackendVersion(output2) {
   }
   return void 0;
 }
-async function probeBackendVersion(binary, run2 = execFileAsync3) {
+async function probeBackendVersion(binary, run2 = execFileCommand) {
   try {
     const result = await run2(binary, ["--version"], {
       timeout: BACKEND_VERSION_TIMEOUT_MS,
@@ -132734,7 +132734,11 @@ var AcpRemoteGateway = class {
     const cached2 = this.backendVersionCache.get(id7);
     if (cached2?.binary === binary) return cached2.version;
     const version3 = probeBackendVersion(binary).catch(() => void 0);
-    this.backendVersionCache.set(id7, { binary, version: version3 });
+    const entry2 = { binary, version: version3 };
+    this.backendVersionCache.set(id7, entry2);
+    void version3.then((result) => {
+      if (result === void 0 && this.backendVersionCache.get(id7) === entry2) this.backendVersionCache.delete(id7);
+    });
     return version3;
   }
   defaultBackend() {
@@ -149080,7 +149084,7 @@ async function refreshSessionModels(ctx, session3) {
       method: "dsh/sessionModels",
       params: { backend, sessionId: session3.sessionId }
     });
-    if (ctx.isClosed()) return;
+    if (ctx.isClosed() || ctx.sessions.get(session3.key) !== session3) return;
     session3.setModels(models);
   } catch {
     session3.modelsChecked = true;
@@ -149107,6 +149111,8 @@ async function changeHiveModel(ctx, session3, model, reasoningEffort) {
   const backend = session3.agent.acp;
   if (!backend || !ctx.acp) throw new ModelChangeRefused();
   if (session3.busy || session3.pendingSubmit) throw new ModelChangeRefused("busy");
+  const live = () => !ctx.isClosed() && ctx.sessions.get(session3.key) === session3;
+  const before = JSON.stringify([session3.models, session3.effort]);
   let reply;
   try {
     reply = await ctx.acp.callHive({
@@ -149121,14 +149127,16 @@ async function changeHiveModel(ctx, session3, model, reasoningEffort) {
   } catch {
     throw new ModelChangeRefused();
   }
-  if (ctx.isClosed()) throw new ModelChangeRefused();
+  if (!live()) throw new ModelChangeRefused();
   await refreshSessionModels(ctx, session3);
-  if (session3.models?.current !== model) {
-    const selected = record6(record6(reply).selected);
-    const nextModel = string4(selected.model) ?? model;
-    const nextEffort = string4(selected.reasoningEffort) ?? reasoningEffort;
-    if (session3.noteModelSelection(nextModel, nextEffort)) session3.state();
+  if (!live()) throw new ModelChangeRefused();
+  const selected = record6(record6(reply).selected);
+  const nextModel = string4(selected.model) ?? model;
+  const nextEffort = string4(selected.reasoningEffort) ?? reasoningEffort;
+  if (session3.models?.current !== nextModel || nextEffort !== void 0 && session3.effort?.current !== nextEffort) {
+    session3.noteModelSelection(nextModel, nextEffort);
   }
+  if (before !== JSON.stringify([session3.models, session3.effort])) session3.state();
   if (session3.models?.options.length) ctx.modelMenus.set(backend, session3.modelMenu());
   return session3.models?.options.length ? {
     kind: "switched",

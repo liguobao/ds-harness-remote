@@ -428,7 +428,12 @@ export class AcpRemoteGateway {
     const cached = this.backendVersionCache.get(id)
     if (cached?.binary === binary) return cached.version
     const version = probeBackendVersion(binary).catch(() => undefined)
-    this.backendVersionCache.set(id, { binary, version })
+    const entry = { binary, version }
+    this.backendVersionCache.set(id, entry)
+    // A timed-out probe is not a stable answer; let a later list retry it.
+    void version.then(result => {
+      if (result === undefined && this.backendVersionCache.get(id) === entry) this.backendVersionCache.delete(id)
+    })
     return version
   }
 

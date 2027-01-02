@@ -19,6 +19,12 @@ import {
 } from '../src/acp/backend-installer.js'
 
 const directories: string[] = []
+const { execFileCommandMock } = vi.hoisted(() => ({ execFileCommandMock: vi.fn() }))
+
+vi.mock('../src/acp/windows-spawn.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/acp/windows-spawn.js')>()
+  return { ...actual, execFileCommand: execFileCommandMock }
+})
 
 describe('ACP backend version probe', () => {
   it('extracts a short display version from real --version output', () => {
@@ -40,6 +46,15 @@ describe('ACP backend version probe', () => {
     expect(await probeBackendVersion('opencode-cli', failed)).toBeUndefined()
     const stderr = vi.fn(async () => { throw { stderr: 'version 3.1.0' } })
     expect(await probeBackendVersion('opencode-cli', stderr)).toBe('3.1.0')
+  })
+
+  it('routes the default probe through the batch-aware executor for Windows shims', async () => {
+    execFileCommandMock.mockResolvedValueOnce({ stdout: 'opencode v2.7.0\r\n', stderr: '' })
+    const shim = 'C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd'
+    expect(await probeBackendVersion(shim)).toBe('2.7.0')
+    expect(execFileCommandMock).toHaveBeenCalledWith(shim, ['--version'], expect.objectContaining({
+      timeout: 4_000, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024,
+    }))
   })
 })
 

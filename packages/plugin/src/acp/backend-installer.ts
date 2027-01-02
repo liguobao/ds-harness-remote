@@ -4,7 +4,13 @@ import { access, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutableAsync, WINDOWS_EXECUTABLE_EXTENSIONS } from './windows-spawn.js'
+import {
+  execFileCommand,
+  isWindowsExecutablePath,
+  selectWindowsExecutable,
+  selectWindowsExecutableAsync,
+  WINDOWS_EXECUTABLE_EXTENSIONS,
+} from './windows-spawn.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -34,7 +40,7 @@ export type BackendVersionRunner = (
 
 export async function probeBackendVersion(
   binary: string,
-  run: BackendVersionRunner = execFileAsync as unknown as BackendVersionRunner,
+  run: BackendVersionRunner = execFileCommand,
 ): Promise<string | undefined> {
   try {
     const result = await run(binary, ['--version'], {

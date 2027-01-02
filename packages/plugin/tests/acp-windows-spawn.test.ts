@@ -15,6 +15,7 @@ import {
   installOrConfigureBackend,
   lookupSystemPath,
   lookupSystemPathAsync,
+  probeBackendVersion,
 } from '../src/acp/backend-installer.js'
 import { AntigravityAcpClient } from '../src/acp/adapters/antigravity-process.js'
 import { ClaudeAcpClient } from '../src/acp/adapters/claude-process.js'
@@ -223,6 +224,13 @@ describe('Windows ACP executable filtering and .cmd/.bat spawn safety', () => {
         },
       },
     ])
+  })
+
+  it.skipIf(process.platform !== 'win32')('probes --version through a real .cmd shim without EINVAL', async () => {
+    const dir = await makeTempDir()
+    const shim = join(dir, 'opencode.cmd')
+    await writeFile(shim, '@echo off\r\necho opencode v2.7.0\r\n')
+    expect(await probeBackendVersion(shim)).toBe('2.7.0')
   })
 
   it('falls back to cmd.exe /d /s /c with safe escaping and windowsHide: true, and rejects CR/LF/NUL', () => {
