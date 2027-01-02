@@ -13,8 +13,8 @@ import {
 } from './session-models.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { canSignalChild, isPromiseLike, spawnCommandAsync } from '../windows-spawn.js'
-import { Buffer } from 'node:buffer'
 import { AcpStdioJsonRpcChannel } from './stdio-jsonrpc.js'
+import { terminateChildProcess } from './process-lifecycle.js'
 import type { SafeLogger } from '../../logging.js'
 import { ACP_HISTORY_LOAD_TIMEOUT_MS } from '../history-events.js'
 import { PLUGIN_VERSION } from '../../version.js'
@@ -24,7 +24,6 @@ const ACP_REQUEST_TIMEOUT_MS = 60_000
 const ACP_PROMPT_TIMEOUT_MS = 10 * 60_000
 const ACP_START_TIMEOUT_MS = 20_000
 const MAX_SESSION_COMMANDS = 128
-const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 
 export interface CursorAcpNotification {
   kind: 'notification'
@@ -135,7 +134,6 @@ export class CursorAcpClient implements CursorAcpLike {
   private process?: ChildProcessWithoutNullStreams
   private readonly inboundHandlers = new Set<CursorAcpInboundHandler>()
   private readonly unavailableHandlers = new Set<CursorAcpUnavailableHandler>()
-  private stderrBytes = 0
   private ready = false
   private closed = false
   private failureNotified = false
@@ -392,11 +390,11 @@ export class CursorAcpClient implements CursorAcpLike {
   }
 
   async respond(id: string | number, result: unknown): Promise<void> {
-    this.rpc.write({ jsonrpc: '2.0', id, result })
+    this.rpc.respond(id, result)
   }
 
   async respondError(id: string | number, code: number, message: string): Promise<void> {
-    this.rpc.write({ jsonrpc: '2.0', id, error: { code, message } })
+    this.rpc.respondError(id, code, message)
   }
 
   onInbound(handler: CursorAcpInboundHandler): () => void {
@@ -427,23 +425,7 @@ export class CursorAcpClient implements CursorAcpLike {
     const inFlightStart = this.startPromise
     const child = this.process
     this.process = undefined
-    const childExit = !canSignalChild(child)
-      ? Promise.resolve()
-      : new Promise<void>(resolve => {
-          const timer = setTimeout(() => {
-            if (canSignalChild(child)) {
-              try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
-            }
-            resolve()
-          }, 2_000)
-          timer.unref?.()
-          child.once('exit', () => {
-            clearTimeout(timer)
-            resolve()
-          })
-          try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
-        })
-    await Promise.all([childExit, inFlightStart?.catch(() => undefined)])
+    await Promise.all([terminateChildProcess(child), inFlightStart?.catch(() => undefined)])
   }
 
   private async startOnce(): Promise<void> {
@@ -471,18 +453,7 @@ export class CursorAcpClient implements CursorAcpLike {
       throw new CursorAcpError(this.code('CLOSED'), `${this.adapterLabel} ACP was closed.`)
     }
     this.process = child
-    this.rpc.resetBuffer()
-    this.stderrBytes = 0
-    child.stdout.on('data', chunk => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer.from(chunk as Uint8Array))
-    })
-    child.stderr.on('data', chunk => {
-      if (this.process !== child) return
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES, this.stderrBytes + Buffer.byteLength(chunk))
-    })
-    child.on('error', error => {
-      if (this.process === child) this.handleProcessFailure(this.code('BINARY_UNAVAILABLE'), error)
-    })
+    this.rpc.attachProcess(child)
     child.on('exit', (code, signal) => {
       if (this.process !== child) return
       this.process = undefined
@@ -498,7 +469,7 @@ export class CursorAcpClient implements CursorAcpLike {
         this.logger?.warn(`${this.adapterLabel} ACP exited`, {
           code: code ?? 'none',
           signal: signal ?? 'none',
-          stderrBytes: this.stderrBytes,
+          stderrBytes: this.rpc.stderrBytes,
         })
         this.notifyUnavailable(this.code('ACP_EXITED'))
       }

@@ -45,6 +45,14 @@ export const motionTokens = {
     // hovering through a symmetric middle.
     retreat: [0.3, 0, 0.8, 0.15],
   },
+  route: {
+    enter: 300,
+    exit: 260,
+    swipeFinish: 180,
+    // A full-width slide needs a gentler start than a short sheet offset.
+    slide: [0.32, 0.08, 0.24, 1],
+    settle: [0.2, 0.6, 0.35, 1],
+  },
   spring: { bounciness: 0, speed: 14 },
 } as const
 

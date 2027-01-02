@@ -1,12 +1,20 @@
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
+import { MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import type { HostAuthorizationControl } from '../src/client-runtime.js'
+import { resolveConfig, type Config } from '../src/config.js'
+import { PluginControlRuntime } from '../src/control-runtime.js'
 import { observeWebRoutes } from '../src/plugin-http.js'
+import { TIMELINE_EDIT_ENDPOINT, TIMELINE_PACKAGE } from '../src/plugin-http-policy.js'
 import { PluginRouteBridge } from '../src/plugin-route-bridge.js'
 import { createPluginRouteFetch } from '../src/plugin-route-client.js'
-import { RemoteRpcCatalog, RemoteRpcPolicy, storedRemoteRpcPlugins } from '../src/remote-rpc-plugins.js'
+import { RemoteRpcCatalog, RemoteRpcPolicy, storedRemoteRpcPlugins, type RemoteRpcPlugin } from '../src/remote-rpc-plugins.js'
 
 const packageName = 'sample-notes'
 const endpoint = 'fetch POST /api/notes/list'
@@ -935,5 +943,275 @@ describe('package-scoped plugin HTTP', () => {
     satLocal.length = 0
     expect((await satWrapped('api/notes/delete-512', { method: 'POST', body: '{}' })).status).toBe(200)
     expect(satLocal).toEqual(['/api/notes/delete-512'])
+  })
+
+  it('requires explicit Host grant and supports live revocation for Timeline edit across load orders (#1167)', async () => {
+    const ctx = new Context()
+    const entries = new Map<string, { options: { name: string; disabled: boolean } }>()
+    const fiberEntries = new WeakMap<object, string>()
+    const locate = (fiber: unknown): string | undefined => {
+      const seen = new Set<object>()
+      let current = fiber as { parent?: { fiber?: unknown } } | undefined
+      while (current && !seen.has(current)) {
+        seen.add(current)
+        const id = fiberEntries.get(current)
+        if (id) return id
+        current = current.parent?.fiber as typeof current
+      }
+      return undefined
+    }
+    ctx.provide('loader', {
+      locate,
+      resolve: (id: string) => {
+        const entry = entries.get(id)
+        if (!entry) throw new Error('missing')
+        return entry
+      },
+    })
+    new ConnectionAuthentication(ctx)
+    const connection = new HostConnectionService(ctx, [])
+    const server = new TestWebServer(ctx)
+
+    const timelineOptions = { name: TIMELINE_PACKAGE, disabled: false }
+    entries.set('timeline', { options: timelineOptions })
+    let responseValue: unknown = { saved: true }
+    const receivedPeers: unknown[] = []
+    const timelineHandler = vi.fn(async (rpcEndpoint: string, payload: unknown, _signal: AbortSignal, peer: unknown) => {
+      receivedPeers.push(peer)
+      return { ok: true as const, value: { endpoint: rpcEndpoint, payload, ...(responseValue as object) } }
+    })
+
+    // Register Timeline BEFORE observeWebRoutes() to mirror built-in optional bundle load order.
+    const timelineFiber = ctx.plugin((c: Context) => {
+      fiberEntries.set(c.fiber, 'timeline')
+      c.effect(() => c.get('connection')!.rpc.handle('/timeline', timelineHandler), 'timeline-mount')
+    })
+    const controlDir = await mkdtemp(join(tmpdir(), 'dsh-plugin-http-timeline-'))
+
+    try {
+      await timelineFiber.await()
+      // Observe routes AFTER Timeline mounted, and simulate a hot reload of the observer.
+      await observeWebRoutes(ctx)
+      const reloadFiber = ctx.plugin(async (c: Context) => { await observeWebRoutes(c) })
+      await reloadFiber.await()
+      await reloadFiber.dispose()
+
+      const catalog = new RemoteRpcCatalog(ctx)
+      expect(catalog.list()).toEqual([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }])
+      expect(catalog.resolveHttp(TIMELINE_EDIT_ENDPOINT)).toEqual({ kind: 'forwardable', packageName: TIMELINE_PACKAGE })
+
+      // Verify grant schema boundary: only @deepseek-ai/dsh-timeline may hold web POST /timeline/edit,
+      // while existing third-party snapshots with unrelated /timeline/* paths remain intact on upgrade.
+      expect(storedRemoteRpcPlugins([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }]))
+        .toEqual([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }])
+      const legacyThirdPartyGrants = [
+        { packageName: 'sample-timeline-viewer', endpoints: ['web GET /timeline/export', 'fetch POST /api/timeline/items'] },
+        { packageName, endpoints: [endpoint] },
+      ]
+      expect(storedRemoteRpcPlugins(legacyThirdPartyGrants)).toEqual(legacyThirdPartyGrants)
+      for (const rejected of [
+        [{ packageName: TIMELINE_PACKAGE, endpoints: ['timeline/edit'] }],
+        [{ packageName: TIMELINE_PACKAGE, endpoints: ['stream timeline/edit'] }],
+        [{ packageName: TIMELINE_PACKAGE, endpoints: ['web GET /timeline/state'] }],
+        [{ packageName: TIMELINE_PACKAGE, endpoints: ['web POST /timeline/delete'] }],
+        [{ packageName: '@deepseek-ai/dsh-other', endpoints: [TIMELINE_EDIT_ENDPOINT] }],
+        [{ packageName: 'dsh-timeline', endpoints: [TIMELINE_EDIT_ENDPOINT] }],
+        [{ packageName: 'sample-notes', endpoints: [TIMELINE_EDIT_ENDPOINT] }],
+      ]) {
+        expect(storedRemoteRpcPlugins(rejected)).toEqual([])
+      }
+
+      let policy = new RemoteRpcPolicy([], [], catalog)
+      const legacy = vi.fn()
+      const bridge = new PluginRouteBridge(legacy, undefined, undefined, undefined, undefined,
+        (body, signal) => catalog.dispatch(body, connection.browserPeer,
+          () => policy.allowsHttp(body.packageName, body.endpoint), signal))
+      const requestBody = {
+        type: 'client-request',
+        rpcId: 'tl-1',
+        method: 'edit',
+        payload: { sessionId: 'sess-1', action: 'discuss', text: 'send to agent' },
+      }
+      const invoke = (pkg = TIMELINE_PACKAGE, ep = TIMELINE_EDIT_ENDPOINT) => bridge.call({
+        route: 'plugin.http',
+        body: { packageName: pkg, endpoint: ep, payload: requestBody },
+      })
+      const denied = { code: 'METHOD_NOT_ALLOWED' }
+
+      // 1. Default-off: unauthorized call is rejected before reaching the Timeline handler.
+      expect(policy.allowsHttp(TIMELINE_PACKAGE, TIMELINE_EDIT_ENDPOINT)).toBe(false)
+      await expect(invoke()).rejects.toMatchObject(denied)
+      expect(timelineHandler).not.toHaveBeenCalled()
+
+      // 2. Explicit Host grant via PluginControlRuntime settings toggle enables the live bridge.
+      let persistedConfig: Config = { role: 'host' }
+      let controlHandler!: (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<{ ok: boolean; value?: unknown }>
+      const controlRuntime = new PluginControlRuntime(
+        resolveConfig(persistedConfig),
+        controlDir,
+        {
+          get: () => persistedConfig,
+          replace: async next => { persistedConfig = next },
+        },
+        undefined,
+        {
+          remoteRpcPlugins: () => catalog.list(),
+          setRemoteRpcAllowlist: (endpoints: readonly string[], grants: RemoteRpcPlugin[] = [], dsBotEnabled?: boolean, agentShareEnabled?: boolean) => {
+            policy = new RemoteRpcPolicy(endpoints, grants, catalog, dsBotEnabled, agentShareEnabled)
+          },
+        } as unknown as HostAuthorizationControl,
+      )
+      controlRuntime.register({
+        rpc: {
+          handle: (_channel, next) => {
+            controlHandler = next
+            return async () => undefined
+          },
+        },
+      })
+      const toggleTimeline = (enabled: boolean, endpoints: string[] = [TIMELINE_EDIT_ENDPOINT]) => controlHandler(
+        'settings.remoteRpcPlugin.set',
+        { packageName: TIMELINE_PACKAGE, enabled, endpoints },
+        new AbortController().signal,
+      )
+      const grantResponse = await toggleTimeline(true)
+      expect(grantResponse.ok).toBe(true)
+      expect(persistedConfig.remoteRpcPluginGrants).toEqual([{ packageName: TIMELINE_PACKAGE, endpoints: [TIMELINE_EDIT_ENDPOINT] }])
+
+      const okResult = await invoke()
+      expect(okResult).toEqual({
+        status: 200,
+        json: {
+          type: 'server-response',
+          rpcId: 'tl-1',
+          result: { ok: true, value: { endpoint: 'edit', payload: requestBody.payload, saved: true } },
+        },
+      })
+      expect(receivedPeers).toEqual([connection.browserPeer])
+      expect(legacy).not.toHaveBeenCalled()
+
+      // Non-owner peer is always rejected even when granted.
+      await expect(catalog.dispatch(
+        { packageName: TIMELINE_PACKAGE, endpoint: TIMELINE_EDIT_ENDPOINT, payload: requestBody },
+        { principal: { kind: 'guest' }, signal: new AbortController().signal },
+        () => policy.allowsHttp(TIMELINE_PACKAGE, TIMELINE_EDIT_ENDPOINT),
+        new AbortController().signal,
+      )).rejects.toMatchObject(denied)
+
+      // Oversized response is rejected with RESPONSE_TOO_LARGE.
+      responseValue = { blob: 'x'.repeat(MAX_SECURE_MESSAGE_BYTES + 1024) }
+      await expect(invoke()).rejects.toMatchObject({ code: 'RESPONSE_TOO_LARGE' })
+      responseValue = { saved: true }
+
+      // Disabling or shadowing the Timeline route fails closed even while granted.
+      timelineOptions.disabled = true
+      await expect(invoke()).rejects.toMatchObject(denied)
+      timelineOptions.disabled = false
+
+      const shadowDispose = server.register({ kind: 'exact', path: '/timeline/edit', methods: ['POST'], handler() {} })
+      await expect(invoke()).rejects.toMatchObject(denied)
+      shadowDispose()
+
+      // 3. Explicit Host revocation via PluginControlRuntime immediately blocks subsequent calls.
+      const revokeResponse = await toggleTimeline(false)
+      expect(revokeResponse.ok).toBe(true)
+      expect(persistedConfig.remoteRpcPluginGrants).toEqual([])
+      expect(policy.allowsHttp(TIMELINE_PACKAGE, TIMELINE_EDIT_ENDPOINT)).toBe(false)
+      await expect(invoke()).rejects.toMatchObject(denied)
+
+      // 4. Client fetch interceptor: forwards in Remote mode (never falls back locally when denied/disconnected), keeps Local mode local.
+      let clientMode: 'remote' | 'local' = 'remote'
+      const localCalls: string[] = []
+      const remoteCalls: unknown[] = []
+      const original = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), 'https://client.test/')
+        if (url.pathname.startsWith('/ds-harness-remote/') && typeof init?.body === 'string') {
+          const parsed = JSON.parse(init.body) as { rpcId?: string; method?: string; payload?: Record<string, unknown> }
+          if (parsed.method === 'plugin.route.resolve') {
+            const resolved = catalog.resolveHttp(String(parsed.payload?.key ?? ''))
+            const value = resolved.kind === 'none' ? null
+              : resolved.kind === 'builtin' ? { kind: 'builtin' }
+                : resolved.kind === 'forwardable' ? resolved.packageName : ''
+            return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value } })
+          }
+          if (parsed.method === 'status') {
+            return Response.json({
+              type: 'server-response',
+              rpcId: parsed.rpcId,
+              result: {
+                ok: true,
+                value: clientMode === 'local'
+                  ? { mode: 'local' }
+                  : { mode: 'remote', connected: true, connectedTargetDeviceId: 'host-1', backend: 'harness', remoteFeatures: { pluginRoute: true } },
+              },
+            })
+          }
+          if (parsed.method === 'plugin.route') {
+            remoteCalls.push(parsed.payload)
+            try {
+              const forwarded = await bridge.call({ route: 'plugin.http', body: parsed.payload?.body })
+              return Response.json({ type: 'server-response', rpcId: parsed.rpcId, result: { ok: true, value: forwarded } })
+            } catch (error) {
+              const code = (error as { code?: string }).code ?? 'METHOD_NOT_ALLOWED'
+              return Response.json({
+                type: 'server-response',
+                rpcId: parsed.rpcId,
+                result: { ok: false, error: { code, message: 'denied', details: { remoteCode: code } } },
+              })
+            }
+          }
+        }
+        localCalls.push(url.pathname)
+        return Response.json({ source: 'local' })
+      })
+      const wrapped = createPluginRouteFetch(original, 'https://client.test/')
+
+      // Remote mode while Host revoked -> 403, never falls back to local Client DSH.
+      const deniedClientRes = await wrapped('timeline/edit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      })
+      expect(deniedClientRes.status).toBe(403)
+      expect(localCalls).toEqual([])
+      expect(remoteCalls).toHaveLength(1)
+
+      // Re-grant on Host -> Remote mode succeeds and returns Host response without touching local DSH.
+      await toggleTimeline(true)
+      const okClientRes = await wrapped('timeline/edit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      })
+      expect(okClientRes.status).toBe(200)
+      expect(await okClientRes.json()).toMatchObject({
+        type: 'server-response',
+        rpcId: 'tl-1',
+        result: { ok: true, value: { endpoint: 'edit', saved: true } },
+      })
+      expect(localCalls).toEqual([])
+
+      // Local mode still executes directly against local DSH without forwarding.
+      clientMode = 'local'
+      const localRes = await wrapped('timeline/edit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      })
+      expect(localRes.status).toBe(200)
+      expect(await localRes.json()).toEqual({ source: 'local' })
+      expect(localCalls).toEqual(['/timeline/edit'])
+
+      // Unloading Timeline removes it from catalog and rejects further calls; saved grant remains revocable.
+      await timelineFiber.dispose()
+      expect(catalog.list()).toEqual([])
+      await expect(invoke()).rejects.toMatchObject(denied)
+      const revokeAfterUnload = await toggleTimeline(false, [])
+      expect(revokeAfterUnload.ok).toBe(true)
+      expect(persistedConfig.remoteRpcPluginGrants).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(controlDir, { recursive: true, force: true })
+    }
   })
 })

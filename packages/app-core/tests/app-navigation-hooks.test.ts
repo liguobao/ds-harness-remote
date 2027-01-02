@@ -486,6 +486,7 @@ describe('useHardwareBack', () => {
     const scenarios: Array<{
       name: string
       state: {
+        transitioning?: boolean
         signingOut: boolean
         attentionInboxOpen: boolean
         hostSwitcherOpen: boolean
@@ -593,6 +594,22 @@ describe('useHardwareBack', () => {
         },
       },
       {
+        name: 'back during exit is consumed without popping the revealed route',
+        state: {
+          transitioning: true,
+          signingOut: false,
+          attentionInboxOpen: false,
+          hostSwitcherOpen: false,
+          homeMenuOpen: false,
+          route: { name: 'settings' },
+          routesLength: 2,
+        },
+        expectedReturn: true,
+        assert: () => {
+          expect(pop).not.toHaveBeenCalled()
+        },
+      },
+      {
         name: 'nested route pops navigation stack',
         state: {
           signingOut: false,
@@ -620,6 +637,7 @@ describe('useHardwareBack', () => {
           pop.mockClear()
           hookHarness.flush(() =>
             useHardwareBack({
+              transitioning: false,
               ...scenario.state,
               cancelInboundShareDevicePick,
               setHostSwitcherOpen,

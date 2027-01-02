@@ -3,20 +3,20 @@ import { expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { RpcRouter } from '../src/rpc-router.js'
-import { compactSessionList, HostSessionListCache } from '../src/session-list-cache.js'
+import { compactSessionList, compactSessionListRow, HostSessionListCache } from '../src/session-list-cache.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 
 const payload = { args: { _request: {} } }
 const list = { endpoint: 'session/list', payload }
 const compact = { ...list, compactSessionList: true }
 
-function setup(items: unknown[], readArchivedSessionIds = (): string[] => []) {
+function setup(items: unknown[], readArchivedSessionIds = (): string[] => [], cached = true) {
   let mode = 'Relay'
   const dispatch = vi.fn(async () => ({ ok: true as const, value: { items, next: 'cursor' } }))
   const gateway: LocalTypertGateway = {
     supportsCarrier: true, dispatch, invoke: vi.fn(), open: vi.fn(), failure: vi.fn(),
   }
-  const cache = new HostSessionListCache(gateway, { readArchivedSessionIds })
+  const cache = cached ? new HostSessionListCache(gateway, { readArchivedSessionIds }) : undefined
   const bridge = new HarnessRemoteBridge(
     gateway, vi.fn(), undefined, '0.2.2', undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, cache, undefined, { mode: () => mode }, readArchivedSessionIds,
@@ -58,6 +58,28 @@ it('negotiates only on Relay and keeps full and compact consumers of one scan is
   }
 })
 
+it('checks the transport after a pending scan and applies the same projection without a cache', async () => {
+  const items = [{ sessionId: 's', title: 'Alias', projections: { values: { sessionStats: { count: 1 } } } }]
+  await runScenarios([true, false].map(cached => ({
+    name: cached ? 'cached' : 'uncached', run: async () => {
+      const { bridge, dispatch, changeMode } = setup(items, undefined, cached)
+      try {
+        dispatch.mockImplementationOnce(async () => {
+          changeMode('LAN')
+          return { ok: true as const, value: { items, next: 'cursor' } }
+        })
+        expect(await bridge.call(compact)).toEqual({ ok: true, value: { items, next: 'cursor' } })
+        changeMode('Relay')
+        expect(await bridge.call(compact)).toEqual({ ok: true, value: { items: [
+          { ...items[0], projections: { values: { title: 'Alias' } } },
+        ], next: 'cursor' } })
+      } finally {
+        await bridge.closeAll()
+      }
+    },
+  })))
+})
+
 it('rejects unsupported endpoints, payloads and flags before dispatch', async () => {
   const { bridge, dispatch } = setup([])
   try {
@@ -89,6 +111,25 @@ it('applies the current archive registry and descendant policy before projecting
     ids = []
     expect(await bridge.call(compact)).toMatchObject({ value: { items: [archived, child, fork] } })
     expect(dispatch).toHaveBeenCalledTimes(1)
+  } finally {
+    await bridge.closeAll()
+  }
+})
+
+it('projects the final wire row before size accounting even when title fallback increases its size', async () => {
+  const title = '会话'.repeat(85) + 'ab'
+  const items = [
+    { sessionId: 'grows', title, projections: { values: {} } },
+    { sessionId: 'shrinks', title, projections: { values: { sessionStats: 'x'.repeat(2048) } } },
+  ]
+  const { bridge } = setup(items)
+  try {
+    const projected = items.map(compactSessionListRow)
+    const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
+    expect(bytes(projected[0])).toBeGreaterThan(bytes(items[0]))
+    expect(bytes(projected[1])).toBeLessThan(bytes(items[1]))
+    expect(await bridge.call(compact)).toEqual({ ok: true, value: { next: 'cursor', items: projected } })
+    expect(await bridge.call(list)).toEqual({ ok: true, value: { next: 'cursor', items } })
   } finally {
     await bridge.closeAll()
   }

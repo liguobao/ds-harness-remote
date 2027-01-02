@@ -418,23 +418,26 @@ function compactDirectoryTitle(row: Record<string, unknown>, values: Record<stri
   return nonEmptyTitle(row.name) ?? nonEmptyTitle(row.label) ?? nonEmptyTitle(row.title)
 }
 
-/** Apply after sanitization and archive filtering, never to the shared scan. */
+/** Project a sanitized, archive-filtered row before measuring its final wire size. */
+export function compactSessionListRow(row: unknown): unknown {
+  if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
+  const values = Object.fromEntries(
+    Object.entries(row.projections.values).filter(([key]) => DIRECTORY_PROJECTIONS.has(key)),
+  )
+  // Some clients read only the projection title, others use the row title.
+  if (!nonEmptyTitle(values.title)) {
+    const title = compactDirectoryTitle(row, row.projections.values)
+    if (title !== undefined) values.title = title
+  }
+  // A text summary may encode a handoff preview. Leave it as a summary
+  // for the client's preview parser instead of exposing it as a raw title.
+  if (typeof row.projections.values.summary === 'string') values.summary = row.projections.values.summary
+  return { ...row, projections: { ...row.projections, values } }
+}
+
+/** The standard list keeps its original envelope and row budget. */
 export function compactSessionList(result: TypertRpcResult): TypertRpcResult {
-  return transformSessionListResult(result, rows => rows.map(row => {
-    if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
-    const values = Object.fromEntries(
-      Object.entries(row.projections.values).filter(([key]) => DIRECTORY_PROJECTIONS.has(key)),
-    )
-    // Some clients read only the projection title, others use the row title.
-    if (!nonEmptyTitle(values.title)) {
-      const title = compactDirectoryTitle(row, row.projections.values)
-      if (title !== undefined) values.title = title
-    }
-    // A text summary may encode a handoff preview. Leave it as a summary
-    // for the client's preview parser instead of exposing it as a raw title.
-    if (typeof row.projections.values.summary === 'string') values.summary = row.projections.values.summary
-    return { ...row, projections: { ...row.projections, values } }
-  }))
+  return transformSessionListResult(result, rows => rows.map(compactSessionListRow))
 }
 
 function sanitizeSessionListResult(result: TypertRpcResult): TypertRpcResult {
