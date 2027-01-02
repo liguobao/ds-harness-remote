@@ -98412,38 +98412,45 @@ var AcpLiveProjection = class {
       piToolCalls: /* @__PURE__ */ new Map()
     };
   }
-  snapshotFrame(session3, history2, follow) {
-    const step = follow.step;
-    const assistantStream = follow.assistantAttempt === void 0 ? { revision: follow.assistantStreamRevision } : {
-      revision: follow.assistantStreamRevision,
-      activeAttempt: {
-        attemptId: follow.assistantAttempt.attemptId,
-        startedAfterSeq: follow.assistantAttempt.startedAfterSeq,
-        turn: follow.turn,
-        step,
-        nextIndex: follow.assistantAttempt.nextIndex,
-        stream: [...follow.assistantAttempt.stream]
+  buildSnapshotProjections(session3) {
+    return {
+      asOfSeq: session3.projectionSeq ?? -1,
+      values: {
+        title: session3.title ?? acpBackendLabel(this.context.backend),
+        sessionListMetadata: { blank: session3.blank && session3.events.length === 0, lastPromptAt: null },
+        modelSelection: this.context.modelSelectionProjection(session3.sessionId),
+        permissions: this.context.permissionsProjection(session3.sessionId),
+        imageLimits: acpImageLimits(this.context.backend),
+        ...session3.agentPreset !== void 0 ? { agentPreset: session3.agentPreset } : {},
+        ...session3.todos !== void 0 ? { todos: session3.todos } : {},
+        ...session3.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session3.contextUsage) } : {}
       }
     };
+  }
+  buildActiveAssistantStream(follow, copyStream) {
+    const attempt = follow.assistantAttempt;
+    if (attempt === void 0) return void 0;
+    return {
+      revision: follow.assistantStreamRevision,
+      activeAttempt: {
+        attemptId: attempt.attemptId,
+        startedAfterSeq: attempt.startedAfterSeq,
+        turn: follow.turn,
+        step: follow.step,
+        nextIndex: attempt.nextIndex,
+        stream: copyStream ? [...attempt.stream] : attempt.stream
+      }
+    };
+  }
+  snapshotFrame(session3, history2, follow) {
+    const assistantStream = this.buildActiveAssistantStream(follow, true) ?? { revision: follow.assistantStreamRevision };
     return {
       type: "snapshot",
       header: history2.header,
       cursor: history2.cursor,
       records: history2.records,
       hasMore: history2.hasMore,
-      projections: {
-        asOfSeq: session3.projectionSeq ?? -1,
-        values: {
-          title: session3.title ?? acpBackendLabel(this.context.backend),
-          sessionListMetadata: { blank: session3.blank && session3.events.length === 0, lastPromptAt: null },
-          modelSelection: this.context.modelSelectionProjection(session3.sessionId),
-          permissions: this.context.permissionsProjection(session3.sessionId),
-          imageLimits: acpImageLimits(this.context.backend),
-          ...session3.agentPreset !== void 0 ? { agentPreset: session3.agentPreset } : {},
-          ...session3.todos !== void 0 ? { todos: session3.todos } : {},
-          ...session3.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session3.contextUsage) } : {}
-        }
-      },
+      projections: this.buildSnapshotProjections(session3),
       assistantStream
     };
   }
@@ -98461,33 +98468,10 @@ var AcpLiveProjection = class {
     await this.context.hydrateSession(session3);
     this.context.rememberOpenedSession?.(sessionId);
     const existing = this.findFollow(sessionId);
-    const step = existing?.step ?? 1;
-    const existingAssistantStream = existing?.assistantAttempt === void 0 ? void 0 : {
-      revision: existing.assistantStreamRevision,
-      activeAttempt: {
-        attemptId: existing.assistantAttempt.attemptId,
-        startedAfterSeq: existing.assistantAttempt.startedAfterSeq,
-        turn: existing.turn,
-        step,
-        nextIndex: existing.assistantAttempt.nextIndex,
-        stream: existing.assistantAttempt.stream
-      }
-    };
+    const existingAssistantStream = existing === void 0 ? void 0 : this.buildActiveAssistantStream(existing, false);
     const projectionsOverhead = utf8JsonByteLength({
       type: "snapshot",
-      projections: {
-        asOfSeq: session3.projectionSeq ?? -1,
-        values: {
-          title: session3.title ?? acpBackendLabel(this.context.backend),
-          sessionListMetadata: { blank: session3.blank && session3.events.length === 0, lastPromptAt: null },
-          modelSelection: this.context.modelSelectionProjection(session3.sessionId),
-          permissions: this.context.permissionsProjection(session3.sessionId),
-          imageLimits: acpImageLimits(this.context.backend),
-          ...session3.agentPreset !== void 0 ? { agentPreset: session3.agentPreset } : {},
-          ...session3.todos !== void 0 ? { todos: session3.todos } : {},
-          ...session3.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session3.contextUsage) } : {}
-        }
-      },
+      projections: this.buildSnapshotProjections(session3),
       ...existingAssistantStream === void 0 ? {} : { assistantStream: existingAssistantStream }
     }) + 32;
     let history2;
@@ -98594,249 +98578,248 @@ var AcpLiveProjection = class {
   acceptSessionUpdate(follow, params) {
     const update = isRecord6(params.update) ? params.update : params;
     const kind = string4(update.sessionUpdate) ?? string4(update.type);
+    if (kind === void 0) return;
     const session3 = this.context.sessions.get(follow.sessionId);
-    if (kind === "session_info_update") {
-      if (session3 && params.sessionId === follow.acpSessionId && typeof update.title === "string") {
-        this.context.applySessionTitle(session3, update.title);
-      }
-      return;
-    }
-    if (kind === "available_commands_update" && session3 !== void 0) {
-      const commands = normalizeAvailableCommands(update.availableCommands ?? update.commands);
-      if (commands !== void 0) {
-        session3.availableCommands = commands;
-        session3.updatedAt = Date.now();
-      }
-      return;
-    }
-    if (kind === "current_mode_update" && session3 !== void 0) {
-      const modeId = string4(update.currentModeId) ?? string4(update.modeId) ?? string4(update.mode);
-      if (modeId !== void 0 && modeId.length > 0) {
-        session3.agentPreset = modeId;
-        if (session3.modes !== void 0) {
-          session3.modes = { ...session3.modes, currentModeId: modeId };
-        }
-        session3.updatedAt = Date.now();
-        this.context.publishProjection(
-          follow.sessionId,
-          "agentPreset",
-          modeId,
-          this.context.nextProjectionSeq(follow.sessionId)
-        );
-      }
-      return;
-    }
-    if (kind === "usage_update" && session3 !== void 0) {
-      const usage = normalizeContextUsage(update);
-      if (usage !== void 0) {
-        session3.contextUsage = usage;
-        session3.updatedAt = Date.now();
-        this.context.publishProjection(
-          follow.sessionId,
-          "contextPressure",
-          contextPressureProjection(usage),
-          this.context.nextProjectionSeq(follow.sessionId)
-        );
-      }
-      return;
-    }
-    if ((kind === "cursor/update_todos" || kind === "plan") && session3 !== void 0) {
-      const todos = normalizeAcpTodos(update.todos ?? update.entries ?? update.items);
-      if (todos !== void 0) {
-        session3.todos = todos;
-        session3.updatedAt = Date.now();
-        this.context.publishProjection(
-          follow.sessionId,
-          "todos",
-          todos,
-          this.context.nextProjectionSeq(follow.sessionId)
-        );
-      }
-      return;
-    }
+    if (this.handleSessionMetadataUpdate(kind, follow, session3, params, update)) return;
     if (follow.closed) return;
-    if (kind === "model_selection" && isRecord6(update.selected) && update.selected.provider === this.context.backend && typeof update.selected.model === "string") {
-      this.context.selectedModels.set(follow.sessionId, update.selected);
-      this.context.publishProjection(follow.sessionId, "modelSelection", this.context.modelSelectionProjection(follow.sessionId), this.context.nextProjectionSeq(follow.sessionId));
-      return;
+    this.handleLiveSessionUpdate(kind, follow, session3, update);
+  }
+  handleSessionMetadataUpdate(kind, follow, session3, params, update) {
+    switch (kind) {
+      case "session_info_update":
+        this.handleSessionInfoUpdate(follow, session3, params, update);
+        return true;
+      case "available_commands_update":
+        this.handleAvailableCommandsUpdate(session3, update);
+        return true;
+      case "current_mode_update":
+        this.handleCurrentModeUpdate(follow, session3, update);
+        return true;
+      case "usage_update":
+        this.handleUsageUpdate(follow, session3, update);
+        return true;
+      case "cursor/update_todos":
+      case "plan":
+        this.handleTodosUpdate(follow, session3, update);
+        return true;
+      default:
+        return false;
     }
-    if (kind === "agent_message_chunk" || kind === "agent_message") {
-      const text = extractText(update);
-      if (text === void 0 || text.length === 0) return;
-      this.prepareMessage(follow, update);
-      if (kind === "agent_message" && follow.accumulatedText && text.startsWith(follow.accumulatedText)) {
-        const suffix = text.slice(follow.accumulatedText.length);
-        if (suffix) this.appendAssistantDelta(follow, suffix);
+  }
+  handleLiveSessionUpdate(kind, follow, session3, update) {
+    switch (kind) {
+      case "model_selection":
+        this.handleModelSelectionUpdate(follow, update);
         return;
-      }
-      this.appendAssistantDelta(follow, text);
+      case "agent_message_chunk":
+      case "agent_message":
+        this.handleAgentMessageUpdate(follow, kind, update);
+        return;
+      case "tool_call":
+      case "tool_call_update":
+        this.handleToolCallUpdate(follow, session3, kind, update);
+        return;
+      case "agent_thought_chunk":
+      case "agent_thought":
+        this.handleAgentThoughtUpdate(follow, update);
+        return;
+      case "prompt_completed":
+      case "prompt_failed":
+        this.handlePromptCompletionUpdate(follow, session3, kind, update);
+        return;
+      default:
+        return;
+    }
+  }
+  handleSessionInfoUpdate(follow, session3, params, update) {
+    if (session3 && params.sessionId === follow.acpSessionId && typeof update.title === "string") {
+      this.context.applySessionTitle(session3, update.title);
+    }
+  }
+  handleAvailableCommandsUpdate(session3, update) {
+    if (session3 === void 0) return;
+    const commands = normalizeAvailableCommands(update.availableCommands ?? update.commands);
+    if (commands === void 0) return;
+    session3.availableCommands = commands;
+    session3.updatedAt = Date.now();
+  }
+  handleCurrentModeUpdate(follow, session3, update) {
+    if (session3 === void 0) return;
+    const modeId = string4(update.currentModeId) ?? string4(update.modeId) ?? string4(update.mode);
+    if (modeId === void 0 || modeId.length === 0) return;
+    session3.agentPreset = modeId;
+    if (session3.modes !== void 0) {
+      session3.modes = { ...session3.modes, currentModeId: modeId };
+    }
+    session3.updatedAt = Date.now();
+    this.context.publishProjection(
+      follow.sessionId,
+      "agentPreset",
+      modeId,
+      this.context.nextProjectionSeq(follow.sessionId)
+    );
+  }
+  handleUsageUpdate(follow, session3, update) {
+    if (session3 === void 0) return;
+    const usage = normalizeContextUsage(update);
+    if (usage === void 0) return;
+    session3.contextUsage = usage;
+    session3.updatedAt = Date.now();
+    this.context.publishProjection(
+      follow.sessionId,
+      "contextPressure",
+      contextPressureProjection(usage),
+      this.context.nextProjectionSeq(follow.sessionId)
+    );
+  }
+  handleTodosUpdate(follow, session3, update) {
+    if (session3 === void 0) return;
+    const todos = normalizeAcpTodos(update.todos ?? update.entries ?? update.items);
+    if (todos === void 0) return;
+    session3.todos = todos;
+    session3.updatedAt = Date.now();
+    this.context.publishProjection(
+      follow.sessionId,
+      "todos",
+      todos,
+      this.context.nextProjectionSeq(follow.sessionId)
+    );
+  }
+  handleModelSelectionUpdate(follow, update) {
+    if (!isRecord6(update.selected)) return;
+    if (update.selected.provider !== this.context.backend || typeof update.selected.model !== "string") return;
+    this.context.selectedModels.set(follow.sessionId, update.selected);
+    this.context.publishProjection(
+      follow.sessionId,
+      "modelSelection",
+      this.context.modelSelectionProjection(follow.sessionId),
+      this.context.nextProjectionSeq(follow.sessionId)
+    );
+  }
+  handleAgentMessageUpdate(follow, kind, update) {
+    const text = extractText(update);
+    if (text === void 0 || text.length === 0) return;
+    this.prepareMessage(follow, update);
+    if (kind === "agent_message" && follow.accumulatedText && text.startsWith(follow.accumulatedText)) {
+      const suffix = text.slice(follow.accumulatedText.length);
+      if (suffix) this.appendAssistantDelta(follow, suffix);
       return;
     }
-    if (kind === "tool_call" || kind === "tool_call_update") {
-      const toolName = string4(update.title) ?? string4(update.toolName) ?? string4(update.name) ?? "tool";
-      const status2 = string4(update.status);
-      const callId2 = string4(update.toolCallId) ?? string4(update.callId) ?? toolName;
-      const terminal = status2 === "completed" || status2 === "failed";
-      const termDelta = record6(record6(update._meta).terminal_output).data;
-      if (this.context.backend === "pi") {
-        const call3 = follow.piToolCalls.get(callId2) ?? { name: toolName };
-        if (typeof update.title === "string") call3.name = update.title;
-        if (update.rawInput != null) call3.input = update.rawInput;
-        const titleArguments2 = commandTitleArguments(update);
-        if (titleArguments2 !== "") call3.titleArguments = titleArguments2;
-        follow.piToolCalls.set(callId2, call3);
-        const output2 = piToolResult(update);
-        if (typeof termDelta === "string") {
-          const buffered = follow.piToolOutputs.get(callId2) ?? { text: "", overflow: false };
-          if (!buffered.overflow) {
-            if (buffered.text.length + termDelta.length > 1048576) {
-              buffered.text = "";
-              buffered.overflow = true;
-            } else buffered.text += termDelta;
-          }
-          follow.piToolOutputs.set(callId2, buffered);
-        }
-        if (!terminal && status2 !== "in_progress") return;
-        if (!follow.activeToolCalls.has(callId2)) {
-          this.ensureStep(follow, false);
-          this.finishAssistant(follow);
-          follow.advanceStep = true;
-          this.pushEvent(follow, "tool/call", {
-            turn: follow.turn,
-            step: follow.step,
-            callId: callId2,
-            toolCallId: callId2,
-            name: call3.name,
-            toolName: call3.name,
-            arguments: toolCallArguments(call3, update),
-            status: terminal ? status2 === "failed" ? "failed" : "finished" : "running"
-          });
-          follow.activeToolCalls.add(callId2);
-        }
-        if (terminal) {
-          const buffered = follow.piToolOutputs.get(callId2);
-          const content = buffered ? [{
-            type: "text",
-            text: buffered.overflow ? "[Pi tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
-          }] : output2.content;
-          this.pushEvent(follow, "tool/result", {
-            turn: follow.turn,
-            step: follow.step,
-            message: {
-              id: `${callId2}:result`,
-              role: "user",
-              content: [{
-                type: "tool-result",
-                toolCallId: callId2,
-                content,
-                ...output2.isError ? { isError: true } : {}
-              }],
-              source: { kind: "tool", callId: callId2 }
-            }
-          });
-          follow.piToolOutputs.delete(callId2);
-          follow.piToolCalls.delete(callId2);
-          follow.activeToolCalls.delete(callId2);
-        }
+    this.appendAssistantDelta(follow, text);
+  }
+  handleAgentThoughtUpdate(follow, update) {
+    const text = extractText(update);
+    if (text === void 0 || text.length === 0) return;
+    this.prepareMessage(follow, update);
+    this.appendReasoningDelta(follow, text);
+  }
+  handleToolCallUpdate(follow, session3, kind, update) {
+    const toolName = string4(update.title) ?? string4(update.toolName) ?? string4(update.name) ?? "tool";
+    const status2 = string4(update.status);
+    const callId2 = string4(update.toolCallId) ?? string4(update.callId) ?? toolName;
+    const terminal = status2 === "completed" || status2 === "failed";
+    const termDelta = record6(record6(update._meta).terminal_output).data;
+    bufferToolTerminalOutput(follow, callId2, termDelta);
+    if (this.context.backend === "pi") {
+      this.handlePiToolCallUpdate(follow, session3, callId2, toolName, status2, terminal, update);
+      return;
+    }
+    this.handleStandardToolCallUpdate(follow, session3, kind, callId2, toolName, status2, terminal, update);
+  }
+  handlePiToolCallUpdate(follow, session3, callId2, toolName, status2, terminal, update) {
+    const call2 = upsertTrackedToolCall(follow, callId2, toolName, update, false);
+    if (!terminal && status2 !== "in_progress") return;
+    if (!follow.activeToolCalls.has(callId2)) {
+      this.emitToolCallStart(follow, callId2, call2, update, status2);
+      follow.activeToolCalls.add(callId2);
+    }
+    if (terminal) {
+      const output2 = piToolResult(update);
+      const buffered = follow.piToolOutputs.get(callId2);
+      const content = buffered ? [{
+        type: "text",
+        text: buffered.overflow ? "[Pi tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
+      }] : output2.content;
+      this.emitToolCallResult(follow, callId2, content, output2.isError);
+    }
+    if (session3 !== void 0) session3.updatedAt = Date.now();
+  }
+  handleStandardToolCallUpdate(follow, session3, kind, callId2, toolName, status2, terminal, update) {
+    const call2 = upsertTrackedToolCall(follow, callId2, toolName, update, true);
+    if (!follow.activeToolCalls.has(callId2)) {
+      if (!terminal && kind === "tool_call_update" && status2 !== "in_progress" && status2 !== "pending") {
         if (session3 !== void 0) session3.updatedAt = Date.now();
         return;
       }
-      if (typeof termDelta === "string") {
-        const buffered = follow.piToolOutputs.get(callId2) ?? { text: "", overflow: false };
-        if (!buffered.overflow) {
-          if (buffered.text.length + termDelta.length > 1048576) {
-            buffered.text = "";
-            buffered.overflow = true;
-          } else buffered.text += termDelta;
-        }
-        follow.piToolOutputs.set(callId2, buffered);
-      }
-      const existingCall = follow.piToolCalls.get(callId2);
-      const call2 = existingCall ?? { name: toolName };
-      if (typeof update.title === "string") call2.name = update.title;
-      if (update.parameters !== void 0) call2.input = update.parameters;
-      else if (update.rawInput != null) call2.input = update.rawInput;
-      const titleArguments = commandTitleArguments(update);
-      if (titleArguments !== "") call2.titleArguments = titleArguments;
-      follow.piToolCalls.set(callId2, call2);
-      if (!follow.activeToolCalls.has(callId2)) {
-        if (!terminal && kind === "tool_call_update" && status2 !== "in_progress" && status2 !== "pending") {
-          if (session3 !== void 0) session3.updatedAt = Date.now();
-          return;
-        }
-        this.ensureStep(follow, false);
-        this.finishAssistant(follow);
-        follow.advanceStep = true;
-        this.pushEvent(follow, "tool/call", {
-          turn: follow.turn,
-          step: follow.step,
-          callId: callId2,
-          name: call2.name,
-          arguments: toolCallArguments(call2, update),
-          toolCallId: callId2,
-          toolName: call2.name,
-          status: status2 === "completed" ? "finished" : status2 === "failed" ? "failed" : "running"
-        });
-        if (!terminal) follow.activeToolCalls.add(callId2);
-      } else if (!terminal) {
-        if (session3 !== void 0) session3.updatedAt = Date.now();
-        return;
-      }
-      if (terminal) {
-        const output2 = piToolResult(update);
-        const buffered = follow.piToolOutputs.get(callId2);
-        const content = output2.content.length > 0 ? output2.content : buffered !== void 0 ? [{
-          type: "text",
-          text: buffered.overflow ? "[Tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
-        }] : typeof update.rawOutput === "string" && update.rawOutput.length > 0 ? [{ type: "text", text: update.rawOutput }] : update.rawOutput !== void 0 && update.rawOutput !== null ? [{ type: "text", text: JSON.stringify(update.rawOutput) }] : [];
-        this.pushEvent(follow, "tool/result", {
-          turn: follow.turn,
-          step: follow.step,
-          message: {
-            id: `${callId2}:result`,
-            role: "user",
-            content: [{
-              type: "tool-result",
-              toolCallId: callId2,
-              content,
-              ...output2.isError ? { isError: true } : {}
-            }],
-            source: { kind: "tool", callId: callId2 }
-          }
-        });
-        follow.piToolOutputs.delete(callId2);
-        follow.piToolCalls.delete(callId2);
-        follow.activeToolCalls.delete(callId2);
-      }
+      this.emitToolCallStart(follow, callId2, call2, update, status2);
+      if (!terminal) follow.activeToolCalls.add(callId2);
+    } else if (!terminal) {
       if (session3 !== void 0) session3.updatedAt = Date.now();
       return;
     }
-    if (kind === "agent_thought_chunk" || kind === "agent_thought") {
-      const text = extractText(update);
-      if (text === void 0 || text.length === 0) return;
-      this.prepareMessage(follow, update);
-      this.appendReasoningDelta(follow, text);
-      return;
+    if (terminal) {
+      const output2 = piToolResult(update);
+      const content = resolveStandardToolResultContent(output2.content, follow.piToolOutputs.get(callId2), update.rawOutput);
+      this.emitToolCallResult(follow, callId2, content, output2.isError);
     }
-    if (kind === "prompt_completed" || kind === "prompt_failed") {
-      const hasLiveContent = follow.stepOpen || follow.streamActive;
-      if (!hasLiveContent && Array.isArray(update.catchUp)) {
-        for (const item of update.catchUp) {
-          if (!isRecord6(item) || typeof item.method !== "string") continue;
-          const catchUpParams = isRecord6(item.params) ? item.params : {};
-          if (item.method === "session/update") this.acceptSessionUpdate(follow, catchUpParams);
-        }
+    if (session3 !== void 0) session3.updatedAt = Date.now();
+  }
+  emitToolCallStart(follow, callId2, call2, update, status2) {
+    this.ensureStep(follow, false);
+    this.finishAssistant(follow);
+    follow.advanceStep = true;
+    this.pushEvent(follow, "tool/call", {
+      turn: follow.turn,
+      step: follow.step,
+      callId: callId2,
+      toolCallId: callId2,
+      name: call2.name,
+      toolName: call2.name,
+      arguments: toolCallArguments(call2, update),
+      status: status2 === "completed" ? "finished" : status2 === "failed" ? "failed" : "running"
+    });
+  }
+  emitToolCallResult(follow, callId2, content, isError) {
+    this.pushEvent(follow, "tool/result", {
+      turn: follow.turn,
+      step: follow.step,
+      message: {
+        id: `${callId2}:result`,
+        role: "user",
+        content: [{
+          type: "tool-result",
+          toolCallId: callId2,
+          content,
+          ...isError ? { isError: true } : {}
+        }],
+        source: { kind: "tool", callId: callId2 }
       }
-      const usage = normalizeAcpUsage(update.usage);
-      if (session3 !== void 0) {
-        session3.running = false;
-        session3.updatedAt = Date.now();
-        this.context.emitRemoteEvent("api-session/status", [follow.sessionId, false]);
-        this.context.publishWorkspaceBaseline();
-        if (kind === "prompt_completed") void this.context.refreshSessionTitle(session3);
-      }
-      this.closeFollowAfterRemoteStreamClosed(follow, piPromptOutcome(kind, update), false, usage);
+    });
+    follow.piToolOutputs.delete(callId2);
+    follow.piToolCalls.delete(callId2);
+    follow.activeToolCalls.delete(callId2);
+  }
+  replayCatchUpUpdates(follow, catchUp) {
+    if (!Array.isArray(catchUp)) return;
+    for (const item of catchUp) {
+      if (!isRecord6(item) || item.method !== "session/update") continue;
+      const catchUpParams = isRecord6(item.params) ? item.params : {};
+      this.acceptSessionUpdate(follow, catchUpParams);
     }
+  }
+  handlePromptCompletionUpdate(follow, session3, kind, update) {
+    if (!follow.stepOpen && !follow.streamActive) {
+      this.replayCatchUpUpdates(follow, update.catchUp);
+    }
+    const usage = normalizeAcpUsage(update.usage);
+    if (session3 !== void 0) {
+      session3.running = false;
+      session3.updatedAt = Date.now();
+      this.context.emitRemoteEvent("api-session/status", [follow.sessionId, false]);
+      this.context.publishWorkspaceBaseline();
+      if (kind === "prompt_completed") void this.context.refreshSessionTitle(session3);
+    }
+    this.closeFollowAfterRemoteStreamClosed(follow, piPromptOutcome(kind, update), false, usage);
   }
   acceptApproval(follow, params, method) {
     const requestHandle = string4(params.requestHandle);
@@ -99061,6 +99044,46 @@ var AcpLiveProjection = class {
 };
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
+}
+var MAX_LIVE_TOOL_OUTPUT_CHARS = 1048576;
+function bufferToolTerminalOutput(follow, callId2, termDelta) {
+  if (typeof termDelta !== "string") return;
+  const buffered = follow.piToolOutputs.get(callId2) ?? { text: "", overflow: false };
+  if (!buffered.overflow) {
+    if (buffered.text.length + termDelta.length > MAX_LIVE_TOOL_OUTPUT_CHARS) {
+      buffered.text = "";
+      buffered.overflow = true;
+    } else {
+      buffered.text += termDelta;
+    }
+  }
+  follow.piToolOutputs.set(callId2, buffered);
+}
+function upsertTrackedToolCall(follow, callId2, toolName, update, allowParameters) {
+  const call2 = follow.piToolCalls.get(callId2) ?? { name: toolName };
+  if (typeof update.title === "string") call2.name = update.title;
+  if (allowParameters && update.parameters !== void 0) call2.input = update.parameters;
+  else if (update.rawInput != null) call2.input = update.rawInput;
+  const titleArguments = commandTitleArguments(update);
+  if (titleArguments !== "") call2.titleArguments = titleArguments;
+  follow.piToolCalls.set(callId2, call2);
+  return call2;
+}
+function resolveStandardToolResultContent(outputContent, buffered, rawOutput) {
+  if (outputContent.length > 0) return outputContent;
+  if (buffered !== void 0) {
+    return [{
+      type: "text",
+      text: buffered.overflow ? "[Tool output exceeds the live preview limit; reload history to read the bounded persisted result.]" : buffered.text
+    }];
+  }
+  if (typeof rawOutput === "string" && rawOutput.length > 0) {
+    return [{ type: "text", text: rawOutput }];
+  }
+  if (rawOutput !== void 0 && rawOutput !== null) {
+    return [{ type: "text", text: JSON.stringify(rawOutput) }];
+  }
+  return [];
 }
 function toolCallArguments(call2, update) {
   if (typeof call2.input === "string") return call2.input;
