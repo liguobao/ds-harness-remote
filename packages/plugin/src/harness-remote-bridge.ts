@@ -597,7 +597,7 @@ export class HarnessRemoteBridge {
     let codexResult: TypertRpcResult | undefined
     if (this.codexWorkspace !== undefined) {
       try {
-        codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(60_000))
+        codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(60_000), binaryWorkspaceRead)
         if (codexResult !== undefined) this.completeWorkspaceResponseGuard(params, codexResult)?.()
       } catch (error) {
         // Release failed allocations only after their process cleanup succeeds.
@@ -996,6 +996,10 @@ export class HarnessRemoteBridge {
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
     }
+  }
+
+  supportsCodexDownload(): boolean {
+    return this.codexWorkspace !== undefined && this.supportsBinaryWorkspaceRead()
   }
 
   supportsBinaryWorkspaceRead(): boolean {

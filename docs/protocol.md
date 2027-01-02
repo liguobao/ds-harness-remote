@@ -1495,6 +1495,10 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
 Server 下发 `maxUploadBytes` 时以该值为准（不超过 1 GiB）。LAN/P2P 直连每个文件最多 1 GiB。
 Host 不写入文件。
 
+Codex 原文件下载和预览需同时声明 `workspace.download.binary.v1` 和 `workspace.download.codex.v1`。
+Host 在原 Codex 线程授权范围内逐块读取二进制数据。缺少任一能力时移动端沿用显式范围的
+`workspaceFiles/readBytes` Base64 响应。二进制传输失败不自动重开或切换协议。
+
 - `workspace.download.open` 接收 `{sessionId,path}`，绑定当前加密连接和当时的文件标识，
   返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
   `chunkBytes:1048576` 并验证 Host 在描述符中确认该值。未请求时使用 512 KiB，描述符维持原格式。

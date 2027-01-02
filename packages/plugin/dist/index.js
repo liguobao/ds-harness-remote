@@ -66149,6 +66149,7 @@ var controlCapabilities = [
   ATTENTION_SIGNAL_CAPABILITY,
   PUSH_WAKE_CAPABILITY
 ];
+var CODEX_DOWNLOAD_CAPABILITY = "workspace.download.codex.v1";
 var WORKSPACE_DOWNLOAD_CAPABILITY = "workspace.download.binary.v1";
 var WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = "workspace.download.office.v1";
 var WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY = "workspace.download.window.4.v1";
@@ -84658,6 +84659,7 @@ var WorkspaceDownloads = class {
   chunkBytes;
   direct2m;
   direct4m;
+  codexBinary;
   constructor(client, capabilities) {
     this.client = client;
     this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
@@ -84666,6 +84668,7 @@ var WorkspaceDownloads = class {
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY);
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities);
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY);
+    this.codexBinary = this.binary && capabilities.includes(CODEX_DOWNLOAD_CAPABILITY);
     this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
     if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY))
       this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES;
@@ -127201,7 +127204,7 @@ var WorkspaceBridge = class {
   isScope(value) {
     return this.scope.parse(value) !== void 0;
   }
-  async call(endpoint, payload, signal) {
+  async call(endpoint, payload, signal, binaryWorkspaceRead = false) {
     const args = argsOf(payload);
     const raw = toolScope(endpoint, args);
     const session3 = this.scope.parse(raw);
@@ -127210,7 +127213,7 @@ var WorkspaceBridge = class {
       return void 0;
     }
     if (endpoint === "workspaceFiles/search") throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace search requires a native Harness session.");
-    if (endpoint.startsWith("workspaceFiles/")) return this.fileCall(endpoint, session3.sessionId, args, signal);
+    if (endpoint.startsWith("workspaceFiles/")) return this.fileCall(endpoint, session3.sessionId, args, signal, binaryWorkspaceRead);
     if (endpoint.startsWith("terminal/")) {
       if (!this.terminalEnabled()) throw new RpcError("TERMINAL_DISABLED", "Remote terminal is disabled on this Host.");
       const revision = this.state.revision;
@@ -127241,7 +127244,7 @@ var WorkspaceBridge = class {
     for (const queue of this.ownedSubscribers) queue.end();
     this.ownedSubscribers.clear();
   }
-  async fileCall(endpoint, sessionId, args, signal) {
+  async fileCall(endpoint, sessionId, args, signal, binaryWorkspaceRead) {
     const root2 = await this.rootFor(sessionId, signal);
     const path = typeof args.path === "string" ? args.path : ".";
     signal.throwIfAborted();
@@ -127311,7 +127314,7 @@ var WorkspaceBridge = class {
             version: version3,
             bytes: info.size,
             offset: offset2,
-            data: bytes.toString("base64"),
+            data: binaryWorkspaceRead ? bytes : bytes.toString("base64"),
             eof: offset2 + bytes.length >= info.size
           }
         };
@@ -139515,6 +139518,7 @@ var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
   LAN_UPLOAD_CAPABILITY,
   BINARY_WORKSPACE_READ_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY,
+  CODEX_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
   WORKSPACE_DOWNLOAD_2M_CAPABILITY,
@@ -139534,6 +139538,7 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
+    if (deps.harnessRemote.supportsCodexDownload()) extras.push(CODEX_DOWNLOAD_CAPABILITY);
     if (deps.enableLargeSecureMessages) extras.push(WORKSPACE_DOWNLOAD_4M_CAPABILITY);
     extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
   }
@@ -143428,7 +143433,7 @@ var HarnessRemoteBridge = class {
     let codexResult;
     if (this.codexWorkspace !== void 0) {
       try {
-        codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(6e4));
+        codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(6e4), binaryWorkspaceRead);
         if (codexResult !== void 0) this.completeWorkspaceResponseGuard(params, codexResult)?.();
       } catch (error62) {
         if (reservation !== void 0) {
@@ -143771,6 +143776,9 @@ var HarnessRemoteBridge = class {
     if (bytes > limit) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
+  }
+  supportsCodexDownload() {
+    return this.codexWorkspace !== void 0 && this.supportsBinaryWorkspaceRead();
   }
   supportsBinaryWorkspaceRead() {
     return isDshV022OrNewer(this.harnessVersion);

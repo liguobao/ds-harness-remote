@@ -2,7 +2,7 @@ import {
   HARNESS_API_TRANSFER_CHUNK_BYTES, MEMBER_RELAY_UPLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_4M_CAPABILITY, WORKSPACE_DOWNLOAD_4M_BYTES,
   WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_2M_BYTES,
-  WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
+  CODEX_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
   WORKSPACE_DOWNLOAD_WINDOW, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   workspaceDownloadDescriptorSchema, workspaceUploadMaxBytes, parseWorkspaceUploadRelayMaxBytes,
@@ -34,6 +34,7 @@ export class WorkspaceDownloads {
   private readonly chunkBytes?: number
   private readonly direct2m: boolean
   private readonly direct4m: boolean
+  readonly codexBinary: boolean
 
   constructor(private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'> & { readonly largeMessagesNegotiated?: boolean }, capabilities: readonly string[]) {
     this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY)
@@ -42,6 +43,7 @@ export class WorkspaceDownloads {
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities)
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY)
+    this.codexBinary = this.binary && capabilities.includes(CODEX_DOWNLOAD_CAPABILITY)
     this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
     if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY)) this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES
   }
