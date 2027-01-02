@@ -142195,87 +142195,110 @@ function closeCode(code) {
   return "CONNECTION_FAILED";
 }
 
-// packages/plugin/src/hive/not-live.ts
-var NotLive = class extends Error {
-};
-
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID24 } from "node:crypto";
 import { homedir as homedir12 } from "node:os";
-import { lstat as lstat9, realpath as realpath13, stat as stat16 } from "node:fs/promises";
-import { dirname as dirname13, isAbsolute as isAbsolute15, join as join24, parse as parse5, posix as posix7, relative as relative8, resolve as resolve11, sep as sep4, win32 as win328 } from "node:path";
 
-// packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir8, realpath as realpath12, readdir as readdir8, stat as stat15 } from "node:fs/promises";
-import { homedir as homedir11, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname12, isAbsolute as isAbsolute14, join as join23, parse as parse4, resolve as resolve10 } from "node:path";
-var MAX_ENTRIES = 500;
-async function ensureHostWorkspaceDirectory(path) {
-  const validPath = await assertAllowedWorkspacePath(path);
-  await mkdir8(validPath, { recursive: true });
+// packages/plugin/src/harness-remote-bridge-helpers.ts
+function isRecord31(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute14(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
-    throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
-  }
-  try {
-    const target3 = join23(await realpath12(parent), name2);
-    await mkdir8(target3);
-    return target3;
-  } catch (error62) {
-    if (error62.code === "EEXIST") throw new RpcError("ALREADY_EXISTS", "The name is already in use.");
-    throw new RpcError("DIRECTORY_CREATE_FAILED", "Could not create the folder.");
-  }
+function record13(value) {
+  return isRecord31(value) ? value : {};
 }
-async function listRemoteDirectory(path, signal) {
-  signal?.throwIfAborted();
-  const home = resolve10(homedir11());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve10(path);
-  if (!isAbsolute14(target3)) throw new Error("The remote directory path must be absolute.");
-  const rows = await readdir8(target3, { withFileTypes: true });
-  const directories = [];
-  for (const row of rows) {
-    signal?.throwIfAborted();
-    const child = resolve10(target3, row.name);
-    let directory = row.isDirectory();
-    if (!directory && row.isSymbolicLink()) directory = await stat15(child).then((value) => value.isDirectory()).catch(() => false);
-    if (!directory) continue;
-    directories.push({ name: row.name, path: child, hidden: platform2() !== "win32" && row.name.startsWith(".") });
-  }
-  directories.sort((left, right) => left.name.localeCompare(right.name, void 0, { sensitivity: "base" }));
-  return {
-    path: target3,
-    home,
-    crumbs: crumbs(target3),
-    entries: directories.slice(0, MAX_ENTRIES),
-    truncated: directories.length > MAX_ENTRIES
-  };
+function isJsonRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function crumbs(path) {
-  const root2 = parse4(path).root;
-  const result = [{ name: root2, path: root2, hidden: false }];
-  const segments = [];
-  let current = path;
-  while (current !== root2) {
-    segments.unshift(basename9(current));
-    current = dirname12(current);
-  }
-  for (const segment of segments) {
-    current = resolve10(current, segment);
-    result.push({ name: segment, path: current, hidden: false });
-  }
-  return result;
+function isPlainRecord4(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
+function typertArgsEnvelope(payload) {
+  return isRecord31(payload.args) ? payload.args : payload;
+}
+function parseStrictArgsEnvelope(payload, message) {
+  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+    throw new RpcError("INVALID_MESSAGE", message);
+  }
+  return { ...payload.args };
+}
+function parseStrictRequestEnvelope(payload, message) {
+  const args = parseStrictArgsEnvelope(payload, message);
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+    throw new RpcError("INVALID_MESSAGE", message);
+  }
+  return { ...args.request };
+}
+function journalSessionId(payload) {
+  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+    return void 0;
+  }
+  const args = payload.args;
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+    return void 0;
+  }
+  const address2 = args.request.address;
+  return isRecord31(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
+}
+function isCompactSnapshot(value) {
+  return value !== null && typeof value === "object" && value.type === "snapshot";
+}
+function requiresLocalCuaConsent(frame) {
+  if (frame.event !== "user-questions/request" || !isRecord31(frame.request)) return false;
+  const questions = frame.request.questions;
+  return Array.isArray(questions) && questions.some((question) => isRecord31(question) && (question.id === "cua-app-access" || question.id === "cua-system-input"));
+}
+function extractHarnessTurnId(data2) {
+  if (data2 === void 0) return void 0;
+  if (typeof data2.nativeTurnId === "string" && data2.nativeTurnId.length > 0) return data2.nativeTurnId;
+  if (typeof data2.turn === "string" && data2.turn.length > 0) return data2.turn;
+  if (typeof data2.turn === "number" && Number.isFinite(data2.turn)) return String(data2.turn);
+  return void 0;
+}
+function mapHarnessTurnEndOutcome(reason) {
+  const kind = typeof reason === "string" ? reason : isRecord31(reason) && typeof reason.kind === "string" ? reason.kind : "completed";
+  if (kind === "error" || kind === "failed") return "failed";
+  if (kind === "interrupted" || kind === "cancelled" || kind === "canceled" || kind === "aborted" || kind === "stopped") {
+    return "stopped";
+  }
+  return "completed";
+}
+function isDshV022OrNewer(version3) {
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
+  if (match === null) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  return major > 0 || major === 0 && (minor > 2 || minor === 2 && patch >= 2);
+}
+function isDshV02OrNewer(version3) {
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
+  if (match === null) return false;
+  return Number(match[1]) === 0 && Number(match[2]) >= 2;
+}
+function requiresWorkspaceChangePath(version3) {
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
+  if (match === null) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  return major > 0 || major === 0 && (minor > 1 || minor === 1 && patch >= 7);
+}
+
+// packages/plugin/src/harness-remote-bridge-workspace-guard.ts
+import { lstat as lstat9, realpath as realpath12, stat as stat15 } from "node:fs/promises";
+import { dirname as dirname12, isAbsolute as isAbsolute14, join as join23, parse as parse4, posix as posix7, relative as relative8, resolve as resolve10, sep as sep4, win32 as win328 } from "node:path";
 
 // packages/plugin/src/message-file-attachment.ts
 var PREFIX = ".dsh-remote-message-file/";
 var attachmentIdPattern = /^sha256:[a-f0-9]{64}$/;
-function record13(value) {
+function record14(value) {
   return typeof value === "object" && value !== null ? value : void 0;
 }
 function messageFileAttachment(block) {
-  const value = record13(block);
-  const ref = value?.type === "file" ? record13(value.attachment) : void 0;
+  const value = record14(block);
+  const ref = value?.type === "file" ? record14(value.attachment) : void 0;
   if (typeof ref?.attachmentId !== "string" || !attachmentIdPattern.test(ref.attachmentId) || typeof ref.name !== "string" || ref.name.length === 0 || ref.name.length > 255 || ref.name === "." || ref.name === ".." || /[\\/\x00-\x1f]/u.test(ref.name) || typeof ref.bytes !== "number" || !Number.isSafeInteger(ref.bytes) || ref.bytes < 0) return;
   return { attachmentId: ref.attachmentId, name: ref.name, bytes: ref.bytes };
 }
@@ -142288,11 +142311,11 @@ function isMessageFilePath(path) {
 var MessageFileAttachments = class {
   references = /* @__PURE__ */ new Map();
   observe(sessionId, value) {
-    const frame = record13(value);
+    const frame = record14(value);
     const entries = Array.isArray(frame?.records) ? frame.records : [value];
     for (const entry2 of entries) {
-      const event2 = record13(record13(entry2)?.event);
-      const data2 = record13(event2?.data);
+      const event2 = record14(record14(entry2)?.event);
+      const data2 = record14(event2?.data);
       if (event2?.type !== "user/message" || data2?.role !== "user" || !Array.isArray(data2.content)) continue;
       for (const block of data2.content) {
         const ref = messageFileAttachment(block);
@@ -142314,6 +142337,680 @@ var MessageFileAttachments = class {
     return JSON.stringify([sessionId, path]);
   }
 };
+
+// packages/plugin/src/harness-remote-bridge-workspace-guard.ts
+var WORKSPACE_FILE_READ_ENDPOINTS = /* @__PURE__ */ new Set([
+  "workspaceFiles/read",
+  "workspaceFiles/readBytes",
+  "workspaceFiles/readAll",
+  "workspaceFiles/readRelated",
+  "workspaceFiles/stat"
+]);
+var OFFICE_RENDER_ENDPOINTS = /* @__PURE__ */ new Set([
+  "officeToPdf/render",
+  "officeKit/render"
+]);
+var MAX_READ_BYTES2 = 4 * 1024 * 1024;
+var workspaceSearchPayloadSchema = external_exports.object({ args: external_exports.object({
+  location: workspaceLocation.optional(),
+  workspaceFileScopeId: external_exports.string().min(1),
+  request: external_exports.object({
+    query: external_exports.string(),
+    excludedPaths: external_exports.array(external_exports.string()),
+    includeHidden: external_exports.boolean(),
+    respectGitignore: external_exports.boolean()
+  }).strict()
+}).strict() }).strict();
+var WorkspaceFileGuard = class {
+  constructor(options) {
+    this.options = options;
+  }
+  get hasAuthority() {
+    return this.options.resolveWorkspaceRoot !== void 0 || this.options.resolveWorkspaceFileScopes?.() !== void 0;
+  }
+  supportsBinaryWorkspaceRead() {
+    return isDshV022OrNewer(this.options.harnessVersion);
+  }
+  async prepareNativeWorkspaceCall(endpoint, nativePayload, signal, clientHostId) {
+    let payload = nativePayload;
+    let workspaceHostId;
+    if (endpoint === "workspaceFiles/search") {
+      const prepared = await this.prepareWorkspaceSearchPayload(payload, signal);
+      payload = prepared.payload;
+      workspaceHostId = prepared.hostId;
+    } else if (isWorkspaceReadOrOfficeEndpoint(endpoint) && isMessageFilePath(typertArgsEnvelope(record13(payload)).path)) {
+      if (clientHostId !== void 0) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
+      }
+      payload = await this.resolveMessageFilePayload(payload, endpoint, signal);
+    } else if (this.hasAuthority && isNativeWorkspaceGuardedEndpoint(endpoint)) {
+      const verified = await this.assertNativeWorkspaceFileCall(endpoint, payload, signal, clientHostId);
+      payload = verified.payload;
+      workspaceHostId = verified.hostId;
+    }
+    if (clientHostId !== void 0 && workspaceHostId === void 0) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
+    }
+    return workspaceHostId === void 0 ? { payload } : { payload, hostId: workspaceHostId };
+  }
+  async prepareWorkspaceSearchPayload(nativePayload, signal) {
+    const search = workspaceSearchPayloadSchema.parse(nativePayload);
+    const searchHostId = search.args.location?.hostId;
+    const workspace2 = await this.resolveWorkspaceRootForSession(search.args.workspaceFileScopeId, signal, searchHostId);
+    if (!workspace2) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
+    }
+    const { location, ...args } = search.args;
+    const directory = location === void 0 ? "." : await this.verifyWorkspacePathForTarget(
+      workspace2,
+      location.path,
+      "workspaceFiles/search",
+      false,
+      false
+    );
+    const located = hasWorkspaceLocation(this.options.harnessVersion);
+    if (!located && directory !== ".") {
+      throw new RpcError("FEATURE_NOT_SUPPORTED", "Directory-scoped search requires WorkspaceLocation.");
+    }
+    const payload = { args: located ? { ...args, path: resolveWorkspaceTargetPath(workspace2, directory) } : args };
+    return workspace2.hostId === void 0 ? { payload } : { payload, hostId: workspace2.hostId };
+  }
+  completeWorkspaceResponseGuard(request2, response) {
+    const office = OFFICE_RENDER_ENDPOINTS.has(request2.endpoint);
+    const readAll = request2.endpoint === "workspaceFiles/readAll";
+    const args = typertArgsEnvelope(record13(request2.payload));
+    if (!office && !readAll && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(args))) return;
+    if (request2.endpoint === "workspaceFiles/readBytes" && !isDshV022OrNewer(this.options.harnessVersion) && this.options.resolveWorkspaceRoot !== void 0 && !this.options.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return;
+    if (!response.ok || !isJsonRecord(response.value)) return;
+    const dataBytes = extractResponsePayloadBytes(response.value, readAll);
+    if (dataBytes === void 0) return;
+    const reportedBytes = typeof response.value.bytes === "number" && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0 ? response.value.bytes : 0;
+    const bytes = Math.max(dataBytes, reportedBytes);
+    return () => this.assertCompleteWorkspaceReadSize(bytes, office, readAll);
+  }
+  assertCompleteWorkspaceReadSize(bytes, office = false, readAll = false) {
+    const transport = this.options.workspaceReadTransport;
+    const networkLimit = workspaceUploadMaxBytes(transport?.mode?.(), transport?.member?.(), transport?.maxUploadBytes?.());
+    const limit = office ? networkLimit : readAll ? Math.min(MAX_READ_BYTES2, networkLimit) : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit);
+    if (bytes > limit) {
+      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
+    }
+  }
+  async resolveMessageFilePayload(payload, endpoint, signal) {
+    const deny = () => workspaceFileFailure("WORKSPACE_PATH_DENIED", "The message attachment is unavailable.", "outside-root");
+    if (!isRecord31(payload) || !isRecord31(payload.args)) throw deny();
+    const args = payload.args;
+    const sessionId = args.workspaceFileScopeId;
+    if (typeof sessionId !== "string" || !isMessageFilePath(args.path)) throw deny();
+    const reference = this.options.messageFiles.get(sessionId, args.path);
+    if (reference === void 0 || this.options.attachmentHostPath === void 0) throw deny();
+    signal.throwIfAborted();
+    const path = await resolveVerifiedAttachmentPath(this.options.attachmentHostPath, reference, deny);
+    if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
+      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
+    }
+    if (endpoint === "workspaceFiles/readBytes") {
+      return this.buildMessageFileReadBytesPayload(payload, args, path, reference.bytes, deny);
+    }
+    return { ...payload, args: { ...args, path } };
+  }
+  buildMessageFileReadBytesPayload(payload, args, path, referenceBytes, deny) {
+    const options = isRecord31(args.options) ? args.options : {};
+    if ("baseFile" in args || "baseFile" in options) throw deny();
+    if (!isRecord31(options.range) && !isRecord31(args.range)) {
+      if (this.supportsBinaryWorkspaceRead()) {
+        this.assertCompleteWorkspaceReadSize(referenceBytes);
+      } else if (referenceBytes > MAX_READ_BYTES2) {
+        throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
+      }
+      return { ...payload, args: { ...args, path } };
+    }
+    const range = byteOrLineRange2(args);
+    const offset2 = typeof range.offset === "number" && Number.isSafeInteger(range.offset) && range.offset >= 0 ? range.offset : 0;
+    const length = typeof range.length === "number" && Number.isSafeInteger(range.length) && range.length > 0 ? Math.min(range.length, MAX_READ_BYTES2) : MAX_READ_BYTES2;
+    return { ...payload, args: { ...args, path, options: { ...options, range: { offset: offset2, length } } } };
+  }
+  async verifyWorkspacePathForTarget(workspace2, path, endpoint, completeByteRead, external) {
+    if (workspace2.hostId !== void 0) {
+      return verifyExecHostWorkspacePathContainment(workspace2.root, path);
+    }
+    return this.verifyWorkspacePathContainment(workspace2.root, path, endpoint, workspace2.cwd, completeByteRead, external);
+  }
+  /**
+   * Apply the complete-read and readAll size limits before fetching an
+   * exec-host file. The local verifier reads `stat` locally; for an execution
+   * host the same metadata comes from the official workspaceFiles/stat RPC.
+   * A failed probe is left to the actual read and the response guard.
+   */
+  async assertExecHostReadSize(endpoint, sessionId, hostId, path, completeByteRead, signal) {
+    let result;
+    try {
+      result = await this.options.gateway.dispatch("workspaceFiles/stat", {
+        args: { workspaceFileScopeId: sessionId, location: { hostId, path } }
+      }, signal);
+    } catch {
+      return;
+    }
+    if (!result.ok || !isRecord31(result.value)) return;
+    const { bytes } = result.value;
+    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return;
+    if (endpoint === "workspaceFiles/readAll" && bytes > MAX_READ_BYTES2) {
+      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
+    }
+    if (completeByteRead) this.assertCompleteWorkspaceReadSize(bytes);
+  }
+  async assertNativeWorkspaceFileCall(endpoint, payload, signal, clientHostId) {
+    const rootPayload = isRecord31(payload) ? payload : {};
+    const args = typertArgsEnvelope(rootPayload);
+    const legacyPathlessChanges = endpoint === "workspaceFiles/changes" && !requiresWorkspaceChangePath(this.options.harnessVersion) && !Object.hasOwn(args, "path");
+    if (!legacyPathlessChanges && (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") && typeof args.path !== "string") {
+      throw new RpcError("INVALID_MESSAGE", "A workspace path is required.");
+    }
+    const sessionId = extractWorkspaceScopeId(args);
+    if (sessionId === void 0) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace identifier is missing.", "scope-missing");
+    }
+    const sessionWorkspace = await this.resolveWorkspaceRootForSession(sessionId, signal, clientHostId);
+    if (!sessionWorkspace) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
+    }
+    if (legacyPathlessChanges) {
+      return { payload };
+    }
+    const rawBaseFile = extractValidatedBaseFile(endpoint, args);
+    const completeByteRead = endpoint === "workspaceFiles/readBytes" && isDshV022OrNewer(this.options.harnessVersion) && isCompleteWorkspaceRead2(args);
+    const execHost = sessionWorkspace.hostId !== void 0;
+    const inputPath = rawBaseFile ?? args.path;
+    const external = await resolveExternalReadRoot(
+      execHost,
+      endpoint,
+      inputPath,
+      args,
+      sessionId,
+      sessionWorkspace
+    );
+    const verified = await this.verifyAndResolveTargetPath(
+      sessionWorkspace,
+      external,
+      endpoint,
+      args,
+      rawBaseFile,
+      completeByteRead
+    );
+    signal.throwIfAborted();
+    const verifiedPath = external || hasWorkspaceLocation(this.options.harnessVersion) ? verified.resolvedPath : verified.safeRel;
+    if (execHost && sessionWorkspace.hostId !== void 0 && (completeByteRead || endpoint === "workspaceFiles/readAll")) {
+      await this.assertExecHostReadSize(endpoint, sessionId, sessionWorkspace.hostId, verifiedPath, completeByteRead, signal);
+    }
+    const finalArgs = buildNormalizedWorkspaceCallArgs(
+      rootPayload,
+      endpoint,
+      verifiedPath,
+      completeByteRead,
+      this.options.harnessVersion
+    );
+    return {
+      payload: isRecord31(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs,
+      ...sessionWorkspace.hostId === void 0 ? {} : { hostId: sessionWorkspace.hostId }
+    };
+  }
+  async verifyAndResolveTargetPath(sessionWorkspace, external, endpoint, args, rawBaseFile, completeByteRead) {
+    const execHost = sessionWorkspace.hostId !== void 0;
+    const root2 = external?.root ?? sessionWorkspace.root;
+    const cwd2 = external?.root ?? sessionWorkspace.cwd;
+    const syntax = hostPathSyntax(root2);
+    const pathApi = hostPathApi(syntax);
+    const verify = (path, complete = false) => execHost ? Promise.resolve(verifyExecHostWorkspacePathContainment(root2, path)) : this.verifyWorkspacePathContainment(root2, path, endpoint, cwd2, complete, external !== void 0);
+    const resolveTarget = (rel) => execHost ? resolveExecHostPath(root2, rel) : resolve10(root2, rel);
+    let safeRel;
+    if (rawBaseFile !== void 0) {
+      const path = typeof args.path === "string" ? args.path : "";
+      const relInput = path.replaceAll("\\", "/");
+      if (relInput.length === 0 || relInput.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relInput) || relInput.includes("\0")) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+      }
+      assertNoParentTraversal(rawBaseFile, syntax);
+      const safeBaseRel = await verify(external?.path ?? rawBaseFile);
+      const baseCandidate = resolveTarget(safeBaseRel);
+      const baseDir = execHost ? pathApi.dirname(baseCandidate) : dirname12(baseCandidate);
+      if (external && relInput.split("/").includes("..")) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+      }
+      const targetCandidate = execHost ? pathApi.resolve(baseDir, path) : resolve10(baseDir, path);
+      safeRel = await verify(targetCandidate, completeByteRead);
+    } else {
+      const path = typeof args.path === "string" ? args.path : ".";
+      assertNoParentTraversal(path, syntax);
+      safeRel = await verify(external?.path ?? path, completeByteRead);
+    }
+    return { safeRel, resolvedPath: resolveTarget(safeRel) };
+  }
+  async resolveWorkspaceRootForSession(sessionId, signal, clientHostId) {
+    signal.throwIfAborted();
+    const workspaceFileScopes = this.options.resolveWorkspaceFileScopes?.();
+    if (workspaceFileScopes !== void 0) {
+      const execRoot = await resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, clientHostId);
+      if (execRoot !== void 0) return execRoot;
+    }
+    if (clientHostId !== void 0) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
+    }
+    if (this.options.resolveWorkspaceRoot === void 0) {
+      return void 0;
+    }
+    const cwd2 = await this.options.resolveWorkspaceRoot(sessionId, signal);
+    if (!cwd2) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
+    }
+    try {
+      const root2 = await realpath12(cwd2);
+      const info = await stat15(root2);
+      if (!info.isDirectory()) {
+        throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
+      }
+      return { root: root2, cwd: cwd2 };
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
+    }
+  }
+  /**
+   * Containment is always evaluated against the canonical workspace root, not
+   * the raw `cwd`: a symlinked parent, a `..` segment or a Windows case variant
+   * must not turn an in-root file into a denial. The boundary itself is
+   * unchanged: the canonical target must stay inside the canonical root.
+   */
+  async verifyWorkspacePathContainment(root2, path, endpoint, cwd2, completeByteRead, external) {
+    const candidate = resolveLocalCandidatePath(root2, path, cwd2);
+    const guard = await inspectWorkspacePath(candidate);
+    if (!guard.allowed && (external || guard.reason === "dsh-home") || external && !ordinaryUserFile(candidate)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
+    }
+    try {
+      const rootLstat = await lstat9(root2);
+      if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
+      }
+      if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes" || endpoint === "workspaceFiles/search") {
+        return await resolveCanonicalWorkspaceTreePath(root2, candidate);
+      }
+      await verifyAncestorDirectoriesNoSymlink(root2, candidate);
+      return await this.verifyCanonicalRegularFile(root2, candidate, endpoint, completeByteRead, external);
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", reason);
+    }
+  }
+  async verifyCanonicalRegularFile(root2, candidate, endpoint, completeByteRead, external) {
+    const targetLstat = await lstat9(candidate);
+    if (targetLstat.isSymbolicLink()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
+    }
+    const canonical = await realpath12(candidate);
+    assertSameWindowsDrive(root2, canonical);
+    const canonicalRel = relative8(root2, canonical);
+    if (isPathOutside3(canonicalRel)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    if (external && (!ordinaryUserFile(canonical) || !(await inspectWorkspacePath(canonical)).allowed)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
+    }
+    const info = await stat15(canonical);
+    if ((external || endpoint !== "workspaceFiles/stat") && !info.isFile()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
+    }
+    if (completeByteRead) this.assertCompleteWorkspaceReadSize(info.size);
+    if (endpoint === "workspaceFiles/readAll" && info.size > MAX_READ_BYTES2) {
+      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
+    }
+    const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
+    const dispatchedCandidate = resolve10(root2, safeRel);
+    const dispatchedCanonical = await realpath12(dispatchedCandidate);
+    if (isPathOutside3(relative8(root2, dispatchedCanonical))) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    return safeRel;
+  }
+};
+function isWorkspaceReadOrOfficeEndpoint(endpoint) {
+  return WORKSPACE_FILE_READ_ENDPOINTS.has(endpoint) || OFFICE_RENDER_ENDPOINTS.has(endpoint);
+}
+function isNativeWorkspaceGuardedEndpoint(endpoint) {
+  return isWorkspaceReadOrOfficeEndpoint(endpoint) || endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes";
+}
+function extractResponsePayloadBytes(value, readAll) {
+  if (readAll) {
+    return typeof value.text === "string" ? Buffer.byteLength(value.text, "utf8") : void 0;
+  }
+  const { data: data2 } = value;
+  if (typeof data2 !== "string" && !isBinary(data2)) return void 0;
+  return typeof data2 === "string" ? Buffer.byteLength(data2, "base64") : data2.byteLength;
+}
+async function resolveVerifiedAttachmentPath(attachmentHostPath, reference, deny) {
+  let path;
+  try {
+    path = attachmentHostPath(reference);
+    if (path !== void 0 && isAbsolute14(path)) {
+      const info = await lstat9(path);
+      path = !info.isSymbolicLink() && info.isFile() && info.size === reference.bytes ? await realpath12(path) : void 0;
+    }
+  } catch {
+    throw deny();
+  }
+  if (path === void 0 || !isAbsolute14(path)) throw deny();
+  return path;
+}
+function extractWorkspaceScopeId(args) {
+  if (typeof args.workspaceFileScopeId === "string") return args.workspaceFileScopeId;
+  if (typeof args.sessionId === "string") return args.sessionId;
+  if (typeof args.agentId === "string") return args.agentId;
+  return void 0;
+}
+function extractValidatedBaseFile(endpoint, args) {
+  if (endpoint !== "workspaceFiles/readBytes") return void 0;
+  const options = isRecord31(args.options) ? args.options : void 0;
+  if (options !== void 0 && "baseFile" in options && options.baseFile !== void 0 && typeof options.baseFile !== "string") {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  if ("baseFile" in args && args.baseFile !== void 0 && typeof args.baseFile !== "string") {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  return typeof options?.baseFile === "string" ? options.baseFile : typeof args.baseFile === "string" ? args.baseFile : void 0;
+}
+async function resolveExternalReadRoot(execHost, endpoint, inputPath, args, sessionId, sessionWorkspace) {
+  if (execHost || typeof inputPath !== "string" || !isWorkspaceReadOrOfficeEndpoint(endpoint)) {
+    return void 0;
+  }
+  const external = await tmpFileRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd);
+  if (external !== void 0) return external;
+  if (args.workspaceFileScopeId === sessionId) {
+    const userRoot = userFileReadRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd);
+    if (userRoot) return { root: userRoot, path: inputPath };
+  }
+  return void 0;
+}
+function assertNoParentTraversal(path, syntax) {
+  const segments = syntax === "win32" ? path.replaceAll("\\", "/").split("/") : path.split("/");
+  if (segments.some((segment) => segment === "..")) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+}
+function buildNormalizedWorkspaceCallArgs(rootPayload, endpoint, verifiedPath, completeByteRead, harnessVersion) {
+  const finalArgs = isRecord31(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
+  if (isRecord31(finalArgs.options)) {
+    const { baseFile: _baseFile, ...restOptions } = finalArgs.options;
+    finalArgs.options = restOptions;
+  }
+  delete finalArgs.baseFile;
+  if (endpoint === "workspaceFiles/readBytes" && !completeByteRead) {
+    normalizeReadBytesRangeArgs(finalArgs, harnessVersion);
+  }
+  return finalArgs;
+}
+function normalizeReadBytesRangeArgs(finalArgs, harnessVersion) {
+  const range = byteOrLineRange2(finalArgs);
+  const offset2 = typeof range.offset === "number" && Number.isInteger(range.offset) && range.offset >= 0 ? range.offset : 0;
+  const rawLength = typeof range.length === "number" && Number.isInteger(range.length) && range.length > 0 ? range.length : MAX_READ_BYTES2;
+  const boundedLength = Math.min(rawLength, MAX_READ_BYTES2);
+  const normalizedRange = { offset: offset2, length: boundedLength };
+  if (requiresWorkspaceChangePath(harnessVersion)) {
+    finalArgs.options = { ...isRecord31(finalArgs.options) ? finalArgs.options : {}, range: normalizedRange };
+    delete finalArgs.range;
+  } else {
+    finalArgs.range = normalizedRange;
+    if (isRecord31(finalArgs.options)) {
+      finalArgs.options = { ...finalArgs.options, range: normalizedRange };
+    }
+  }
+  if ("offset" in finalArgs || "length" in finalArgs) {
+    finalArgs.offset = offset2;
+    finalArgs.length = boundedLength;
+  }
+}
+async function resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, clientHostId) {
+  const scope3 = await workspaceFileScopes.scopeOf(sessionId, signal);
+  if (scope3 === void 0) return void 0;
+  const execRoots = scope3.roots.filter((root2) => root2.host.kind === "exec-host");
+  const chosen = clientHostId === void 0 ? execRoots[0] : execRoots.find((root2) => root2.host.kind === "exec-host" && root2.host.id === clientHostId);
+  if (clientHostId !== void 0 && chosen === void 0) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
+  }
+  if (chosen !== void 0 && chosen.host.kind === "exec-host") {
+    const root2 = normalizeHostRoot(chosen.rootDir);
+    return { root: root2, cwd: root2, hostId: chosen.host.id };
+  }
+  return void 0;
+}
+function assertSameWindowsDrive(root2, target3) {
+  if (process.platform !== "win32") return;
+  if (parse4(root2).root.toLowerCase() !== parse4(target3).root.toLowerCase()) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+}
+function resolveLocalCandidatePath(root2, rawPath, cwd2) {
+  const path = process.platform === "win32" ? wslWorkspacePathAlias(rawPath, root2) ?? wslWorkspacePathAlias(rawPath, cwd2) ?? rawPath : rawPath;
+  const supplied = isAbsolute14(path) ? resolve10(path) : resolve10(root2, path);
+  const cwdRelative = relative8(resolve10(cwd2), supplied);
+  const candidate = isAbsolute14(path) && !isPathOutside3(cwdRelative) ? resolve10(root2, cwdRelative) : supplied;
+  assertSameWindowsDrive(root2, candidate);
+  if (isPathOutside3(relative8(root2, candidate))) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  return candidate;
+}
+async function verifyAncestorDirectoriesNoSymlink(root2, candidate) {
+  const rel = relative8(root2, candidate);
+  const parts = rel.split(sep4).filter((p) => p.length > 0 && p !== ".");
+  let currentPath = root2;
+  for (let i = 0; i < parts.length - 1; i++) {
+    currentPath = join23(currentPath, parts[i]);
+    if (isPathOutside3(relative8(root2, currentPath))) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    const dirLstat = await lstat9(currentPath);
+    if (dirLstat.isSymbolicLink()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "symlink");
+    }
+    if (!dirLstat.isDirectory()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "not-regular-file");
+    }
+  }
+}
+function hostPathApi(syntax) {
+  return syntax === "posix" ? posix7 : win328;
+}
+function stripHostTrailingSeparators(path, syntax) {
+  const root2 = hostPathApi(syntax).parse(path).root;
+  let end = path.length;
+  while (end > root2.length && (path[end - 1] === "/" || path[end - 1] === "\\")) end -= 1;
+  return path.slice(0, end);
+}
+function normalizeHostRoot(root2) {
+  if (root2.includes("\0") || !isAbsoluteHostPath(root2)) {
+    throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
+  }
+  const syntax = hostPathSyntax(root2);
+  return stripHostTrailingSeparators(hostPathApi(syntax).normalize(root2), syntax);
+}
+function verifyExecHostWorkspacePathContainment(root2, path) {
+  const outside = () => workspaceFileFailure(
+    "WORKSPACE_PATH_DENIED",
+    "The requested workspace path is outside the workspace.",
+    "outside-root"
+  );
+  if (path.includes("\0")) throw outside();
+  const syntax = hostPathSyntax(root2);
+  const api = hostPathApi(syntax);
+  const segments = syntax === "win32" ? path.split(/[\\/]/u) : path.split("/");
+  if (segments.includes("..")) throw outside();
+  if (syntax === "win32" && segments.some((segment) => segment !== "." && segment !== ".." && /[ .]$/u.test(segment))) {
+    throw outside();
+  }
+  const absolute = api.isAbsolute(path) ? api.normalize(path) : api.resolve(root2, path);
+  const rel = api.relative(root2, absolute);
+  if (rel === ".." || rel.startsWith(`..${api.sep}`) || api.isAbsolute(rel)) throw outside();
+  return rel === "" ? "." : syntax === "win32" ? rel.replaceAll("\\", "/") : rel;
+}
+function resolveExecHostPath(root2, rel) {
+  const syntax = hostPathSyntax(root2);
+  const api = hostPathApi(syntax);
+  return api.normalize(rel === "." || rel === "" ? root2 : api.resolve(root2, rel));
+}
+function resolveWorkspaceTargetPath(workspace2, rel) {
+  return workspace2.hostId === void 0 ? resolve10(workspace2.root, rel) : resolveExecHostPath(workspace2.root, rel);
+}
+function isPathOutside3(rel) {
+  if (rel === ".." || isAbsolute14(rel)) return true;
+  if (process.platform === "win32") {
+    return rel.startsWith("..\\") || rel.startsWith("../");
+  }
+  return rel.startsWith("../");
+}
+function isCompleteWorkspaceRead2(args) {
+  const options = isRecord31(args.options) ? args.options : void 0;
+  return !("range" in args || "offset" in args || "length" in args || "limit" in args || options !== void 0 && "range" in options);
+}
+function byteOrLineRange2(args) {
+  const options = isRecord31(args.options) ? args.options : void 0;
+  if (options !== void 0 && isRecord31(options.range)) return options.range;
+  return isRecord31(args.range) ? args.range : args;
+}
+function normalizeWorkspaceChangesPayload(endpoint, payload, harnessVersion) {
+  if (endpoint !== "workspaceFiles/changes" || !requiresWorkspaceChangePath(harnessVersion)) return payload;
+  if (!isRecord31(payload) || !isRecord31(payload.args) || Object.hasOwn(payload.args, "path")) return payload;
+  return { ...payload, args: { ...payload.args, path: "." } };
+}
+function normalizeWorkspaceRequestPayload(endpoint, payload, harnessVersion) {
+  if (!isRecord31(payload) || !isRecord31(payload.args)) return payload;
+  const args = payload.args;
+  if (endpoint === "workspaceFiles/readBytes" && requiresWorkspaceChangePath(harnessVersion)) {
+    if (!Object.hasOwn(args, "range") || Object.hasOwn(args, "options")) return payload;
+    const { range, ...rest } = args;
+    return { ...payload, args: { ...rest, options: { range } } };
+  }
+  if (endpoint === "workspace/initializeDefault" && isDshV02OrNewer(harnessVersion) && Object.hasOwn(args, "request")) {
+    const { request: _request, ...rest } = args;
+    return { ...payload, args: rest };
+  }
+  return payload;
+}
+function normalizeWorkspaceBinaryResult2(endpoint, result, rawBytes = false) {
+  if (result.ok !== true || endpoint !== "workspaceFiles/readBytes" && !OFFICE_RENDER_ENDPOINTS.has(endpoint)) return result;
+  if (!isJsonRecord(result.value)) return result;
+  const directBytes = isBinary(result.value.data) ? result.value.data : void 0;
+  const attachmentBytes = directBytes === void 0 ? attachmentAt(result, ["data"]) : void 0;
+  if (directBytes === void 0 && attachmentBytes === void 0) return result;
+  const bytes = directBytes ?? attachmentBytes;
+  return {
+    ok: true,
+    value: {
+      ...result.value,
+      data: rawBytes ? bytes : Buffer.from(bytes).toString("base64")
+    }
+  };
+}
+function attachmentAt(result, path) {
+  const attachments = result.attachments;
+  if (!Array.isArray(attachments)) return void 0;
+  const attachment = attachments.find((item) => {
+    if (!isJsonRecord(item) || !Array.isArray(item.path) || item.path.length !== path.length) return false;
+    return item.path.every((part, index) => part === path[index]);
+  });
+  return isJsonRecord(attachment) && isBinary(attachment.bytes) ? attachment.bytes : void 0;
+}
+function isBinary(value) {
+  return value instanceof Uint8Array;
+}
+async function canonicalRelativeInRoot(root2, target3) {
+  const canonical = await realpath12(target3);
+  assertSameWindowsDrive(root2, canonical);
+  const canonicalRel = relative8(root2, canonical);
+  if (isPathOutside3(canonicalRel)) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  return canonicalRel;
+}
+async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
+  const canonicalRel = await canonicalRelativeInRoot(root2, candidate);
+  const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
+  await canonicalRelativeInRoot(root2, resolve10(root2, safeRel));
+  return safeRel;
+}
+function workspaceFilePayload(endpoint, payload) {
+  if (!endpoint.startsWith("workspaceFiles/") || !isRecord31(payload) || !isRecord31(payload.args)) return { payload };
+  const { args, hostId } = workspaceFileArgs(endpoint, payload.args);
+  return { payload: { ...payload, args }, ...hostId === void 0 ? {} : { hostId } };
+}
+function locatedFilePayload(payload, hostId) {
+  const { path, ...args } = typertArgsEnvelope(record13(payload));
+  if (typeof path !== "string" || !isAbsoluteHostPath(path)) {
+    throw new RpcError("WORKSPACE_UNAVAILABLE", "A verified absolute workspace path is required.");
+  }
+  return { args: { ...args, location: hostId === void 0 ? { path } : { hostId, path } } };
+}
+
+// packages/plugin/src/remote-directory-browser.ts
+import { mkdir as mkdir8, realpath as realpath13, readdir as readdir8, stat as stat16 } from "node:fs/promises";
+import { homedir as homedir11, platform as platform2 } from "node:os";
+import { basename as basename9, dirname as dirname13, isAbsolute as isAbsolute15, join as join24, parse as parse5, resolve as resolve11 } from "node:path";
+var MAX_ENTRIES = 500;
+async function ensureHostWorkspaceDirectory(path) {
+  const validPath = await assertAllowedWorkspacePath(path);
+  await mkdir8(validPath, { recursive: true });
+}
+async function createHostChildDirectory(parent, name2) {
+  if (typeof parent !== "string" || !isAbsolute15(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+    throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
+  }
+  try {
+    const target3 = join24(await realpath13(parent), name2);
+    await mkdir8(target3);
+    return target3;
+  } catch (error62) {
+    if (error62.code === "EEXIST") throw new RpcError("ALREADY_EXISTS", "The name is already in use.");
+    throw new RpcError("DIRECTORY_CREATE_FAILED", "Could not create the folder.");
+  }
+}
+async function listRemoteDirectory(path, signal) {
+  signal?.throwIfAborted();
+  const home = resolve11(homedir11());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
+  if (!isAbsolute15(target3)) throw new Error("The remote directory path must be absolute.");
+  const rows = await readdir8(target3, { withFileTypes: true });
+  const directories = [];
+  for (const row of rows) {
+    signal?.throwIfAborted();
+    const child = resolve11(target3, row.name);
+    let directory = row.isDirectory();
+    if (!directory && row.isSymbolicLink()) directory = await stat16(child).then((value) => value.isDirectory()).catch(() => false);
+    if (!directory) continue;
+    directories.push({ name: row.name, path: child, hidden: platform2() !== "win32" && row.name.startsWith(".") });
+  }
+  directories.sort((left, right) => left.name.localeCompare(right.name, void 0, { sensitivity: "base" }));
+  return {
+    path: target3,
+    home,
+    crumbs: crumbs(target3),
+    entries: directories.slice(0, MAX_ENTRIES),
+    truncated: directories.length > MAX_ENTRIES
+  };
+}
+function crumbs(path) {
+  const root2 = parse5(path).root;
+  const result = [{ name: root2, path: root2, hidden: false }];
+  const segments = [];
+  let current = path;
+  while (current !== root2) {
+    segments.unshift(basename9(current));
+    current = dirname13(current);
+  }
+  for (const segment of segments) {
+    current = resolve11(current, segment);
+    result.push({ name: segment, path: current, hidden: false });
+  }
+  return result;
+}
 
 // packages/plugin/src/session-list-cache.ts
 var DEFAULT_SESSION_LIST_CACHE_TTL_MS = 3e4;
@@ -142371,11 +143068,11 @@ var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constru
 var MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024;
 var MAX_UNKNOWN_PROJECTION_BYTES = 4096;
 var SESSION_LIST_ROW_BUDGET = 2048;
-function isRecord31(value) {
+function isRecord32(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function filterSessionProjections(session3) {
-  if (!isRecord31(session3) || !isRecord31(session3.projections) || !isRecord31(session3.projections.values)) {
+  if (!isRecord32(session3) || !isRecord32(session3.projections) || !isRecord32(session3.projections.values)) {
     return session3;
   }
   const originalValues = session3.projections.values;
@@ -142421,10 +143118,10 @@ function trimSessionCatalogRows(endpoint, items, archivedSet) {
   }).slice(0, SESSION_LIST_ROW_BUDGET);
 }
 function isListableRemoteSession(session3) {
-  return isRecord31(session3) && session3.parentSessionId === void 0 && session3.origin === void 0;
+  return isRecord32(session3) && session3.parentSessionId === void 0 && session3.origin === void 0;
 }
 function updatedAtOf(session3) {
-  return isRecord31(session3) && typeof session3.updatedAt === "number" ? session3.updatedAt : 0;
+  return isRecord32(session3) && typeof session3.updatedAt === "number" ? session3.updatedAt : 0;
 }
 function normalizeArchivedSet(archivedSessionIds) {
   if (archivedSessionIds === void 0 || archivedSessionIds.length === 0) return /* @__PURE__ */ new Set();
@@ -142435,19 +143132,19 @@ function normalizeArchivedSet(archivedSessionIds) {
   return set3;
 }
 function isArchivedRow(session3, archivedSet) {
-  return isRecord31(session3) && typeof session3.sessionId === "string" && archivedSet !== void 0 && archivedSet.has(session3.sessionId);
+  return isRecord32(session3) && typeof session3.sessionId === "string" && archivedSet !== void 0 && archivedSet.has(session3.sessionId);
 }
 function collectArchivedAndSubagentIds(items, archivedSet) {
   const result = /* @__PURE__ */ new Set();
   if (archivedSet.size === 0) return result;
   const rowById = /* @__PURE__ */ new Map();
   for (const item of items) {
-    if (isRecord31(item) && typeof item.sessionId === "string" && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
+    if (isRecord32(item) && typeof item.sessionId === "string" && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
       rowById.set(item.sessionId, item);
     }
   }
   for (const item of items) {
-    if (!isRecord31(item) || typeof item.sessionId !== "string" || item.sessionId.length === 0) continue;
+    if (!isRecord32(item) || typeof item.sessionId !== "string" || item.sessionId.length === 0) continue;
     if (archivedSet.has(item.sessionId)) {
       result.add(item.sessionId);
       continue;
@@ -142474,19 +143171,19 @@ function nonEmptyTitle(value) {
 function extractArchivedTitle(session3) {
   const topTitle = nonEmptyTitle(session3.title);
   if (topTitle !== void 0) return topTitle;
-  const values = isRecord31(session3.projections) && isRecord31(session3.projections.values) ? session3.projections.values : void 0;
+  const values = isRecord32(session3.projections) && isRecord32(session3.projections.values) ? session3.projections.values : void 0;
   if (values === void 0) return void 0;
   const directTitle = nonEmptyTitle(values.title);
   if (directTitle !== void 0) return directTitle;
-  const metadataTitle = isRecord31(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : void 0;
+  const metadataTitle = isRecord32(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : void 0;
   if (metadataTitle !== void 0) return metadataTitle;
   return nonEmptyTitle(values.sessionTitle) ?? nonEmptyTitle(values.conversationTitle) ?? nonEmptyTitle(values.label) ?? nonEmptyTitle(values.name);
 }
 function stripArchivedSessionProjections(session3) {
-  if (!isRecord31(session3)) return session3;
+  if (!isRecord32(session3)) return session3;
   const title = extractArchivedTitle(session3);
   const hasTitle = typeof session3.title === "string" && session3.title !== "";
-  const hasProjectionValues = isRecord31(session3.projections) && isRecord31(session3.projections.values);
+  const hasProjectionValues = isRecord32(session3.projections) && isRecord32(session3.projections.values);
   if (!hasProjectionValues && (hasTitle || title === void 0)) return session3;
   return {
     ...session3,
@@ -142512,11 +143209,11 @@ function filterArchivedSessionRows(endpoint, items, options, archivedSet, archiv
   }
   if (effectiveSet.size === 0) return items;
   const excluded = archivedOrSubagentIds ?? collectArchivedAndSubagentIds(items, effectiveSet);
-  return items.filter((item) => !isRecord31(item) || typeof item.sessionId !== "string" || !excluded.has(item.sessionId));
+  return items.filter((item) => !isRecord32(item) || typeof item.sessionId !== "string" || !excluded.has(item.sessionId));
 }
 function transformSessionListResult(result, transform2) {
   if (!result || !result.ok) return result;
-  if (isRecord31(result.value)) {
+  if (isRecord32(result.value)) {
     let changed = false;
     const updated = { ...result.value };
     if (Array.isArray(result.value.items)) {
@@ -142538,9 +143235,9 @@ function transformSessionListResult(result, transform2) {
   return result;
 }
 function withSessionRowTitle(session3) {
-  if (!isRecord31(session3) || typeof session3.title === "string" && session3.title !== "") return session3;
-  const values = isRecord31(session3.projections) ? session3.projections.values : void 0;
-  const title = isRecord31(values) ? values.title : void 0;
+  if (!isRecord32(session3) || typeof session3.title === "string" && session3.title !== "") return session3;
+  const values = isRecord32(session3.projections) ? session3.projections.values : void 0;
+  const title = isRecord32(values) ? values.title : void 0;
   return typeof title === "string" && title !== "" ? { ...session3, title } : session3;
 }
 function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
@@ -142555,7 +143252,7 @@ function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
       filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds),
       archivedSet
     ).map(filterSessionProjections).map(withSessionRowTitle);
-    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? filtered.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : filtered;
+    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? filtered.map((item) => isRecord32(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : filtered;
   });
 }
 function sanitizeSessionListResult(result) {
@@ -142570,12 +143267,12 @@ function projectSessionListResult(sanitizedResult, options) {
       filterArchivedSessionRows("session/list", items, options, archivedSet, archivedOrSubagentIds),
       archivedSet
     );
-    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
+    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord32(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
   });
 }
 function extractSessionRows(result) {
   if (!result || !result.ok) return [];
-  if (isRecord31(result.value)) {
+  if (isRecord32(result.value)) {
     if (Array.isArray(result.value.items)) return result.value.items;
     if (Array.isArray(result.value.sessions)) return result.value.sessions;
     return [];
@@ -142586,16 +143283,16 @@ function countSessionListRows(result) {
   return extractSessionRows(result).length;
 }
 function defaultSessionListPayloadKey(payload) {
-  if (!isRecord31(payload)) return void 0;
+  if (!isRecord32(payload)) return void 0;
   const topKeys = Object.keys(payload);
   if (topKeys.length !== 1 || topKeys[0] !== "args") return void 0;
   const args = payload.args;
-  if (!isRecord31(args)) return void 0;
+  if (!isRecord32(args)) return void 0;
   const argKeys = Object.keys(args);
   if (argKeys.length === 0) return "empty";
   if (argKeys.length !== 1 || argKeys[0] !== "_request") return void 0;
   const inner = args._request;
-  return isRecord31(inner) && Object.keys(inner).length === 0 ? "_request" : void 0;
+  return isRecord32(inner) && Object.keys(inner).length === 0 ? "_request" : void 0;
 }
 function isDefaultSessionListPayload(payload) {
   return defaultSessionListPayloadKey(payload) !== void 0;
@@ -143077,7 +143774,7 @@ var HostSessionListCache = class {
 function buildWorkspaceRoots(rows) {
   const roots = /* @__PURE__ */ new Map();
   for (const row of rows) {
-    if (!isRecord31(row) || typeof row.sessionId !== "string" || row.sessionId.length === 0) continue;
+    if (!isRecord32(row) || typeof row.sessionId !== "string" || row.sessionId.length === 0) continue;
     if (typeof row.cwd !== "string" || row.cwd.length === 0) continue;
     if (!roots.has(row.sessionId)) {
       roots.set(row.sessionId, row.cwd);
@@ -143114,7 +143811,7 @@ function waitWithSignal(promise2, signal) {
   });
 }
 
-// packages/plugin/src/harness-remote-bridge.ts
+// packages/plugin/src/harness-remote-bridge-rpc.ts
 var endpointSchema = external_exports.string().min(1).max(128).regex(/^(?:\$events(?:\/result)?|[A-Za-z0-9_$.-]+\/[A-Za-z0-9_$.-]+)$/);
 var archivedFilterSchema = external_exports.enum(sessionListArchivedFilters);
 var cardActionSchema = external_exports.object({ args: external_exports.object({
@@ -143152,27 +143849,9 @@ var commandExecuteArgsSchema = external_exports.object({
   }
 });
 var commandExecutePayloadSchema = external_exports.object({ args: commandExecuteArgsSchema }).strict();
-var {
-  open: transferOpenSchema3,
-  chunk: transferChunkSchema3,
-  id: transferIdSchema3,
-  read: transferReadSchema3
-} = createTransferSchemas(MAX_HARNESS_API_TRANSFER_BYTES);
 var directoryListSchema = external_exports.object({
   path: external_exports.string().min(1).max(4096).optional()
 }).strict();
-var workspaceSearchPayloadSchema = external_exports.object({ args: external_exports.object({
-  location: workspaceLocation.optional(),
-  workspaceFileScopeId: external_exports.string().min(1),
-  request: external_exports.object({
-    query: external_exports.string(),
-    excludedPaths: external_exports.array(external_exports.string()),
-    includeHidden: external_exports.boolean(),
-    respectGitignore: external_exports.boolean()
-  }).strict()
-}).strict() }).strict();
-var MAX_ACTIVE_STREAMS3 = 64;
-var MAX_ACTIVE_TRANSFERS3 = MAX_ACTIVE_TRANSFERS_PER_DIRECTION;
 var DEFAULT_CALL_TIMEOUT_MS = 6e4;
 var SPEECH_TRANSCRIBE_TIMEOUT_MS3 = 3 * 6e4;
 var COMMAND_EXECUTE_TIMEOUT_MS = 30 * 6e4;
@@ -143227,11 +143906,6 @@ var streamOnlyCalls = [
   "sessionStatus/follow",
   "userQuestions/watchTimeout"
 ];
-function requiresLocalCuaConsent(frame) {
-  if (frame.event !== "user-questions/request" || !isRecord32(frame.request)) return false;
-  const questions = frame.request.questions;
-  return Array.isArray(questions) && questions.some((question) => isRecord32(question) && (question.id === "cua-app-access" || question.id === "cua-system-input"));
-}
 var HARNESS_REMOTE_ALLOWLIST = [
   ...unaryOnlyCalls,
   ...streamOnlyCalls,
@@ -143359,17 +144033,7 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "workspace/pinSession",
   "workspace/unpinSession"
 ];
-var WORKSPACE_FILE_READ_ENDPOINTS = /* @__PURE__ */ new Set([
-  "workspaceFiles/read",
-  "workspaceFiles/readBytes",
-  "workspaceFiles/readAll",
-  "workspaceFiles/readRelated",
-  "workspaceFiles/stat"
-]);
-var OFFICE_RENDER_ENDPOINTS = /* @__PURE__ */ new Set([
-  "officeToPdf/render",
-  "officeKit/render"
-]);
+var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var COMPATIBLE_ENDPOINT_FALLBACKS = /* @__PURE__ */ new Map([
   ["session/page", "session/events"],
   ["session/modelCatalog", "models/catalog"],
@@ -143381,7 +144045,6 @@ var COMPATIBLE_ENDPOINT_FALLBACKS = /* @__PURE__ */ new Map([
   ["officeKit/render", "officeToPdf/render"],
   ["officeToPdf/render", "officeKit/render"]
 ]);
-var MAX_READ_BYTES2 = 4 * 1024 * 1024;
 var LOCAL_TIME = /^\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/u;
 var localTimeSchema = external_exports.object({
   time: external_exports.string().regex(LOCAL_TIME, "expected HH:mm or HH:mm:ss"),
@@ -143417,7 +144080,589 @@ var PUBLIC_SCHEDULE_ERRORS = {
   schedule_ended: "The reminder has already ended.",
   schedule_conflict: "The reminder changed on the Host. Reload and retry."
 };
-var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
+var STREAM_ONLY_ENDPOINT_ERRORS = /* @__PURE__ */ new Map([
+  ["speech/follow", "Use a stream for this speech endpoint."],
+  ["deviceHub/presence", "Use a stream for this device endpoint."],
+  ["dsBot/feed", "Use a stream for this DS Bot feed endpoint."]
+]);
+var NON_STREAM_EXACT_ERRORS = /* @__PURE__ */ new Map([
+  ["directoryPicker/createDirectory", "Folder creation is not a stream."],
+  ["workspace/create", "Creation endpoints are not streams."],
+  ["session/create", "Creation endpoints are not streams."],
+  ["schedule/create", "Creation endpoints are not streams."],
+  ["agentTeams/setEnabled", "Agent team configuration endpoints are not streams."],
+  ["workspaceFiles/search", "Workspace search is not a stream."],
+  ["dsBot/call", "This DS Bot endpoint is not a stream."]
+]);
+var SETTINGS_MUTATION_ENDPOINTS = /* @__PURE__ */ new Set([
+  "settings/update",
+  "settings/replace",
+  "settings/mutate"
+]);
+var COMPACTABLE_HISTORY_ENDPOINTS = /* @__PURE__ */ new Set([
+  "session/page",
+  "session/events",
+  "session/history",
+  "subagent/history"
+]);
+function resolveCallTimeoutMs(endpoint) {
+  if (endpoint === "speech/transcribe") return SPEECH_TRANSCRIBE_TIMEOUT_MS3;
+  if (endpoint === "commands/execute") return COMMAND_EXECUTE_TIMEOUT_MS;
+  return DEFAULT_CALL_TIMEOUT_MS;
+}
+function assertUnaryEndpointAllowed(endpoint) {
+  if (streamOnlyCalls.includes(endpoint)) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
+  }
+  if (TERMINAL_STREAMS.has(endpoint)) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
+  }
+  const message = STREAM_ONLY_ENDPOINT_ERRORS.get(endpoint);
+  if (message !== void 0) {
+    throw new RpcError("METHOD_NOT_ALLOWED", message);
+  }
+}
+function assertStreamEndpointAllowed(endpoint) {
+  if (unaryOnlyCalls.includes(endpoint) || MOVED_UNARY_ENDPOINTS.has(endpoint)) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
+  }
+  const exactMessage = NON_STREAM_EXACT_ERRORS.get(endpoint);
+  if (exactMessage !== void 0) {
+    throw new RpcError("METHOD_NOT_ALLOWED", exactMessage);
+  }
+  if (endpoint.startsWith("pluginManager/")) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "Plugin management endpoints are not streams.");
+  }
+  if (endpoint.startsWith("cotTranslation/")) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "Translation endpoints are not streams.");
+  }
+  if (endpoint.startsWith("settings/")) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "Settings endpoints are not streams.");
+  }
+  if (TERMINAL_CALLS.has(endpoint)) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "This terminal endpoint is not a stream.");
+  }
+  if (endpoint.startsWith("speech/") && endpoint !== "speech/follow") {
+    throw new RpcError("METHOD_NOT_ALLOWED", "This speech endpoint is not a stream.");
+  }
+  if (endpoint.startsWith("deviceHub/") && endpoint !== "deviceHub/presence") {
+    throw new RpcError("METHOD_NOT_ALLOWED", "This device endpoint is not a stream.");
+  }
+}
+function validateAndSanitizeDsBotCall(payload) {
+  const root2 = record13(payload);
+  const wrappedArgs = isRecord31(root2.args) ? root2.args : void 0;
+  const botArgs = wrappedArgs ?? root2;
+  const endpoint = typeof botArgs.endpoint === "string" ? botArgs.endpoint : "";
+  if (endpoint === "dsh-update-install") {
+    throw new RpcError("INVALID_MESSAGE", "Host upgrades are not permitted over the remote channel.");
+  }
+  if (!BOT_REMOTE_OPERATION_SET.has(endpoint)) {
+    throw new RpcError("INVALID_MESSAGE", "The DS-Bot operation is invalid for the remote channel.");
+  }
+  if (botArgs.payload !== void 0 && botArgs.payload !== null && !isRecord31(botArgs.payload)) {
+    throw new RpcError("INVALID_MESSAGE", "The DS-Bot payload is invalid for the remote channel.");
+  }
+  const sanitizedBody = sanitizeBotRequestBody({
+    endpoint,
+    payload: isRecord31(botArgs.payload) ? botArgs.payload : null
+  });
+  const nextBotArgs = { endpoint: sanitizedBody.endpoint, payload: sanitizedBody.payload ?? null };
+  return {
+    validatedDsBotBody: nextBotArgs,
+    payload: wrappedArgs !== void 0 ? { args: nextBotArgs } : nextBotArgs
+  };
+}
+function isSettingsMutationEndpoint(endpoint) {
+  return SETTINGS_MUTATION_ENDPOINTS.has(endpoint);
+}
+function validateSettingsMutation(payload, remoteSettingsEntryId) {
+  const args = parseStrictArgsEnvelope(payload, "Invalid settings mutation request.");
+  if (Object.hasOwn(args, "request") || Object.hasOwn(args, "_request")) {
+    throw new RpcError("INVALID_MESSAGE", "Invalid settings mutation request.");
+  }
+  if (typeof args.ns !== "string" || args.ns.length === 0) {
+    throw new RpcError("INVALID_MESSAGE", "Invalid settings mutation request.");
+  }
+  if (args.ns === remoteSettingsEntryId || args.ns === "ds-harness-remote" || args.ns === "dsh-remote" || args.ns === "ds-remote") {
+    throw new RpcError("PERMISSION_DENIED", "Remote access settings can only be changed locally on the Host.");
+  }
+  return { args };
+}
+async function handleDirectoryCreate(payload) {
+  const args = parseStrictArgsEnvelope(payload, "Invalid parent path or folder name.");
+  const keys = Reflect.ownKeys(args);
+  if (keys.length !== 2 || !Object.hasOwn(args, "path") || !Object.hasOwn(args, "name")) {
+    throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
+  }
+  return { ok: true, value: await createHostChildDirectory(args.path, args.name) };
+}
+async function prepareWorkspaceCreate(payload) {
+  const request2 = parseStrictRequestEnvelope(payload, "Invalid workspace creation request.");
+  const folder2 = typeof request2.path === "string" ? request2.path : "";
+  await ensureHostWorkspaceDirectory(folder2);
+  return { args: { request: request2 } };
+}
+async function prepareSessionCreate(payload) {
+  const request2 = parseStrictRequestEnvelope(payload, "Invalid session creation request.");
+  const workspaceId = typeof request2.workspaceId === "string" ? request2.workspaceId.trim() : "";
+  const hasRawCwd = request2.cwd !== void 0 && request2.cwd !== null;
+  const rawCwd = typeof request2.cwd === "string" ? request2.cwd : void 0;
+  const hasWorkspaceId = workspaceId.length > 0;
+  const hasCwd = rawCwd !== void 0 && rawCwd.trim().length > 0;
+  if (!hasWorkspaceId && !hasCwd) {
+    throw new RpcError("INVALID_MESSAGE", "A workspaceId or explicit workspace cwd is required to create a session.");
+  }
+  if (hasRawCwd) {
+    await assertAllowedWorkspacePath(rawCwd);
+  }
+  return { args: { request: request2 } };
+}
+async function createScheduleRecord(schedule, payload) {
+  if (schedule === void 0) {
+    return {
+      ok: false,
+      error: { code: "FEATURE_NOT_SUPPORTED", message: "This Host does not expose the schedule service.", details: {} }
+    };
+  }
+  const args = parseStrictRequestEnvelope(payload, "Invalid reminder request.");
+  const selectors = ["after_seconds", "at", "every_seconds", "daily", "weekly", "cron"].filter((key) => args[key] !== void 0);
+  if (selectors.length !== 1) {
+    return {
+      ok: false,
+      error: { code: "invalid_selector", message: "Exactly one reminder selector is required.", details: {} }
+    };
+  }
+  const parsed = scheduleCreateArgsSchema.safeParse(args);
+  if (!parsed.success) {
+    const issue2 = parsed.error.issues[0];
+    return {
+      ok: false,
+      error: {
+        code: "invalid_rule",
+        message: issue2 === void 0 ? "The reminder request is invalid." : `${issue2.path.join(".") || "request"}: ${issue2.message}`,
+        details: {}
+      }
+    };
+  }
+  const { sessionId, ...request2 } = parsed.data;
+  try {
+    const created = await schedule.create(sessionId, request2, AbortSignal.timeout(6e4));
+    return { ok: true, value: created };
+  } catch (error62) {
+    const published = isRecord31(error62) && typeof error62.code === "string" ? PUBLIC_SCHEDULE_ERRORS[error62.code] : void 0;
+    if (published === void 0) {
+      return {
+        ok: false,
+        error: { code: "FAILED", message: "The Host could not create the reminder.", details: {} }
+      };
+    }
+    const code = error62.code;
+    return { ok: false, error: { code, message: published, details: {} } };
+  }
+}
+async function listDirectoryFallback(payload, signal) {
+  const args = parseStrictArgsEnvelope(payload, "Invalid directory listing request.");
+  const parsed = directoryListSchema.safeParse(args);
+  if (!parsed.success) {
+    throw new RpcError("INVALID_MESSAGE", "Invalid directory listing request.");
+  }
+  return { ok: true, value: { ...await listRemoteDirectory(parsed.data.path, signal), canCreateDirectory: true } };
+}
+async function checkCardAction(gateway, lifetimeSignal, payload) {
+  const parsed = cardActionSchema.safeParse(payload);
+  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid official recommendation action.");
+  const { agentId: agentId2, cardId, verb } = parsed.data.args;
+  const snapshot2 = await gateway.dispatch("session/projections", {
+    args: { request: { sessionId: agentId2 } }
+  }, AbortSignal.any([lifetimeSignal, AbortSignal.timeout(6e4)]));
+  const view2 = snapshot2.ok && isRecord31(snapshot2.value) ? snapshot2.value : void 0;
+  const cards = isRecord31(view2?.values) ? view2.values.actionCards : void 0;
+  const proposals = isRecord31(cards) ? cards.proposals : void 0;
+  const card = isRecord31(proposals) && Object.hasOwn(proposals, cardId) ? proposals[cardId] : void 0;
+  if (view2?.kind !== void 0 && view2.kind !== "sequenced" || !Number.isSafeInteger(view2?.asOfSeq) || !isRecord31(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord31(card.details) || typeof card.details.name !== "string") {
+    throw new RpcError("PERMISSION_DENIED", "Cannot verify this official recommendation on the Host.");
+  }
+  if (verb === "enable") await checkBundleTarget(gateway, "name", card.details.name, true);
+}
+async function checkPluginManagement(gateway, endpoint, payload) {
+  if (endpoint === "pluginManager/updateBundle") {
+    await checkRemoteBundleUpdate(gateway, payload);
+    return;
+  }
+  if (endpoint !== "pluginManager/setPluginEnabled" && endpoint !== "pluginManager/setBundleEnabled") return;
+  const plugin = endpoint === "pluginManager/setPluginEnabled";
+  const key = plugin ? "id" : "name";
+  const parsed = external_exports.object({ args: external_exports.object({
+    [key]: external_exports.string().min(1).max(4096),
+    enabled: external_exports.boolean()
+  }).strict() }).strict().safeParse(payload);
+  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid plugin enablement request.");
+  await checkBundleTarget(gateway, key, parsed.data.args[key]);
+}
+async function checkBundleTarget(gateway, key, target3, recommendation = false) {
+  const plugin = key === "id";
+  const result = await gateway.dispatch(plugin ? "pluginManager/listPlugins" : "pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
+  if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
+  const row = result.value.find((value) => isRecord31(value) && value[plugin ? "entryId" : "name"] === target3);
+  if (!isRecord31(row) || row.readOnlyReason !== void 0) throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be changed remotely.");
+  if (recommendation) {
+    const shipped = row.optional === true && row.availability === "installation";
+    const installed = row.installed === true && (row.availability === "profile" || row.availability === "installation");
+    if (row.official !== true || row.error !== void 0 || !shipped && !installed) {
+      throw new RpcError("PERMISSION_DENIED", "Only available official plugins can be enabled here.");
+    }
+  }
+  if (remoteOwnedBundleRow(row, plugin)) {
+    throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be enabled or disabled locally on the Host.");
+  }
+}
+async function checkRemoteBundleUpdate(gateway, payload) {
+  const parsed = external_exports.object({
+    args: external_exports.object({
+      name: external_exports.string().min(1).max(4096),
+      version: external_exports.string().min(1).max(256)
+    }).strict()
+  }).strict().safeParse(payload);
+  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid plugin update request.");
+  const result = await gateway.dispatch("pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
+  if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
+  const row = result.value.find((value) => isRecord31(value) && value.name === parsed.data.args.name);
+  if (!isRecord31(row) || row.readOnlyReason !== void 0 || row.updatable !== true) {
+    throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be updated remotely.");
+  }
+  if (remoteOwnedBundleRow(row, false)) {
+    throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be updated locally on the Host.");
+  }
+}
+function remoteOwnedBundleRow(row, plugin) {
+  const remoteModule = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
+  if (remoteModule(plugin ? row.moduleName : row.name)) return true;
+  return !plugin && (!Array.isArray(row.rows) || row.rows.some((value) => !isRecord31(value) || remoteModule(value.moduleName)) || Array.isArray(row.overrides) && row.overrides.some((value) => remoteModule(value)));
+}
+async function dispatchCommandForHost(gateway, payload, signal, harnessVersion) {
+  const parsed = commandExecutePayloadSchema.parse(payload);
+  if (harnessSessionGeneration(harnessVersion) !== "v3" && (parsed.args.submittedAttachments?.length ?? 0) > 0) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "This Host does not support command file receipts.");
+  }
+  const legacyPayload = {
+    args: {
+      agentId: parsed.args.agentId,
+      line: parsed.args.line,
+      images: parsed.args.images ?? []
+    }
+  };
+  const currentPayload = {
+    args: {
+      agentId: parsed.args.agentId,
+      line: parsed.args.line,
+      submittedAttachments: parsed.args.submittedAttachments ?? []
+    }
+  };
+  const args = harnessSessionGeneration(harnessVersion) === "v3" ? currentPayload : legacyPayload;
+  return gateway.dispatch("commands/execute", args, signal);
+}
+async function dispatchWithEndpointFallback(gateway, endpoint, nativePayload, signal, harnessVersion, workspaceHostId) {
+  if (hasWorkspaceLocation(harnessVersion)) {
+    if (endpoint === "session/search") return collectSessionSearch(gateway, nativePayload, signal);
+    if (endpoint.startsWith("workspaceFiles/")) nativePayload = locatedFilePayload(nativePayload, workspaceHostId);
+  }
+  if (endpoint === "session/initializeDefaultModel" || endpoint === "models/initializeDefaultModel") {
+    const nativeEndpoint = hasModelsNamespace(harnessVersion) ? "models/initializeDefaultModel" : "session/initializeDefaultModel";
+    return gateway.dispatch(nativeEndpoint, nativePayload, signal);
+  }
+  if (endpoint === "session/page" && sessionPageEndpoint(harnessVersion) === "session/events") {
+    return gateway.dispatch("session/events", nativePayload, signal);
+  }
+  const fallbackEndpoint = COMPATIBLE_ENDPOINT_FALLBACKS.get(endpoint);
+  if (fallbackEndpoint === void 0) {
+    return gateway.dispatch(endpoint, nativePayload, signal);
+  }
+  return dispatchWithUnavailableAlias(gateway, endpoint, fallbackEndpoint, nativePayload, signal);
+}
+async function dispatchWithUnavailableAlias(gateway, endpoint, fallbackEndpoint, nativePayload, signal) {
+  let primaryResult;
+  let primaryError;
+  try {
+    primaryResult = await gateway.dispatch(endpoint, nativePayload, signal);
+    if (signal.aborted || primaryResult.ok || primaryResult.error.code !== "gateway/invocation-unavailable") {
+      return primaryResult;
+    }
+  } catch (error62) {
+    if (signal.aborted || gateway.failure(error62).code !== "gateway/invocation-unavailable") {
+      throw error62;
+    }
+    primaryError = error62;
+  }
+  try {
+    const fallbackResult = await gateway.dispatch(fallbackEndpoint, nativePayload, signal);
+    if (!fallbackResult.ok && fallbackResult.error.code === "gateway/invocation-unavailable") {
+      if (primaryResult !== void 0) return primaryResult;
+      throw primaryError;
+    }
+    return fallbackResult;
+  } catch (error62) {
+    if (gateway.failure(error62).code === "gateway/invocation-unavailable") {
+      if (primaryResult !== void 0) return primaryResult;
+      throw primaryError;
+    }
+    throw error62;
+  }
+}
+async function normalizeSessionAttachmentPayload(endpoint, payload, harnessVersion, gateway, signal) {
+  if (endpoint !== "session/attachment" || !isRecord31(payload) || !isRecord31(payload.args)) return payload;
+  const request2 = isRecord31(payload.args.request) ? payload.args.request : void 0;
+  if (request2 === void 0) return payload;
+  const attachment = isRecord31(request2.attachment) ? request2.attachment : void 0;
+  const attachmentId = attachment !== void 0 && typeof attachment.attachmentId === "string" ? attachment.attachmentId : typeof request2.attachmentId === "string" ? request2.attachmentId : void 0;
+  if (attachmentId === void 0) return payload;
+  if (!isDshV022OrNewer(harnessVersion)) {
+    const sessionId = request2.sessionId;
+    return { ...payload, args: { ...payload.args, request: { sessionId, attachmentId } } };
+  }
+  if (attachment !== void 0 && isCompleteImageReference(attachment)) return payload;
+  const reference = await findSessionAttachmentReference(gateway, request2.sessionId, attachmentId, signal, sessionPageEndpoint(harnessVersion));
+  if (reference === void 0) return payload;
+  const mergedAttachment = attachment !== void 0 ? { ...reference, ...attachment } : reference;
+  return { ...payload, args: { ...payload.args, request: { ...request2, attachment: mergedAttachment } } };
+}
+async function findSessionAttachmentReference(gateway, sessionId, attachmentId, signal, pageEndpoint) {
+  if (typeof sessionId !== "string" || sessionId.length === 0) return void 0;
+  if (pageEndpoint === "session/page") {
+    try {
+      const result = await gateway.dispatch("session/events", { args: { request: { address: { kind: "session", sessionId } } } }, signal);
+      const reference = extractAttachmentReference(result, attachmentId);
+      if (reference !== void 0) return reference;
+    } catch {
+    }
+  }
+  const pagedRef = await findAttachmentInPagedJournal(gateway, sessionId, attachmentId, signal, pageEndpoint);
+  if (pagedRef !== void 0) return pagedRef;
+  if (pageEndpoint === "session/events") return void 0;
+  try {
+    const result = await gateway.dispatch("session/history", { args: { request: { sessionId, maxMessages: 200 } } }, signal);
+    const reference = extractAttachmentReference(result, attachmentId);
+    if (reference !== void 0) return reference;
+  } catch {
+  }
+  return void 0;
+}
+async function findAttachmentInPagedJournal(gateway, sessionId, attachmentId, signal, pageEndpoint) {
+  let beforeSeq;
+  for (let page2 = 0; page2 < 10; page2 += 1) {
+    try {
+      const pageRequest = {
+        address: { kind: "session", sessionId },
+        maxMessages: 200,
+        ...beforeSeq !== void 0 ? { beforeSeq } : {}
+      };
+      const result = await gateway.dispatch(pageEndpoint, { args: { request: pageRequest } }, signal);
+      const reference = extractAttachmentReference(result, attachmentId);
+      if (reference !== void 0) return reference;
+      const next = nextJournalBeforeSeq(result, beforeSeq);
+      if (next === void 0) break;
+      beforeSeq = next;
+    } catch {
+      break;
+    }
+  }
+  return void 0;
+}
+function nextJournalBeforeSeq(result, currentBeforeSeq) {
+  if (result.ok !== true || !isRecord31(result.value) || result.value.hasMore !== true) return void 0;
+  const oldest = Array.isArray(result.value.records) ? result.value.records[0] : void 0;
+  const next = result.value.beforeSeq ?? oldest?.event?.seq;
+  if (!Number.isSafeInteger(next) || next <= 0) return void 0;
+  if (currentBeforeSeq !== void 0 && next >= currentBeforeSeq) return void 0;
+  return next;
+}
+function extractAttachmentReference(result, attachmentId) {
+  if (result.ok !== true) return void 0;
+  const value = result.value;
+  let records;
+  if (Array.isArray(value)) records = value;
+  else if (isRecord31(value)) {
+    if (Array.isArray(value.records)) records = value.records;
+    else if (Array.isArray(value.events)) records = value.events;
+  }
+  if (records === void 0) return void 0;
+  for (const item of records) {
+    const found = findImageReference(item, attachmentId, 0);
+    if (found !== void 0) return found;
+  }
+  return void 0;
+}
+function findImageReference(value, attachmentId, depth) {
+  if (depth > 12 || value === null || typeof value !== "object") return void 0;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findImageReference(item, attachmentId, depth + 1);
+      if (found !== void 0) return found;
+    }
+    return void 0;
+  }
+  const block = value;
+  const candidate = isRecord31(block.attachment) ? block.attachment : block;
+  const candidateId = typeof candidate.attachmentId === "string" ? candidate.attachmentId : void 0;
+  if (candidateId === attachmentId && isCompleteImageReference(candidate)) {
+    return {
+      attachmentId,
+      mediaType: candidate.mediaType,
+      bytes: candidate.bytes,
+      width: candidate.width,
+      height: candidate.height,
+      ...typeof candidate.name === "string" ? { name: candidate.name } : {}
+    };
+  }
+  for (const nested of Object.values(block)) {
+    if (nested === null || typeof nested !== "object") continue;
+    const found = findImageReference(nested, attachmentId, depth + 1);
+    if (found !== void 0) return found;
+  }
+  return void 0;
+}
+function isCompleteImageReference(value) {
+  return typeof value.mediaType === "string" && typeof value.bytes === "number" && typeof value.width === "number" && typeof value.height === "number";
+}
+async function postProcessGatewayResult(ctx) {
+  let nativeResult = ctx.nativeResult;
+  const { endpoint } = ctx.params;
+  if ((endpoint === "models/catalog" || endpoint === "session/modelCatalog") && nativeResult.ok) {
+    nativeResult = { ...nativeResult, value: filterHarnessModelCatalog(nativeResult.value) };
+  }
+  if (ctx.validatedDsBotBody !== void 0 && nativeResult.ok) {
+    nativeResult = { ...nativeResult, value: sanitizeBotResponseJson(ctx.validatedDsBotBody.endpoint, nativeResult.value) };
+  }
+  observeRpcSideEffects(ctx, nativeResult);
+  const result = endpoint === "directoryPicker/list" && needsDirectoryFallback(nativeResult) ? await listDirectoryFallback(ctx.params.payload, ctx.signal) : filterRemotePluginInventory(endpoint, nativeResult);
+  const durationMs = Math.round(performance.now() - ctx.startedAt);
+  ctx.logger?.debug("harness remote call ok", { endpoint, durationMs });
+  if (endpoint === "directoryPicker/list" && result.ok && isRecord31(result.value)) {
+    return { ...result, value: { ...result.value, canCreateDirectory: true } };
+  }
+  const filteredResult = applySessionListPostProcessing(ctx, result, durationMs);
+  const compactedResult = ctx.compactHistoryEnabled && COMPACTABLE_HISTORY_ENDPOINTS.has(endpoint) ? compactHistory(filteredResult, ctx.filterHistoryTools && endpoint !== "session/events") : filteredResult;
+  return normalizeWorkspaceBinaryResult2(endpoint, compactedResult, ctx.binaryWorkspaceRead);
+}
+function observeRpcSideEffects(ctx, nativeResult) {
+  if (!nativeResult.ok) return;
+  const { endpoint } = ctx.params;
+  if (endpoint === "session/page" || endpoint === "session/events") {
+    const sessionId = journalSessionId(ctx.nativePayload);
+    if (sessionId !== void 0) ctx.messageFiles.observe(sessionId, nativeResult.value);
+  }
+  if (endpoint === "$events/result" && ctx.forwardedEventsObserver?.onEventResult !== void 0) {
+    const args = typertArgsEnvelope(record13(ctx.params.payload));
+    const eventId = typeof args.eventId === "string" && args.eventId.length > 0 ? args.eventId : void 0;
+    const outcomeKind = isRecord31(args.outcome) && typeof args.outcome.kind === "string" ? args.outcome.kind : void 0;
+    if (eventId !== void 0) {
+      try {
+        ctx.forwardedEventsObserver.onEventResult(eventId, outcomeKind);
+      } catch {
+      }
+    }
+  }
+  if (ctx.validatedDsBotBody !== void 0 && isRecord31(nativeResult.value) && ctx.forwardedEventsObserver?.onDsBotCall !== void 0) {
+    try {
+      ctx.forwardedEventsObserver.onDsBotCall(ctx.validatedDsBotBody, nativeResult.value);
+    } catch {
+    }
+  }
+}
+function applySessionListPostProcessing(ctx, result, durationMs) {
+  const { endpoint } = ctx.params;
+  const archivedSessionIds = endpoint === "session/list" && ctx.sessionListLookup === void 0 ? readArchivedSessionIdsSafe(ctx.readArchivedSessionIds) : void 0;
+  const filteredResult = ctx.sessionListLookup !== void 0 ? result : filterSessionListProjections(
+    endpoint,
+    result,
+    endpoint === "session/list" ? { archivedSessionIds, archivedFilter: ctx.effectiveArchivedFilter } : void 0
+  );
+  if (endpoint === "session/list") {
+    ctx.logger?.debug("harness session/list completed", {
+      durationMs,
+      scanDurationMs: ctx.sessionListLookup?.scanDurationMs ?? durationMs,
+      cache: ctx.sessionListLookup?.cache ?? "miss",
+      scannedCount: ctx.sessionListLookup?.scannedCount ?? countSessionListRows(result),
+      returnedCount: ctx.sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
+      ok: filteredResult.ok
+    });
+  }
+  return filteredResult;
+}
+function needsDirectoryFallback(result) {
+  if (result.ok) return false;
+  const code = result.error.code.toLocaleLowerCase();
+  const message = result.error.message.toLocaleLowerCase();
+  return code.includes("capability") || code === "directory-picker/unavailable" || code === "directory-picker-unavailable" || message.includes("browse capability") || message.includes("browser capability") || message.includes("brower capability") || message.includes("directory-picker-unavailable");
+}
+var botAgentRoutes = /* @__PURE__ */ new Set([
+  "local-devin-cli",
+  "local-claude-code",
+  "local-codex-cli",
+  "local-cursor-cli",
+  "local-copilot-cli",
+  "local-gemini-cli",
+  "local-antigravity",
+  "local-opencode",
+  "local-cline",
+  "local-kilo",
+  "local-goose",
+  "local-grok-cli",
+  "local-kimi-cli",
+  "local-qwen-code",
+  "local-codebuddy",
+  "local-qoder",
+  "local-minimax-code",
+  "local-glm-cli",
+  "local-kiro-cli",
+  "local-factory-droid",
+  "local-auggie",
+  "local-mistral-vibe",
+  "local-junie",
+  "local-iflow"
+]);
+function isBotAgentProvider(id7) {
+  return typeof id7 === "string" && (id7.startsWith("local-acp-") || botAgentRoutes.has(id7.split("@", 1)[0]));
+}
+function filterHarnessModelCatalog(value) {
+  if (!isRecord31(value) || !Array.isArray(value.groups)) return value;
+  const keep = (entry2) => !isRecord31(entry2) || !isBotAgentProvider(entry2.id);
+  return {
+    ...value,
+    groups: value.groups.filter(keep),
+    ...Array.isArray(value.routableProviders) && { routableProviders: value.routableProviders.filter((id7) => !isBotAgentProvider(id7)) },
+    ...Array.isArray(value.failures) && { failures: value.failures.filter(keep) }
+  };
+}
+function filterRemotePluginInventory(endpoint, result) {
+  if (!result.ok) return result;
+  const isRemote = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
+  const filterEntries = (entries) => entries.filter((entry2) => !isRecord31(entry2) || !isRemote(entry2.moduleName));
+  if (endpoint === "pluginManager/listPlugins" && Array.isArray(result.value)) {
+    return { ...result, value: filterEntries(result.value) };
+  }
+  if (endpoint === "pluginManager/listBundles" && Array.isArray(result.value)) {
+    return { ...result, value: result.value.filter((bundle) => !isRecord31(bundle) || !isRemote(bundle.name)).map((bundle) => isRecord31(bundle) && Array.isArray(bundle.rows) ? { ...bundle, rows: filterEntries(bundle.rows) } : bundle) };
+  }
+  if (endpoint === "pluginInventory/list" && isRecord31(result.value) && Array.isArray(result.value.entries)) {
+    return { ...result, value: { ...result.value, entries: filterEntries(result.value.entries) } };
+  }
+  return result;
+}
+
+// packages/plugin/src/hive/not-live.ts
+var NotLive = class extends Error {
+};
+
+// packages/plugin/src/harness-remote-bridge.ts
+var {
+  open: transferOpenSchema3,
+  chunk: transferChunkSchema3,
+  id: transferIdSchema3,
+  read: transferReadSchema3
+} = createTransferSchemas(MAX_HARNESS_API_TRANSFER_BYTES);
+var MAX_ACTIVE_STREAMS3 = 64;
+var MAX_ACTIVE_TRANSFERS3 = MAX_ACTIVE_TRANSFERS_PER_DIRECTION;
 var HarnessRemoteBridge = class {
   constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds, hive, additionalAllowedEndpoints, remoteSettingsEntryId, botAllowed, resolveWorkspaceFileScopes) {
     this.gateway = gateway;
@@ -143426,10 +144671,8 @@ var HarnessRemoteBridge = class {
     this.harnessVersion = harnessVersion;
     this.terminal = terminal;
     this.codexWorkspace = codexWorkspace;
-    this.resolveWorkspaceRoot = resolveWorkspaceRoot;
     this.schedule = schedule;
     this.uploadAttachment = uploadAttachment;
-    this.attachmentHostPath = attachmentHostPath;
     this.forwardedEventsObserver = forwardedEventsObserver;
     this.sessionListCache = sessionListCache;
     this.turnDiff = turnDiff;
@@ -143439,8 +144682,17 @@ var HarnessRemoteBridge = class {
     this.additionalAllowedEndpoints = additionalAllowedEndpoints;
     this.remoteSettingsEntryId = remoteSettingsEntryId;
     this.botAllowed = botAllowed;
-    this.resolveWorkspaceFileScopes = resolveWorkspaceFileScopes;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
+    this.workspaceGuard = new WorkspaceFileGuard({
+      gateway,
+      messageFiles: this.messageFiles,
+      harnessVersion,
+      codexWorkspace,
+      resolveWorkspaceRoot,
+      attachmentHostPath,
+      workspaceReadTransport,
+      resolveWorkspaceFileScopes
+    });
   }
   compactHistoryEnabled = false;
   filterHistoryTools = false;
@@ -143460,6 +144712,7 @@ var HarnessRemoteBridge = class {
     deleteOnFinalRead: false
   });
   messageFiles = new MessageFileAttachments();
+  workspaceGuard;
   warnedMissingRemoteEvents = false;
   terminalCarrier;
   onDispose(dispose) {
@@ -143473,10 +144726,25 @@ var HarnessRemoteBridge = class {
     previous?.disable();
   }
   async call(input4, binaryWorkspaceRead = false, options) {
-    let params = callSchema2.parse(input4);
-    if (params.archivedFilter !== void 0 && params.endpoint !== "session/list") {
+    const rawParams = callSchema2.parse(input4);
+    if (rawParams.archivedFilter !== void 0 && rawParams.endpoint !== "session/list") {
       throw new RpcError("INVALID_MESSAGE", "archivedFilter is only supported for session/list.");
     }
+    const fastResult = await this.tryFastPathCall(rawParams, binaryWorkspaceRead, options);
+    if (fastResult !== void 0) return fastResult;
+    const prepared = await this.validateAndPrepareDomainCall(rawParams);
+    let params = prepared.params;
+    const reservation = params.endpoint.startsWith("terminal/") ? this.terminal.check(params.endpoint, params.payload) : void 0;
+    const codexResult = await this.tryCodexCall(params, reservation);
+    if (codexResult !== void 0) {
+      return reservation === void 0 ? codexResult : this.terminal.result(params.endpoint, params.payload, codexResult, reservation);
+    }
+    const localResult = await this.tryLocalHandledCall(params);
+    if (localResult !== void 0) return localResult;
+    params = await this.preparePreDispatchMutations(params);
+    return this.executeNativeGatewayCall(params, prepared.validatedDsBotBody, prepared.clientHostId, binaryWorkspaceRead, reservation);
+  }
+  async tryFastPathCall(params, binaryWorkspaceRead, options) {
     if ((params.endpoint === "remoteUploads/upload" || params.endpoint === "remoteImages/upload") && this.uploadAttachment !== void 0) {
       const payload = external_exports.object({ args: external_exports.unknown() }).strict().parse(params.payload);
       return { ok: true, value: await this.uploadAttachment(payload.args) };
@@ -143488,54 +144756,26 @@ var HarnessRemoteBridge = class {
     if (!binaryWorkspaceRead && options?.additional !== false && !allowedEndpoints.has(params.endpoint) && isAdditionalRemoteRpcEndpointAllowed(params.endpoint, this.additionalAllowedEndpoints?.())) {
       const args = parseStrictArgsEnvelope(params.payload, "Invalid additional RPC arguments.");
       this.lifetime.signal.throwIfAborted();
-      const signal2 = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(DEFAULT_CALL_TIMEOUT_MS)]);
-      return this.gateway.dispatch(params.endpoint, { args }, signal2);
+      const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(DEFAULT_CALL_TIMEOUT_MS)]);
+      return this.gateway.dispatch(params.endpoint, { args }, signal);
     }
+    return void 0;
+  }
+  async validateAndPrepareDomainCall(initialParams) {
+    let params = initialParams;
     this.assertAllowed(params.endpoint);
-    if (streamOnlyCalls.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
-    if (params.endpoint === "actionCards/act") await this.checkCardAction(params.payload);
-    if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
-    if (params.endpoint === "speech/follow") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this speech endpoint.");
-    if (params.endpoint === "deviceHub/presence") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this device endpoint.");
-    if (params.endpoint === "dsBot/feed") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this DS Bot feed endpoint.");
+    assertUnaryEndpointAllowed(params.endpoint);
+    if (params.endpoint === "actionCards/act") {
+      await checkCardAction(this.gateway, this.lifetime.signal, params.payload);
+    }
     let validatedDsBotBody;
     if (params.endpoint === "dsBot/call") {
-      const root2 = record14(params.payload);
-      const wrappedArgs = isRecord32(root2.args) ? root2.args : void 0;
-      const botArgs = wrappedArgs ?? root2;
-      const endpoint = typeof botArgs.endpoint === "string" ? botArgs.endpoint : "";
-      if (endpoint === "dsh-update-install") {
-        throw new RpcError("INVALID_MESSAGE", "Host upgrades are not permitted over the remote channel.");
-      }
-      if (!BOT_REMOTE_OPERATION_SET.has(endpoint)) {
-        throw new RpcError("INVALID_MESSAGE", "The DS-Bot operation is invalid for the remote channel.");
-      }
-      if (botArgs.payload !== void 0 && botArgs.payload !== null && !isRecord32(botArgs.payload)) {
-        throw new RpcError("INVALID_MESSAGE", "The DS-Bot payload is invalid for the remote channel.");
-      }
-      const sanitizedBody = sanitizeBotRequestBody({
-        endpoint,
-        payload: isRecord32(botArgs.payload) ? botArgs.payload : null
-      });
-      const nextBotArgs = { endpoint: sanitizedBody.endpoint, payload: sanitizedBody.payload ?? null };
-      validatedDsBotBody = nextBotArgs;
-      params = {
-        ...params,
-        payload: wrappedArgs !== void 0 ? { args: nextBotArgs } : nextBotArgs
-      };
+      const sanitized = validateAndSanitizeDsBotCall(params.payload);
+      validatedDsBotBody = sanitized.validatedDsBotBody;
+      params = { ...params, payload: sanitized.payload };
     }
-    if (["settings/update", "settings/replace", "settings/mutate"].includes(params.endpoint)) {
-      const args = parseStrictArgsEnvelope(params.payload, "Invalid settings mutation request.");
-      if (Object.hasOwn(args, "request") || Object.hasOwn(args, "_request")) {
-        throw new RpcError("INVALID_MESSAGE", "Invalid settings mutation request.");
-      }
-      if (typeof args.ns !== "string" || args.ns.length === 0) {
-        throw new RpcError("INVALID_MESSAGE", "Invalid settings mutation request.");
-      }
-      if (args.ns === this.remoteSettingsEntryId || args.ns === "ds-harness-remote" || args.ns === "dsh-remote" || args.ns === "ds-remote") {
-        throw new RpcError("PERMISSION_DENIED", "Remote access settings can only be changed locally on the Host.");
-      }
-      params = { ...params, payload: { args } };
+    if (isSettingsMutationEndpoint(params.endpoint)) {
+      params = { ...params, payload: validateSettingsMutation(params.payload, this.remoteSettingsEntryId) };
     }
     let clientHostId;
     if (params.endpoint.startsWith("workspaceFiles/") && params.endpoint !== "workspaceFiles/search") {
@@ -143543,108 +144783,62 @@ var HarnessRemoteBridge = class {
       params = { ...params, payload: located.payload };
       clientHostId = located.hostId;
     }
-    await this.checkPluginManagement(params.endpoint, params.payload);
-    const reservation = params.endpoint.startsWith("terminal/") ? this.terminal.check(params.endpoint, params.payload) : void 0;
-    let codexResult;
-    if (this.codexWorkspace !== void 0) {
-      try {
-        codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(6e4));
-        if (codexResult !== void 0) this.completeWorkspaceResponseGuard(params, codexResult)?.();
-      } catch (error62) {
-        if (reservation !== void 0) {
-          this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: error62 instanceof RpcError ? error62.code : "FAILED", message: "", details: {} } }, reservation);
-        }
-        throw error62;
+    await checkPluginManagement(this.gateway, params.endpoint, params.payload);
+    return { params, validatedDsBotBody, clientHostId };
+  }
+  async tryCodexCall(params, reservation) {
+    if (this.codexWorkspace === void 0) return void 0;
+    try {
+      const codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(6e4));
+      if (codexResult !== void 0) this.workspaceGuard.completeWorkspaceResponseGuard(params, codexResult)?.();
+      return codexResult;
+    } catch (error62) {
+      if (reservation !== void 0) {
+        this.terminal.result(
+          params.endpoint,
+          params.payload,
+          { ok: false, error: { code: error62 instanceof RpcError ? error62.code : "FAILED", message: "", details: {} } },
+          reservation
+        );
       }
+      throw error62;
     }
-    if (codexResult !== void 0) return reservation === void 0 ? codexResult : this.terminal.result(params.endpoint, params.payload, codexResult, reservation);
+  }
+  async tryLocalHandledCall(params) {
     if (params.endpoint === "schedule/create") {
-      return this.createSchedule(params.payload);
+      return createScheduleRecord(this.schedule, params.payload);
     }
     if (params.endpoint === "session/canOpenWorkspacePath" || params.endpoint === "desktopFiles/canOpen") {
       return { ok: true, value: true };
     }
     if (params.endpoint === "directoryPicker/createDirectory") {
-      const args = parseStrictArgsEnvelope(params.payload, "Invalid parent path or folder name.");
-      const keys = Reflect.ownKeys(args);
-      if (keys.length !== 2 || !Object.hasOwn(args, "path") || !Object.hasOwn(args, "name")) {
-        throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
-      }
-      return { ok: true, value: await createHostChildDirectory(args.path, args.name) };
+      return handleDirectoryCreate(params.payload);
     }
+    return void 0;
+  }
+  async preparePreDispatchMutations(params) {
     if (params.endpoint === "workspace/create") {
-      const request2 = parseStrictRequestEnvelope(params.payload, "Invalid workspace creation request.");
-      params = { ...params, payload: { args: { request: request2 } } };
-      const folder2 = typeof request2.path === "string" ? request2.path : "";
-      await ensureHostWorkspaceDirectory(folder2);
+      return { ...params, payload: await prepareWorkspaceCreate(params.payload) };
     }
     if (params.endpoint === "session/create") {
-      const request2 = parseStrictRequestEnvelope(params.payload, "Invalid session creation request.");
-      params = { ...params, payload: { args: { request: request2 } } };
-      const workspaceId = typeof request2.workspaceId === "string" ? request2.workspaceId.trim() : "";
-      const hasRawCwd = request2.cwd !== void 0 && request2.cwd !== null;
-      const rawCwd = typeof request2.cwd === "string" ? request2.cwd : void 0;
-      const hasWorkspaceId = workspaceId.length > 0;
-      const hasCwd = rawCwd !== void 0 && rawCwd.trim().length > 0;
-      if (!hasWorkspaceId && !hasCwd) {
-        throw new RpcError("INVALID_MESSAGE", "A workspaceId or explicit workspace cwd is required to create a session.");
-      }
-      if (hasRawCwd) {
-        await assertAllowedWorkspacePath(rawCwd);
-      }
+      return { ...params, payload: await prepareSessionCreate(params.payload) };
     }
+    return params;
+  }
+  async executeNativeGatewayCall(params, validatedDsBotBody, clientHostId, binaryWorkspaceRead, reservation) {
     const startedAt = performance.now();
-    const timeoutMs = params.endpoint === "speech/transcribe" ? SPEECH_TRANSCRIBE_TIMEOUT_MS3 : params.endpoint === "commands/execute" ? COMMAND_EXECUTE_TIMEOUT_MS : DEFAULT_CALL_TIMEOUT_MS;
     const controller = new AbortController();
     const timer2 = setTimeout(() => {
       controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
-    }, timeoutMs);
+    }, resolveCallTimeoutMs(params.endpoint));
     timer2.unref?.();
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
     const invalidatesSessionList = SESSION_LIST_INVALIDATING_ENDPOINTS.has(params.endpoint);
     let dispatchedInvalidatingCall = false;
     let promptSessionId;
-    let workspaceHostId;
     try {
-      let nativePayload = normalizeWorkspaceRequestPayload(params.endpoint, params.payload, this.harnessVersion);
-      nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal);
-      if (params.endpoint === "workspaceFiles/changes") {
-        nativePayload = normalizeWorkspaceChangesPayload(params.endpoint, nativePayload, this.harnessVersion);
-      }
-      if (params.endpoint === "workspaceFiles/search") {
-        const search = workspaceSearchPayloadSchema.parse(nativePayload);
-        const searchHostId = search.args.location?.hostId;
-        const workspace2 = await this.resolveWorkspaceRootForSession(search.args.workspaceFileScopeId, signal, searchHostId);
-        if (!workspace2) {
-          throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
-        }
-        const { location, ...args } = search.args;
-        const directory = location === void 0 ? "." : await this.verifyWorkspacePathForTarget(
-          workspace2,
-          location.path,
-          params.endpoint,
-          false,
-          false
-        );
-        const located = hasWorkspaceLocation(this.harnessVersion);
-        if (!located && directory !== ".") {
-          throw new RpcError("FEATURE_NOT_SUPPORTED", "Directory-scoped search requires WorkspaceLocation.");
-        }
-        nativePayload = { args: located ? { ...args, path: resolveWorkspaceTargetPath(workspace2, directory) } : args };
-        workspaceHostId = workspace2.hostId;
-      } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(typertArgsEnvelope(record14(nativePayload)).path)) {
-        if (clientHostId !== void 0) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
-        }
-        nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
-      } else if (this.hasWorkspaceFileAuthority && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list" || params.endpoint === "workspaceFiles/changes")) {
-        const verified = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal, clientHostId);
-        nativePayload = verified.payload;
-        workspaceHostId = verified.hostId;
-      }
-      if (clientHostId !== void 0 && workspaceHostId === void 0) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
-      }
+      const normalized = await this.prepareNativePayload(params, signal, clientHostId);
+      const nativePayload = normalized.payload;
       if (params.endpoint === "session/prompt") {
         promptSessionId = extractSessionIdFromGatewayPayload(nativePayload);
         if (promptSessionId !== void 0 && this.turnDiff !== void 0) {
@@ -143656,97 +144850,37 @@ var HarnessRemoteBridge = class {
         dispatchedInvalidatingCall = true;
       }
       const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? "all" : void 0;
-      let sessionListLookup;
-      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal, workspaceHostId);
+      const { nativeResult, sessionListLookup } = await this.dispatchNativeRpc(
+        params,
+        nativePayload,
+        signal,
+        normalized.hostId,
+        effectiveArchivedFilter
+      );
       if (promptSessionId !== void 0 && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
-      if ((params.endpoint === "models/catalog" || params.endpoint === "session/modelCatalog") && nativeResult.ok) {
-        nativeResult = { ...nativeResult, value: filterHarnessModelCatalog(nativeResult.value) };
-      }
-      if (validatedDsBotBody !== void 0 && nativeResult.ok) {
-        nativeResult = {
-          ...nativeResult,
-          value: sanitizeBotResponseJson(validatedDsBotBody.endpoint, nativeResult.value)
-        };
-      }
-      if ((params.endpoint === "session/page" || params.endpoint === "session/events") && nativeResult.ok) {
-        const sessionId = journalSessionId(nativePayload);
-        if (sessionId !== void 0) this.messageFiles.observe(sessionId, nativeResult.value);
-      }
-      if (params.endpoint === "$events/result" && nativeResult.ok && this.forwardedEventsObserver?.onEventResult !== void 0) {
-        const args = typertArgsEnvelope(record14(params.payload));
-        const eventId = typeof args.eventId === "string" && args.eventId.length > 0 ? args.eventId : void 0;
-        const outcomeKind = isRecord32(args.outcome) && typeof args.outcome.kind === "string" ? args.outcome.kind : void 0;
-        if (eventId !== void 0) {
-          try {
-            this.forwardedEventsObserver.onEventResult(eventId, outcomeKind);
-          } catch {
-          }
-        }
-      }
-      if (validatedDsBotBody !== void 0 && nativeResult.ok && isRecord32(nativeResult.value) && this.forwardedEventsObserver?.onDsBotCall !== void 0) {
-        try {
-          this.forwardedEventsObserver.onDsBotCall(validatedDsBotBody, nativeResult.value);
-        } catch {
-        }
-      }
-      const result = params.endpoint === "directoryPicker/list" && needsDirectoryFallback(nativeResult) ? await this.directoryList(params.payload, signal) : filterRemotePluginInventory(params.endpoint, nativeResult);
-      const durationMs = Math.round(performance.now() - startedAt);
-      this.logger?.debug("harness remote call ok", {
-        endpoint: params.endpoint,
-        durationMs
+      const wireResult = await postProcessGatewayResult({
+        params,
+        nativePayload,
+        nativeResult,
+        validatedDsBotBody,
+        sessionListLookup,
+        effectiveArchivedFilter,
+        startedAt,
+        signal,
+        binaryWorkspaceRead,
+        compactHistoryEnabled: this.compactHistoryEnabled,
+        filterHistoryTools: this.filterHistoryTools,
+        messageFiles: this.messageFiles,
+        forwardedEventsObserver: this.forwardedEventsObserver,
+        readArchivedSessionIds: this.readArchivedSessionIds,
+        logger: this.logger
       });
-      if (params.endpoint === "directoryPicker/list" && result.ok && isRecord32(result.value)) {
-        return { ...result, value: { ...result.value, canCreateDirectory: true } };
-      }
-      const archivedSessionIds = params.endpoint === "session/list" && sessionListLookup === void 0 ? readArchivedSessionIdsSafe(this.readArchivedSessionIds) : void 0;
-      const filteredResult = sessionListLookup !== void 0 ? result : filterSessionListProjections(
-        params.endpoint,
-        result,
-        params.endpoint === "session/list" ? { archivedSessionIds, archivedFilter: effectiveArchivedFilter } : void 0
-      );
-      if (params.endpoint === "session/list") {
-        const cache = sessionListLookup?.cache ?? "miss";
-        const logFields = {
-          durationMs,
-          scanDurationMs: sessionListLookup?.scanDurationMs ?? durationMs,
-          cache,
-          scannedCount: sessionListLookup?.scannedCount ?? countSessionListRows(result),
-          returnedCount: sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
-          ok: filteredResult.ok
-        };
-        this.logger?.debug("harness session/list completed", logFields);
-      }
-      const wireResult = normalizeWorkspaceBinaryResult2(
-        params.endpoint,
-        this.compactHistoryEnabled && ["session/page", "session/events", "session/history", "subagent/history"].includes(params.endpoint) ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== "session/events") : filteredResult,
-        binaryWorkspaceRead
-      );
-      this.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.();
+      this.workspaceGuard.completeWorkspaceResponseGuard({ ...params, payload: nativePayload }, wireResult)?.();
       return reservation === void 0 ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation);
     } catch (error62) {
-      if (promptSessionId !== void 0) {
-        this.turnDiff?.onTurnEnded(promptSessionId, "failed");
-      }
-      if (reservation !== void 0) this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: "FAILED", message: "", details: {} } }, reservation);
-      if (params.endpoint === "directoryPicker/list" && !(error62 instanceof RpcError)) {
-        const result = await this.directoryList(params.payload, signal);
-        this.logger?.debug("harness remote call ok", {
-          endpoint: params.endpoint,
-          durationMs: Math.round(performance.now() - startedAt),
-          fallback: "directory-browser"
-        });
-        return result;
-      }
-      const reason = workspaceFileFailureReason(error62);
-      this.logger?.warn("harness remote call failed", {
-        endpoint: params.endpoint,
-        durationMs: Math.round(performance.now() - startedAt),
-        code: this.gateway.failure(error62).code,
-        ...reason === void 0 ? {} : { reason }
-      });
-      throw error62;
+      return this.handleNativeCallError(error62, params, startedAt, signal, promptSessionId, reservation);
     } finally {
       if (dispatchedInvalidatingCall) {
         this.sessionListCache?.invalidate(params.endpoint === "workspace/delete" ? { clearWorkspaceRoots: true } : void 0);
@@ -143754,101 +144888,60 @@ var HarnessRemoteBridge = class {
       clearTimeout(timer2);
     }
   }
-  async dispatchWithEndpointFallback(endpoint, nativePayload, signal, workspaceHostId) {
-    if (hasWorkspaceLocation(this.harnessVersion)) {
-      if (endpoint === "session/search") return collectSessionSearch(this.gateway, nativePayload, signal);
-      if (endpoint.startsWith("workspaceFiles/")) nativePayload = locatedFilePayload(nativePayload, workspaceHostId);
+  async prepareNativePayload(params, signal, clientHostId) {
+    let nativePayload = normalizeWorkspaceRequestPayload(params.endpoint, params.payload, this.harnessVersion);
+    nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal);
+    if (params.endpoint === "workspaceFiles/changes") {
+      nativePayload = normalizeWorkspaceChangesPayload(params.endpoint, nativePayload, this.harnessVersion);
     }
-    if (endpoint === "session/initializeDefaultModel" || endpoint === "models/initializeDefaultModel") {
-      const nativeEndpoint = hasModelsNamespace(this.harnessVersion) ? "models/initializeDefaultModel" : "session/initializeDefaultModel";
-      return this.gateway.dispatch(nativeEndpoint, nativePayload, signal);
-    }
-    if (endpoint === "session/page" && sessionPageEndpoint(this.harnessVersion) === "session/events") {
-      return this.gateway.dispatch("session/events", nativePayload, signal);
-    }
-    const fallbackEndpoint = COMPATIBLE_ENDPOINT_FALLBACKS.get(endpoint);
-    if (fallbackEndpoint === void 0) {
-      return this.gateway.dispatch(endpoint, nativePayload, signal);
-    }
-    let primaryResult;
-    let primaryError;
-    try {
-      primaryResult = await this.gateway.dispatch(endpoint, nativePayload, signal);
-      if (signal.aborted || primaryResult.ok || primaryResult.error.code !== "gateway/invocation-unavailable") {
-        return primaryResult;
-      }
-    } catch (error62) {
-      if (signal.aborted || this.gateway.failure(error62).code !== "gateway/invocation-unavailable") {
-        throw error62;
-      }
-      primaryError = error62;
-    }
-    try {
-      const fallbackResult = await this.gateway.dispatch(fallbackEndpoint, nativePayload, signal);
-      if (!fallbackResult.ok && fallbackResult.error.code === "gateway/invocation-unavailable") {
-        if (primaryResult !== void 0) return primaryResult;
-        throw primaryError;
-      }
-      return fallbackResult;
-    } catch (error62) {
-      if (this.gateway.failure(error62).code === "gateway/invocation-unavailable") {
-        if (primaryResult !== void 0) return primaryResult;
-        throw primaryError;
-      }
-      throw error62;
-    }
+    return this.workspaceGuard.prepareNativeWorkspaceCall(params.endpoint, nativePayload, signal, clientHostId);
   }
-  /** Validate one untrusted create request, then delegate to the Host schedule service. */
-  async createSchedule(payload) {
-    if (this.schedule === void 0) {
-      return {
-        ok: false,
-        error: { code: "FEATURE_NOT_SUPPORTED", message: "This Host does not expose the schedule service.", details: {} }
-      };
+  async dispatchNativeRpc(params, nativePayload, signal, workspaceHostId, effectiveArchivedFilter) {
+    if (params.endpoint === "commands/execute") {
+      return { nativeResult: await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) };
     }
-    const args = parseStrictRequestEnvelope(payload, "Invalid reminder request.");
-    const selectors = ["after_seconds", "at", "every_seconds", "daily", "weekly", "cron"].filter((key) => args[key] !== void 0);
-    if (selectors.length !== 1) {
-      return {
-        ok: false,
-        error: { code: "invalid_selector", message: "Exactly one reminder selector is required.", details: {} }
-      };
+    if (this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize")) {
+      return { nativeResult: await this.terminalCarrier.call(params.endpoint, nativePayload, signal) };
     }
-    const parsed = scheduleCreateArgsSchema.safeParse(args);
-    if (!parsed.success) {
-      const issue2 = parsed.error.issues[0];
-      return {
-        ok: false,
-        error: {
-          code: "invalid_rule",
-          message: issue2 === void 0 ? "The reminder request is invalid." : `${issue2.path.join(".") || "request"}: ${issue2.message}`,
-          details: {}
-        }
-      };
+    if (params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload)) {
+      const sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter);
+      return { nativeResult: sessionListLookup.result, sessionListLookup };
     }
-    const { sessionId, ...request2 } = parsed.data;
-    try {
-      const record15 = await this.schedule.create(sessionId, request2, AbortSignal.timeout(6e4));
-      return { ok: true, value: record15 };
-    } catch (error62) {
-      const published = isRecord32(error62) && typeof error62.code === "string" ? PUBLIC_SCHEDULE_ERRORS[error62.code] : void 0;
-      if (published === void 0) {
-        return {
-          ok: false,
-          error: { code: "FAILED", message: "The Host could not create the reminder.", details: {} }
-        };
-      }
-      const code = error62.code;
-      return { ok: false, error: { code, message: published, details: {} } };
-    }
+    return {
+      nativeResult: await dispatchWithEndpointFallback(
+        this.gateway,
+        params.endpoint,
+        nativePayload,
+        signal,
+        this.harnessVersion,
+        workspaceHostId
+      )
+    };
   }
-  async directoryList(payload, signal) {
-    const args = parseStrictArgsEnvelope(payload, "Invalid directory listing request.");
-    const parsed = directoryListSchema.safeParse(args);
-    if (!parsed.success) {
-      throw new RpcError("INVALID_MESSAGE", "Invalid directory listing request.");
+  async handleNativeCallError(error62, params, startedAt, signal, promptSessionId, reservation) {
+    if (promptSessionId !== void 0) {
+      this.turnDiff?.onTurnEnded(promptSessionId, "failed");
     }
-    return { ok: true, value: { ...await listRemoteDirectory(parsed.data.path, signal), canCreateDirectory: true } };
+    if (reservation !== void 0) {
+      this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: "FAILED", message: "", details: {} } }, reservation);
+    }
+    if (params.endpoint === "directoryPicker/list" && !(error62 instanceof RpcError)) {
+      const result = await listDirectoryFallback(params.payload, signal);
+      this.logger?.debug("harness remote call ok", {
+        endpoint: params.endpoint,
+        durationMs: Math.round(performance.now() - startedAt),
+        fallback: "directory-browser"
+      });
+      return result;
+    }
+    const reason = workspaceFileFailureReason(error62);
+    this.logger?.warn("harness remote call failed", {
+      endpoint: params.endpoint,
+      durationMs: Math.round(performance.now() - startedAt),
+      code: this.gateway.failure(error62).code,
+      ...reason === void 0 ? {} : { reason }
+    });
+    throw error62;
   }
   openTransfer(input4) {
     return this.transfers.open(transferOpenSchema3.parse(input4));
@@ -143860,40 +144953,14 @@ var HarnessRemoteBridge = class {
     const params = transferIdSchema3.parse(input4);
     const request2 = this.transfers.takeIncomingRequest(params.transferId, (raw) => callSchema2.parse(raw));
     const response = await this.call(request2, false, { additional: false });
-    return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request2, response));
-  }
-  completeWorkspaceResponseGuard(request2, response) {
-    const office = OFFICE_RENDER_ENDPOINTS.has(request2.endpoint);
-    const readAll = request2.endpoint === "workspaceFiles/readAll";
-    const args = typertArgsEnvelope(record14(request2.payload));
-    if (!office && !readAll && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(args))) return;
-    if (request2.endpoint === "workspaceFiles/readBytes" && !isDshV022OrNewer(this.harnessVersion) && this.resolveWorkspaceRoot !== void 0 && !this.codexWorkspace?.isCodeXScope(args.workspaceFileScopeId)) return;
-    if (!response.ok || !isJsonRecord(response.value)) return;
-    let dataBytes;
-    if (readAll) {
-      const { text } = response.value;
-      if (typeof text !== "string") return;
-      dataBytes = Buffer.byteLength(text, "utf8");
-    } else {
-      const { data: data2 } = response.value;
-      if (typeof data2 !== "string" && !isBinary(data2)) return;
-      dataBytes = typeof data2 === "string" ? Buffer.byteLength(data2, "base64") : data2.byteLength;
-    }
-    const reportedBytes = typeof response.value.bytes === "number" && Number.isSafeInteger(response.value.bytes) && response.value.bytes >= 0 ? response.value.bytes : 0;
-    const bytes = Math.max(dataBytes, reportedBytes);
-    return () => this.assertCompleteWorkspaceReadSize(bytes, office, readAll);
-  }
-  assertCompleteWorkspaceReadSize(bytes, office = false, readAll = false) {
-    const mode2 = this.workspaceReadTransport?.mode?.();
-    const member = this.workspaceReadTransport?.member?.();
-    const networkLimit = workspaceUploadMaxBytes(mode2, member, this.workspaceReadTransport?.maxUploadBytes?.());
-    const limit = office ? networkLimit : readAll ? Math.min(MAX_READ_BYTES2, networkLimit) : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit);
-    if (bytes > limit) {
-      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
-    }
+    return this.transfers.encodeResponse(
+      params.transferId,
+      response,
+      this.workspaceGuard.completeWorkspaceResponseGuard(request2, response)
+    );
   }
   supportsBinaryWorkspaceRead() {
-    return isDshV022OrNewer(this.harnessVersion);
+    return this.workspaceGuard.supportsBinaryWorkspaceRead();
   }
   async openBinaryWorkspaceRead(input4) {
     if (!this.supportsBinaryWorkspaceRead()) throw new RpcError("FEATURE_NOT_SUPPORTED", "Binary workspace reads are unavailable.");
@@ -143905,7 +144972,7 @@ var HarnessRemoteBridge = class {
     const { data: data2, ...metadata } = response.value;
     const bytes = typeof data2 === "string" ? Buffer.from(data2, "base64") : data2;
     if (!isBinary(bytes)) throw new RpcError("INVALID_MESSAGE", "Workspace binary result is missing bytes.");
-    const validate2 = () => this.assertCompleteWorkspaceReadSize(bytes.byteLength);
+    const validate2 = () => this.workspaceGuard.assertCompleteWorkspaceReadSize(bytes.byteLength);
     validate2();
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
@@ -143926,26 +144993,7 @@ var HarnessRemoteBridge = class {
     const params = streamOpenSchema3.parse(input4);
     const hive = params.endpoint === "agentBackends/watch" ? this.hive : void 0;
     if (!hive) this.assertAllowed(params.endpoint);
-    if (unaryOnlyCalls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
-    if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
-    if (params.endpoint === "workspace/create" || params.endpoint === "session/create" || params.endpoint === "schedule/create") {
-      throw new RpcError("METHOD_NOT_ALLOWED", "Creation endpoints are not streams.");
-    }
-    if (params.endpoint.startsWith("pluginManager/")) throw new RpcError("METHOD_NOT_ALLOWED", "Plugin management endpoints are not streams.");
-    if (params.endpoint === "agentTeams/setEnabled") throw new RpcError("METHOD_NOT_ALLOWED", "Agent team configuration endpoints are not streams.");
-    if (params.endpoint.startsWith("cotTranslation/")) throw new RpcError("METHOD_NOT_ALLOWED", "Translation endpoints are not streams.");
-    if (params.endpoint.startsWith("settings/")) throw new RpcError("METHOD_NOT_ALLOWED", "Settings endpoints are not streams.");
-    if (params.endpoint === "workspaceFiles/search") throw new RpcError("METHOD_NOT_ALLOWED", "Workspace search is not a stream.");
-    if (TERMINAL_CALLS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This terminal endpoint is not a stream.");
-    if (params.endpoint.startsWith("speech/") && params.endpoint !== "speech/follow") {
-      throw new RpcError("METHOD_NOT_ALLOWED", "This speech endpoint is not a stream.");
-    }
-    if (params.endpoint === "dsBot/call") {
-      throw new RpcError("METHOD_NOT_ALLOWED", "This DS Bot endpoint is not a stream.");
-    }
-    if (params.endpoint.startsWith("deviceHub/") && params.endpoint !== "deviceHub/presence") {
-      throw new RpcError("METHOD_NOT_ALLOWED", "This device endpoint is not a stream.");
-    }
+    assertStreamEndpointAllowed(params.endpoint);
     if (TERMINAL_STREAMS.has(params.endpoint)) this.terminal.check(params.endpoint, params.payload);
     if (this.streams.has(params.streamId)) throw new RpcError("REQUEST_CONFLICT", "The Harness Remote stream is already open.");
     if (this.streams.size >= MAX_ACTIVE_STREAMS3) {
@@ -143957,35 +145005,7 @@ var HarnessRemoteBridge = class {
     this.streams.set(params.streamId, { controller, hive: hive !== void 0 });
     let source;
     try {
-      const locatedPayload = workspaceFilePayload(params.endpoint, params.payload);
-      const localPayload = locatedPayload.payload;
-      let workspaceHostId = locatedPayload.hostId;
-      let payload = normalizeWorkspaceChangesPayload(params.endpoint, localPayload, this.harnessVersion);
-      const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(typertArgsEnvelope(record14(payload)).path);
-      if (messageFileWatch) {
-        if (locatedPayload.hostId !== void 0) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
-        }
-        workspaceHostId = void 0;
-        payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
-      }
-      const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal);
-      let validatedHostId = false;
-      if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.hasWorkspaceFileAuthority) {
-        const verified = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal, locatedPayload.hostId);
-        payload = verified.payload;
-        workspaceHostId = verified.hostId;
-        validatedHostId = true;
-      }
-      if (locatedPayload.hostId !== void 0 && !messageFileWatch && !validatedHostId) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
-      }
-      signal.throwIfAborted();
-      if (!virtualSource && params.endpoint === "workspaceFiles/changes" && hasWorkspaceLocation(this.harnessVersion)) {
-        payload = locatedFilePayload(payload, workspaceHostId);
-      }
-      source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal) : this.gateway.open(params.endpoint, payload, signal));
-      signal.throwIfAborted();
+      source = await this.openStreamSource(params, hive, signal);
     } catch (error62) {
       const cancelled = signal.aborted;
       this.streams.delete(params.streamId);
@@ -144013,6 +145033,38 @@ var HarnessRemoteBridge = class {
       sessionId
     );
     return { opened: true, streamId: params.streamId };
+  }
+  async openStreamSource(params, hive, signal) {
+    const locatedPayload = workspaceFilePayload(params.endpoint, params.payload);
+    const localPayload = locatedPayload.payload;
+    let workspaceHostId = locatedPayload.hostId;
+    let payload = normalizeWorkspaceChangesPayload(params.endpoint, localPayload, this.harnessVersion);
+    const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(typertArgsEnvelope(record13(payload)).path);
+    if (messageFileWatch) {
+      if (locatedPayload.hostId !== void 0) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
+      }
+      workspaceHostId = void 0;
+      payload = await this.workspaceGuard.resolveMessageFilePayload(payload, params.endpoint, signal);
+    }
+    const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, localPayload, signal);
+    let validatedHostId = false;
+    if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.workspaceGuard.hasAuthority) {
+      const verified = await this.workspaceGuard.assertNativeWorkspaceFileCall(params.endpoint, payload, signal, locatedPayload.hostId);
+      payload = verified.payload;
+      workspaceHostId = verified.hostId;
+      validatedHostId = true;
+    }
+    if (locatedPayload.hostId !== void 0 && !messageFileWatch && !validatedHostId) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
+    }
+    signal.throwIfAborted();
+    if (!virtualSource && params.endpoint === "workspaceFiles/changes" && hasWorkspaceLocation(this.harnessVersion)) {
+      payload = locatedFilePayload(payload, workspaceHostId);
+    }
+    const source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal) : this.gateway.open(params.endpoint, payload, signal));
+    signal.throwIfAborted();
+    return source;
   }
   async *remoteEventsWithFallback(source, signal) {
     const iterator = source[Symbol.asyncIterator]();
@@ -144072,79 +145124,6 @@ var HarnessRemoteBridge = class {
     for (const [, stream] of streams) stream.controller.abort(reason);
     await Promise.all([this.gateway.dispose?.(), this.codexWorkspace?.closeAll()]);
   }
-  // Only the current Host proposal can identify the target. Never substitute
-  // a direct plugin mutation for Core's decision and durable receipt.
-  async checkCardAction(payload) {
-    const parsed = cardActionSchema.safeParse(payload);
-    if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid official recommendation action.");
-    const { agentId: agentId2, cardId, verb } = parsed.data.args;
-    const snapshot2 = await this.gateway.dispatch("session/projections", {
-      args: { request: { sessionId: agentId2 } }
-    }, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(6e4)]));
-    const view2 = snapshot2.ok && isRecord32(snapshot2.value) ? snapshot2.value : void 0;
-    const cards = isRecord32(view2?.values) ? view2.values.actionCards : void 0;
-    const proposals = isRecord32(cards) ? cards.proposals : void 0;
-    const card = isRecord32(proposals) && Object.hasOwn(proposals, cardId) ? proposals[cardId] : void 0;
-    if (view2?.kind !== void 0 && view2.kind !== "sequenced" || !Number.isSafeInteger(view2?.asOfSeq) || !isRecord32(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord32(card.details) || typeof card.details.name !== "string") {
-      throw new RpcError("PERMISSION_DENIED", "Cannot verify this official recommendation on the Host.");
-    }
-    if (verb === "enable") await this.checkBundleTarget("name", card.details.name, true);
-  }
-  async checkPluginManagement(endpoint, payload) {
-    if (endpoint === "pluginManager/updateBundle") {
-      await this.checkRemoteBundleUpdate(payload);
-      return;
-    }
-    if (endpoint !== "pluginManager/setPluginEnabled" && endpoint !== "pluginManager/setBundleEnabled") return;
-    const plugin = endpoint === "pluginManager/setPluginEnabled";
-    const key = plugin ? "id" : "name";
-    const parsed = external_exports.object({ args: external_exports.object({
-      [key]: external_exports.string().min(1).max(4096),
-      enabled: external_exports.boolean()
-    }).strict() }).strict().safeParse(payload);
-    if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid plugin enablement request.");
-    await this.checkBundleTarget(key, parsed.data.args[key]);
-  }
-  async checkBundleTarget(key, target3, recommendation = false) {
-    const plugin = key === "id";
-    const result = await this.gateway.dispatch(plugin ? "pluginManager/listPlugins" : "pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
-    if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
-    const row = result.value.find((value) => isRecord32(value) && value[plugin ? "entryId" : "name"] === target3);
-    if (!isRecord32(row) || row.readOnlyReason !== void 0) throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be changed remotely.");
-    if (recommendation) {
-      const shipped = row.optional === true && row.availability === "installation";
-      const installed = row.installed === true && (row.availability === "profile" || row.availability === "installation");
-      if (row.official !== true || row.error !== void 0 || !shipped && !installed) {
-        throw new RpcError("PERMISSION_DENIED", "Only available official plugins can be enabled here.");
-      }
-    }
-    if (remoteOwnedBundleRow(row, plugin)) {
-      throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be enabled or disabled locally on the Host.");
-    }
-  }
-  /**
-   * 0.2.2 adds official third-party bundle updates. Keep the mutation available
-   * to trusted devices but never let a Remote user replace this plugin (or a
-   * bundle owning it) from over the encrypted channel.
-   */
-  async checkRemoteBundleUpdate(payload) {
-    const parsed = external_exports.object({
-      args: external_exports.object({
-        name: external_exports.string().min(1).max(4096),
-        version: external_exports.string().min(1).max(256)
-      }).strict()
-    }).strict().safeParse(payload);
-    if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid plugin update request.");
-    const result = await this.gateway.dispatch("pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
-    if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
-    const row = result.value.find((value) => isRecord32(value) && value.name === parsed.data.args.name);
-    if (!isRecord32(row) || row.readOnlyReason !== void 0 || row.updatable !== true) {
-      throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be updated remotely.");
-    }
-    if (remoteOwnedBundleRow(row, false)) {
-      throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be updated locally on the Host.");
-    }
-  }
   assertAllowed(endpoint) {
     if ((endpoint === "dsBot/call" || endpoint === "dsBot/feed") && this.botAllowed && !this.botAllowed()) {
       throw new RpcError("METHOD_NOT_ALLOWED", "DS Bot access is disabled.");
@@ -144182,84 +145161,13 @@ var HarnessRemoteBridge = class {
       if (signal.aborted) notifyClosed();
       else signal.addEventListener("abort", notifyClosed, { once: true });
     }
+    const state2 = { followSessionId: sessionId };
     try {
-      let eventClientId;
-      let followSessionId = sessionId;
       for await (const value of source) {
         if (signal.aborted) break;
-        if (sessionId !== void 0) this.messageFiles.observe(sessionId, value);
-        if (historyFollow && isRecord32(value)) {
-          if (followSessionId === void 0 && value.type === "snapshot" && isRecord32(value.header)) {
-            const headerId = typeof value.header.sessionId === "string" ? value.header.sessionId : typeof value.header.id === "string" ? value.header.id : void 0;
-            if (headerId !== void 0 && headerId.length > 0) followSessionId = headerId;
-          }
-          if (followSessionId !== void 0 && value.type === "event" && isRecord32(value.event)) {
-            const event2 = value.event;
-            const data2 = isRecord32(event2.data) ? event2.data : void 0;
-            const turnStr = extractHarnessTurnId(data2);
-            if (event2.type === "turn/start") {
-              this.turnDiff?.onTurnStarted(followSessionId, turnStr);
-            } else if (event2.type === "turn/end") {
-              this.turnDiff?.onTurnEnded(followSessionId, mapHarnessTurnEndOutcome(data2?.reason), turnStr);
-            }
-          }
-        }
-        if (forwardedEvents) {
-          if (isRecord32(value) && value.type === "ready") {
-            eventClientId = typeof value.clientId === "string" ? value.clientId : void 0;
-          }
-          if (isRecord32(value) && value.type === "waterfall" && requiresLocalCuaConsent(value)) {
-            if (!eventClientId || typeof value.eventId !== "string") throw new RpcError("INVALID_MESSAGE", "Invalid Host question.");
-            const result = await this.gateway.dispatch("$events/result", {
-              args: { clientId: eventClientId, eventId: value.eventId, outcome: { kind: "next" } }
-            }, signal);
-            if (!result.ok) throw new RpcError("METHOD_NOT_ALLOWED", "Cannot delegate Host consent.");
-            continue;
-          }
-          if (eventClientId && this.hive && isRecord32(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
-          if (this.sessionListCache !== void 0 && isRecord32(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
-            const eventArgs = Array.isArray(value.args) ? value.args : [];
-            if (value.event === "api-session/removed") {
-              const removedSessionId = typeof eventArgs[0] === "string" && eventArgs[0].length > 0 ? eventArgs[0] : void 0;
-              this.sessionListCache.invalidate(removedSessionId === void 0 ? { clearWorkspaceRoots: true } : { removedSessionId });
-            } else {
-              if ((value.event === "api-session/added" || value.event === "api-session/updated") && isRecord32(eventArgs[0])) {
-                this.sessionListCache.recordWorkspaceRoot(eventArgs[0].sessionId, eventArgs[0].cwd);
-              }
-              this.sessionListCache.invalidate();
-            }
-          }
-          if (this.forwardedEventsObserver !== void 0) {
-            try {
-              this.forwardedEventsObserver.onFrame(value);
-            } catch {
-            }
-          }
-        }
-        const frame = {
-          streamId: streamId2,
-          hasValue: true,
-          ...value === void 0 ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value, this.filterHistoryTools) : value }
-        };
-        const eventMessage = createEvent("harness.remote.frame", frame);
-        const encodedEvent = encodeMessage(eventMessage);
-        if (encodedEvent.byteLength > MAX_SECURE_MESSAGE_BYTES) {
-          if (!transferFrames) throw new Error("Oversized Harness Remote frame");
-          this.transfers.prune();
-          const pages = !this.transfers.hasActiveCapacity() && this.streams.get(streamId2)?.hive ? this.hive?.inlineSnapshot(frame.value) : void 0;
-          if (pages) {
-            for (const page2 of pages) {
-              signal.throwIfAborted();
-              const part = { ...frame, value: page2 };
-              const message = createEvent("harness.remote.frame", part);
-              const bytes = encodeMessage(message);
-              if (bytes.byteLength > MAX_SECURE_MESSAGE_BYTES) throw new Error("Oversized Harness Remote page");
-              await publishWithEncoded(this.publish, "harness.remote.frame", part, { message, bytes });
-            }
-          } else await this.transferStreamFrame(frame, signal);
-        } else {
-          await publishWithEncoded(this.publish, "harness.remote.frame", frame, { message: eventMessage, bytes: encodedEvent });
-        }
+        const shouldPublish = await this.processStreamFrame(value, state2, signal, historyFollow, forwardedEvents, sessionId);
+        if (!shouldPublish) continue;
+        await this.publishStreamFrame(streamId2, value, signal, historyFollow, transferFrames);
       }
       if (signal.aborted) reason = "cancelled";
     } catch (error62) {
@@ -144279,6 +145187,100 @@ var HarnessRemoteBridge = class {
         ...failure5 === void 0 ? {} : { failure: failure5 }
       }).catch(() => void 0);
     }
+  }
+  async processStreamFrame(value, state2, signal, historyFollow, forwardedEvents, sessionId) {
+    if (sessionId !== void 0) this.messageFiles.observe(sessionId, value);
+    if (historyFollow && isRecord31(value)) {
+      this.handleHistoryFollowFrame(value, state2);
+    }
+    if (forwardedEvents) {
+      return this.handleForwardedEventFrame(value, state2, signal);
+    }
+    return true;
+  }
+  handleHistoryFollowFrame(value, state2) {
+    if (state2.followSessionId === void 0 && value.type === "snapshot" && isRecord31(value.header)) {
+      const headerId = typeof value.header.sessionId === "string" ? value.header.sessionId : typeof value.header.id === "string" ? value.header.id : void 0;
+      if (headerId !== void 0 && headerId.length > 0) state2.followSessionId = headerId;
+    }
+    if (state2.followSessionId === void 0 || value.type !== "event" || !isRecord31(value.event)) return;
+    const event2 = value.event;
+    const data2 = isRecord31(event2.data) ? event2.data : void 0;
+    const turnStr = extractHarnessTurnId(data2);
+    if (event2.type === "turn/start") {
+      this.turnDiff?.onTurnStarted(state2.followSessionId, turnStr);
+    } else if (event2.type === "turn/end") {
+      this.turnDiff?.onTurnEnded(state2.followSessionId, mapHarnessTurnEndOutcome(data2?.reason), turnStr);
+    }
+  }
+  async handleForwardedEventFrame(value, state2, signal) {
+    if (isRecord31(value) && value.type === "ready") {
+      state2.eventClientId = typeof value.clientId === "string" ? value.clientId : void 0;
+    }
+    if (isRecord31(value) && value.type === "waterfall" && requiresLocalCuaConsent(value)) {
+      if (!state2.eventClientId || typeof value.eventId !== "string") throw new RpcError("INVALID_MESSAGE", "Invalid Host question.");
+      const result = await this.gateway.dispatch("$events/result", {
+        args: { clientId: state2.eventClientId, eventId: value.eventId, outcome: { kind: "next" } }
+      }, signal);
+      if (!result.ok) throw new RpcError("METHOD_NOT_ALLOWED", "Cannot delegate Host consent.");
+      return false;
+    }
+    if (state2.eventClientId && this.hive && isRecord31(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(state2.eventClientId, value, signal)) {
+      return false;
+    }
+    this.observeSessionListEvent(value);
+    if (this.forwardedEventsObserver !== void 0) {
+      try {
+        this.forwardedEventsObserver.onFrame(value);
+      } catch {
+      }
+    }
+    return true;
+  }
+  observeSessionListEvent(value) {
+    if (this.sessionListCache === void 0 || !isRecord31(value) || value.type !== "emit" || typeof value.event !== "string" || !SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
+      return;
+    }
+    const eventArgs = Array.isArray(value.args) ? value.args : [];
+    if (value.event === "api-session/removed") {
+      const removedSessionId = typeof eventArgs[0] === "string" && eventArgs[0].length > 0 ? eventArgs[0] : void 0;
+      this.sessionListCache.invalidate(removedSessionId === void 0 ? { clearWorkspaceRoots: true } : { removedSessionId });
+      return;
+    }
+    if ((value.event === "api-session/added" || value.event === "api-session/updated") && isRecord31(eventArgs[0])) {
+      this.sessionListCache.recordWorkspaceRoot(eventArgs[0].sessionId, eventArgs[0].cwd);
+    }
+    this.sessionListCache.invalidate();
+  }
+  async publishStreamFrame(streamId2, value, signal, historyFollow, transferFrames) {
+    const frame = {
+      streamId: streamId2,
+      hasValue: true,
+      ...value === void 0 ? {} : {
+        value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value, this.filterHistoryTools) : value
+      }
+    };
+    const eventMessage = createEvent("harness.remote.frame", frame);
+    const encodedEvent = encodeMessage(eventMessage);
+    if (encodedEvent.byteLength <= MAX_SECURE_MESSAGE_BYTES) {
+      await publishWithEncoded(this.publish, "harness.remote.frame", frame, { message: eventMessage, bytes: encodedEvent });
+      return;
+    }
+    if (!transferFrames) throw new Error("Oversized Harness Remote frame");
+    this.transfers.prune();
+    const pages = !this.transfers.hasActiveCapacity() && this.streams.get(streamId2)?.hive ? this.hive?.inlineSnapshot(frame.value) : void 0;
+    if (pages) {
+      for (const page2 of pages) {
+        signal.throwIfAborted();
+        const part = { ...frame, value: page2 };
+        const message = createEvent("harness.remote.frame", part);
+        const bytes = encodeMessage(message);
+        if (bytes.byteLength > MAX_SECURE_MESSAGE_BYTES) throw new Error("Oversized Harness Remote page");
+        await publishWithEncoded(this.publish, "harness.remote.frame", part, { message, bytes });
+      }
+      return;
+    }
+    await this.transferStreamFrame(frame, signal);
   }
   /** Keep the source paused until the Client reads and releases this exact item. */
   async transferStreamFrame(frame, signal) {
@@ -144313,737 +145315,7 @@ var HarnessRemoteBridge = class {
       this.transfers.outgoing.delete(transferId2);
     }
   }
-  async resolveMessageFilePayload(payload, endpoint, signal) {
-    const deny = () => workspaceFileFailure("WORKSPACE_PATH_DENIED", "The message attachment is unavailable.", "outside-root");
-    if (!isRecord32(payload) || !isRecord32(payload.args)) throw deny();
-    const args = payload.args;
-    const sessionId = args.workspaceFileScopeId;
-    if (typeof sessionId !== "string" || !isMessageFilePath(args.path)) throw deny();
-    const reference = this.messageFiles.get(sessionId, args.path);
-    if (reference === void 0 || this.attachmentHostPath === void 0) throw deny();
-    signal.throwIfAborted();
-    let path;
-    try {
-      path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute15(path)) {
-        const info = await lstat9(path);
-        if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
-          path = await realpath13(path);
-        } else {
-          path = void 0;
-        }
-      }
-    } catch {
-      throw deny();
-    }
-    if (path === void 0 || !isAbsolute15(path)) throw deny();
-    if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
-      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
-    }
-    if (endpoint === "workspaceFiles/readBytes") {
-      const options = isRecord32(args.options) ? args.options : {};
-      if ("baseFile" in args || "baseFile" in options) throw deny();
-      if (!isRecord32(options.range) && !isRecord32(args.range)) {
-        if (this.supportsBinaryWorkspaceRead()) {
-          this.assertCompleteWorkspaceReadSize(reference.bytes);
-        } else if (reference.bytes > MAX_READ_BYTES2) {
-          throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
-        }
-        return { ...payload, args: { ...args, path } };
-      }
-      const range = byteOrLineRange2(args);
-      const offset2 = typeof range.offset === "number" && Number.isSafeInteger(range.offset) && range.offset >= 0 ? range.offset : 0;
-      const length = typeof range.length === "number" && Number.isSafeInteger(range.length) && range.length > 0 ? Math.min(range.length, MAX_READ_BYTES2) : MAX_READ_BYTES2;
-      return { ...payload, args: { ...args, path, options: { ...options, range: { offset: offset2, length } } } };
-    }
-    return { ...payload, args: { ...args, path } };
-  }
-  get hasWorkspaceFileAuthority() {
-    return this.resolveWorkspaceRoot !== void 0 || this.resolveWorkspaceFileScopes?.() !== void 0;
-  }
-  async verifyWorkspacePathForTarget(workspace2, path, endpoint, completeByteRead, external) {
-    if (workspace2.hostId !== void 0) {
-      return verifyExecHostWorkspacePathContainment(workspace2.root, path);
-    }
-    return this.verifyWorkspacePathContainment(workspace2.root, path, endpoint, workspace2.cwd, completeByteRead, external);
-  }
-  /**
-   * Apply the complete-read and readAll size limits before fetching an
-   * exec-host file. The local verifier reads `stat` locally; for an execution
-   * host the same metadata comes from the official workspaceFiles/stat RPC.
-   * A failed probe is left to the actual read and the response guard.
-   */
-  async assertExecHostReadSize(endpoint, sessionId, hostId, path, completeByteRead, signal) {
-    let result;
-    try {
-      result = await this.gateway.dispatch("workspaceFiles/stat", {
-        args: { workspaceFileScopeId: sessionId, location: { hostId, path } }
-      }, signal);
-    } catch {
-      return;
-    }
-    if (!result.ok || !isRecord32(result.value)) return;
-    const { bytes } = result.value;
-    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return;
-    if (endpoint === "workspaceFiles/readAll" && bytes > MAX_READ_BYTES2) {
-      throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
-    }
-    if (completeByteRead) this.assertCompleteWorkspaceReadSize(bytes);
-  }
-  async assertNativeWorkspaceFileCall(endpoint, payload, signal, clientHostId) {
-    const rootPayload = isRecord32(payload) ? payload : {};
-    const args = typertArgsEnvelope(rootPayload);
-    const legacyPathlessChanges = endpoint === "workspaceFiles/changes" && !requiresWorkspaceChangePath(this.harnessVersion) && !Object.hasOwn(args, "path");
-    if (!legacyPathlessChanges && (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") && typeof args.path !== "string") {
-      throw new RpcError("INVALID_MESSAGE", "A workspace path is required.");
-    }
-    const sessionId = typeof args.workspaceFileScopeId === "string" ? args.workspaceFileScopeId : typeof args.sessionId === "string" ? args.sessionId : typeof args.agentId === "string" ? args.agentId : void 0;
-    if (sessionId === void 0) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace identifier is missing.", "scope-missing");
-    }
-    const sessionWorkspace = await this.resolveWorkspaceRootForSession(sessionId, signal, clientHostId);
-    if (!sessionWorkspace) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
-    }
-    if (legacyPathlessChanges) {
-      return { payload };
-    }
-    const execHost = sessionWorkspace.hostId !== void 0;
-    const options = isRecord32(args.options) ? args.options : void 0;
-    const rawBaseFile = endpoint === "workspaceFiles/readBytes" ? typeof options?.baseFile === "string" ? options.baseFile : typeof args.baseFile === "string" ? args.baseFile : void 0 : void 0;
-    if (endpoint === "workspaceFiles/readBytes") {
-      if (options !== void 0 && "baseFile" in options && options.baseFile !== void 0 && typeof options.baseFile !== "string") {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      if ("baseFile" in args && args.baseFile !== void 0 && typeof args.baseFile !== "string") {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-    }
-    const completeByteRead = endpoint === "workspaceFiles/readBytes" && isDshV022OrNewer(this.harnessVersion) && isCompleteWorkspaceRead2(args);
-    const inputPath = rawBaseFile ?? args.path;
-    const fileRead = WORKSPACE_FILE_READ_ENDPOINTS.has(endpoint) || OFFICE_RENDER_ENDPOINTS.has(endpoint);
-    let external;
-    if (!execHost) {
-      external = typeof inputPath === "string" && fileRead ? await tmpFileRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd) : void 0;
-      if (!external && fileRead && typeof inputPath === "string" && args.workspaceFileScopeId === sessionId) {
-        const userRoot = userFileReadRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd);
-        if (userRoot) external = { root: userRoot, path: inputPath };
-      }
-    }
-    const root2 = external?.root ?? sessionWorkspace.root;
-    const cwd2 = external?.root ?? sessionWorkspace.cwd;
-    const syntax = hostPathSyntax(root2);
-    const pathApi = hostPathApi(syntax);
-    const verify = (path, complete = false) => execHost ? Promise.resolve(verifyExecHostWorkspacePathContainment(root2, path)) : this.verifyWorkspacePathContainment(root2, path, endpoint, cwd2, complete, external !== void 0);
-    const resolveTarget = (rel) => execHost ? resolveExecHostPath(root2, rel) : resolve11(root2, rel);
-    let safeRel;
-    if (rawBaseFile !== void 0) {
-      const path = typeof args.path === "string" ? args.path : "";
-      const relative9 = path.replaceAll("\\", "/");
-      if (relative9.length === 0 || relative9.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative9) || relative9.includes("\0")) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      const baseSegments = syntax === "win32" ? rawBaseFile.replaceAll("\\", "/").split("/") : rawBaseFile.split("/");
-      if (baseSegments.some((segment) => segment === "..")) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      const safeBaseRel = await verify(external?.path ?? rawBaseFile);
-      const baseCandidate = resolveTarget(safeBaseRel);
-      const baseDir = execHost ? pathApi.dirname(baseCandidate) : dirname13(baseCandidate);
-      if (external && relative9.split("/").includes("..")) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      const targetCandidate = execHost ? pathApi.resolve(baseDir, path) : resolve11(baseDir, path);
-      safeRel = await verify(targetCandidate, completeByteRead);
-    } else {
-      const path = typeof args.path === "string" ? args.path : ".";
-      const pathSegments = syntax === "win32" ? path.replaceAll("\\", "/").split("/") : path.split("/");
-      if (pathSegments.some((segment) => segment === "..")) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      safeRel = await verify(external?.path ?? path, completeByteRead);
-    }
-    signal.throwIfAborted();
-    const verifiedPath = external || hasWorkspaceLocation(this.harnessVersion) ? resolveTarget(safeRel) : safeRel;
-    if (execHost && sessionWorkspace.hostId !== void 0 && (completeByteRead || endpoint === "workspaceFiles/readAll")) {
-      await this.assertExecHostReadSize(endpoint, sessionId, sessionWorkspace.hostId, verifiedPath, completeByteRead, signal);
-    }
-    let finalArgs = isRecord32(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
-    if (isRecord32(finalArgs.options)) {
-      const { baseFile: _baseFile, ...restOptions } = finalArgs.options;
-      finalArgs.options = restOptions;
-    }
-    delete finalArgs.baseFile;
-    if (endpoint === "workspaceFiles/readBytes" && !completeByteRead) {
-      const range = byteOrLineRange2(finalArgs);
-      const offset2 = typeof range.offset === "number" && Number.isInteger(range.offset) && range.offset >= 0 ? range.offset : 0;
-      const rawLength = typeof range.length === "number" && Number.isInteger(range.length) && range.length > 0 ? range.length : MAX_READ_BYTES2;
-      const boundedLength = Math.min(rawLength, MAX_READ_BYTES2);
-      const normalizedRange = { offset: offset2, length: boundedLength };
-      if (requiresWorkspaceChangePath(this.harnessVersion)) {
-        finalArgs.options = { ...isRecord32(finalArgs.options) ? finalArgs.options : {}, range: normalizedRange };
-        delete finalArgs.range;
-      } else {
-        finalArgs.range = normalizedRange;
-        if (isRecord32(finalArgs.options)) {
-          finalArgs.options = { ...finalArgs.options, range: normalizedRange };
-        }
-      }
-      if ("offset" in finalArgs || "length" in finalArgs) {
-        finalArgs.offset = offset2;
-        finalArgs.length = boundedLength;
-      }
-    }
-    return {
-      payload: isRecord32(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs,
-      ...sessionWorkspace.hostId === void 0 ? {} : { hostId: sessionWorkspace.hostId }
-    };
-  }
-  async resolveWorkspaceRootForSession(sessionId, signal, clientHostId) {
-    signal.throwIfAborted();
-    const workspaceFileScopes = this.resolveWorkspaceFileScopes?.();
-    if (workspaceFileScopes !== void 0) {
-      const scope3 = await workspaceFileScopes.scopeOf(sessionId, signal);
-      if (scope3 !== void 0) {
-        const execRoots = scope3.roots.filter((root2) => root2.host.kind === "exec-host");
-        const chosen = clientHostId === void 0 ? execRoots[0] : execRoots.find((root2) => root2.host.kind === "exec-host" && root2.host.id === clientHostId);
-        if (clientHostId !== void 0 && chosen === void 0) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
-        }
-        if (chosen !== void 0 && chosen.host.kind === "exec-host") {
-          const root2 = normalizeHostRoot(chosen.rootDir);
-          return { root: root2, cwd: root2, hostId: chosen.host.id };
-        }
-      }
-    }
-    if (clientHostId !== void 0) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
-    }
-    if (this.resolveWorkspaceRoot === void 0) {
-      return void 0;
-    }
-    const cwd2 = await this.resolveWorkspaceRoot(sessionId, signal);
-    if (!cwd2) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
-    }
-    try {
-      const root2 = await realpath13(cwd2);
-      const info = await stat16(root2);
-      if (!info.isDirectory()) {
-        throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
-      }
-      return { root: root2, cwd: cwd2 };
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
-    }
-  }
-  /**
-   * Containment is always evaluated against the canonical workspace root, not
-   * the raw `cwd`: a symlinked parent, a `..` segment or a Windows case variant
-   * must not turn an in-root file into a denial. The boundary itself is
-   * unchanged: the canonical target must stay inside the canonical root.
-   */
-  async verifyWorkspacePathContainment(root2, path, endpoint, cwd2, completeByteRead, external) {
-    if (process.platform === "win32") {
-      path = wslWorkspacePathAlias(path, root2) ?? wslWorkspacePathAlias(path, cwd2) ?? path;
-    }
-    const supplied = isAbsolute15(path) ? resolve11(path) : resolve11(root2, path);
-    const cwdRelative = relative8(resolve11(cwd2), supplied);
-    const candidate = isAbsolute15(path) && !isPathOutside3(cwdRelative) ? resolve11(root2, cwdRelative) : supplied;
-    if (process.platform === "win32") {
-      const rootDrive = parse5(root2).root.toLowerCase();
-      const candDrive = parse5(candidate).root.toLowerCase();
-      if (rootDrive !== candDrive) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-    }
-    if (isPathOutside3(relative8(root2, candidate))) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-    const guard = await inspectWorkspacePath(candidate);
-    if (!guard.allowed && (external || guard.reason === "dsh-home") || external && !ordinaryUserFile(candidate)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
-    }
-    try {
-      const rootLstat = await lstat9(root2);
-      if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
-      }
-      if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes" || endpoint === "workspaceFiles/search") {
-        return await resolveCanonicalWorkspaceTreePath(root2, candidate);
-      }
-      const rel = relative8(root2, candidate);
-      const parts = rel.split(sep4).filter((p) => p.length > 0 && p !== ".");
-      let currentPath = root2;
-      for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join24(currentPath, parts[i]);
-        if (isPathOutside3(relative8(root2, currentPath))) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-        }
-        const dirLstat = await lstat9(currentPath);
-        if (dirLstat.isSymbolicLink()) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "symlink");
-        }
-        if (!dirLstat.isDirectory()) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "not-regular-file");
-        }
-      }
-      const targetLstat = await lstat9(candidate);
-      if (targetLstat.isSymbolicLink()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
-      }
-      const canonical = await realpath13(candidate);
-      if (process.platform === "win32") {
-        const rootDrive = parse5(root2).root.toLowerCase();
-        const canonicalDrive = parse5(canonical).root.toLowerCase();
-        if (rootDrive !== canonicalDrive) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-        }
-      }
-      const canonicalRel = relative8(root2, canonical);
-      if (isPathOutside3(canonicalRel)) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      if (external && (!ordinaryUserFile(canonical) || !(await inspectWorkspacePath(canonical)).allowed)) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
-      }
-      const info = await stat16(canonical);
-      if ((external || endpoint !== "workspaceFiles/stat") && !info.isFile()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
-      }
-      if (completeByteRead) this.assertCompleteWorkspaceReadSize(info.size);
-      if (endpoint === "workspaceFiles/readAll" && info.size > MAX_READ_BYTES2) {
-        throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
-      }
-      const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve11(root2, safeRel);
-      const dispatchedCanonical = await realpath13(dispatchedCandidate);
-      const dispatchedRel = relative8(root2, dispatchedCanonical);
-      if (isPathOutside3(dispatchedRel)) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-      return safeRel;
-    } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", reason);
-    }
-  }
 };
-function hostPathApi(syntax) {
-  return syntax === "posix" ? posix7 : win328;
-}
-function stripHostTrailingSeparators(path, syntax) {
-  const root2 = hostPathApi(syntax).parse(path).root;
-  let end = path.length;
-  while (end > root2.length && (path[end - 1] === "/" || path[end - 1] === "\\")) end -= 1;
-  return path.slice(0, end);
-}
-function normalizeHostRoot(root2) {
-  if (root2.includes("\0") || !isAbsoluteHostPath(root2)) {
-    throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
-  }
-  const syntax = hostPathSyntax(root2);
-  return stripHostTrailingSeparators(hostPathApi(syntax).normalize(root2), syntax);
-}
-function verifyExecHostWorkspacePathContainment(root2, path) {
-  const outside = () => workspaceFileFailure(
-    "WORKSPACE_PATH_DENIED",
-    "The requested workspace path is outside the workspace.",
-    "outside-root"
-  );
-  if (path.includes("\0")) throw outside();
-  const syntax = hostPathSyntax(root2);
-  const api = hostPathApi(syntax);
-  const segments = syntax === "win32" ? path.split(/[\\/]/u) : path.split("/");
-  if (segments.includes("..")) throw outside();
-  if (syntax === "win32" && segments.some((segment) => segment !== "." && segment !== ".." && /[ .]$/u.test(segment))) {
-    throw outside();
-  }
-  const absolute = api.isAbsolute(path) ? api.normalize(path) : api.resolve(root2, path);
-  const rel = api.relative(root2, absolute);
-  if (rel === ".." || rel.startsWith(`..${api.sep}`) || api.isAbsolute(rel)) throw outside();
-  return rel === "" ? "." : syntax === "win32" ? rel.replaceAll("\\", "/") : rel;
-}
-function resolveExecHostPath(root2, rel) {
-  const syntax = hostPathSyntax(root2);
-  const api = hostPathApi(syntax);
-  return api.normalize(rel === "." || rel === "" ? root2 : api.resolve(root2, rel));
-}
-function resolveWorkspaceTargetPath(workspace2, rel) {
-  return workspace2.hostId === void 0 ? resolve11(workspace2.root, rel) : resolveExecHostPath(workspace2.root, rel);
-}
-function journalSessionId(payload) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
-    return void 0;
-  }
-  const args = payload.args;
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
-    return void 0;
-  }
-  const address2 = args.request.address;
-  return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
-}
-function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute15(rel)) return true;
-  if (process.platform === "win32") {
-    return rel.startsWith("..\\") || rel.startsWith("../");
-  }
-  return rel.startsWith("../");
-}
-function isCompleteWorkspaceRead2(args) {
-  const options = isRecord32(args.options) ? args.options : void 0;
-  return !("range" in args || "offset" in args || "length" in args || "limit" in args || options !== void 0 && "range" in options);
-}
-function byteOrLineRange2(args) {
-  const options = isRecord32(args.options) ? args.options : void 0;
-  if (options !== void 0 && isRecord32(options.range)) return options.range;
-  return isRecord32(args.range) ? args.range : args;
-}
-function normalizeWorkspaceChangesPayload(endpoint, payload, harnessVersion) {
-  if (endpoint !== "workspaceFiles/changes" || !requiresWorkspaceChangePath(harnessVersion)) return payload;
-  if (!isRecord32(payload) || !isRecord32(payload.args) || Object.hasOwn(payload.args, "path")) return payload;
-  return { ...payload, args: { ...payload.args, path: "." } };
-}
-function normalizeWorkspaceRequestPayload(endpoint, payload, harnessVersion) {
-  if (!isRecord32(payload) || !isRecord32(payload.args)) return payload;
-  const args = payload.args;
-  if (endpoint === "workspaceFiles/readBytes" && requiresWorkspaceChangePath(harnessVersion)) {
-    if (!Object.hasOwn(args, "range") || Object.hasOwn(args, "options")) return payload;
-    const { range, ...rest } = args;
-    return { ...payload, args: { ...rest, options: { range } } };
-  }
-  if (endpoint === "workspace/initializeDefault" && isDshV02OrNewer(harnessVersion) && Object.hasOwn(args, "request")) {
-    const { request: _request, ...rest } = args;
-    return { ...payload, args: rest };
-  }
-  return payload;
-}
-async function normalizeSessionAttachmentPayload(endpoint, payload, harnessVersion, gateway, signal) {
-  if (endpoint !== "session/attachment" || !isRecord32(payload) || !isRecord32(payload.args)) return payload;
-  const request2 = isRecord32(payload.args.request) ? payload.args.request : void 0;
-  if (request2 === void 0) return payload;
-  const attachment = isRecord32(request2.attachment) ? request2.attachment : void 0;
-  const attachmentId = attachment !== void 0 && typeof attachment.attachmentId === "string" ? attachment.attachmentId : typeof request2.attachmentId === "string" ? request2.attachmentId : void 0;
-  if (attachmentId === void 0) return payload;
-  if (!isDshV022OrNewer(harnessVersion)) {
-    const sessionId = request2.sessionId;
-    return { ...payload, args: { ...payload.args, request: { sessionId, attachmentId } } };
-  }
-  if (attachment !== void 0 && isCompleteImageReference(attachment)) return payload;
-  const reference = await findSessionAttachmentReference(gateway, request2.sessionId, attachmentId, signal, sessionPageEndpoint(harnessVersion));
-  if (reference === void 0) return payload;
-  const mergedAttachment = attachment !== void 0 ? { ...reference, ...attachment } : reference;
-  return { ...payload, args: { ...payload.args, request: { ...request2, attachment: mergedAttachment } } };
-}
-async function findSessionAttachmentReference(gateway, sessionId, attachmentId, signal, pageEndpoint) {
-  if (typeof sessionId !== "string" || sessionId.length === 0) return void 0;
-  if (pageEndpoint === "session/page") {
-    try {
-      const result = await gateway.dispatch("session/events", { args: { request: { address: { kind: "session", sessionId } } } }, signal);
-      const reference = extractAttachmentReference(result, attachmentId);
-      if (reference !== void 0) return reference;
-    } catch {
-    }
-  }
-  let beforeSeq = void 0;
-  for (let page2 = 0; page2 < 10; page2 += 1) {
-    try {
-      const pageRequest = {
-        address: { kind: "session", sessionId },
-        maxMessages: 200,
-        ...beforeSeq !== void 0 ? { beforeSeq } : {}
-      };
-      const result = await gateway.dispatch(pageEndpoint, { args: { request: pageRequest } }, signal);
-      const reference = extractAttachmentReference(result, attachmentId);
-      if (reference !== void 0) return reference;
-      if (result.ok === true && isRecord32(result.value)) {
-        const oldest = Array.isArray(result.value.records) ? result.value.records[0] : void 0;
-        const next = result.value.beforeSeq ?? oldest?.event?.seq;
-        if (result.value.hasMore === true && Number.isSafeInteger(next) && next > 0 && (beforeSeq === void 0 || next < beforeSeq)) {
-          beforeSeq = next;
-          continue;
-        }
-      }
-      break;
-    } catch {
-      break;
-    }
-  }
-  if (pageEndpoint === "session/events") return void 0;
-  try {
-    const result = await gateway.dispatch("session/history", { args: { request: { sessionId, maxMessages: 200 } } }, signal);
-    const reference = extractAttachmentReference(result, attachmentId);
-    if (reference !== void 0) return reference;
-  } catch {
-  }
-  return void 0;
-}
-function extractAttachmentReference(result, attachmentId) {
-  if (result.ok !== true) return void 0;
-  const value = result.value;
-  let records;
-  if (Array.isArray(value)) records = value;
-  else if (isRecord32(value)) {
-    if (Array.isArray(value.records)) records = value.records;
-    else if (Array.isArray(value.events)) records = value.events;
-  }
-  if (records === void 0) return void 0;
-  for (const record15 of records) {
-    const found = findImageReference(record15, attachmentId, 0);
-    if (found !== void 0) return found;
-  }
-  return void 0;
-}
-function findImageReference(value, attachmentId, depth) {
-  if (depth > 12 || value === null || typeof value !== "object") return void 0;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findImageReference(item, attachmentId, depth + 1);
-      if (found !== void 0) return found;
-    }
-    return void 0;
-  }
-  const block = value;
-  const candidate = isRecord32(block.attachment) ? block.attachment : block;
-  const candidateId = typeof candidate.attachmentId === "string" ? candidate.attachmentId : void 0;
-  if (candidateId === attachmentId && isCompleteImageReference(candidate)) {
-    return {
-      attachmentId,
-      mediaType: candidate.mediaType,
-      bytes: candidate.bytes,
-      width: candidate.width,
-      height: candidate.height,
-      ...typeof candidate.name === "string" ? { name: candidate.name } : {}
-    };
-  }
-  for (const nested of Object.values(block)) {
-    if (nested === null || typeof nested !== "object") continue;
-    const found = findImageReference(nested, attachmentId, depth + 1);
-    if (found !== void 0) return found;
-  }
-  return void 0;
-}
-function isCompleteImageReference(value) {
-  return typeof value.mediaType === "string" && typeof value.bytes === "number" && typeof value.width === "number" && typeof value.height === "number";
-}
-function isDshV022OrNewer(version3) {
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
-  if (match === null) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  return major > 0 || major === 0 && (minor > 2 || minor === 2 && patch >= 2);
-}
-function isDshV02OrNewer(version3) {
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
-  if (match === null) return false;
-  return Number(match[1]) === 0 && Number(match[2]) >= 2;
-}
-function requiresWorkspaceChangePath(version3) {
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
-  if (match === null) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  return major > 0 || major === 0 && (minor > 1 || minor === 1 && patch >= 7);
-}
-async function dispatchCommandForHost(gateway, payload, signal, harnessVersion) {
-  const parsed = commandExecutePayloadSchema.parse(payload);
-  if (harnessSessionGeneration(harnessVersion) !== "v3" && (parsed.args.submittedAttachments?.length ?? 0) > 0) {
-    throw new RpcError("METHOD_NOT_ALLOWED", "This Host does not support command file receipts.");
-  }
-  const legacyPayload = {
-    args: {
-      agentId: parsed.args.agentId,
-      line: parsed.args.line,
-      images: parsed.args.images ?? []
-    }
-  };
-  const currentPayload = {
-    args: {
-      agentId: parsed.args.agentId,
-      line: parsed.args.line,
-      submittedAttachments: parsed.args.submittedAttachments ?? []
-    }
-  };
-  const args = harnessSessionGeneration(harnessVersion) === "v3" ? currentPayload : legacyPayload;
-  return gateway.dispatch(
-    "commands/execute",
-    args,
-    signal
-  );
-}
-function normalizeWorkspaceBinaryResult2(endpoint, result, rawBytes = false) {
-  if (result.ok !== true || endpoint !== "workspaceFiles/readBytes" && !OFFICE_RENDER_ENDPOINTS.has(endpoint)) return result;
-  if (!isJsonRecord(result.value)) return result;
-  const directBytes = isBinary(result.value.data) ? result.value.data : void 0;
-  const attachmentBytes = directBytes === void 0 ? attachmentAt(result, ["data"]) : void 0;
-  if (directBytes === void 0 && attachmentBytes === void 0) return result;
-  const bytes = directBytes ?? attachmentBytes;
-  return {
-    ok: true,
-    value: {
-      ...result.value,
-      data: rawBytes ? bytes : Buffer.from(bytes).toString("base64")
-    }
-  };
-}
-function attachmentAt(result, path) {
-  const attachments = result.attachments;
-  if (!Array.isArray(attachments)) return void 0;
-  const attachment = attachments.find((item) => {
-    if (!isJsonRecord(item) || !Array.isArray(item.path) || item.path.length !== path.length) return false;
-    return item.path.every((part, index) => part === path[index]);
-  });
-  return isJsonRecord(attachment) && isBinary(attachment.bytes) ? attachment.bytes : void 0;
-}
-function isBinary(value) {
-  return value instanceof Uint8Array;
-}
-function isJsonRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function needsDirectoryFallback(result) {
-  if (result.ok) return false;
-  const code = result.error.code.toLocaleLowerCase();
-  const message = result.error.message.toLocaleLowerCase();
-  return code.includes("capability") || code === "directory-picker/unavailable" || code === "directory-picker-unavailable" || message.includes("browse capability") || message.includes("browser capability") || message.includes("brower capability") || message.includes("directory-picker-unavailable");
-}
-var botAgentRoutes = /* @__PURE__ */ new Set([
-  "local-devin-cli",
-  "local-claude-code",
-  "local-codex-cli",
-  "local-cursor-cli",
-  "local-copilot-cli",
-  "local-gemini-cli",
-  "local-antigravity",
-  "local-opencode",
-  "local-cline",
-  "local-kilo",
-  "local-goose",
-  "local-grok-cli",
-  "local-kimi-cli",
-  "local-qwen-code",
-  "local-codebuddy",
-  "local-qoder",
-  "local-minimax-code",
-  "local-glm-cli",
-  "local-kiro-cli",
-  "local-factory-droid",
-  "local-auggie",
-  "local-mistral-vibe",
-  "local-junie",
-  "local-iflow"
-]);
-function isBotAgentProvider(id7) {
-  return typeof id7 === "string" && (id7.startsWith("local-acp-") || botAgentRoutes.has(id7.split("@", 1)[0]));
-}
-function filterHarnessModelCatalog(value) {
-  if (!isRecord32(value) || !Array.isArray(value.groups)) return value;
-  const keep = (entry2) => !isRecord32(entry2) || !isBotAgentProvider(entry2.id);
-  return {
-    ...value,
-    groups: value.groups.filter(keep),
-    ...Array.isArray(value.routableProviders) && { routableProviders: value.routableProviders.filter((id7) => !isBotAgentProvider(id7)) },
-    ...Array.isArray(value.failures) && { failures: value.failures.filter(keep) }
-  };
-}
-function filterRemotePluginInventory(endpoint, result) {
-  if (!result.ok) return result;
-  const isRemote = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
-  const filterEntries = (entries) => entries.filter((entry2) => !isRecord32(entry2) || !isRemote(entry2.moduleName));
-  if (endpoint === "pluginManager/listPlugins" && Array.isArray(result.value)) {
-    return { ...result, value: filterEntries(result.value) };
-  }
-  if (endpoint === "pluginManager/listBundles" && Array.isArray(result.value)) {
-    return { ...result, value: result.value.filter((bundle) => !isRecord32(bundle) || !isRemote(bundle.name)).map((bundle) => isRecord32(bundle) && Array.isArray(bundle.rows) ? { ...bundle, rows: filterEntries(bundle.rows) } : bundle) };
-  }
-  if (endpoint === "pluginInventory/list" && isRecord32(result.value) && Array.isArray(result.value.entries)) {
-    return { ...result, value: { ...result.value, entries: filterEntries(result.value.entries) } };
-  }
-  return result;
-}
-function typertArgsEnvelope(payload) {
-  return isRecord32(payload.args) ? payload.args : payload;
-}
-async function canonicalRelativeInRoot(root2, target3) {
-  const canonical = await realpath13(target3);
-  if (process.platform === "win32" && parse5(root2).root.toLowerCase() !== parse5(canonical).root.toLowerCase()) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-  }
-  const canonicalRel = relative8(root2, canonical);
-  if (isPathOutside3(canonicalRel)) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-  }
-  return canonicalRel;
-}
-async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
-  const canonicalRel = await canonicalRelativeInRoot(root2, candidate);
-  const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-  await canonicalRelativeInRoot(root2, resolve11(root2, safeRel));
-  return safeRel;
-}
-function isPlainRecord4(value) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-function parseStrictArgsEnvelope(payload, message) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
-    throw new RpcError("INVALID_MESSAGE", message);
-  }
-  return { ...payload.args };
-}
-function parseStrictRequestEnvelope(payload, message) {
-  const args = parseStrictArgsEnvelope(payload, message);
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
-    throw new RpcError("INVALID_MESSAGE", message);
-  }
-  return { ...args.request };
-}
-function record14(value) {
-  return isRecord32(value) ? value : {};
-}
-function isRecord32(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function isCompactSnapshot(value) {
-  return value !== null && typeof value === "object" && value.type === "snapshot";
-}
-function remoteOwnedBundleRow(row, plugin) {
-  const remoteModule = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
-  if (remoteModule(plugin ? row.moduleName : row.name)) return true;
-  return !plugin && (!Array.isArray(row.rows) || row.rows.some((value) => !isRecord32(value) || remoteModule(value.moduleName)) || Array.isArray(row.overrides) && row.overrides.some((value) => remoteModule(value)));
-}
-function extractHarnessTurnId(data2) {
-  if (data2 === void 0) return void 0;
-  if (typeof data2.nativeTurnId === "string" && data2.nativeTurnId.length > 0) return data2.nativeTurnId;
-  if (typeof data2.turn === "string" && data2.turn.length > 0) return data2.turn;
-  if (typeof data2.turn === "number" && Number.isFinite(data2.turn)) return String(data2.turn);
-  return void 0;
-}
-function mapHarnessTurnEndOutcome(reason) {
-  const kind = typeof reason === "string" ? reason : isRecord32(reason) && typeof reason.kind === "string" ? reason.kind : "completed";
-  if (kind === "error" || kind === "failed") return "failed";
-  if (kind === "interrupted" || kind === "cancelled" || kind === "canceled" || kind === "aborted" || kind === "stopped") {
-    return "stopped";
-  }
-  return "completed";
-}
-function workspaceFilePayload(endpoint, payload) {
-  if (!endpoint.startsWith("workspaceFiles/") || !isRecord32(payload) || !isRecord32(payload.args)) return { payload };
-  const { args, hostId } = workspaceFileArgs(endpoint, payload.args);
-  return { payload: { ...payload, args }, ...hostId === void 0 ? {} : { hostId } };
-}
-function locatedFilePayload(payload, hostId) {
-  const { path, ...args } = typertArgsEnvelope(record14(payload));
-  if (typeof path !== "string" || !isAbsoluteHostPath(path)) {
-    throw new RpcError("WORKSPACE_UNAVAILABLE", "A verified absolute workspace path is required.");
-  }
-  return { args: { ...args, location: hostId === void 0 ? { path } : { hostId, path } } };
-}
 
 // packages/plugin/src/remote-compaction-operations.ts
 import { randomUUID as randomUUID25 } from "node:crypto";
