@@ -84,6 +84,7 @@ export class RpcRouter {
       const response = errorResponse(request.id, error)
       const failedEndpoint = safeLogEndpoint(request.payload.method, request.payload.params)
       const reason = workspaceFileFailureReason(error)
+      const diagnostic = safeErrorDiagnostic(error)
       this.deps.logger?.warn('host rpc failed', {
         method: request.payload.method,
         ...(failedEndpoint ? { endpoint: failedEndpoint } : {}),
@@ -91,6 +92,7 @@ export class RpcRouter {
         code: response.payload.code,
         retryable: response.payload.retryable,
         ...(reason === undefined ? {} : { reason }),
+        ...diagnostic,
       })
       return response
     } finally {
@@ -118,6 +120,35 @@ function safeLogEndpoint(method: string, params: unknown): string | undefined {
   }
   const endpoint = (params as Record<string, unknown> | undefined)?.endpoint
   return typeof endpoint === 'string' && endpoint.length > 0 ? endpoint : undefined
+}
+
+const KNOWN_ERROR_NAMES = new Set([
+  'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError',
+  'AbortError', 'TimeoutError', 'DOMException', 'ZodError',
+  'RtcConnectError', 'ControlConnectionError', 'ServerApiError', 'ClientModeError', 'SafeCodedError',
+])
+const KNOWN_ERROR_CODES = new Set([
+  'INVALID_MESSAGE', 'METHOD_NOT_FOUND', 'METHOD_NOT_ALLOWED', 'FEATURE_NOT_SUPPORTED', 'REQUEST_CONFLICT',
+  'TIMEOUT', 'INTERNAL_ERROR', 'RATE_LIMITED',
+  'AUTH_INVALID', 'TOKEN_EXPIRED', 'ACCOUNT_AUTH_REQUIRED', 'CONNECTION_FAILED', 'CONNECTION_NOT_FOUND',
+  'DEVICE_REVOKED', 'DEVICE_OWNERSHIP_REQUIRED', 'UNSUPPORTED_VERSION',
+  'RTC_CLOSED', 'RTC_FAILED', 'RTC_ABORTED', 'RTC_INVALID_STATE', 'RTC_CONNECT_TIMEOUT', 'RTC_SEND_TIMEOUT',
+  'ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_VALUE', 'ERR_INVALID_STATE', 'ERR_STREAM_PREMATURE_CLOSE',
+  'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNREFUSED',
+  'ENOENT', 'EACCES', 'EEXIST', 'ENOTDIR', 'EISDIR', 'EPERM', 'EROFS', 'ENOSPC', 'ELOOP', 'ENAMETOOLONG',
+  'EMFILE', 'ENFILE', 'EBUSY', 'EXDEV', 'ENODEV', 'EINVAL',
+])
+
+function safeErrorDiagnostic(error: unknown): { errorName?: string; errorCode?: string } {
+  if (error instanceof RpcError) return {}
+  if (error instanceof z.ZodError) return { errorName: 'ZodError' }
+  if (!(error instanceof Error)) return {}
+  const errorName = KNOWN_ERROR_NAMES.has(error.name) ? error.name : 'Error'
+  const code = (error as { code?: unknown }).code
+  return {
+    errorName,
+    ...(typeof code === 'string' && KNOWN_ERROR_CODES.has(code) ? { errorCode: code } : {}),
+  }
 }
 
 function errorResponse(requestId: string, error: unknown): RemoteMessage<RpcErrorPayload> {

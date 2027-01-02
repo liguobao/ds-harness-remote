@@ -357,6 +357,62 @@ describe('HostServerConnection', () => {
     } })))
   })
 
+  it('logs fetched ICE/TURN availability and the peer TURN preference', async () => {
+    await runScenarios([
+      { name: 'peer allows TURN', preferred: ['p2p', 'turn', 'relay'], allowed: true, iceServerCount: 2 },
+      { name: 'peer omits TURN', preferred: ['p2p', 'relay'], allowed: false, iceServerCount: 1 },
+    ].map(row => ({ name: row.name, run: async () => {
+      vi.useFakeTimers()
+      const hostKeys = generateKeyPair(new Uint8Array(32).fill(51))
+      const clientKeys = generateKeyPair(new Uint8Array(32).fill(52))
+      const peer = { deviceId: 'client-1', name: 'Client', platform: 'linux', publicKey: clientKeys.publicKey,
+        fingerprint: 'CLIENT', membershipId: 'member', trustedAt: 1 }
+      const socket = new FakeWebSocket()
+      const pc = { connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new',
+        setRemoteDescription: async () => {}, createAnswer: async () => ({ type: 'answer', sdp: 'answer' }),
+        setLocalDescription: async () => {}, getStats: async () => [], close: vi.fn() }
+      const debug = vi.fn()
+      const log = { debug, info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as SafeLogger
+      const server = new HostServerConnection({ ...config(), forceRelay: false },
+        { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...hostKeys },
+        { trustedPeer: () => peer } as unknown as IdentityStore,
+        { baseUrl: 'https://remote.test', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: async () => ({ accessToken: 'test-token' }),
+          deviceFor: async () => ({ ...peer, role: 'client', identityKey: clientKeys.publicKey }),
+          turnCredentials: async () => [
+            { urls: 'stun:stun.example.test:3478' },
+            { urls: 'turn:turn.example.test:3479?transport=udp', username: 'user', credential: 'secret' },
+          ],
+        } as unknown as HostServerApi,
+        { close: async () => {} } as unknown as ConnectionController, log, () => socket,
+        async () => ({ create: () => pc }) as unknown as RtcPeerConnectionFactory)
+      try {
+        server.start()
+        await vi.advanceTimersByTimeAsync(0)
+        socket.open()
+        socket.receive(createControlFrame('hello.ack', { ...helloAck('control-1'),
+          capabilities: ['transport.p2p', 'transport.turn', 'transport.relay'],
+        }))
+        socket.receive(createControlFrame('connect.incoming', { connectionId: 'connection-1',
+          clientDeviceId: 'client-1', clientIdentityKey: clientKeys.publicKey,
+          authorization: 'account', preferredTransports: row.preferred,
+        }))
+        socket.receive(createControlFrame('signal.offer', { connectionId: 'connection-1', targetDeviceId: 'host-1', sdp: 'offer' }))
+        await vi.advanceTimersByTimeAsync(0)
+        const entry = debug.mock.calls.find(([message]) => message === 'webrtc ICE servers resolved')
+        expect(entry?.[1]).toMatchObject({
+          fetchedIceServerCount: 2,
+          hasStun: true,
+          hasTurn: true,
+          turnAllowedByPeer: row.allowed,
+          iceServerCount: row.iceServerCount,
+        })
+        expect(JSON.stringify(debug.mock.calls)).not.toContain('secret')
+      } finally {
+        try { await server.stop() } finally { vi.useRealTimers() }
+      }
+    } })))
+  })
+
   it('drops only the timed-out tunnel on late WebRTC transport.selected while still rejecting unoffered WebRTC', async () => {
     await runScenarios([
       { name: 'late WebRTC after responder fallback', sendOffer: true },
@@ -1662,6 +1718,92 @@ describe('HostServerConnection', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('clears a pending share close timer when a new RTC takes over and still tears down once on its close', async () => {
+    vi.useFakeTimers()
+    try {
+      const closeConnection = vi.fn(async () => true)
+      const log = logger()
+      const server = new HostServerConnection(
+        config(),
+        { schemaVersion: 1, deviceId: 'host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+        {} as IdentityStore,
+        { baseUrl: 'https://dsh.r2049.cn' } as HostServerApi,
+        { closeConnection } as unknown as ConnectionController,
+        log,
+        () => new FakeWebSocket(),
+      )
+      const state = server as unknown as {
+        tunnels: Map<string, unknown>
+        negotiatedCapabilities: string[]
+        handleRtcClosed(tunnel: unknown, rtc: unknown): void
+        adoptUpgradedRtc(
+          tunnel: unknown,
+          channel: unknown,
+          rtc: unknown,
+          mode: 'LAN' | 'P2P' | 'TURN',
+          attemptId: string,
+        ): Promise<number>
+      }
+      state.negotiatedCapabilities = ['agent-share-v1', 'agent-share.close.v1']
+      const oldRtc = {
+        onClose: vi.fn(() => () => undefined),
+        onError: vi.fn(() => () => undefined),
+        close: vi.fn(async () => undefined),
+        send: vi.fn(),
+      }
+      let newRtcClose: (() => void) | undefined
+      const newRtc = {
+        onClose: vi.fn((handler: () => void) => { newRtcClose = handler; return () => undefined }),
+        onError: vi.fn(() => () => undefined),
+        close: vi.fn(async () => undefined),
+        send: vi.fn(),
+      }
+      const channel = {
+        upgradeTransport: vi.fn(async () => 0),
+        releaseDrainingLeg: vi.fn(),
+        close: vi.fn(async () => undefined),
+      }
+      const tunnel = {
+        connectionId: 'shared-upgrade',
+        transport: 'p2p',
+        transportMode: 'P2P',
+        rtc: oldRtc,
+        channel,
+        share: { stop: vi.fn() },
+        drainingRtcs: undefined as Set<unknown> | undefined,
+      }
+      state.tunnels.set(tunnel.connectionId, tunnel)
+      state.handleRtcClosed(tunnel, oldRtc)
+      expect(vi.getTimerCount()).toBe(1)
+
+      await state.adoptUpgradedRtc(tunnel, channel, newRtc, 'LAN', 'att-1')
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(closeConnection).not.toHaveBeenCalled()
+      expect(state.tunnels.has(tunnel.connectionId)).toBe(true)
+
+      const closeHandler = newRtcClose
+      if (closeHandler === undefined) throw new Error('Missing upgraded RTC close handler')
+      closeHandler()
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(closeConnection).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(closeConnection).toHaveBeenCalledTimes(1)
+      expect(closeConnection).toHaveBeenCalledWith('shared-upgrade', 'CONNECTION_FAILED')
+      expect(state.tunnels.has(tunnel.connectionId)).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(log.warn).toHaveBeenCalledWith('webrtc data channel failed; disconnecting peer', expect.objectContaining({
+        reasonCode: 'RTC_CLOSED',
+      }))
+      closeHandler()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(closeConnection).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('closes an established WebRTC peer when the Server Control socket closes', async () => {
     const socket = new FakeWebSocket()
     const rtc = { close: vi.fn(async () => undefined) }
@@ -2852,6 +2994,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     ['P1', { id: 'P1', type: 'candidate-pair', localCandidateId: 'L1', remoteCandidateId: 'R1', state: 'succeeded', nominated: true }],
     ['T1', { id: 'T1', type: 'transport', selectedCandidatePairId: 'P1' }],
   ])
+  const createdChannels: Array<{ readyState: string; close(): void }> = []
   const rtcFactory: RtcPeerConnectionFactory = {
     create() {
       const dc = {
@@ -2865,6 +3008,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
         send: vi.fn(),
         close() { this.readyState = 'closed'; this.onclose?.() },
       }
+      createdChannels.push(dc)
       const pc = {
         connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new', signalingState: 'stable',
         onicecandidate: null,
@@ -2982,6 +3126,15 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     expect(closeConnection).not.toHaveBeenCalled()
     expect(log.warn).not.toHaveBeenCalledWith('relay data connection failed; disconnecting peer', expect.anything())
     expect((server as unknown as { tunnels: Map<string, unknown> }).tunnels.has('conn-retire-ds')).toBe(true)
+
+    const upgradedChannel = createdChannels.at(-1)!
+    expect(upgradedChannel.readyState).toBe('open')
+    upgradedChannel.close()
+    await flush()
+    expect(log.warn).toHaveBeenCalledWith('webrtc data channel failed; disconnecting peer', expect.objectContaining({
+      reasonCode: 'RTC_CLOSED',
+    }))
+    expect(closeConnection).toHaveBeenCalledWith('conn-retire-ds', 'CONNECTION_FAILED')
 
     await upgrader.closeAll()
   } finally {

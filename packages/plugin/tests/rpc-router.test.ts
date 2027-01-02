@@ -87,7 +87,8 @@ describe('RpcRouter', () => {
       warn: vi.fn(),
       error: vi.fn(),
     } as unknown as SafeLogger
-    const router = createRouter({ call: vi.fn(async () => { throw new Error(secret) }) }, undefined, logger)
+    const failure = Object.assign(new RangeError(secret), { code: 'TIMEOUT' })
+    const router = createRouter({ call: vi.fn(async () => { throw failure }) }, undefined, logger)
 
     const response = await router.handle(createRpcRequest('harness.remote.call', {
       method: 'session.list', rpcId: 'native-secret', payload: {},
@@ -97,6 +98,35 @@ describe('RpcRouter', () => {
     expect(logger.warn).toHaveBeenCalledWith('host rpc failed', expect.objectContaining({
       method: 'harness.remote.call',
       code: 'INTERNAL_ERROR',
+      errorName: 'RangeError',
+      errorCode: 'TIMEOUT',
+    }))
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(secret)
+
+    vi.mocked(logger.warn).mockClear()
+    const unknown = Object.assign(new Error(secret), { name: 'SensitiveError', code: 'SECRET_CODE' })
+    const unknownRouter = createRouter({ call: vi.fn(async () => { throw unknown }) }, undefined, logger)
+    await unknownRouter.handle(createRpcRequest('harness.remote.call', {
+      method: 'session.list', rpcId: 'native-unknown', payload: {},
+    }))
+    const logged = vi.mocked(logger.warn).mock.calls[0]?.[1] as Record<string, unknown>
+    expect(logged).toMatchObject({ errorName: 'Error' })
+    expect(logged).not.toHaveProperty('errorCode')
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(secret)
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('SensitiveError')
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('SECRET_CODE')
+
+    vi.mocked(logger.warn).mockClear()
+    const filesystemFailure = Object.assign(new Error(secret), { code: 'ENOENT' })
+    const filesystemRouter = createRouter({ call: vi.fn(async () => { throw filesystemFailure }) }, undefined, logger)
+    await filesystemRouter.handle(createRpcRequest('harness.remote.call', {
+      method: 'session.list', rpcId: 'native-fs', payload: {},
+    }))
+    expect(logger.warn).toHaveBeenCalledWith('host rpc failed', expect.objectContaining({
+      method: 'harness.remote.call',
+      code: 'INTERNAL_ERROR',
+      errorName: 'Error',
+      errorCode: 'ENOENT',
     }))
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(secret)
   })

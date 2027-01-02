@@ -74,7 +74,7 @@ import { TransportUpgradeHost, wrapUpgradedTransportFrame } from './transport-up
 import type { AuthenticatedPeerChannel } from './types.js'
 import { PLUGIN_VERSION } from './version.js'
 import { isIpv6OnLink } from './ipv6-on-link.js'
-import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
+import { hasStunIceServer, hasTurnIceServer, warnIfNoStunIceServer } from './ice-servers.js'
 
 interface WebSocketLike {
   readonly readyState: number
@@ -1124,65 +1124,8 @@ export class HostServerConnection {
           void this.dropTunnel(tunnel.connectionId, 'SECURE_CHANNEL_FAILED')
         }
       },
-      adoptRtc: async (rtc, upgradedMode, attemptId, adoptOptions) => {
-        const prevRtc = tunnel.rtc
-        const drainingRtc = prevRtc !== undefined && prevRtc !== rtc ? prevRtc : undefined
-        const drainingDataSocket = drainingRtc === undefined ? tunnel.dataSocket : undefined
-        tunnel.rtc = rtc
-        tunnel.transport = wireFromTransportTier(upgradedMode)
-        tunnel.transportMode = upgradedMode
-        rtc.onClose(() => {
-          if (this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.rtc === rtc) {
-            void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
-          }
-        })
-        rtc.onError(() => {
-          if (this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.rtc === rtc) {
-            void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
-          }
-        })
-        if (drainingRtc !== undefined) {
-          tunnel.drainingRtcs ??= new Set()
-          tunnel.drainingRtcs.add(drainingRtc)
-        }
-        let unsubscribeDrainingClose: (() => void) | undefined
-        if (drainingRtc !== undefined) {
-          unsubscribeDrainingClose = drainingRtc.onClose(() => {
-            unsubscribeDrainingClose?.()
-            unsubscribeDrainingClose = undefined
-            tunnel.drainingRtcs?.delete(drainingRtc)
-            channel.releaseDrainingLeg(drainingRtc)
-            void drainingRtc.close().catch(() => undefined)
-          })
-        }
-        const endCounter = drainingRtc !== undefined
-          ? await channel.upgradeTransport(
-              upgradedMode,
-              (counter: number, ciphertext: Uint8Array) => rtc.send(wrapUpgradedTransportFrame(counter, ciphertext)),
-              drainingRtc,
-              attemptId,
-              (stale: RtcDataChannelTransport) => {
-                unsubscribeDrainingClose?.()
-                unsubscribeDrainingClose = undefined
-                tunnel.drainingRtcs?.delete(stale)
-                void stale.close().catch(() => undefined)
-              },
-              adoptOptions?.awaitPeerCloseBeforeDispose,
-            )
-          : await channel.upgradeTransport(
-              upgradedMode,
-              (counter: number, ciphertext: Uint8Array) => rtc.send(wrapUpgradedTransportFrame(counter, ciphertext)),
-              drainingDataSocket,
-              attemptId,
-              drainingDataSocket === undefined
-                ? undefined
-                : (stale: WebSocketLike) => {
-                    this.retireDataSocket(tunnel, stale)
-                  },
-              adoptOptions?.awaitPeerCloseBeforeDispose,
-            )
-        return endCounter
-      },
+      adoptRtc: (rtc, upgradedMode, attemptId, adoptOptions) =>
+        this.adoptUpgradedRtc(tunnel, channel, rtc, upgradedMode, attemptId, adoptOptions),
       confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) =>
         channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
@@ -1343,7 +1286,17 @@ export class HostServerConnection {
       || tunnel.channel !== undefined || tunnel.transport !== 'negotiating') return
     const fetchedIceServerCount = iceServers.length
     const fetchedHasStun = hasStunIceServer(iceServers)
-    if (!tunnel.preferredTransports.includes('turn')) iceServers = stunOnlyIceServers(iceServers)
+    const fetchedHasTurn = hasTurnIceServer(iceServers)
+    const turnAllowedByPeer = tunnel.preferredTransports.includes('turn')
+    if (!turnAllowedByPeer) iceServers = stunOnlyIceServers(iceServers)
+    if (!tunnel.fastLan) this.logger.debug('webrtc ICE servers resolved', {
+      connectionId: shortId(tunnel.connectionId),
+      fetchedIceServerCount,
+      hasStun: fetchedHasStun,
+      hasTurn: fetchedHasTurn,
+      turnAllowedByPeer,
+      iceServerCount: iceServers.length,
+    })
     // Empty / TURN-only lists must not silently fall back to a hardcoded
     // public STUN server in the RTC backend (#965): warn explicitly and
     // gather host candidates only (plus TURN relay candidates if present).
@@ -1595,6 +1548,74 @@ export class HostServerConnection {
     })
   }
 
+  private async adoptUpgradedRtc(
+    tunnel: PendingTunnel,
+    channel: ServerNoiseChannel,
+    rtc: RtcDataChannelTransport,
+    upgradedMode: 'LAN' | 'P2P' | 'TURN',
+    attemptId: string,
+    adoptOptions?: { awaitPeerCloseBeforeDispose?: boolean },
+  ): Promise<number> {
+    this.clearShareCloseTimer(tunnel)
+    const prevRtc = tunnel.rtc
+    const drainingRtc = prevRtc !== undefined && prevRtc !== rtc ? prevRtc : undefined
+    const drainingDataSocket = drainingRtc === undefined ? tunnel.dataSocket : undefined
+    tunnel.rtc = rtc
+    tunnel.transport = wireFromTransportTier(upgradedMode)
+    tunnel.transportMode = upgradedMode
+    rtc.onClose(() => this.handleRtcClosed(tunnel, rtc))
+    rtc.onError(error => {
+      void this.handleRtcFailed(tunnel, rtc, asError(error))
+    })
+    if (drainingRtc !== undefined) {
+      tunnel.drainingRtcs ??= new Set()
+      tunnel.drainingRtcs.add(drainingRtc)
+    }
+    let unsubscribeDrainingClose: (() => void) | undefined
+    if (drainingRtc !== undefined) {
+      unsubscribeDrainingClose = drainingRtc.onClose(() => {
+        unsubscribeDrainingClose?.()
+        unsubscribeDrainingClose = undefined
+        tunnel.drainingRtcs?.delete(drainingRtc)
+        channel.releaseDrainingLeg(drainingRtc)
+        void drainingRtc.close().catch(() => undefined)
+      })
+    }
+    const endCounter = drainingRtc !== undefined
+      ? await channel.upgradeTransport(
+          upgradedMode,
+          (counter: number, ciphertext: Uint8Array) => rtc.send(wrapUpgradedTransportFrame(counter, ciphertext)),
+          drainingRtc,
+          attemptId,
+          (stale: RtcDataChannelTransport) => {
+            unsubscribeDrainingClose?.()
+            unsubscribeDrainingClose = undefined
+            tunnel.drainingRtcs?.delete(stale)
+            void stale.close().catch(() => undefined)
+          },
+          adoptOptions?.awaitPeerCloseBeforeDispose,
+        )
+      : await channel.upgradeTransport(
+          upgradedMode,
+          (counter: number, ciphertext: Uint8Array) => rtc.send(wrapUpgradedTransportFrame(counter, ciphertext)),
+          drainingDataSocket,
+          attemptId,
+          drainingDataSocket === undefined
+            ? undefined
+            : (stale: WebSocketLike) => {
+                this.retireDataSocket(tunnel, stale)
+              },
+          adoptOptions?.awaitPeerCloseBeforeDispose,
+        )
+    return endCounter
+  }
+
+  private clearShareCloseTimer(tunnel: PendingTunnel): void {
+    if (tunnel.shareCloseTimer === undefined) return
+    clearTimeout(tunnel.shareCloseTimer)
+    tunnel.shareCloseTimer = undefined
+  }
+
   private handleRtcClosed(tunnel: PendingTunnel, rtc: RtcDataChannelTransport): void {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return
     const failed = () => {
@@ -1603,7 +1624,12 @@ export class HostServerConnection {
     // Direct SCTP shutdown can beat the gateway's close notification. Only
     // defer a bare close, never an explicit RTC error or grant revocation.
     if (tunnel.share && this.negotiatedCapabilities.includes(AGENT_SHARE_CLOSE_CAPABILITY)) {
-      tunnel.shareCloseTimer ??= setTimeout(failed, 1_000)
+      if (tunnel.shareCloseTimer === undefined) {
+        tunnel.shareCloseTimer = setTimeout(() => {
+          tunnel.shareCloseTimer = undefined
+          failed()
+        }, 1_000)
+      }
     } else failed()
   }
 
@@ -1613,6 +1639,7 @@ export class HostServerConnection {
     error: Error,
   ): Promise<void> {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return
+    this.clearShareCloseTimer(tunnel)
     const diagnostics = rtcDiagnostics(rtc)
     if (tunnel.transport === 'lan' || tunnel.transport === 'p2p' || tunnel.transport === 'turn') {
       this.logger.warn('webrtc data channel failed; disconnecting peer', {
@@ -1909,7 +1936,7 @@ export class HostServerConnection {
 
   private async closeTunnelTransport(tunnel: PendingTunnel): Promise<void> {
     tunnel.iceRequest?.controller.abort()
-    clearTimeout(tunnel.shareCloseTimer)
+    this.clearShareCloseTimer(tunnel)
     tunnel.share?.stop()
     tunnel.lease?.stop()
     tunnel.abortDataSocketOpen?.()
