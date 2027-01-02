@@ -1083,7 +1083,6 @@ describe('new-session blank replacement, backend switching, delayed focus, and V
             backend: 'harness',
             backendWorkspaces: [ws1],
             filteredSessions: filtered,
-            recentIds: [],
             expandedWorkspaces: {},
             visibleCounts: {},
             pinnedSet: new Set(),
@@ -1092,7 +1091,6 @@ describe('new-session blank replacement, backend switching, delayed focus, and V
             manualOrders: {},
             searchQuery: '',
             allSessionsTitle: 'All',
-            recentTitle: 'Recent',
           })
           expect(sections).toHaveLength(1)
           expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['s-arch'])

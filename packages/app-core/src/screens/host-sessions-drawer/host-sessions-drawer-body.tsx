@@ -219,15 +219,12 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const filteredSessions = useMemo(() => bodyHits.size === 0 ? matches
     : matches.filter(item => !bodyHits.has(item.sessionId)), [matches, bodyHits])
   const allSessionsTitle = strings.sessions.allSessions
-  const recentTitle = strings.comfort.recent
   const sections = useMemo<DrawerSection[]>(
     () => buildDrawerSections({
       groupBy: prefs.groupBy,
       backend,
       backendWorkspaces: store.backendWorkspaces,
       filteredSessions,
-      recentIds: store.recentIds,
-      selected: store.selected,
       expandedWorkspaces: prefs.expandedWorkspaces,
       visibleCounts,
       pinnedSet: store.pinnedSet,
@@ -236,19 +233,15 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       manualOrders: prefs.manualOrders,
       searchQuery: overlays.searchQuery,
       allSessionsTitle,
-      recentTitle,
     }),
     [
       prefs.groupBy,
       store.backendWorkspaces,
       backend,
       filteredSessions,
-      store.recentIds,
-      store.selected,
       prefs.expandedWorkspaces,
       visibleCounts,
       allSessionsTitle,
-      recentTitle,
       store.pinnedSet,
       store.archivedSet,
       prefs.orderBy,
@@ -709,7 +702,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const renderItem = useCallback(
     ({ item, section, index }: { item: RemoteSession; section: DrawerSection; index: number }) => {
       const activeDrag = dragState
-      const isSelected = item.sessionId === selectedSessionId && !section.id.startsWith('recent:')
+      const isSelected = item.sessionId === selectedSessionId
       const isHarness = (item.backend ?? 'harness') === 'harness'
       const canPin = isHarness || isAcpManagedBackend(item.backend ?? 'harness')
       const isPinned = canPin && store.pinnedSet.has(item.sessionId) && !store.archivedSet.has(item.sessionId)

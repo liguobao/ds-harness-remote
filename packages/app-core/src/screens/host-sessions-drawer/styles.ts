@@ -480,7 +480,7 @@ export const createStyles = (colors: ThemeColors) => {
       ...tabularNumsStyle,
     },
 
-    // 底部悬浮「新建会话（显式目标工作区）+ 搜索」操作栏
+    // 底部悬浮「新建会话 + 搜索」操作栏（单行紧凑原版视觉 + 固定图标占位防抖动）
     bottomFloatingBar: {
       position: 'absolute',
       left: 0,
@@ -496,7 +496,7 @@ export const createStyles = (colors: ThemeColors) => {
     },
     bottomActionStack: {
       position: 'relative',
-      minHeight: 54,
+      minHeight: 50,
       justifyContent: 'center',
     },
     bottomActionRow: {
@@ -515,12 +515,12 @@ export const createStyles = (colors: ThemeColors) => {
     newSessionPill: {
       flex: 1,
       minWidth: 0,
-      minHeight: 54,
-      paddingHorizontal: 16,
-      paddingVertical: 7,
+      minHeight: 50,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
+      gap: spacing.xs,
       ...continuousRadius(radius.pill),
       backgroundColor: floatingPillBg,
       borderWidth: boundaryWidth,
@@ -537,32 +537,22 @@ export const createStyles = (colors: ThemeColors) => {
       justifyContent: 'center',
       flexShrink: 0,
     },
-    newSessionTextStack: {
-      flex: 1,
-      minWidth: 0,
-      gap: 1,
-    },
     newSessionPillText: {
-      ...type.smallStrong,
-      fontSize: 14,
-      lineHeight: 19,
-      fontWeight: '600',
+      ...type.body,
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '500',
       color: colors.ink,
-    },
-    newSessionPillTarget: {
-      ...type.caption,
-      fontSize: 12,
-      lineHeight: 16,
-      fontWeight: '400',
-      color: colors.muted,
+      flexShrink: 1,
+      minWidth: 0,
     },
     newSessionPillTextDisabled: {
       color: colors.muted,
     },
     floatingCircleBtn: {
-      width: 54,
-      height: 54,
-      borderRadius: 27,
+      width: 50,
+      height: 50,
+      borderRadius: 25,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -574,7 +564,7 @@ export const createStyles = (colors: ThemeColors) => {
     floatingSearchPill: {
       flex: 1,
       minWidth: 0,
-      minHeight: 54,
+      minHeight: 50,
       paddingLeft: spacing.md,
       paddingRight: 8,
       flexDirection: 'row',

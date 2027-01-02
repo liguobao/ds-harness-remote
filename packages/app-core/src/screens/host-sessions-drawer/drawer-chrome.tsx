@@ -383,16 +383,14 @@ export function DrawerBottomActionBar({
   const searchInputRef = useRef<TextInput | null>(null)
   const pending = creatingSession || busy
   const agentLabel = harnessDisplayName(backend)
-  const targetPreview = connected
-    ? (targetWorkspaceTitle
-        ? `${targetWorkspaceTitle} · ${agentLabel}`
-        : `${deviceName ?? strings.devices.title} · ${agentLabel}`)
-    : `${strings.status.offline} · ${onOpenHostSwitcher ? strings.remoteHosts.switchTitle : strings.plugins.connectHostFirst}`
+  const newSessionLabel = deviceName
+    ? strings.sessions.newOnHost(deviceName)
+    : strings.sessions.newSession
   const createA11yLabel = connected
     ? (targetWorkspaceTitle
-        ? `${strings.workspaces.newSessionIn(targetWorkspaceTitle)} · ${agentLabel}`
-        : `${strings.sessions.newSession} · ${agentLabel}`)
-    : `${strings.sessions.newSession} · ${strings.status.offline}`
+        ? `${newSessionLabel} · ${targetWorkspaceTitle} · ${agentLabel}`
+        : `${newSessionLabel} · ${agentLabel}`)
+    : `${newSessionLabel} · ${strings.status.offline}`
 
   // Collapse the morphing search pill back into the idle "+ New" + Search bar
   // when the keyboard hides while the query is empty (matches swipe-down/back dismissal).
@@ -459,22 +457,13 @@ export function DrawerBottomActionBar({
                 <Plus size={18} color={connected ? colors.ink : colors.muted} strokeWidth={2.1} />
               )}
             </View>
-            <View style={styles.newSessionTextStack}>
-              <Text
-                numberOfLines={1}
-                ellipsizeMode="tail"
-                style={[styles.newSessionPillText, !connected && styles.newSessionPillTextDisabled]}
-              >
-                {strings.sessions.newSession}
-              </Text>
-              <Text
-                numberOfLines={1}
-                ellipsizeMode="tail"
-                style={styles.newSessionPillTarget}
-              >
-                {targetPreview}
-              </Text>
-            </View>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.newSessionPillText, !connected && styles.newSessionPillTextDisabled]}
+            >
+              {newSessionLabel}
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"

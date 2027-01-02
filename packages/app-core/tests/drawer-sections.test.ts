@@ -172,7 +172,6 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             backend: 'harness',
             backendWorkspaces: [wsRoot],
             filteredSessions: [s1, s2, s3],
-            recentIds: ['s2'],
             expandedWorkspaces: {},
             visibleCounts: {},
             pinnedSet: new Set(['s3']),
@@ -181,7 +180,6 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             manualOrders: { all: ['s2', 's1', 's3'] },
             searchQuery: '',
             allSessionsTitle: 'All Sessions',
-            recentTitle: 'Recent',
           })
           expect(sections).toHaveLength(1)
           expect(sections[0]!.id).toBe('all')
@@ -189,7 +187,7 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
         },
       },
       {
-        name: 'workspace mode builds recent section, deduplicates workspace sessions, and paginates expanded groups',
+        name: 'workspace mode omits Recently visited, deduplicates workspace sessions, and paginates expanded groups',
         run: () => {
           const groupId = 'workspace:harness:ws-root'
           const sections = buildDrawerSections({
@@ -197,9 +195,7 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             backend: 'harness',
             backendWorkspaces: [wsRoot],
             filteredSessions: [s1, s2, s3, s4],
-            recentIds: ['s2', 's3'],
-            selected: s1,
-            expandedWorkspaces: { 'recent:harness': true, [groupId]: true },
+            expandedWorkspaces: { [groupId]: true },
             visibleCounts: { [groupId]: 2 },
             pinnedSet: new Set(['s4']),
             archivedSet: new Set(),
@@ -207,13 +203,12 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             manualOrders: {},
             searchQuery: '',
             allSessionsTitle: 'All Sessions',
-            recentTitle: 'Recent',
             pageSize: 3,
           })
-          expect(sections.map(s => s.id)).toEqual(['recent:harness', groupId])
-          expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['s1', 's3', 's2'])
-          expect(sections[1]!.total).toBe(4)
-          expect(sections[1]!.data.map(s => s.sessionId)).toEqual(['s4', 's1'])
+          expect(sections.map(s => s.id)).toEqual([groupId])
+          expect(sections.some(s => s.id.startsWith('recent:'))).toBe(false)
+          expect(sections[0]!.total).toBe(4)
+          expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['s4', 's1'])
         },
       },
       {
@@ -224,7 +219,6 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             backend: 'harness',
             backendWorkspaces: [],
             filteredSessions: [s1, s2],
-            recentIds: [],
             expandedWorkspaces: { 'workspace:harness:default': true },
             visibleCounts: {},
             pinnedSet: new Set(),
@@ -233,7 +227,6 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             manualOrders: {},
             searchQuery: '',
             allSessionsTitle: 'All Sessions',
-            recentTitle: 'Recent',
           })
           expect(sections).toHaveLength(1)
           expect(sections[0]!.workspaceId).toBe('default')
@@ -241,14 +234,13 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
         },
       },
       {
-        name: 'workspace-tree mode nests child workspaces with depth > 0',
+        name: 'workspace-tree mode nests child workspaces with depth > 0 and emits no Recently visited section',
         run: () => {
           const sections = buildDrawerSections({
             groupBy: 'workspace-tree',
             backend: 'harness',
             backendWorkspaces: [wsRoot, wsChild],
             filteredSessions: [s1, s4],
-            recentIds: [],
             expandedWorkspaces: { 'workspace:harness:ws-root': true, 'workspace:harness:ws-child': true },
             visibleCounts: {},
             pinnedSet: new Set(),
@@ -257,8 +249,8 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
             manualOrders: {},
             searchQuery: '',
             allSessionsTitle: 'All Sessions',
-            recentTitle: 'Recent',
           })
+          expect(sections.some(s => s.id.startsWith('recent:'))).toBe(false)
           const childSection = sections.find(s => s.workspaceId === 'ws-child')
           expect(childSection).toBeDefined()
           expect(childSection!.depth).toBe(1)

@@ -32,7 +32,6 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
   const platform = useStoreGateSelector(useAppStore, state => state.selectedDevice?.platform, gate)
   const connectionPhase = useStoreGateSelector(useAppStore, state => state.connection.phase, gate)
   const sessions = useStoreGateSelector(useAppStore, state => state.sessions, gate)
-  const recentIds = useStoreGateSelector(useAppStore, state => state.currentWorkSessionIds, gate)
   const codexAvailable = useStoreGateSelector(useAppStore, state => state.codexAvailable, gate)
   const cursorAvailable = useStoreGateSelector(useAppStore, state => state.cursorAvailable, gate)
   const antigravityAvailable = useStoreGateSelector(useAppStore, state => state.antigravityAvailable, gate)
@@ -130,7 +129,6 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
     platform,
     connectionPhase,
     sessions,
-    recentIds,
     codexAvailable,
     cursorAvailable,
     antigravityAvailable,
