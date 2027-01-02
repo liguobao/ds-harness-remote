@@ -6,7 +6,8 @@ import { deriveLegacyAttentionItems, selectViewingUnreadItemIds, useAttentionSto
 import { isBareSessionId } from '../state/attention-text'
 import { useBotTeamStore } from '../state/bot-store'
 import { useAppStore } from '../state/store'
-import type { AgentBackend } from '../types'
+import type { AppState as StoreAppState } from '../state/store-state'
+import type { AgentBackend, ChatItem, RemoteSession, ToolActivity } from '../types'
 import { browseKey, browseScope, getHandoffOrigin, useBrowseMemory, updateBrowseEntry, saveBrowseCatalog, browsePreference, flushBrowseMemory } from './browse-memory'
 import { foregroundService } from './foreground-service'
 import { createLiveSurfaceController } from './live-surface'
@@ -29,14 +30,16 @@ export function setConversationDetailVisible(visible: boolean): void {
   detailVisibilityListener?.()
 }
 
-function isItemWaitingInput(session: { backend?: AgentBackend }, item: any): boolean {
-  if (!item || item.outcome !== undefined) return false
+function isItemWaitingInput(session: { backend?: AgentBackend }, item: ChatItem | undefined): boolean {
+  if (!item) return false
   if (item.kind === 'approval') {
+    if (item.outcome !== undefined) return false
     return session.backend === 'codex'
       || isAcpManagedBackend(session.backend)
       || item.frameRpcId !== undefined
   }
   if (item.kind === 'question') {
+    if (item.outcome !== undefined) return false
     return item.questionState !== 'continued'
   }
   return false
@@ -75,20 +78,20 @@ export interface LiveTaskSummary {
 interface LiveTaskEvaluationState {
   selectedDevice?: { deviceId: string }
   connection: { phase: string }
-  sessions: any[]
-  sessionLifecycles?: Record<string, any>
-  messages?: Record<string, any[]>
+  sessions: StoreAppState['sessions']
+  sessionLifecycles?: StoreAppState['sessionLifecycles']
+  messages?: StoreAppState['messages']
   selectedSession?: { sessionId: string }
 }
 
 function taskPhase(state: LiveTaskEvaluationState, session: { sessionId: string; backend?: AgentBackend }) {
   const lifecycle = state.sessionLifecycles?.[session.sessionId]
   const sessionMessages = state.messages?.[session.sessionId] ?? []
-  const pending = sessionMessages.find((item: any) => isItemWaitingInput(session, item))
-  const current = sessionMessages.filter((item: any) => !item.turnEnd
+  const pending = sessionMessages.find(item => isItemWaitingInput(session, item))
+  const current = sessionMessages.filter(item => !item.turnEnd
     && (lifecycle?.turn === undefined || item.turn === lifecycle.turn))
-  const tool = current.reverse().find((item: any) => item.kind === 'tool' && item.state === 'running')
-  const thinking = current.some((item: any) => item.kind === 'message' && item.streaming && item.streamingPhase === 'reasoning')
+  const tool = current.reverse().find((item): item is ToolActivity => item.kind === 'tool' && item.state === 'running')
+  const thinking = current.some(item => item.kind === 'message' && item.streaming && item.streamingPhase === 'reasoning')
   const collaborating = state.sessions.some(child => child.parentSessionId === session.sessionId
     && (state.sessionLifecycles?.[child.sessionId]?.running ?? child.running))
   const labels = strings.comfort
@@ -98,7 +101,7 @@ function taskPhase(state: LiveTaskEvaluationState, session: { sessionId: string;
   else if (collaborating || tool?.toolKey === 'codex.subagent') statusText = labels.liveTaskCollaboration
   else if (tool) statusText = labels.liveTaskTool
   else if (thinking) statusText = labels.liveTaskThinking
-  return { statusText, isWaitingInput: Boolean(pending), startedAtMs: lifecycle?.running && lifecycle.startedAt > 0 ? lifecycle.startedAt : 0 }
+  return { statusText, isWaitingInput: Boolean(pending), startedAtMs: lifecycle?.running && typeof lifecycle.startedAt === 'number' && lifecycle.startedAt > 0 ? lifecycle.startedAt : 0 }
 }
 
 export function pickActiveLiveTask(state: LiveTaskEvaluationState): LiveTaskSummary | undefined {
@@ -111,7 +114,7 @@ export function pickActiveLiveTask(state: LiveTaskEvaluationState): LiveTaskSumm
   const messagesMap = state.messages ?? {}
 
   const candidates: {
-    session: any
+    session: RemoteSession
     isWaitingInput: boolean
     active: boolean
     isSelected: boolean
@@ -122,7 +125,7 @@ export function pickActiveLiveTask(state: LiveTaskEvaluationState): LiveTaskSumm
     if (!session || typeof session.sessionId !== 'string') continue
     const active = Boolean(lifecycles[session.sessionId]?.running ?? session.running)
     const sessionMessages = messagesMap[session.sessionId] ?? []
-    const isWaitingInput = sessionMessages.some((item: any) => isItemWaitingInput(session, item))
+    const isWaitingInput = sessionMessages.some(item => isItemWaitingInput(session, item))
 
     if (active || isWaitingInput) {
       candidates.push({
@@ -154,7 +157,7 @@ export function pickActiveLiveTask(state: LiveTaskEvaluationState): LiveTaskSumm
   const sessionMessages = messagesMap[top.session.sessionId] ?? []
   let summary = ''
   for (let index = sessionMessages.length - 1; index >= 0; index -= 1) {
-    const item: any = sessionMessages[index]
+    const item = sessionMessages[index]
     if (item?.kind === 'message' && item.role === 'assistant' && typeof item.text === 'string' && item.text.trim().length > 0) {
       summary = item.text.trim()
       break
