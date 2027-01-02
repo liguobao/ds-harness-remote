@@ -9,6 +9,22 @@ type EncodedPublishHandler = (event: string, data: unknown, encoded: EncodedRemo
 
 const encodedPublishHandlers = new WeakMap<Function, EncodedPublishHandler>()
 
+// A chunked Hive frame still multiplexes subscriptions. Carry only the data
+// channel numbers to the local scheduler, never the frame or extra wire fields.
+const hiveTransferChannels = new WeakMap<object, ReadonlySet<number>>()
+
+export function markHiveTransfer(transfer: object, frames: unknown[]): void {
+  const channels = new Set<number>()
+  for (const frame of frames) {
+    if (Array.isArray(frame) && frame[0] === 'data' && Number.isSafeInteger(frame[1])) channels.add(frame[1])
+  }
+  hiveTransferChannels.set(transfer, channels)
+}
+
+export function carriesHiveChannel(transfer: object, channel: number): boolean {
+  return hiveTransferChannels.get(transfer)?.has(channel) === true
+}
+
 /**
  * Attach a pre-encoded publish fast path to a bridge publish callback without
  * adding extra arguments to plain two-argument callbacks or test spies.

@@ -1,9 +1,10 @@
-import { createEvent, createRpcError, createRpcRequest, createRpcResponse, encodeMessage, type RemoteMessage } from '@ds-harness-remote/protocol'
+import { createEvent, createRpcError, createRpcRequest, createRpcResponse, encodeMessage, MAX_SECURE_MESSAGE_BYTES, type RemoteMessage } from '@ds-harness-remote/protocol'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ConnectionController } from '../src/connection-controller.js'
 import type { IdentityStore } from '../src/identity-store.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import type { HiveHost } from '../src/hive/host.js'
 import { RpcRouter } from '../src/rpc-router.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 
@@ -134,7 +135,121 @@ it('hands off the Hive node to an attached feed and waits for its first matching
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('keeps discovery handoff across a rejected key request, and never reserves it on its own', async () => {
+it('prioritizes per-key Go snapshots, including direct opens without a feed flag', async () => {
+  await runScenarios(['reconnect', 'probe', 'resume', 'transfer', 'invalid'].map(name => ({
+    name, run: async () => {
+      const key = 'codex/chat'
+      let release!: () => void
+      const phone = await fixture(message => message.id === 'resume'
+        ? new Promise(resolve => { release = () => resolve(createRpcResponse(message.id, {
+          ok: true, value: { ok: true, result: { key, feed: 'host/s/codex/session' } },
+        })) }) : undefined).connect()
+      phone.push(list('catalogue'))
+      if (name === 'probe') {
+        phone.push(watch({ node: 'phone' }))
+        await vi.advanceTimersByTimeAsync(100)
+        await phone.publish(createEvent('harness.remote.frame', { streamId: 'agent', hasValue: true, value: { v: 0 } }))
+        await phone.publish(createEvent('harness.remote.stream.closed', { streamId: 'agent', reason: 'completed' }))
+        await vi.advanceTimersByTimeAsync(700)
+        expect(phone.order()).not.toContain('catalogue')
+      }
+      if (name === 'resume') {
+        phone.push(createRpcRequest('harness.remote.call', {
+          endpoint: 'agentBackends/call',
+          payload: { args: { request: { op: 'open', backend: 'codex', target: { kind: 'resume', sessionId: 'chat' } } } },
+        }, 'resume'))
+        await vi.advanceTimersByTimeAsync(900)
+        expect(phone.order()).toEqual([])
+        release()
+        await vi.advanceTimersByTimeAsync(350)
+        expect(phone.order()).toEqual(['resume'])
+      }
+      phone.push(watch(name === 'invalid' ? { key, node: 'public' } : { key }))
+      await vi.advanceTimersByTimeAsync(100)
+      if (name === 'invalid') {
+        expect(phone.order()).toEqual(['watch', 'catalogue'])
+        return
+      }
+      const deliver = (id: string) => phone.publish(createEvent('harness.remote.frame', {
+        streamId: 'agent', hasValue: true, value: { key: id, events: [] },
+      }))
+      await deliver('codex/other')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(phone.order()).not.toContain('catalogue')
+      if (name === 'transfer') {
+        await phone.publish(transfer(2, 'agent'))
+        phone.push(read(0))
+        await vi.advanceTimersByTimeAsync(5_100)
+        expect(phone.order()).not.toContain('catalogue')
+        phone.push(read(1))
+      } else await deliver(key)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(phone.order().at(-1)).toBe('catalogue')
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  })))
+})
+
+it('matches a chunked Hive first frame to its own subscription before stripping the payload', async () => {
+  await runScenarios(['matching', 'foreign'].map(name => ({
+    name, run: async () => {
+      let router!: RpcRouter
+      const phone = await fixture(message => message.id.startsWith('part-') || message.id === 'watch'
+        ? router.handle(message) : undefined).connect()
+      const bridge = new HarnessRemoteBridge({
+        supportsCarrier: true, dispatch: async () => ({ ok: true }), invoke: async () => undefined,
+        open: async () => { throw new Error('unexpected stream') },
+        failure: () => ({ code: 'internal', message: 'unexpected failure', details: {} }),
+      }, (event, data) => phone.publish(createEvent(event, data)))
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      bridge.setHive({
+        async *pairedWatch() {
+          yield { v: 1, node: 'host' }
+          await gate
+          yield { frames: [['data', name === 'matching' ? 4 : 5, ['x'.repeat(MAX_SECURE_MESSAGE_BYTES)]]] }
+        },
+        close() {},
+      } as unknown as HiveHost)
+      router = new RpcRouter({ harnessRemote: bridge })
+      try {
+        phone.push(createRpcRequest('harness.remote.stream.open', {
+          endpoint: 'agentBackends/watch', streamId: 'agent', transferFrames: true, payload: { args: { request: { node: 'phone' } } },
+        }, 'watch'))
+        await vi.advanceTimersByTimeAsync(100)
+        phone.push(agent('attach'))
+        await vi.advanceTimersByTimeAsync(100)
+        phone.push(createRpcRequest('harness.remote.call', {
+          endpoint: 'agentBackends/call',
+          payload: { args: { request: { op: 'frames', node: 'phone', frames: [['open', 4, 'host/s/codex/session', {}]] } } },
+        }, 'frames'))
+        phone.push(list('catalogue'))
+        release()
+        await vi.advanceTimersByTimeAsync(100)
+        const { data } = phone.sent.at(-1)!.payload as { data: { transfer: { transferId: string; totalChunks: number } } }
+        expect(data).not.toHaveProperty('value')
+        const { transferId, totalChunks } = data.transfer
+        const part = (index: number) => phone.push(createRpcRequest('harness.remote.transfer.read', { transferId, index }, 'part-' + index))
+        part(0)
+        await vi.advanceTimersByTimeAsync(5_100)
+        if (name === 'foreign') {
+          expect(phone.order().at(-1)).toBe('catalogue')
+          return
+        }
+        expect(phone.order()).not.toContain('catalogue')
+        for (let index = 1; index < totalChunks; index++) {
+          part(index)
+          await vi.advanceTimersByTimeAsync(1)
+        }
+        expect(phone.order().slice(-2)).toEqual(['part-' + (totalChunks - 1), 'catalogue'])
+      } finally {
+        await bridge.closeAll()
+      }
+    },
+  })))
+})
+
+it('keeps discovery handoff across a rejected key request and releases its own reservation', async () => {
   await runScenarios(['invalid', 'idle', 'cancelled', 'no-node'].map(name => ({
     name, run: async () => {
       const phone = await fixture(message => message.id === 'invalid'

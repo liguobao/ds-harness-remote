@@ -60,7 +60,7 @@ import {
   type SessionListLookupResult,
 } from './session-list-cache.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
-import { publishWithEncoded } from './encoded-message.js'
+import { markHiveTransfer, publishWithEncoded } from './encoded-message.js'
 import { hostPathSyntax, isAbsoluteHostPath, type HostPathSyntax } from './host-path.js'
 
 export { filterSessionListProjections } from './session-list-cache.js'
@@ -1465,10 +1465,10 @@ export class HarnessRemoteBridge {
     }, 1000)
     timer.unref()
     try {
-      await this.publish('harness.remote.frame', {
-        streamId: frame.streamId, hasValue: true,
-        transfer: { kind: 'chunked', transferId, totalBytes: bytes.byteLength, totalChunks },
-      })
+      const descriptor = { kind: 'chunked' as const, transferId, totalBytes: bytes.byteLength, totalChunks }
+      const frames = record(frame.value).frames
+      if (this.streams.get(frame.streamId)?.hive && Array.isArray(frames)) markHiveTransfer(descriptor, frames)
+      await this.publish('harness.remote.frame', { streamId: frame.streamId, hasValue: true, transfer: descriptor })
       await completed
     } finally {
       clearInterval(timer)

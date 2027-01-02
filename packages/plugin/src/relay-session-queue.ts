@@ -1,4 +1,6 @@
 import { MAX_HARNESS_API_TRANSFER_BYTES, TRANSFER_IDLE_MS, type RemoteMessage } from '@ds-harness-remote/protocol'
+import { carriesHiveChannel } from './encoded-message.js'
+import { hiveSubscription, ownerSubscription } from './hive/subscriptions.js'
 import type { AuthenticatedPeerChannel } from './types.js'
 import { isRecord, record } from './virtual-harness-core.js'
 import { createTransferSchemas } from './virtual-peer-transfer.js'
@@ -23,7 +25,8 @@ interface HistoryRead {
   streamId?: string
   closing?: boolean
   node?: string
-  feed?: string
+  key?: string
+  feed?: { name: string; key?: string }
   subscription?: { stream: string; channel: number }
   fallbackDomain?: string
   transfer?: { domain: string; id: string; uploading?: boolean; chunks?: number }
@@ -115,15 +118,28 @@ export class RelaySessionQueue {
           if (previous && successfulResult(response)) this.finish(previous)
         }
       }
-      const node = params.endpoint === 'agentBackends/watch' && request.hiveOnly !== true
-        && typeof request.node === 'string' && Object.keys(request).every(k => k === 'node' || k === 'hiveOnly')
-        ? request.node : undefined
-      if (params.endpoint !== 'session/follow' && !node) return
+      let node: string | undefined
+      let key: string | undefined
+      if (params.endpoint === 'agentBackends/watch') {
+        if ('key' in request) {
+          const owner = ownerSubscription.safeParse(params.payload)
+          if (!owner.success) return
+          key = owner.data.args.request.key
+        } else {
+          const hive = hiveSubscription.safeParse(params.payload)
+          if (!hive.success || hive.data.args.request.hiveOnly) return
+          node = hive.data.args.request.node
+        }
+      } else if (params.endpoint !== 'session/follow') return
       // The Host can reuse an id while its previous close is being sent.
       // Only the actual close frame, not a tentative duplicate open, retires it.
       if (previous && !previous.closing) return
       if (previous) this.reads.delete(previous)
-      const read = this.reserve({ streamId: id, node })
+      // A per-key watch can resume independently or take over an open's
+      // short handoff. The router still enforces the paired owner policy.
+      const handoff = key && [...this.reads].find(r => r.feed?.key === key && !r.subscription)
+      if (handoff) this.reads.delete(handoff)
+      const read = this.reserve({ streamId: id, node, key })
       if (read) return response => { if (!successfulResult(response)) this.finish(read) }
       return
     }
@@ -132,7 +148,7 @@ export class RelaySessionQueue {
     if (method === 'harness.remote.call' && params.endpoint === 'agentBackends/call') {
       const { op, feed } = request
       if (op === 'frames') return this.beginFeeds(request)
-      awaitingFeed = (op === 'open' || op === 'attach') && feed === true
+      awaitingFeed = (op === 'open' && !('feed' in request)) || ((op === 'open' || op === 'attach') && feed === true)
       if (!awaitingFeed && op !== 'preview') return
     } else if (method === 'codex.app.call' || method === 'agent.acp.call') {
       if (params.method !== 'dsh/sessionHistory') return
@@ -142,9 +158,9 @@ export class RelaySessionQueue {
     return response => {
       const result = successfulResult(response)
       const business = record(result?.value)
-      const feed = record(business.result).feed
+      const { feed, key } = record(business.result)
       if (awaitingFeed && result?.ok === true && business.ok === true && typeof feed === 'string') {
-        read.feed = feed
+        read.feed = { name: feed, key: typeof key === 'string' ? key : undefined }
         this.finish(read, ROUND_TRIP_MS)
         return
       }
@@ -167,7 +183,7 @@ export class RelaySessionQueue {
     for (const frame of request.frames) {
       if (!Array.isArray(frame) || frame[0] !== 'open' || !Number.isSafeInteger(frame[1])) continue
       for (const read of this.reads) {
-        if (!read.feed || read.subscription || read.feed !== frame[2]) continue
+        if (!read.feed || read.subscription || read.feed.name !== frame[2]) continue
         read.subscription = { stream, channel: frame[1] }
         read.until = performance.now() + READ_TIMEOUT_MS
         pending.push(read)
@@ -243,29 +259,39 @@ export class RelaySessionQueue {
     if (!this.reads.size || message.payload.event !== 'harness.remote.frame') return
     if (isRecord(value) && Array.isArray(value.frames)) {
       const frames = value.frames
-      const delivered = [...this.reads].filter(r => !r.closing && r.subscription?.stream === streamId &&
+      const delivered = [...this.reads].filter(r => !r.closing && !r.transfer && r.subscription?.stream === streamId &&
         frames.some(f => Array.isArray(f) && f[0] === 'data' && f[1] === r.subscription?.channel))
       return () => { for (const read of delivered) this.finish(read) }
+    }
+    if (isRecord(transfer) && typeof transfer.transferId === 'string') {
+      const id = transfer.transferId
+      const count = chunks(transfer, id)
+      if (!count) return
+      // One descriptor can contain several first frames. One transfer
+      // reservation covers all of them, but no other channels on the stream.
+      const [read, ...rest] = [...this.reads].filter(r => !r.closing && !r.transfer && (
+        r.streamId === streamId || (r.subscription?.stream === streamId && carriesHiveChannel(transfer, r.subscription.channel))
+      ))
+      if (!read) return
+      for (const other of rest) this.reads.delete(other)
+      read.transfer = { domain: 'harness.remote', id, chunks: count }
+      read.until = Infinity // Start the first-read handoff only after delivery.
+      return () => this.finish(read, ROUND_TRIP_MS)
     }
     for (const read of this.reads) {
       if (read.streamId !== streamId || read.closing || read.transfer) continue
       if (isRecord(value)) {
-        if (read.node && value.v === 1 && typeof value.node === 'string') return () => {
+        // Go closes a v0 probe and immediately opens a per-key watch. Only
+        // v1 establishes a node that may claim a multiplexed subscription.
+        if (read.node && (value.v === 0 || (value.v === 1 && typeof value.node === 'string'))) return () => {
           if (this.reads.has(read) && !read.closing) {
-            if (this.nodes.size < MAX_READS) this.nodes.set(streamId, read.node!)
+            if (value.v === 1 && this.nodes.size < MAX_READS) this.nodes.set(streamId, read.node!)
             this.handoffUntil = performance.now() + ROUND_TRIP_MS
           }
           this.finish(read)
         }
-        if (!read.node && value.type === 'snapshot') return () => this.finish(read)
-      }
-      if (isRecord(transfer) && typeof transfer.transferId === 'string') {
-        const id = transfer.transferId
-        const count = chunks(transfer, id)
-        if (!count) return
-        read.transfer = { domain: 'harness.remote', id, chunks: count }
-        read.until = Infinity // Start the first-read handoff only after delivery.
-        return () => this.finish(read, ROUND_TRIP_MS)
+        const snapshot = read.key ? value.key === read.key && Array.isArray(value.events) : !read.node && value.type === 'snapshot'
+        if (snapshot) return () => this.finish(read)
       }
     }
   }

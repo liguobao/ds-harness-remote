@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { HiveNeighbours, hiveData } from './neighbours.js'
 import { z } from 'zod'
+import { nodeName } from './subscriptions.js'
+
+export { nodeName } from './subscriptions.js'
 
 export const hiveId = () => randomBytes(6).toString('base64url')
-export const nodeName = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
 const hiveChannel = z.number().int().nonnegative().safe()
 const hivePosition = z.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() })
 const hiveIncoming = z.array(z.union([
