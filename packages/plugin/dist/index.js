@@ -2362,7 +2362,7 @@ var require_extension = __commonJS({
 var require_websocket = __commonJS({
   "node_modules/ws/lib/websocket.js"(exports, module) {
     "use strict";
-    var EventEmitter3 = __require("events");
+    var EventEmitter4 = __require("events");
     var https2 = __require("https");
     var http2 = __require("http");
     var net2 = __require("net");
@@ -2395,7 +2395,7 @@ var require_websocket = __commonJS({
     var protocolVersions = [8, 13];
     var readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
     var subprotocolRegex = /^[!#$%&'*+\-.0-9A-Z^_`|a-z~]+$/;
-    var WebSocket4 = class _WebSocket extends EventEmitter3 {
+    var WebSocket4 = class _WebSocket extends EventEmitter4 {
       /**
        * Create a new `WebSocket`.
        *
@@ -3457,7 +3457,7 @@ var require_subprotocol = __commonJS({
 var require_websocket_server = __commonJS({
   "node_modules/ws/lib/websocket-server.js"(exports, module) {
     "use strict";
-    var EventEmitter3 = __require("events");
+    var EventEmitter4 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
     var { createHash: createHash12 } = __require("crypto");
@@ -3470,7 +3470,7 @@ var require_websocket_server = __commonJS({
     var RUNNING = 0;
     var CLOSING = 1;
     var CLOSED = 2;
-    var WebSocketServer2 = class extends EventEmitter3 {
+    var WebSocketServer2 = class extends EventEmitter4 {
       /**
        * Create a `WebSocketServer` instance.
        *
@@ -6559,7 +6559,7 @@ __export(lib_exports, {
   writeH265PayloadHeader: () => writeH265PayloadHeader
 });
 import { randomUUID as randomUUID7 } from "crypto";
-import { EventEmitter } from "node:events";
+import { EventEmitter as EventEmitter2 } from "node:events";
 import { randomBytes as randomBytes8 } from "crypto";
 import { createSocket } from "dgram";
 import * as net from "node:net";
@@ -10329,7 +10329,7 @@ var init_lib = __esm({
       for (var name2 in all)
         __defProp2(target3, name2, { get: all[name2], enumerable: true });
     };
-    EventTarget = class extends EventEmitter {
+    EventTarget = class extends EventEmitter2 {
       emit(type, ...args) {
         if (typeof type !== "string") {
           return super.emit(type, ...args);
@@ -76458,6 +76458,7 @@ defineMethod("transform", [
 var DEFAULT_SIDEBAR_ENTRY = "compact";
 
 // packages/plugin/src/plugin-http.ts
+import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 
 // packages/plugin/src/grind-upload.ts
@@ -76845,11 +76846,17 @@ function isAdditionalRemoteRpcEndpointAllowed(endpoint, allowlist) {
 
 // packages/plugin/src/plugin-http-policy.ts
 var BOT_ENDPOINT = "fetch POST /api/bot";
+var TIMELINE_PACKAGE = "@deepseek-ai/dsh-timeline";
+var TIMELINE_CHANNEL = "/timeline";
+var TIMELINE_EDIT_ENDPOINT = "web POST /timeline/edit";
 var marketReads = /* @__PURE__ */ new Set(["/dsh-market/api/v1/capabilities", "/dsh-market/api/v1/updates/summary"]);
 var forbidden = /^(?:auth|connect|login|logout|token|secret|secrets|password|keychain|credential|install|uninstall|update|upgrade|restart|rollback|restore|backup|exec|execute|upload|download|write|delete|remove|admin|control|proxy|constructor|prototype)$/i;
 var httpMethodPattern = /^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]{0,31}$/;
 function isBuiltInPluginPackage(name2) {
   return name2.startsWith("@deepseek-ai/") || name2 === "ds-harness-remote" || name2 === "@dsh-remote/plugin";
+}
+function isGrantableBuiltInHttpEndpoint(packageName2, endpoint) {
+  return packageName2 === TIMELINE_PACKAGE && endpoint === TIMELINE_EDIT_ENDPOINT;
 }
 function parseHttpEndpointKey(key) {
   if (typeof key !== "string" || key.length === 0) return;
@@ -76865,7 +76872,7 @@ function parseHttpEndpointKey(key) {
   return { kind, method, path };
 }
 function validHttpEndpoint(key) {
-  if (key === BOT_ENDPOINT) return true;
+  if (key === BOT_ENDPOINT || key === TIMELINE_EDIT_ENDPOINT) return true;
   if (key.length > 256 || !/^(fetch|web) (GET|POST) (?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}){2,12}$/.test(key)) return false;
   const [kind, method, path] = key.split(" ");
   if (kind === "fetch" ? !path.startsWith("/api/") : path.startsWith("/api/")) return false;
@@ -76873,7 +76880,7 @@ function validHttpEndpoint(key) {
   const segments = path.slice(1).split("/");
   if (segments[0] === "api" || segments[0] === "plugin") segments.shift();
   const ns = segments[0].toLowerCase();
-  return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
+  return ns !== "bot" && ns !== "git-worktree" && ns !== "api" && ns !== "dsh-market" && ns !== "timeline" && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns) && !segments.some((part) => forbidden.test(part));
 }
 
 // packages/plugin/src/plugin-route-dispatcher.ts
@@ -77074,7 +77081,7 @@ function* labels(effects) {
 function httpOwners(ctx, only) {
   const owners = /* @__PURE__ */ new Map();
   const add3 = (key, name2) => {
-    if (only && only !== key || !validHttpEndpoint(key) || key === BOT_ENDPOINT && name2 !== "ds-bot") return;
+    if (only && only !== key || !validHttpEndpoint(key) || key === BOT_ENDPOINT && name2 !== "ds-bot" || key === TIMELINE_EDIT_ENDPOINT && name2 !== TIMELINE_PACKAGE) return;
     owners.set(key, owners.has(key) ? "" : name2);
   };
   const connection = ctx.get("connection", false);
@@ -77102,6 +77109,9 @@ function httpOwners(ctx, only) {
     if (!name2) continue;
     for (const method of route.resource ? ["GET"] : route.methods ?? ["GET"]) add3(`web ${method} ${path}`, name2);
   }
+  if ((!only || only === TIMELINE_EDIT_ENDPOINT) && findTimelineEditRoute(ctx) !== void 0) {
+    add3(TIMELINE_EDIT_ENDPOINT, TIMELINE_PACKAGE);
+  }
   return owners;
 }
 function normalizePrefix(prefix) {
@@ -77125,6 +77135,43 @@ function storedPrefixRoutes(server) {
     }
   }
   return routes;
+}
+function findConnectionRpcChannelOwner(ctx, channel) {
+  const impl = ctx.reflect._getImpl("connection");
+  if (!impl) return void 0;
+  const expectedLabel = `client-connection: ${channel} rpc channel`;
+  let owner;
+  let count = 0;
+  for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+    if (fiber.ctx.reflect._getImpl("connection") !== impl) continue;
+    for (const label2 of labels(fiber.getEffects())) {
+      if (label2 !== expectedLabel) continue;
+      count += 1;
+      const name2 = loaderName(ctx, fiber);
+      if (!name2) return void 0;
+      owner = name2;
+    }
+  }
+  return count === 1 ? owner : void 0;
+}
+function findTimelineEditRoute(ctx) {
+  if (findConnectionRpcChannelOwner(ctx, TIMELINE_CHANNEL) !== TIMELINE_PACKAGE) return void 0;
+  const rawServer = ctx.reflect._getImpl("webServer")?.value;
+  const server = rawServer ?? ctx.get("webServer", false);
+  if (!server) return void 0;
+  if (server.exact instanceof Map && server.exact.has("/timeline/edit")) return void 0;
+  let matched;
+  for (const route of storedPrefixRoutes(server)) {
+    if (route.kind !== "prefix" || normalizePrefix(route.path) !== TIMELINE_CHANNEL) continue;
+    if (matched !== void 0) return void 0;
+    matched = route;
+  }
+  if (!matched || matched.auth !== "required" || typeof matched.handler !== "function") return void 0;
+  const observed = webOwners.get(matched);
+  if (observed !== void 0 && (observed.handler !== matched.handler || loaderName(ctx, observed.fiber) !== TIMELINE_PACKAGE)) {
+    return void 0;
+  }
+  return matched;
 }
 function connectionChannelOwners(ctx) {
   const channels = /* @__PURE__ */ new Map();
@@ -77184,10 +77231,17 @@ function resolveWebRoute(ctx, key, parsed, isThirdPartyPackage, allowForward) {
     if (!name2) return { kind: "blocked" };
     if (isBuiltInPluginPackage(name2)) return { kind: "builtin" };
     const forwardableMethods = route.resource ? ["GET"] : route.methods ?? ["GET"];
-    if (allowForward && validHttpEndpoint(key) && isThirdPartyPackage(name2) && (route.auth === void 0 || route.auth === "required") && forwardableMethods.includes(parsed.method)) {
+    if (allowForward && key !== TIMELINE_EDIT_ENDPOINT && validHttpEndpoint(key) && isThirdPartyPackage(name2) && (route.auth === void 0 || route.auth === "required") && forwardableMethods.includes(parsed.method)) {
       return { kind: "forwardable", packageName: name2 };
     }
     return { kind: "blocked" };
+  }
+  if (allowForward && key === TIMELINE_EDIT_ENDPOINT) {
+    if (findTimelineEditRoute(ctx) !== void 0) {
+      return { kind: "forwardable", packageName: TIMELINE_PACKAGE };
+    }
+    const hasTimelineRoute = storedPrefixRoutes(server).some((route) => route.kind === "prefix" && normalizePrefix(route.path) === TIMELINE_CHANNEL) || connectionChannelOwners(ctx).has(TIMELINE_CHANNEL);
+    return hasTimelineRoute ? { kind: "blocked" } : { kind: "none" };
   }
   const channelOwners = connectionChannelOwners(ctx);
   const checkedRoutes = /* @__PURE__ */ new Set();
@@ -77288,6 +77342,10 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
   if (owner?.principal?.kind !== "owner" || !owner.signal || body.endpoint === BOT_ENDPOINT || !validHttpEndpoint(body.endpoint) || !allowed()) refused();
   signal = AbortSignal.any([signal, owner.signal]);
   signal.throwIfAborted();
+  if (body.endpoint === TIMELINE_EDIT_ENDPOINT) {
+    if (body.packageName !== TIMELINE_PACKAGE) refused();
+    return dispatchTimelineEdit(ctx, owner, body.payload, allowed, signal);
+  }
   const [kind, method, path] = body.endpoint.split(" ");
   const init = { method, redirect: "error", signal };
   const headers = new Headers({ accept: "application/json" });
@@ -77340,6 +77398,77 @@ async function dispatchHttp(ctx, body, peer, allowed, signal) {
     void reader2.cancel().catch(() => {
     });
   }
+}
+async function dispatchTimelineEdit(ctx, owner, payload, allowed, signal) {
+  const route = findTimelineEditRoute(ctx);
+  if (!route || typeof route.handler !== "function") refused();
+  const bodyBuffer = Buffer.from(JSON.stringify(payload), "utf8");
+  const req = Object.assign(Readable.from([bodyBuffer]), {
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "content-length": String(bodyBuffer.byteLength)
+    },
+    method: "POST",
+    url: "/timeline/edit"
+  });
+  const headers = /* @__PURE__ */ new Map();
+  const chunks = [];
+  let length = 0;
+  let oversized = false;
+  const res = Object.assign(new EventEmitter(), {
+    statusCode: 200,
+    destroyed: false,
+    writableEnded: false,
+    setHeader(key, value) {
+      headers.set(key.toLowerCase(), Array.isArray(value) ? value.join(", ") : String(value));
+    },
+    writeHead(status2, extra2) {
+      res.statusCode = status2;
+      if (extra2) {
+        for (const [key, value] of Object.entries(extra2)) res.setHeader(key, value);
+      }
+      return res;
+    },
+    write(chunk2) {
+      if (res.destroyed || res.writableEnded) return false;
+      const buffer3 = typeof chunk2 === "string" ? Buffer.from(chunk2, "utf8") : Buffer.from(chunk2);
+      length += buffer3.byteLength;
+      if (length > MAX_SECURE_MESSAGE_BYTES) {
+        oversized = true;
+        res.destroyed = true;
+        res.emit("close");
+        return false;
+      }
+      chunks.push(buffer3);
+      return true;
+    },
+    end(chunk2) {
+      if (chunk2 !== void 0) res.write(chunk2);
+      if (!res.writableEnded) {
+        res.writableEnded = true;
+      }
+      return res;
+    }
+  });
+  const onAbort = () => {
+    if (res.destroyed) return;
+    res.destroyed = true;
+    res.emit("close");
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    await withSignal(Promise.resolve(route.handler(req, res, owner)), signal);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    req.destroy();
+  }
+  if (oversized) throw new RpcError("RESPONSE_TOO_LARGE", "Plugin response too large.");
+  if (!res.writableEnded || !allowed() || findTimelineEditRoute(ctx) !== route) refused();
+  if (res.statusCode < 200 || res.statusCode >= 300 || !headers.get("content-type")?.match(/^application\/json(?:;|$)/i)) {
+    return { status: res.statusCode >= 400 || res.statusCode === 204 ? res.statusCode : 502, json: null };
+  }
+  return { status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
 }
 function createGrindDispatcher(ctx, peer) {
   const owner = peer;
@@ -77436,9 +77565,15 @@ function streamKey(key) {
   return key.startsWith("stream ") && isValidAdditionalRemoteRpcEndpoint(key.slice(7));
 }
 var pluginGrants = external_exports.array(external_exports.object({
-  packageName,
-  endpoints: external_exports.array(external_exports.string().refine((key) => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key) || streamKey(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
-}).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine((grants) => {
+  packageName: external_exports.string().max(214),
+  endpoints: external_exports.array(external_exports.string()).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS)
+}).strict().refine((grant) => {
+  if (isBuiltInPluginPackage(grant.packageName)) {
+    return grant.endpoints.every((key) => isGrantableBuiltInHttpEndpoint(grant.packageName, key));
+  }
+  if (!packageName.safeParse(grant.packageName).success) return false;
+  return grant.endpoints.every((key) => key !== TIMELINE_EDIT_ENDPOINT && (isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key) || streamKey(key)));
+})).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine((grants) => {
   const endpoints = grants.flatMap((grant) => grant.endpoints);
   return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS && new Set(endpoints).size === endpoints.length && new Set(grants.map((grant) => grant.packageName)).size === grants.length;
 });
@@ -77523,7 +77658,11 @@ var RemoteRpcCatalog = class {
   http(endpoint) {
     try {
       const owners = httpOwners(this.ctx, endpoint);
-      for (const [key, name2] of owners) if (!packageName.safeParse(name2).success) owners.delete(key);
+      for (const [key, name2] of owners) {
+        if (!packageName.safeParse(name2).success && !isGrantableBuiltInHttpEndpoint(name2, key)) {
+          owners.delete(key);
+        }
+      }
       return owners;
     } catch {
       return /* @__PURE__ */ new Map();
@@ -128613,13 +128752,13 @@ import { access as access5 } from "node:fs/promises";
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
 import { promises as fs2 } from "node:fs";
 import { join as join16 } from "node:path";
-import { EventEmitter as EventEmitter2 } from "node:events";
+import { EventEmitter as EventEmitter3 } from "node:events";
 import { homedir as homedir7 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 var READ_CHUNK_BYTES = 64 * 1024;
 var READ_ROUND_BYTES = 1024 * 1024;
 var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
-var TranscriptWatcher = class extends EventEmitter2 {
+var TranscriptWatcher = class extends EventEmitter3 {
   constructor(conversationId, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain")) {
     super();
     this.conversationId = conversationId;

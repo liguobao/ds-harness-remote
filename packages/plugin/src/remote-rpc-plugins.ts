@@ -1,6 +1,12 @@
 import type { PluginHttpCall } from '@ds-harness-remote/protocol'
 import { dispatchHttp, httpOwners, resolveHttpRoute, type HttpRouteResolution } from './plugin-http.js'
-import { BOT_ENDPOINT, isBuiltInPluginPackage, validHttpEndpoint } from './plugin-http-policy.js'
+import {
+  BOT_ENDPOINT,
+  isBuiltInPluginPackage,
+  isGrantableBuiltInHttpEndpoint,
+  TIMELINE_EDIT_ENDPOINT,
+  validHttpEndpoint,
+} from './plugin-http-policy.js'
 import { isAgentShareStream } from './plugin-stream-policy.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
@@ -20,9 +26,17 @@ function streamKey(key: string): boolean {
 }
 
 const pluginGrants = z.array(z.object({
-  packageName,
-  endpoints: z.array(z.string().refine(key => isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key) || streamKey(key))).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS),
-}).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine(grants => {
+  packageName: z.string().max(214),
+  endpoints: z.array(z.string()).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS),
+}).strict().refine(grant => {
+  if (isBuiltInPluginPackage(grant.packageName)) {
+    return grant.endpoints.every(key => isGrantableBuiltInHttpEndpoint(grant.packageName, key))
+  }
+  if (!packageName.safeParse(grant.packageName).success) return false
+  return grant.endpoints.every(key =>
+    key !== TIMELINE_EDIT_ENDPOINT
+    && (isValidAdditionalRemoteRpcEndpoint(key) || validHttpEndpoint(key) || streamKey(key)))
+})).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine(grants => {
   const endpoints = grants.flatMap(grant => grant.endpoints)
   return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS
     && new Set(endpoints).size === endpoints.length
@@ -152,7 +166,11 @@ export class RemoteRpcCatalog {
   http(endpoint?: string): Map<string, string> {
     try {
       const owners = httpOwners(this.ctx, endpoint)
-      for (const [key, name] of owners) if (!packageName.safeParse(name).success) owners.delete(key)
+      for (const [key, name] of owners) {
+        if (!packageName.safeParse(name).success && !isGrantableBuiltInHttpEndpoint(name, key)) {
+          owners.delete(key)
+        }
+      }
       return owners
     } catch {
       return new Map()
