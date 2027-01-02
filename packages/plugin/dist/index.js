@@ -7489,15 +7489,15 @@ function createCipher2(cipher) {
   }
   return null;
 }
-function createAEADCipher(id7, name2, block, kx, constants10, hash22 = "sha256") {
+function createAEADCipher(id7, name2, block, kx, constants11, hash22 = "sha256") {
   const cipher = new AEADCipher();
   cipher.id = id7;
   cipher.name = name2;
   cipher.blockAlgorithm = block;
   cipher.kx = kx;
   cipher.hashAlgorithm = hash22;
-  cipher.keyLength = constants10.K_LEN;
-  cipher.nonceLength = constants10.N_MAX;
+  cipher.keyLength = constants11.K_LEN;
+  cipher.nonceLength = constants11.N_MAX;
   cipher.nonceImplicitLength = 4;
   cipher.nonceExplicitLength = 8;
   cipher.ivLength = cipher.nonceImplicitLength;
@@ -42621,7 +42621,7 @@ var require_crc = __commonJS({
 var require_parser = __commonJS({
   "node_modules/pngjs/lib/parser.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants11 = require_constants2();
     var CrcCalculator = require_crc();
     var Parser = module.exports = function(options, dependencies) {
       this._options = options;
@@ -42632,12 +42632,12 @@ var require_parser = __commonJS({
       this._palette = [];
       this._colorType = 0;
       this._chunks = {};
-      this._chunks[constants10.TYPE_IHDR] = this._handleIHDR.bind(this);
-      this._chunks[constants10.TYPE_IEND] = this._handleIEND.bind(this);
-      this._chunks[constants10.TYPE_IDAT] = this._handleIDAT.bind(this);
-      this._chunks[constants10.TYPE_PLTE] = this._handlePLTE.bind(this);
-      this._chunks[constants10.TYPE_tRNS] = this._handleTRNS.bind(this);
-      this._chunks[constants10.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this._chunks[constants11.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants11.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants11.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants11.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants11.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants11.TYPE_gAMA] = this._handleGAMA.bind(this);
       this.read = dependencies.read;
       this.error = dependencies.error;
       this.metadata = dependencies.metadata;
@@ -42652,10 +42652,10 @@ var require_parser = __commonJS({
       };
     };
     Parser.prototype.start = function() {
-      this.read(constants10.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+      this.read(constants11.PNG_SIGNATURE.length, this._parseSignature.bind(this));
     };
     Parser.prototype._parseSignature = function(data2) {
-      let signature = constants10.PNG_SIGNATURE;
+      let signature = constants11.PNG_SIGNATURE;
       for (let i = 0; i < signature.length; i++) {
         if (data2[i] !== signature[i]) {
           this.error(new Error("Invalid file signature"));
@@ -42672,7 +42672,7 @@ var require_parser = __commonJS({
         name2 += String.fromCharCode(data2[i]);
       }
       let ancillary = Boolean(data2[4] & 32);
-      if (!this._hasIHDR && type !== constants10.TYPE_IHDR) {
+      if (!this._hasIHDR && type !== constants11.TYPE_IHDR) {
         this.error(new Error("Expected IHDR on beggining"));
         return;
       }
@@ -42720,7 +42720,7 @@ var require_parser = __commonJS({
         this.error(new Error("Unsupported bit depth " + depth));
         return;
       }
-      if (!(colorType in constants10.COLORTYPE_TO_BPP_MAP)) {
+      if (!(colorType in constants11.COLORTYPE_TO_BPP_MAP)) {
         this.error(new Error("Unsupported color type"));
         return;
       }
@@ -42737,16 +42737,16 @@ var require_parser = __commonJS({
         return;
       }
       this._colorType = colorType;
-      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._colorType];
+      let bpp = constants11.COLORTYPE_TO_BPP_MAP[this._colorType];
       this._hasIHDR = true;
       this.metadata({
         width,
         height,
         depth,
         interlace: Boolean(interlace),
-        palette: Boolean(colorType & constants10.COLORTYPE_PALETTE),
-        color: Boolean(colorType & constants10.COLORTYPE_COLOR),
-        alpha: Boolean(colorType & constants10.COLORTYPE_ALPHA),
+        palette: Boolean(colorType & constants11.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants11.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants11.COLORTYPE_ALPHA),
         bpp,
         colorType
       });
@@ -42770,7 +42770,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseTRNS = function(data2) {
       this._crc.write(data2);
-      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR) {
+      if (this._colorType === constants11.COLORTYPE_PALETTE_COLOR) {
         if (this._palette.length === 0) {
           this.error(new Error("Transparency chunk must be after palette"));
           return;
@@ -42784,10 +42784,10 @@ var require_parser = __commonJS({
         }
         this.palette(this._palette);
       }
-      if (this._colorType === constants10.COLORTYPE_GRAYSCALE) {
+      if (this._colorType === constants11.COLORTYPE_GRAYSCALE) {
         this.transColor([data2.readUInt16BE(0)]);
       }
-      if (this._colorType === constants10.COLORTYPE_COLOR) {
+      if (this._colorType === constants11.COLORTYPE_COLOR) {
         this.transColor([
           data2.readUInt16BE(0),
           data2.readUInt16BE(2),
@@ -42801,7 +42801,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseGAMA = function(data2) {
       this._crc.write(data2);
-      this.gamma(data2.readUInt32BE(0) / constants10.GAMMA_DIVISION);
+      this.gamma(data2.readUInt32BE(0) / constants11.GAMMA_DIVISION);
       this._handleChunkEnd();
     };
     Parser.prototype._handleIDAT = function(length) {
@@ -42813,7 +42813,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseIDAT = function(length, data2) {
       this._crc.write(data2);
-      if (this._colorType === constants10.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+      if (this._colorType === constants11.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
         throw new Error("Expected palette not found");
       }
       this.inflateData(data2);
@@ -43297,9 +43297,9 @@ var require_parser_async = __commonJS({
 var require_bitpacker = __commonJS({
   "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants11 = require_constants2();
     module.exports = function(dataIn, width, height, options) {
-      let outHasAlpha = [constants10.COLORTYPE_COLOR_ALPHA, constants10.COLORTYPE_ALPHA].indexOf(
+      let outHasAlpha = [constants11.COLORTYPE_COLOR_ALPHA, constants11.COLORTYPE_ALPHA].indexOf(
         options.colorType
       ) !== -1;
       if (options.colorType === options.inputColorType) {
@@ -43319,11 +43319,11 @@ var require_bitpacker = __commonJS({
       }
       let data2 = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
       let maxValue = 255;
-      let inBpp = constants10.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      let inBpp = constants11.COLORTYPE_TO_BPP_MAP[options.inputColorType];
       if (inBpp === 4 && !options.inputHasAlpha) {
         inBpp = 3;
       }
-      let outBpp = constants10.COLORTYPE_TO_BPP_MAP[options.colorType];
+      let outBpp = constants11.COLORTYPE_TO_BPP_MAP[options.colorType];
       if (options.bitDepth === 16) {
         maxValue = 65535;
         outBpp *= 2;
@@ -43347,24 +43347,24 @@ var require_bitpacker = __commonJS({
         let blue;
         let alpha = maxValue;
         switch (options.inputColorType) {
-          case constants10.COLORTYPE_COLOR_ALPHA:
+          case constants11.COLORTYPE_COLOR_ALPHA:
             alpha = data2[inIndex + 3];
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants10.COLORTYPE_COLOR:
+          case constants11.COLORTYPE_COLOR:
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants10.COLORTYPE_ALPHA:
+          case constants11.COLORTYPE_ALPHA:
             alpha = data2[inIndex + 1];
             red = data2[inIndex];
             green = red;
             blue = red;
             break;
-          case constants10.COLORTYPE_GRAYSCALE:
+          case constants11.COLORTYPE_GRAYSCALE:
             red = data2[inIndex];
             green = red;
             blue = red;
@@ -43397,8 +43397,8 @@ var require_bitpacker = __commonJS({
         for (let x = 0; x < width; x++) {
           let rgba = getRGBA(data2, inIndex);
           switch (options.colorType) {
-            case constants10.COLORTYPE_COLOR_ALPHA:
-            case constants10.COLORTYPE_COLOR:
+            case constants11.COLORTYPE_COLOR_ALPHA:
+            case constants11.COLORTYPE_COLOR:
               if (options.bitDepth === 8) {
                 outData[outIndex] = rgba.red;
                 outData[outIndex + 1] = rgba.green;
@@ -43415,8 +43415,8 @@ var require_bitpacker = __commonJS({
                 }
               }
               break;
-            case constants10.COLORTYPE_ALPHA:
-            case constants10.COLORTYPE_GRAYSCALE: {
+            case constants11.COLORTYPE_ALPHA:
+            case constants11.COLORTYPE_GRAYSCALE: {
               let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
               if (options.bitDepth === 8) {
                 outData[outIndex] = grayscale;
@@ -43589,7 +43589,7 @@ var require_filter_pack = __commonJS({
 var require_packer = __commonJS({
   "node_modules/pngjs/lib/packer.js"(exports, module) {
     "use strict";
-    var constants10 = require_constants2();
+    var constants11 = require_constants2();
     var CrcStream = require_crc();
     var bitPacker = require_bitpacker();
     var filter = require_filter_pack();
@@ -43602,23 +43602,23 @@ var require_packer = __commonJS({
       options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
       options.deflateFactory = options.deflateFactory || zlib.createDeflate;
       options.bitDepth = options.bitDepth || 8;
-      options.colorType = typeof options.colorType === "number" ? options.colorType : constants10.COLORTYPE_COLOR_ALPHA;
-      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants10.COLORTYPE_COLOR_ALPHA;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants11.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants11.COLORTYPE_COLOR_ALPHA;
       if ([
-        constants10.COLORTYPE_GRAYSCALE,
-        constants10.COLORTYPE_COLOR,
-        constants10.COLORTYPE_COLOR_ALPHA,
-        constants10.COLORTYPE_ALPHA
+        constants11.COLORTYPE_GRAYSCALE,
+        constants11.COLORTYPE_COLOR,
+        constants11.COLORTYPE_COLOR_ALPHA,
+        constants11.COLORTYPE_ALPHA
       ].indexOf(options.colorType) === -1) {
         throw new Error(
           "option color type:" + options.colorType + " is not supported at present"
         );
       }
       if ([
-        constants10.COLORTYPE_GRAYSCALE,
-        constants10.COLORTYPE_COLOR,
-        constants10.COLORTYPE_COLOR_ALPHA,
-        constants10.COLORTYPE_ALPHA
+        constants11.COLORTYPE_GRAYSCALE,
+        constants11.COLORTYPE_COLOR,
+        constants11.COLORTYPE_COLOR_ALPHA,
+        constants11.COLORTYPE_ALPHA
       ].indexOf(options.inputColorType) === -1) {
         throw new Error(
           "option input color type:" + options.inputColorType + " is not supported at present"
@@ -43642,7 +43642,7 @@ var require_packer = __commonJS({
     };
     Packer.prototype.filterData = function(data2, width, height) {
       let packedData = bitPacker(data2, width, height, this._options);
-      let bpp = constants10.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let bpp = constants11.COLORTYPE_TO_BPP_MAP[this._options.colorType];
       let filteredData = filter(packedData, width, height, this._options, bpp);
       return filteredData;
     };
@@ -43662,8 +43662,8 @@ var require_packer = __commonJS({
     };
     Packer.prototype.packGAMA = function(gamma) {
       let buf = Buffer.alloc(4);
-      buf.writeUInt32BE(Math.floor(gamma * constants10.GAMMA_DIVISION), 0);
-      return this._packChunk(constants10.TYPE_gAMA, buf);
+      buf.writeUInt32BE(Math.floor(gamma * constants11.GAMMA_DIVISION), 0);
+      return this._packChunk(constants11.TYPE_gAMA, buf);
     };
     Packer.prototype.packIHDR = function(width, height) {
       let buf = Buffer.alloc(13);
@@ -43674,13 +43674,13 @@ var require_packer = __commonJS({
       buf[10] = 0;
       buf[11] = 0;
       buf[12] = 0;
-      return this._packChunk(constants10.TYPE_IHDR, buf);
+      return this._packChunk(constants11.TYPE_IHDR, buf);
     };
     Packer.prototype.packIDAT = function(data2) {
-      return this._packChunk(constants10.TYPE_IDAT, data2);
+      return this._packChunk(constants11.TYPE_IDAT, data2);
     };
     Packer.prototype.packIEND = function() {
-      return this._packChunk(constants10.TYPE_IEND, null);
+      return this._packChunk(constants11.TYPE_IEND, null);
     };
   }
 });
@@ -43691,7 +43691,7 @@ var require_packer_async = __commonJS({
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
-    var constants10 = require_constants2();
+    var constants11 = require_constants2();
     var Packer = require_packer();
     var PackerAsync = module.exports = function(opt) {
       Stream.call(this);
@@ -43702,7 +43702,7 @@ var require_packer_async = __commonJS({
     };
     util.inherits(PackerAsync, Stream);
     PackerAsync.prototype.pack = function(data2, width, height, gamma) {
-      this.emit("data", Buffer.from(constants10.PNG_SIGNATURE));
+      this.emit("data", Buffer.from(constants11.PNG_SIGNATURE));
       this.emit("data", this._packer.packIHDR(width, height));
       if (gamma) {
         this.emit("data", this._packer.packGAMA(gamma));
@@ -44026,7 +44026,7 @@ var require_packer_sync = __commonJS({
     if (!zlib.deflateSync) {
       hasSyncZlib = false;
     }
-    var constants10 = require_constants2();
+    var constants11 = require_constants2();
     var Packer = require_packer();
     module.exports = function(metaData, opt) {
       if (!hasSyncZlib) {
@@ -44037,7 +44037,7 @@ var require_packer_sync = __commonJS({
       let options = opt || {};
       let packer = new Packer(options);
       let chunks = [];
-      chunks.push(Buffer.from(constants10.PNG_SIGNATURE));
+      chunks.push(Buffer.from(constants11.PNG_SIGNATURE));
       chunks.push(packer.packIHDR(metaData.width, metaData.height));
       if (metaData.gamma) {
         chunks.push(packer.packGAMA(metaData.gamma));
@@ -119308,119 +119308,627 @@ function safeMethod(input4) {
 
 // packages/plugin/src/workspace-turn-diff.ts
 import { createHash as createHash6, randomUUID as randomUUID17 } from "node:crypto";
-import { constants as constants5 } from "node:fs";
+import { constants as constants6 } from "node:fs";
 import { open as open5 } from "node:fs/promises";
 
 // packages/plugin/src/workspace-git.ts
 import { spawn as spawn3 } from "node:child_process";
 import { randomUUID as randomUUID16 } from "node:crypto";
-import { constants as constants4 } from "node:fs";
-import { access as access3, lstat as lstat5, open as open4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
-import { dirname as dirname8, join as join11, posix as posix5, win32 as win326 } from "node:path";
+import { constants as constants5 } from "node:fs";
+import { access as access3, realpath as realpath5, stat as stat8 } from "node:fs/promises";
+import { dirname as dirname8, join as join11 } from "node:path";
+
+// packages/plugin/src/workspace-git/parsers.ts
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-var ROOT_CACHE_TTL_MS = 5e3;
-var ROOT_CACHE_MAX_ENTRIES = 64;
 var MAX_STDERR_BYTES = 16 * 1024;
-var MAX_FILTER_CONFIG_BYTES = 64 * 1024;
-var MAX_FILTER_DRIVERS = 128;
-var MAX_GITDIR_BACKLINK_BYTES = 4 * 1024;
-var UNTRACKED_STAT_LIMIT = 50;
-var UNTRACKED_MAX_BYTES = 256 * 1024;
-var BINARY_SNIFF_BYTES = 8 * 1024;
-var CLOSE_GRACE_MS = 2e3;
-var COMBINED_HUNK_HEADER_RE = /^(@{3,}) (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? \1/;
-var SAFE_GIT_ARGS = [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-  "-c",
-  "core.sshCommand=false",
-  "-c",
-  "credential.helper=",
-  "-c",
-  "protocol.allow=never",
-  "-c",
-  "protocol.ext.allow=never",
-  "-c",
-  "diff.external=",
-  "-c",
-  "diff.noprefix=false",
-  "-c",
-  "diff.mnemonicPrefix=false",
-  "-c",
-  "diff.submodule=short",
-  "-c",
-  "status.submoduleSummary=false",
-  "-c",
-  "color.ui=never",
-  "-c",
-  "safe.bareRepository=explicit",
-  "-c",
-  "i18n.logOutputEncoding=UTF-8"
-];
-function buildSanitizedGitEnv(baseEnv = process.env) {
-  const sanitized = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === void 0) continue;
-    if (/^GIT_/i.test(key) || /^PAGER$/i.test(key) || /^SSH_ASKPASS$/i.test(key)) continue;
-    sanitized[key] = value;
-  }
-  sanitized.GIT_TERMINAL_PROMPT = "0";
-  sanitized.GIT_OPTIONAL_LOCKS = "0";
-  sanitized.GIT_NO_LAZY_FETCH = "1";
-  sanitized.GIT_ALLOW_PROTOCOL = "";
-  sanitized.GIT_PAGER = "cat";
-  sanitized.LC_ALL = "C";
-  return sanitized;
+function isAllowedWorkspaceGitPath(relPath) {
+  if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
+  return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
 }
-async function resolveGitExecutable(options = {}) {
-  const platform3 = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const rawPath = readPathEnv(env, platform3);
-  if (!rawPath) return void 0;
-  const delimiter3 = platform3 === "win32" ? ";" : ":";
-  const excludedDirs = await collectExcludedDirs(options.cwd, platform3);
-  const binaryName = platform3 === "win32" ? "git.exe" : "git";
-  for (const rawEntry of rawPath.split(delimiter3)) {
-    const dir = stripOuterQuotes(rawEntry, platform3);
-    if (dir.length === 0 || dir.trim().length === 0) continue;
-    if (!isStrictAbsolutePath(dir, platform3)) continue;
-    if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) continue;
-    let realDir;
-    try {
-      realDir = await realpath4(dir);
-    } catch {
+function isDubiousOwnershipStderr(stderr) {
+  return /dubious ownership/i.test(stderr);
+}
+function isNotGitRepoStderr(stderr) {
+  return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
+}
+function isMissingGitOutput(exitCode, stderr) {
+  if (exitCode === 0) return false;
+  if (exitCode === 127) return true;
+  return /^(?:[^\s/]*\/)?sh(?:: \d+)?: (?:exec: )?git: not found\s*$/m.test(stderr) || /^git: command not found\s*$/m.test(stderr) || /^(?:git\s*:\s*)?The term 'git' is not recognized\b/m.test(stderr);
+}
+function emptyStatusResult(scope3) {
+  return {
+    isGitRepo: false,
+    hasHead: false,
+    scope: scope3,
+    files: [],
+    totalFiles: 0,
+    truncated: false,
+    totalAdditions: 0,
+    totalDeletions: 0
+  };
+}
+function splitNulTerminated(buffer3) {
+  const tokens = [];
+  let start = 0;
+  for (let index = 0; index < buffer3.length; index += 1) {
+    if (buffer3[index] === 0) {
+      tokens.push(buffer3.subarray(start, index).toString("utf8"));
+      start = index + 1;
+    }
+  }
+  return {
+    tokens,
+    hadTrailingRemainder: start < buffer3.length
+  };
+}
+function parsePorcelainZ(buffer3, stdoutTruncated) {
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(buffer3);
+  let truncated = stdoutTruncated || hadTrailingRemainder;
+  const entries = [];
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index++];
+    if (token.length < 4 || token[2] !== " ") {
+      if (stdoutTruncated) truncated = true;
       continue;
     }
-    if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) continue;
-    const candidate = join11(dir, binaryName);
-    let info;
-    try {
-      info = await stat8(candidate);
-    } catch {
-      continue;
-    }
-    if (!info.isFile()) continue;
-    if (excludedDirs.size > 0) {
-      try {
-        const realCandidate = await realpath4(candidate);
-        if (excludedDirs.has(normalizeDirForCompare(dirname8(realCandidate), platform3))) continue;
-      } catch {
-        continue;
+    const x = token[0];
+    const y = token[1];
+    const rawPath = token.slice(3);
+    if (x === "R" || x === "C" || y === "R" || y === "C") {
+      const rawOldPath = tokens[index++];
+      if (rawOldPath === void 0) {
+        truncated = true;
+        break;
       }
+      entries.push({ x, y, rawPath, rawOldPath });
+    } else {
+      entries.push({ x, y, rawPath });
     }
-    try {
-      await access3(candidate, platform3 === "win32" ? constants4.F_OK : constants4.X_OK);
-    } catch {
-      continue;
+  }
+  return { entries, truncated };
+}
+function parseNumstatCount(raw, isBinary2) {
+  if (isBinary2) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+function parseNumstatRecord(tokens, startIndex) {
+  const token = tokens[startIndex];
+  let nextIndex = startIndex + 1;
+  const firstTab = token.indexOf("	");
+  if (firstTab < 0) return { nextIndex };
+  const secondTab = token.indexOf("	", firstTab + 1);
+  if (secondTab < 0) return { nextIndex };
+  const addStr = token.slice(0, firstTab);
+  const delStr = token.slice(firstTab + 1, secondTab);
+  let filePath = token.slice(secondTab + 1);
+  if (filePath.length === 0) {
+    const oldPath = tokens[nextIndex++];
+    const newPath = tokens[nextIndex++];
+    if (oldPath === void 0 || newPath === void 0) {
+      return { nextIndex, stop: true };
     }
-    return candidate;
+    filePath = newPath;
+  }
+  if (!isAllowedWorkspaceGitPath(filePath)) return { nextIndex };
+  const isBinary2 = addStr === "-" || delStr === "-";
+  return {
+    nextIndex,
+    filePath,
+    stat: {
+      additions: parseNumstatCount(addStr, isBinary2),
+      deletions: parseNumstatCount(delStr, isBinary2),
+      isBinary: isBinary2
+    }
+  };
+}
+function parseNumstatZ(buffer3, _stdoutTruncated) {
+  const { tokens } = splitNulTerminated(buffer3);
+  const map2 = /* @__PURE__ */ new Map();
+  let index = 0;
+  while (index < tokens.length) {
+    const record15 = parseNumstatRecord(tokens, index);
+    index = record15.nextIndex;
+    if (record15.stop) break;
+    if (record15.filePath !== void 0 && record15.stat !== void 0) {
+      map2.set(record15.filePath, record15.stat);
+    }
+  }
+  return map2;
+}
+function stripRepoPrefix(repoRelativePath, prefix) {
+  if (prefix.length === 0) return repoRelativePath;
+  if (!repoRelativePath.startsWith(prefix)) return void 0;
+  return repoRelativePath.slice(prefix.length);
+}
+function stripUntrackedDirPrefix(repoDirPath, prefix) {
+  if (prefix.length === 0) {
+    const stripped2 = repoDirPath.replace(/\/+$/, "");
+    return stripped2.length === 0 ? void 0 : stripped2;
+  }
+  if (repoDirPath === prefix) return "";
+  if (!repoDirPath.startsWith(prefix)) return void 0;
+  const stripped = repoDirPath.slice(prefix.length).replace(/\/+$/, "");
+  return stripped.length === 0 ? "" : stripped;
+}
+function isUnmergedPair(x, y) {
+  return x === "U" || y === "U" || x === "A" && y === "A" || x === "D" && y === "D";
+}
+function mapPorcelainChar(ch) {
+  switch (ch) {
+    case "A":
+      return "added";
+    case "D":
+      return "deleted";
+    case "R":
+      return "renamed";
+    case "C":
+      return "copied";
+    default:
+      return "modified";
+  }
+}
+function classifyTrackedStatus(x, y, isUnmerged, scope3) {
+  if (isUnmerged) return "unmerged";
+  if (scope3 === "staged") return mapPorcelainChar(x);
+  if (scope3 === "unstaged") return mapPorcelainChar(y);
+  if (x === "R") return "renamed";
+  if (x === "C") return "copied";
+  if (x === "D" || y === "D") return "deleted";
+  if (x !== " ") return mapPorcelainChar(x);
+  return mapPorcelainChar(y);
+}
+function matchesScope(staged, unstaged, scope3) {
+  if (scope3 === "staged") return staged;
+  if (scope3 === "unstaged") return unstaged;
+  return staged || unstaged;
+}
+function resolveTrackedOldPath(rawOldPath, prefix, scope3) {
+  if (rawOldPath === void 0 || scope3 === "unstaged") return void 0;
+  const strippedOld = stripRepoPrefix(rawOldPath, prefix);
+  return strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld) ? strippedOld : void 0;
+}
+function classifyTrackedPorcelainItem(item, prefix, scope3, seenPaths) {
+  const staged = item.x !== " " && item.x !== "?";
+  const unstaged = item.y !== " " && item.y !== "?";
+  if (!matchesScope(staged, unstaged, scope3)) return void 0;
+  const relPath = stripRepoPrefix(item.rawPath, prefix);
+  if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) {
+    return void 0;
+  }
+  const oldPath = resolveTrackedOldPath(item.rawOldPath, prefix, scope3);
+  return {
+    path: relPath,
+    ...oldPath === void 0 ? {} : { oldPath },
+    status: classifyTrackedStatus(item.x, item.y, isUnmergedPair(item.x, item.y), scope3),
+    staged,
+    unstaged,
+    additions: null,
+    deletions: null,
+    isBinary: false
+  };
+}
+function mergeNumstatIntoEntries(files, statsMap) {
+  for (const entry2 of files) {
+    if (entry2.status === "untracked") continue;
+    const statEntry = statsMap.get(entry2.path);
+    if (statEntry !== void 0) {
+      entry2.additions = statEntry.additions;
+      entry2.deletions = statEntry.deletions;
+      entry2.isBinary = statEntry.isBinary;
+    }
+  }
+}
+function summarizeStatusTotals(files) {
+  let totalAdditions = 0;
+  let totalDeletions = 0;
+  for (const entry2 of files) {
+    if (entry2.additions !== null) totalAdditions += entry2.additions;
+    if (entry2.deletions !== null) totalDeletions += entry2.deletions;
+  }
+  return { totalAdditions, totalDeletions };
+}
+function buildNumstatArgs(scope3, hasHead) {
+  const args = [
+    "--literal-pathspecs",
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--ignore-submodules=all",
+    "--numstat",
+    "-z",
+    "-M",
+    "--relative"
+  ];
+  if (scope3 === "staged") {
+    args.push("--cached");
+  } else if (scope3 === "all") {
+    args.push(hasHead ? "HEAD" : EMPTY_TREE_SHA);
+  }
+  args.push("--", ".");
+  return args;
+}
+function parseRevParseToplevel(stdout) {
+  const revLines = stdout.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+  return {
+    rawToplevel: revLines[0] ?? "",
+    rawGitDir: revLines[1] ?? ""
+  };
+}
+function parseHeadAndBranchInfo(headResult, branchResult) {
+  const hasHead = headResult.exitCode === 0;
+  const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
+  const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
+  let branch;
+  if (branchResult !== void 0 && branchResult.exitCode === 0) {
+    const rawBranch = branchResult.stdout.toString("utf8").replace(/\r?\n$/, "");
+    if (rawBranch.length > 0) branch = rawBranch.slice(0, 256);
+  }
+  return { hasHead, headShortSha, branch };
+}
+function decodeExecHostStdout(result, maxStdoutBytes) {
+  let truncated = result.stdoutTruncated;
+  if (result.encoding === "base64") {
+    if (result.stdoutTruncated) {
+      return { stdout: Buffer.alloc(0), truncated };
+    }
+    let stdout = Buffer.from(result.stdout, "base64");
+    if (stdout.length > maxStdoutBytes) {
+      stdout = stdout.subarray(0, maxStdoutBytes);
+      truncated = true;
+    }
+    return { stdout, truncated };
+  }
+  let stdoutText = result.stdout;
+  if (Buffer.byteLength(stdoutText, "utf8") > maxStdoutBytes) {
+    stdoutText = Buffer.from(stdoutText, "utf8").subarray(0, maxStdoutBytes).toString("utf8");
+    truncated = true;
+  }
+  return { stdout: Buffer.from(stdoutText, "utf8"), truncated };
+}
+function normalizeExecHostGitOutput(result, maxStdoutBytes, allowTruncate) {
+  const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
+  if (result.exitCode !== 0 && isDubiousOwnershipStderr(stderr)) {
+    throw new RpcError(
+      "WORKSPACE_GIT_UNSAFE_REPO",
+      "Git rejected this workspace because of repository ownership checks."
+    );
+  }
+  if (isMissingGitOutput(result.exitCode, stderr)) {
+    throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
+  }
+  const { stdout, truncated } = decodeExecHostStdout(result, maxStdoutBytes);
+  if (truncated && !allowTruncate) {
+    return { exitCode: 1, stdout, stderr, stdoutTruncated: true };
+  }
+  return {
+    exitCode: result.exitCode ?? 1,
+    stdout,
+    stderr,
+    stdoutTruncated: truncated
+  };
+}
+function mapExecHostGitError(error62, aborted2, timedOut) {
+  if (error62 instanceof RpcError) return error62;
+  if (aborted2) {
+    return new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
+  }
+  if (timedOut) {
+    return new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
+  }
+  const message = error62 instanceof Error ? error62.message : String(error62);
+  if (/ENOENT|not found|not recognized|spawn/i.test(message)) {
+    return new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
+  }
+  return new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed.");
+}
+function readPathEnv(env, platform3) {
+  if (platform3 !== "win32") return env.PATH;
+  if (typeof env.PATH === "string") return env.PATH;
+  if (typeof env.Path === "string") return env.Path;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === "path" && typeof value === "string") return value;
   }
   return void 0;
 }
+function stripOuterQuotes(value, platform3) {
+  if (platform3 !== "win32") return value;
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+function isStrictAbsolutePath(value, platform3) {
+  if (platform3 === "win32") {
+    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
+    if (process.platform !== "win32" && value.startsWith("/")) return true;
+    return false;
+  }
+  return value.startsWith("/");
+}
+
+// packages/plugin/src/workspace-git/diff.ts
+var BINARY_SNIFF_BYTES = 8 * 1024;
+var COMBINED_HUNK_HEADER_RE = /^(@{3,}) (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? \1/;
+function emptyDiffResult(scope3, path, isGitRepo) {
+  return {
+    isGitRepo,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    diff: "",
+    bytes: 0,
+    lines: 0,
+    additions: 0,
+    deletions: 0,
+    isBinary: false,
+    truncated: false
+  };
+}
+function buildDiffArgs(scope3, hasHead, contextLines, requestedPath) {
+  const args = [
+    "--literal-pathspecs",
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--ignore-submodules=all",
+    "--no-color",
+    "--relative",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    `--unified=${contextLines}`
+  ];
+  if (scope3 === "staged") {
+    args.push("--cached");
+  } else if (scope3 === "all") {
+    args.push(hasHead ? "HEAD" : EMPTY_TREE_SHA);
+  }
+  args.push("--", requestedPath ?? ".");
+  return args;
+}
+function isBinaryBuffer(data2) {
+  const sniffLength = Math.min(data2.length, BINARY_SNIFF_BYTES);
+  return data2.subarray(0, sniffLength).includes(0);
+}
+function countBufferLines(data2) {
+  if (data2.length === 0) return 0;
+  let count = 0;
+  for (let index = 0; index < data2.length; index += 1) {
+    if (data2[index] === 10) count += 1;
+  }
+  if (data2[data2.length - 1] !== 10) count += 1;
+  return count;
+}
+function trimIncompleteUtf8Tail(buffer3) {
+  if (buffer3.length === 0) return buffer3;
+  let index = buffer3.length - 1;
+  let continuations = 0;
+  while (index >= 0 && continuations < 3 && (buffer3[index] & 192) === 128) {
+    index -= 1;
+    continuations += 1;
+  }
+  if (index < 0) return buffer3.subarray(0, 0);
+  const lead = buffer3[index];
+  let expectedLength = 1;
+  if ((lead & 128) === 0) {
+    expectedLength = 1;
+  } else if ((lead & 224) === 192) {
+    expectedLength = 2;
+  } else if ((lead & 240) === 224) {
+    expectedLength = 3;
+  } else if ((lead & 248) === 240) {
+    expectedLength = 4;
+  } else {
+    return buffer3.subarray(0, index);
+  }
+  const actualLength = buffer3.length - index;
+  return actualLength < expectedLength ? buffer3.subarray(0, index) : buffer3;
+}
+function formatGitDiffPath(prefix, relPath) {
+  const full = `${prefix}${relPath}`;
+  if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full;
+  let escaped = "";
+  for (const ch of full) {
+    const code = ch.charCodeAt(0);
+    if (ch === "\\") escaped += "\\\\";
+    else if (ch === '"') escaped += '\\"';
+    else if (ch === "	") escaped += "\\t";
+    else if (ch === "\n") escaped += "\\n";
+    else if (ch === "\r") escaped += "\\r";
+    else if (code < 32 || code === 127) escaped += `\\${code.toString(8).padStart(3, "0")}`;
+    else escaped += ch;
+  }
+  return `"${escaped}"`;
+}
+function unquoteGitHeaderPath(raw) {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/\\(["\\tnr])/g, (_, ch) => {
+      if (ch === "t") return "	";
+      if (ch === "n") return "\n";
+      if (ch === "r") return "\r";
+      return ch;
+    });
+  }
+  return trimmed;
+}
+function stripDiffHeaderPrefix(raw, prefix) {
+  const unquoted = unquoteGitHeaderPath(raw);
+  return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
+}
+function extractQuotedDiffPaths(rest) {
+  if (rest.startsWith('"')) {
+    let idx = 1;
+    while (idx < rest.length) {
+      if (rest[idx] === "\\") {
+        idx += 2;
+        continue;
+      }
+      if (rest[idx] === '"') {
+        idx += 1;
+        break;
+      }
+      idx += 1;
+    }
+    const paths = [];
+    const left = rest.slice(0, idx);
+    const right = rest.slice(idx + 1);
+    if (left.length > 0) paths.push(stripDiffHeaderPrefix(left, "a/"));
+    if (right.length > 0) paths.push(stripDiffHeaderPrefix(right, "b/"));
+    return paths;
+  }
+  if (rest.endsWith('"')) {
+    const split3 = rest.indexOf(' "b/');
+    if (split3 > 0) {
+      return [
+        stripDiffHeaderPrefix(rest.slice(0, split3), "a/"),
+        stripDiffHeaderPrefix(rest.slice(split3 + 1), "b/")
+      ];
+    }
+  }
+  return void 0;
+}
+function extractUnquotedDiffPaths(rest) {
+  if (rest.startsWith("a/") && (rest.length - 1) % 2 === 0) {
+    const half = (rest.length - 1) / 2;
+    if (rest[half] === " " && rest.slice(half + 1, half + 3) === "b/" && rest.slice(2, half) === rest.slice(half + 3)) {
+      const same = rest.slice(2, half);
+      return [same, same];
+    }
+  }
+  const plain = /^a\/(.+?) b\/(.+)$/.exec(rest);
+  if (plain !== null && plain[1] !== void 0 && plain[2] !== void 0) {
+    return [plain[1], plain[2]];
+  }
+  return [];
+}
+function extractDiffSectionPaths(headerLine) {
+  if (headerLine.startsWith("diff --cc ")) {
+    const p = unquoteGitHeaderPath(headerLine.slice("diff --cc ".length));
+    return p.length > 0 ? [p] : [];
+  }
+  if (headerLine.startsWith("diff --combined ")) {
+    const p = unquoteGitHeaderPath(headerLine.slice("diff --combined ".length));
+    return p.length > 0 ? [p] : [];
+  }
+  if (!headerLine.startsWith("diff --git ")) return [];
+  const rest = headerLine.slice("diff --git ".length);
+  return extractQuotedDiffPaths(rest) ?? extractUnquotedDiffPaths(rest);
+}
+function isDiffFileHeaderLine(line) {
+  return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
+}
+function filterAllowedDiffSections(lines) {
+  const result = [];
+  let keepCurrent = true;
+  for (const line of lines) {
+    if (isDiffFileHeaderLine(line)) {
+      const paths = extractDiffSectionPaths(line);
+      keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
+    }
+    if (keepCurrent) result.push(line);
+  }
+  return result;
+}
+function decodeDiffLines(rawStdout, stdoutTruncated) {
+  const cleanBuffer = stdoutTruncated ? trimIncompleteUtf8Tail(rawStdout) : rawStdout;
+  let text = cleanBuffer.toString("utf8");
+  if (stdoutTruncated && !text.endsWith("\n")) {
+    const lastNewline = text.lastIndexOf("\n");
+    if (lastNewline >= 0) {
+      text = text.slice(0, lastNewline + 1);
+    }
+  }
+  const linesList = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
+  return { text, linesList };
+}
+function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
+  let truncated = stdoutTruncated;
+  let truncatedReason = stdoutTruncated ? "max-bytes" : void 0;
+  let { text, linesList } = decodeDiffLines(rawStdout, stdoutTruncated);
+  if (path === void 0 && linesList.length > 0) {
+    const filtered = filterAllowedDiffSections(linesList);
+    if (filtered.length !== linesList.length) {
+      linesList = filtered;
+      text = linesList.length === 0 ? "" : `${linesList.join("\n")}
+`;
+    }
+  }
+  if (linesList.length > WORKSPACE_GIT_MAX_DIFF_LINES) {
+    linesList = linesList.slice(0, WORKSPACE_GIT_MAX_DIFF_LINES);
+    text = `${linesList.join("\n")}
+`;
+    truncated = true;
+    truncatedReason = "max-lines";
+  }
+  const isBinary2 = linesList.some(
+    (line) => /^Binary files .* differ$/.test(line) || line === "GIT binary patch"
+  );
+  const { additions, deletions } = countUnifiedDiffChanges(linesList);
+  return {
+    isGitRepo: true,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    diff: text,
+    bytes: Buffer.byteLength(text, "utf8"),
+    lines: linesList.length,
+    additions,
+    deletions,
+    isBinary: isBinary2,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+function parseHunkPrefixWidth(line) {
+  if (isDiffFileHeaderLine(line)) return 0;
+  if (line.startsWith("@@ ")) return 1;
+  const combinedMatch = COMBINED_HUNK_HEADER_RE.exec(line);
+  if (combinedMatch !== null && combinedMatch[1] !== void 0) {
+    return combinedMatch[1].length - 1;
+  }
+  return void 0;
+}
+function classifyCombinedHunkLine(line, width) {
+  if (line.length < width) return "end";
+  const prefix = line.slice(0, width);
+  if (!/^[ +-]+$/.test(prefix)) return "end";
+  if (prefix.includes("+")) return "add";
+  if (prefix.includes("-")) return "del";
+  return "context";
+}
+function countUnifiedDiffChanges(lines) {
+  let additions = 0;
+  let deletions = 0;
+  let hunkPrefixWidth = 0;
+  for (const line of lines) {
+    const nextWidth = parseHunkPrefixWidth(line);
+    if (nextWidth !== void 0) {
+      hunkPrefixWidth = nextWidth;
+      continue;
+    }
+    if (hunkPrefixWidth === 0 || line.startsWith("\\")) continue;
+    if (hunkPrefixWidth === 1) {
+      if (line.startsWith("+")) additions += 1;
+      else if (line.startsWith("-")) deletions += 1;
+      else if (!line.startsWith(" ")) hunkPrefixWidth = 0;
+      continue;
+    }
+    const kind = classifyCombinedHunkLine(line, hunkPrefixWidth);
+    if (kind === "add") additions += 1;
+    else if (kind === "del") deletions += 1;
+    else if (kind === "end") hunkPrefixWidth = 0;
+  }
+  return { additions, deletions };
+}
+
+// packages/plugin/src/workspace-git/security.ts
+import { constants as constants4 } from "node:fs";
+import { lstat as lstat5, open as open4, realpath as realpath4 } from "node:fs/promises";
+import { posix as posix5, win32 as win326 } from "node:path";
+var MAX_FILTER_CONFIG_BYTES = 64 * 1024;
+var MAX_FILTER_DRIVERS = 128;
+var MAX_GITDIR_BACKLINK_BYTES = 4 * 1024;
 function mapGitFsStat(info) {
   return {
     isFile: () => info.isFile(),
@@ -119431,6 +119939,24 @@ function mapGitFsStat(info) {
     ino: info.ino,
     ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
   };
+}
+async function readHandleBounded(handle, maxBytes2) {
+  const chunks = [];
+  let total = 0;
+  const chunkSize2 = 32 * 1024;
+  while (total <= maxBytes2) {
+    const remaining = maxBytes2 + 1 - total;
+    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize2, remaining));
+    const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
+    if (bytesRead === 0) break;
+    chunks.push(buffer3.subarray(0, bytesRead));
+    total += bytesRead;
+  }
+  const combined = Buffer.concat(chunks);
+  if (combined.length > maxBytes2) {
+    return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
+  }
+  return { data: combined, exceededLimit: false };
 }
 var localWorkspaceGitFs = {
   platform: process.platform,
@@ -119479,6 +120005,708 @@ function createExecHostGitFs(client, hostId, platform3, lifetime2, timeoutMs) {
       return client.readFile(hostId, path, maxBytes2, signal());
     }
   };
+}
+function isPathOutside(rel, pathApi = process.platform === "win32" ? win326 : posix5) {
+  return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
+}
+function normalizeDirForCompare(dir, platform3) {
+  let normalized = platform3 === "win32" ? win326.normalize(dir) : posix5.normalize(dir);
+  if (platform3 === "win32") {
+    normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
+    if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
+    return normalized.toLowerCase();
+  }
+  normalized = normalized.replace(/\/+$/, "");
+  return normalized.length === 0 ? "/" : normalized;
+}
+function isInsideCanonicalRoot(canonicalRoot, candidatePath, fs4) {
+  if (fs4.platform === "win32") {
+    const rootDrive = fs4.path.parse(canonicalRoot).root.toLowerCase();
+    const targetDrive = fs4.path.parse(candidatePath).root.toLowerCase();
+    if (rootDrive !== targetDrive) return false;
+  }
+  return !isPathOutside(fs4.path.relative(canonicalRoot, candidatePath), fs4.path);
+}
+async function validateCanonicalDirectory(sourceRoot, fs4 = localWorkspaceGitFs) {
+  if (!fs4.path.isAbsolute(sourceRoot)) {
+    throw new Error("Workspace root must be absolute.");
+  }
+  const canonical = await fs4.realpath(sourceRoot);
+  const info = await fs4.lstat(canonical);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error("Workspace root must be a directory.");
+  }
+  return canonical;
+}
+async function verifyDirectoryNoSymlinks(canonicalRoot, relDir, fs4 = localWorkspaceGitFs) {
+  const segments = relDir.split("/");
+  let current = canonicalRoot;
+  for (const segment of segments) {
+    current = fs4.path.join(current, segment);
+    if (isPathOutside(fs4.path.relative(canonicalRoot, current), fs4.path)) return void 0;
+    try {
+      const info = await fs4.lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  try {
+    const canonical = await fs4.realpath(current);
+    if (isPathOutside(fs4.path.relative(canonicalRoot, canonical), fs4.path)) return void 0;
+    return canonical;
+  } catch {
+    return void 0;
+  }
+}
+async function validateAncestorDirs(canonicalRoot, segments, fs4) {
+  let current = canonicalRoot;
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    current = fs4.path.join(current, segments[index]);
+    if (isPathOutside(fs4.path.relative(canonicalRoot, current), fs4.path)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    let dirInfo;
+    try {
+      dirInfo = await fs4.lstat(current);
+    } catch (error62) {
+      if (error62.code === "ENOENT") {
+        return { exists: false, current: fs4.path.join(canonicalRoot, ...segments) };
+      }
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+    }
+    if (dirInfo.isSymbolicLink()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+    }
+    if (!dirInfo.isDirectory()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
+    }
+  }
+  return { exists: true, current };
+}
+async function verifyCanonicalPathWithinRoot(canonicalRoot, target3, fs4) {
+  try {
+    const canonicalTarget = await fs4.realpath(target3);
+    if (!isInsideCanonicalRoot(canonicalRoot, canonicalTarget, fs4)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+  } catch (error62) {
+    if (error62 instanceof RpcError) throw error62;
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+}
+async function validateTargetPath(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
+  const segments = relPath.split("/");
+  const ancestors = await validateAncestorDirs(canonicalRoot, segments, fs4);
+  if (!ancestors.exists) {
+    return { exists: false, isFile: false, absolutePath: ancestors.current };
+  }
+  const target3 = fs4.path.join(ancestors.current, segments[segments.length - 1]);
+  if (isPathOutside(fs4.path.relative(canonicalRoot, target3), fs4.path)) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  let targetInfo;
+  try {
+    targetInfo = await fs4.lstat(target3);
+  } catch (error62) {
+    if (error62.code === "ENOENT") {
+      return { exists: false, isFile: false, absolutePath: target3 };
+    }
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  if (targetInfo.isSymbolicLink()) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+  }
+  await verifyCanonicalPathWithinRoot(canonicalRoot, target3, fs4);
+  return {
+    exists: true,
+    isFile: targetInfo.isFile(),
+    absolutePath: target3
+  };
+}
+async function readBoundedRegularText(filePath, maxBytes2, fs4 = localWorkspaceGitFs) {
+  let info;
+  try {
+    info = await fs4.lstat(filePath);
+  } catch {
+    return void 0;
+  }
+  if (info.isSymbolicLink() || !info.isFile()) return void 0;
+  try {
+    if (info.size > maxBytes2) return void 0;
+    const readResult = await fs4.readFile(filePath, maxBytes2);
+    if (readResult.exceededLimit) return void 0;
+    return readResult.data.toString("utf8");
+  } catch {
+    return void 0;
+  }
+}
+async function verifyWorktreeBacklink(canonicalToplevel, canonicalGitDir, fs4) {
+  const backlink = await readBoundedRegularText(fs4.path.join(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES, fs4);
+  const trimmed = backlink?.trim() ?? "";
+  if (trimmed.length === 0) return false;
+  const resolvedBacklink = fs4.path.resolve(canonicalGitDir, trimmed);
+  const expectedName = fs4.path.basename(resolvedBacklink);
+  const nameMatches = fs4.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
+  if (!nameMatches) return false;
+  try {
+    const backlinkParent = await fs4.realpath(fs4.path.dirname(resolvedBacklink));
+    return normalizeDirForCompare(backlinkParent, fs4.platform) === normalizeDirForCompare(canonicalToplevel, fs4.platform);
+  } catch {
+    return false;
+  }
+}
+async function verifySubmoduleBacklink(canonicalToplevel, canonicalGitDir, runGit, deadlineMs, signal, fs4) {
+  const configPath = fs4.path.join(canonicalGitDir, "config");
+  let configInfo;
+  try {
+    configInfo = await fs4.lstat(configPath);
+  } catch {
+    return false;
+  }
+  if (configInfo.isSymbolicLink() || !configInfo.isFile()) return false;
+  const wtResult = await runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
+    cwd: canonicalToplevel,
+    allowTruncate: false,
+    maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
+    deadlineMs,
+    signal
+  });
+  if (wtResult.exitCode !== 0) return false;
+  const rawWorktree = wtResult.stdout.toString("utf8").trim();
+  if (rawWorktree.length === 0) return false;
+  try {
+    const resolvedWt = await fs4.realpath(fs4.path.resolve(canonicalGitDir, rawWorktree));
+    return normalizeDirForCompare(resolvedWt, fs4.platform) === normalizeDirForCompare(canonicalToplevel, fs4.platform);
+  } catch {
+    return false;
+  }
+}
+async function verifyGitDirOwnership(canonicalToplevel, rawGitDir, runGit, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
+  if (rawGitDir.length === 0) {
+    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+  }
+  let canonicalGitDir;
+  try {
+    canonicalGitDir = await fs4.realpath(rawGitDir);
+  } catch {
+    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+  }
+  if (isInsideCanonicalRoot(canonicalToplevel, canonicalGitDir, fs4)) {
+    return;
+  }
+  let dotGitInfo;
+  try {
+    dotGitInfo = await fs4.lstat(fs4.path.join(canonicalToplevel, ".git"));
+  } catch {
+    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+  }
+  if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
+    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+  }
+  if (await verifyWorktreeBacklink(canonicalToplevel, canonicalGitDir, fs4)) {
+    return;
+  }
+  if (await verifySubmoduleBacklink(canonicalToplevel, canonicalGitDir, runGit, deadlineMs, signal, fs4)) {
+    return;
+  }
+  throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+}
+function extractFilterDriverNames(tokens, execHost) {
+  const names = /* @__PURE__ */ new Set();
+  for (const key of tokens) {
+    if (key.length === 0) continue;
+    const lower = key.toLowerCase();
+    if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Partial-clone promisor repositories are not supported for read-only inspection.");
+    }
+    const firstDot = key.indexOf(".");
+    const lastDot = key.lastIndexOf(".");
+    if (firstDot <= 0 || lastDot <= firstDot) continue;
+    const subsection = key.slice(firstDot + 1, lastDot);
+    if (subsection.length === 0) continue;
+    if (/[\r\n\0]/.test(subsection) || execHost && subsection.includes("=")) {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
+    }
+    names.add(subsection);
+    if (names.size > MAX_FILTER_DRIVERS) {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
+    }
+  }
+  return names;
+}
+function buildFilterOverrideConfig(names, sanitizedEnv) {
+  const args = [];
+  const env = { ...sanitizedEnv };
+  let count = 0;
+  for (const name2 of names) {
+    for (const [field2, value] of [
+      ["clean", ""],
+      ["smudge", ""],
+      ["process", ""],
+      ["required", "false"]
+    ]) {
+      const key = `filter.${name2}.${field2}`;
+      env[`GIT_CONFIG_KEY_${count}`] = key;
+      env[`GIT_CONFIG_VALUE_${count}`] = value;
+      count += 1;
+      if (!name2.includes("=")) {
+        args.push("-c", `${key}=${value}`);
+      }
+    }
+  }
+  env.GIT_CONFIG_COUNT = String(count);
+  return { args, env };
+}
+async function collectFilterOverrides(canonicalRoot, sanitizedEnv, runGit, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
+  const configResult = await runGit(
+    ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
+    {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
+      deadlineMs,
+      signal
+    }
+  );
+  if (configResult.stdoutTruncated) {
+    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
+  }
+  if (configResult.exitCode === 1) {
+    return void 0;
+  }
+  if (configResult.exitCode !== 0) {
+    throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect repository filter configuration.");
+  }
+  const { tokens } = splitNulTerminated(configResult.stdout);
+  const names = extractFilterDriverNames(tokens, fs4.execHost);
+  if (names.size === 0) return void 0;
+  return buildFilterOverrideConfig(names, sanitizedEnv);
+}
+
+// packages/plugin/src/workspace-git/untracked.ts
+var UNTRACKED_STAT_LIMIT = 50;
+var UNTRACKED_MAX_BYTES = 256 * 1024;
+function createUntrackedStatusEntry(relPath) {
+  return {
+    path: relPath,
+    status: "untracked",
+    staged: false,
+    unstaged: true,
+    additions: null,
+    deletions: null,
+    isBinary: false
+  };
+}
+async function isRegularUntrackedFile(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
+  try {
+    const check2 = await validateTargetPath(canonicalRoot, relPath, fs4);
+    return check2.exists && check2.isFile;
+  } catch {
+    return false;
+  }
+}
+async function handleUntrackedPorcelainItem(rawPath, canonicalRoot, prefix, scope3, seenPaths, untrackedDirRelPaths, currentCount, truncated, fs4) {
+  if (scope3 === "staged") return { truncated };
+  if (rawPath.endsWith("/")) {
+    const dirRel = stripUntrackedDirPrefix(rawPath, prefix);
+    if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
+    return { truncated };
+  }
+  const relPath = stripRepoPrefix(rawPath, prefix);
+  if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) {
+    return { truncated };
+  }
+  if (currentCount >= WORKSPACE_GIT_MAX_FILES) {
+    const shouldTruncate = !truncated && await isRegularUntrackedFile(canonicalRoot, relPath, fs4);
+    return { truncated: truncated || shouldTruncate };
+  }
+  if (!await isRegularUntrackedFile(canonicalRoot, relPath, fs4)) return { truncated };
+  seenPaths.add(relPath);
+  return { entry: createUntrackedStatusEntry(relPath), truncated };
+}
+async function collectStatusEntries(parsedEntries, canonicalRoot, prefix, scope3, fs4, initialTruncated) {
+  let truncated = initialTruncated;
+  const entries = [];
+  const seenPaths = /* @__PURE__ */ new Set();
+  const untrackedDirRelPaths = [];
+  let hasTrackedChanges = false;
+  for (const item of parsedEntries) {
+    if (item.x === "!" && item.y === "!") continue;
+    if (item.x === "?" && item.y === "?") {
+      const result = await handleUntrackedPorcelainItem(
+        item.rawPath,
+        canonicalRoot,
+        prefix,
+        scope3,
+        seenPaths,
+        untrackedDirRelPaths,
+        entries.length,
+        truncated,
+        fs4
+      );
+      truncated = result.truncated;
+      if (result.entry !== void 0) entries.push(result.entry);
+      continue;
+    }
+    const trackedEntry = classifyTrackedPorcelainItem(item, prefix, scope3, seenPaths);
+    if (trackedEntry === void 0) continue;
+    seenPaths.add(trackedEntry.path);
+    hasTrackedChanges = true;
+    entries.push(trackedEntry);
+  }
+  return { entries, seenPaths, untrackedDirRelPaths, hasTrackedChanges, truncated };
+}
+async function inspectUntrackedFile(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
+  let check2;
+  try {
+    check2 = await validateTargetPath(canonicalRoot, relPath, fs4);
+  } catch {
+    return void 0;
+  }
+  if (!check2.exists || !check2.isFile) return void 0;
+  try {
+    const info = await fs4.lstat(check2.absolutePath);
+    if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
+    const readResult = await fs4.readFile(check2.absolutePath, UNTRACKED_MAX_BYTES);
+    if (readResult.exceededLimit) return void 0;
+    const data2 = readResult.data;
+    if (isBinaryBuffer(data2)) {
+      return { additions: null, deletions: null, isBinary: true };
+    }
+    return {
+      additions: countBufferLines(data2),
+      deletions: 0,
+      isBinary: false
+    };
+  } catch {
+    return void 0;
+  }
+}
+async function sampleUntrackedFileStats(canonicalRoot, files, fs4 = localWorkspaceGitFs) {
+  let untrackedCounted = 0;
+  for (const entry2 of files) {
+    if (entry2.status !== "untracked") continue;
+    if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
+    untrackedCounted += 1;
+    const stats = await inspectUntrackedFile(canonicalRoot, entry2.path, fs4);
+    if (stats !== void 0) {
+      entry2.additions = stats.additions;
+      entry2.deletions = stats.deletions;
+      entry2.isBinary = stats.isBinary;
+    }
+  }
+}
+async function readUntrackedDiffSource(absolutePath, fs4) {
+  try {
+    const readResult = await fs4.readFile(absolutePath, WORKSPACE_GIT_MAX_DIFF_BYTES);
+    return { data: readResult.data, exceededBytes: readResult.exceededLimit };
+  } catch (error62) {
+    const code = error62.code;
+    if (code === "ELOOP") {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+    }
+    if (code === "EINVAL") {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
+    }
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+}
+function buildUntrackedCandidateLines(data2, exceededBytes, oldHeaderPath, newHeaderPath) {
+  let text = (exceededBytes ? trimIncompleteUtf8Tail(data2) : data2).toString("utf8");
+  if (exceededBytes && !text.endsWith("\n")) {
+    const lastNewline = text.lastIndexOf("\n");
+    if (lastNewline >= 0) {
+      text = text.slice(0, lastNewline + 1);
+    }
+  }
+  const hasTrailingNewline = text.endsWith("\n");
+  const contentLines = (hasTrailingNewline ? text.slice(0, -1) : text).split("\n");
+  const candidateLines = [
+    `diff --git ${oldHeaderPath} ${newHeaderPath}`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ ${newHeaderPath}`,
+    `@@ -0,0 +1,${contentLines.length} @@`,
+    ...contentLines.map((line) => `+${line}`)
+  ];
+  if (!hasTrailingNewline && !exceededBytes) {
+    candidateLines.push("\\ No newline at end of file");
+  }
+  return candidateLines;
+}
+function truncateUntrackedDiffLines(candidateLines, exceededBytes) {
+  const keptLines = [];
+  let keptBytes = 0;
+  let endedWithNewline = true;
+  let truncated = exceededBytes;
+  let truncatedReason = exceededBytes ? "max-bytes" : void 0;
+  for (const line of candidateLines) {
+    if (keptLines.length >= WORKSPACE_GIT_MAX_DIFF_LINES) {
+      truncated = true;
+      truncatedReason = "max-lines";
+      break;
+    }
+    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+    if (keptBytes + lineBytes > WORKSPACE_GIT_MAX_DIFF_BYTES) {
+      const remaining = WORKSPACE_GIT_MAX_DIFF_BYTES - keptBytes;
+      const hasAddedContentLine = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ "));
+      if (remaining > 1 && line.startsWith("+") && !hasAddedContentLine) {
+        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
+        if (sliced.length > 0) {
+          keptLines.push(sliced);
+          keptBytes += Buffer.byteLength(sliced, "utf8");
+          endedWithNewline = false;
+        }
+      }
+      truncated = true;
+      truncatedReason = "max-bytes";
+      break;
+    }
+    keptLines.push(line);
+    keptBytes += lineBytes;
+  }
+  return { keptLines, endedWithNewline, truncated, truncatedReason };
+}
+async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3, fs4 = localWorkspaceGitFs) {
+  const { data: data2, exceededBytes } = await readUntrackedDiffSource(absolutePath, fs4);
+  if (isBinaryBuffer(data2)) {
+    return {
+      isGitRepo: true,
+      path: relPath,
+      scope: scope3,
+      diff: "",
+      bytes: 0,
+      lines: 0,
+      additions: 0,
+      deletions: 0,
+      isBinary: true,
+      truncated: false
+    };
+  }
+  const oldHeaderPath = formatGitDiffPath("a/", relPath);
+  const newHeaderPath = formatGitDiffPath("b/", relPath);
+  if (data2.length === 0) {
+    const emptyDiff = `diff --git ${oldHeaderPath} ${newHeaderPath}
+new file mode 100644
+`;
+    return {
+      isGitRepo: true,
+      path: relPath,
+      scope: scope3,
+      diff: emptyDiff,
+      bytes: Buffer.byteLength(emptyDiff, "utf8"),
+      lines: 2,
+      additions: 0,
+      deletions: 0,
+      isBinary: false,
+      truncated: false
+    };
+  }
+  const candidateLines = buildUntrackedCandidateLines(data2, exceededBytes, oldHeaderPath, newHeaderPath);
+  const { keptLines, endedWithNewline, truncated, truncatedReason } = truncateUntrackedDiffLines(
+    candidateLines,
+    exceededBytes
+  );
+  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
+` : keptLines.join("\n");
+  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
+  return {
+    isGitRepo: true,
+    path: relPath,
+    scope: scope3,
+    diff,
+    bytes: Buffer.byteLength(diff, "utf8"),
+    lines: keptLines.length,
+    additions,
+    deletions,
+    isBinary: false,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+async function collectVerifiedUntrackedDirTargets(canonicalRoot, dirRelPaths, fs4) {
+  const verifiedDirs = [];
+  for (const dirRel of dirRelPaths) {
+    if (dirRel.length === 0) return ["."];
+    if (!isAllowedWorkspaceGitPath(dirRel)) continue;
+    if (dirRel.split("/").includes("node_modules")) continue;
+    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel, fs4);
+    if (verified !== void 0) {
+      verifiedDirs.push(dirRel);
+    }
+  }
+  return verifiedDirs;
+}
+async function collectExpandedUntrackedFiles(canonicalRoot, tokens, seenPaths, remainingBudget, assertLive, fs4) {
+  const collected = [];
+  let truncated = false;
+  for (const rawPath of tokens) {
+    assertLive();
+    if (rawPath.length === 0) continue;
+    const relPath = rawPath.replace(/\/+$/, "");
+    if (!isAllowedWorkspaceGitPath(relPath) || relPath.split("/").includes("node_modules") || seenPaths.has(relPath)) {
+      continue;
+    }
+    if (!await isRegularUntrackedFile(canonicalRoot, relPath, fs4)) continue;
+    if (collected.length >= remainingBudget) {
+      truncated = true;
+      break;
+    }
+    seenPaths.add(relPath);
+    collected.push(relPath);
+  }
+  return { files: collected, truncated };
+}
+async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs, fs4 = localWorkspaceGitFs) {
+  const targets = await collectVerifiedUntrackedDirTargets(canonicalRoot, dirRelPaths, fs4);
+  if (targets.length === 0) {
+    return { files: [], truncated: false };
+  }
+  const lsResult = await runGit(
+    ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...targets],
+    {
+      cwd: canonicalRoot,
+      allowTruncate: true,
+      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+      deadlineMs
+    }
+  );
+  if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
+    return { files: [], truncated: false };
+  }
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout);
+  const expanded = await collectExpandedUntrackedFiles(
+    canonicalRoot,
+    tokens,
+    seenPaths,
+    remainingBudget,
+    assertLive,
+    fs4
+  );
+  return {
+    files: expanded.files,
+    truncated: expanded.truncated || lsResult.stdoutTruncated || hadTrailingRemainder
+  };
+}
+function buildExecHostTurnDiffCallbacks(canonicalRoot, fs4) {
+  return {
+    readDiskFile: async (targetRoot, relPath, maxBytes2) => {
+      const check2 = await validateTargetPath(targetRoot, relPath, fs4);
+      if (!check2.exists || !check2.isFile) return void 0;
+      const info = await fs4.lstat(check2.absolutePath);
+      const read = await fs4.readFile(check2.absolutePath, maxBytes2);
+      return {
+        data: read.data,
+        exceededLimit: read.exceededLimit,
+        size: info.size,
+        ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
+      };
+    },
+    isRegularFile: (_root, relPath) => isRegularUntrackedFile(canonicalRoot, relPath, fs4),
+    expandUntrackedDirs: (targetRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, turnDeadlineMs) => expandWorkspaceUntrackedDirs(
+      targetRoot,
+      dirRelPaths,
+      seenPaths,
+      remainingBudget,
+      runGit,
+      assertLive,
+      turnDeadlineMs,
+      fs4
+    )
+  };
+}
+
+// packages/plugin/src/workspace-git.ts
+var ROOT_CACHE_TTL_MS = 5e3;
+var ROOT_CACHE_MAX_ENTRIES = 64;
+var MAX_STDERR_BYTES2 = 16 * 1024;
+var CLOSE_GRACE_MS = 2e3;
+var SAFE_GIT_ARGS = [
+  "--no-pager",
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.quotepath=false",
+  "-c",
+  "core.sshCommand=false",
+  "-c",
+  "credential.helper=",
+  "-c",
+  "protocol.allow=never",
+  "-c",
+  "protocol.ext.allow=never",
+  "-c",
+  "diff.external=",
+  "-c",
+  "diff.noprefix=false",
+  "-c",
+  "diff.mnemonicPrefix=false",
+  "-c",
+  "diff.submodule=short",
+  "-c",
+  "status.submoduleSummary=false",
+  "-c",
+  "color.ui=never",
+  "-c",
+  "safe.bareRepository=explicit",
+  "-c",
+  "i18n.logOutputEncoding=UTF-8"
+];
+function buildSanitizedGitEnv(baseEnv = process.env) {
+  const sanitized = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === void 0) continue;
+    if (/^GIT_/i.test(key) || /^PAGER$/i.test(key) || /^SSH_ASKPASS$/i.test(key)) continue;
+    sanitized[key] = value;
+  }
+  sanitized.GIT_TERMINAL_PROMPT = "0";
+  sanitized.GIT_OPTIONAL_LOCKS = "0";
+  sanitized.GIT_NO_LAZY_FETCH = "1";
+  sanitized.GIT_ALLOW_PROTOCOL = "";
+  sanitized.GIT_PAGER = "cat";
+  sanitized.LC_ALL = "C";
+  return sanitized;
+}
+async function probeGitCandidateInDir(rawEntry, binaryName, platform3, excludedDirs) {
+  const dir = stripOuterQuotes(rawEntry, platform3);
+  if (dir.trim().length === 0 || !isStrictAbsolutePath(dir, platform3)) return void 0;
+  if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) return void 0;
+  let realDir;
+  try {
+    realDir = await realpath5(dir);
+  } catch {
+    return void 0;
+  }
+  if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) return void 0;
+  const candidate = join11(dir, binaryName);
+  try {
+    const info = await stat8(candidate);
+    if (!info.isFile()) return void 0;
+    if (excludedDirs.size > 0) {
+      const realCandidate = await realpath5(candidate);
+      if (excludedDirs.has(normalizeDirForCompare(dirname8(realCandidate), platform3))) return void 0;
+    }
+    await access3(candidate, platform3 === "win32" ? constants5.F_OK : constants5.X_OK);
+    return candidate;
+  } catch {
+    return void 0;
+  }
+}
+async function resolveGitExecutable(options = {}) {
+  const platform3 = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const rawPath = readPathEnv(env, platform3);
+  if (!rawPath) return void 0;
+  const delimiter3 = platform3 === "win32" ? ";" : ":";
+  const excludedDirs = await collectExcludedDirs(options.cwd, platform3);
+  const binaryName = platform3 === "win32" ? "git.exe" : "git";
+  for (const rawEntry of rawPath.split(delimiter3)) {
+    const candidate = await probeGitCandidateInDir(rawEntry, binaryName, platform3, excludedDirs);
+    if (candidate !== void 0) return candidate;
+  }
+  return void 0;
 }
 var WorkspaceGitHost = class {
   constructor(resolveRoot, options = {}) {
@@ -119540,31 +120768,7 @@ var WorkspaceGitHost = class {
         filterOverrides: repo.filterOverrides,
         signal
       }, fs4),
-      ...fs4.execHost ? {
-        readDiskFile: async (targetRoot, relPath, maxBytes2) => {
-          const check2 = await validateTargetPath(targetRoot, relPath, fs4);
-          if (!check2.exists || !check2.isFile) return void 0;
-          const info = await fs4.lstat(check2.absolutePath);
-          const read = await fs4.readFile(check2.absolutePath, maxBytes2);
-          return {
-            data: read.data,
-            exceededLimit: read.exceededLimit,
-            size: info.size,
-            ...info.mtimeMs === void 0 ? {} : { mtimeMs: info.mtimeMs }
-          };
-        },
-        isRegularFile: (_root, relPath) => isRegularUntrackedFile(canonicalRoot, relPath, fs4),
-        expandUntrackedDirs: (targetRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, turnDeadlineMs) => expandWorkspaceUntrackedDirs(
-          targetRoot,
-          dirRelPaths,
-          seenPaths,
-          remainingBudget,
-          runGit,
-          assertLive,
-          turnDeadlineMs,
-          fs4
-        )
-      } : {}
+      ...fs4.execHost ? buildExecHostTurnDiffCallbacks(canonicalRoot, fs4) : {}
     };
   }
   async turns(input4) {
@@ -119599,18 +120803,9 @@ var WorkspaceGitHost = class {
       const deadlineMs = this.now() + this.timeoutMs;
       const { root: canonicalRoot, fs: fs4 } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
       const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, void 0, fs4);
-      if (!repo.isGitRepo) {
-        return emptyStatusResult(scope3);
-      }
+      if (!repo.isGitRepo) return emptyStatusResult(scope3);
       if (params.turnId !== void 0) {
-        if (this.turnDiffStore === void 0) {
-          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
-        }
-        return this.turnDiffStore.getTurnStatus(params.sessionId, params.turnId, scope3, {
-          branch: repo.branch,
-          headShortSha: repo.headShortSha,
-          hasHead: repo.hasHead
-        });
+        return this.getTurnStatusOrThrow(params.sessionId, params.turnId, scope3, repo);
       }
       const porcelain = await this.runGit(
         ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
@@ -119628,158 +120823,39 @@ var WorkspaceGitHost = class {
         throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git status command failed.");
       }
       const parsedPorcelain = parsePorcelainZ(porcelain.stdout, porcelain.stdoutTruncated);
-      let truncated = parsedPorcelain.truncated;
-      const entries = [];
-      const seenPaths = /* @__PURE__ */ new Set();
-      const untrackedDirRelPaths = [];
-      let hasTrackedChanges = false;
-      for (const item of parsedPorcelain.entries) {
-        const isIgnored = item.x === "!" && item.y === "!";
-        if (isIgnored) continue;
-        const isUntracked = item.x === "?" && item.y === "?";
-        if (isUntracked) {
-          if (scope3 === "staged") continue;
-          if (item.rawPath.endsWith("/")) {
-            const dirRel = stripUntrackedDirPrefix(item.rawPath, repo.prefix);
-            if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
-            continue;
-          }
-          const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
-          if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
-          if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
-            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2, fs4)) {
-              truncated = true;
-            }
-            continue;
-          }
-          if (!await isRegularUntrackedFile(canonicalRoot, relPath2, fs4)) continue;
-          seenPaths.add(relPath2);
-          entries.push({
-            path: relPath2,
-            status: "untracked",
-            staged: false,
-            unstaged: true,
-            additions: null,
-            deletions: null,
-            isBinary: false
-          });
-          continue;
-        }
-        const isUnmerged = isUnmergedPair(item.x, item.y);
-        const staged = item.x !== " " && item.x !== "?";
-        const unstaged = item.y !== " " && item.y !== "?";
-        if (scope3 === "staged" && !staged) continue;
-        if (scope3 === "unstaged" && !unstaged) continue;
-        if (scope3 === "all" && !staged && !unstaged) continue;
-        const relPath = stripRepoPrefix(item.rawPath, repo.prefix);
-        if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue;
-        let oldPath;
-        if (item.rawOldPath !== void 0 && scope3 !== "unstaged") {
-          const strippedOld = stripRepoPrefix(item.rawOldPath, repo.prefix);
-          if (strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld)) {
-            oldPath = strippedOld;
-          }
-        }
-        const status2 = classifyTrackedStatus(item.x, item.y, isUnmerged, scope3);
-        seenPaths.add(relPath);
-        hasTrackedChanges = true;
-        entries.push({
-          path: relPath,
-          ...oldPath === void 0 ? {} : { oldPath },
-          status: status2,
-          staged,
-          unstaged,
-          additions: null,
-          deletions: null,
-          isBinary: false
-        });
-      }
-      if (scope3 !== "staged" && untrackedDirRelPaths.length > 0) {
+      const collected = await collectStatusEntries(
+        parsedPorcelain.entries,
+        canonicalRoot,
+        repo.prefix,
+        scope3,
+        fs4,
+        parsedPorcelain.truncated
+      );
+      let truncated = collected.truncated;
+      if (scope3 !== "staged" && collected.untrackedDirRelPaths.length > 0) {
         const expanded = await this.expandUntrackedDirs(
           canonicalRoot,
-          untrackedDirRelPaths,
-          seenPaths,
-          Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
+          collected.untrackedDirRelPaths,
+          collected.seenPaths,
+          Math.max(0, WORKSPACE_GIT_MAX_FILES - collected.entries.length),
           repo.filterOverrides,
           deadlineMs,
           fs4
         );
         if (expanded.truncated) truncated = true;
         for (const relPath of expanded.files) {
-          entries.push({
-            path: relPath,
-            status: "untracked",
-            staged: false,
-            unstaged: true,
-            additions: null,
-            deletions: null,
-            isBinary: false
-          });
+          collected.entries.push(createUntrackedStatusEntry(relPath));
         }
       }
-      const totalFiles = entries.length;
-      if (entries.length > WORKSPACE_GIT_MAX_FILES) {
-        truncated = true;
+      const totalFiles = collected.entries.length;
+      if (totalFiles > WORKSPACE_GIT_MAX_FILES) truncated = true;
+      const files = collected.entries.slice(0, WORKSPACE_GIT_MAX_FILES);
+      if (collected.hasTrackedChanges) {
+        const stillGitRepo = await this.applyTrackedNumstat(canonicalRoot, files, scope3, repo, deadlineMs, fs4);
+        if (!stillGitRepo) return emptyStatusResult(scope3);
       }
-      const files = entries.slice(0, WORKSPACE_GIT_MAX_FILES);
-      if (hasTrackedChanges) {
-        const numstatArgs = [
-          "--literal-pathspecs",
-          "diff",
-          "--no-ext-diff",
-          "--no-textconv",
-          "--ignore-submodules=all",
-          "--numstat",
-          "-z",
-          "-M",
-          "--relative"
-        ];
-        if (scope3 === "staged") {
-          numstatArgs.push("--cached");
-        } else if (scope3 === "all") {
-          numstatArgs.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
-        }
-        numstatArgs.push("--", ".");
-        const numstat = await this.runGit(numstatArgs, {
-          cwd: canonicalRoot,
-          allowTruncate: true,
-          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-          filterOverrides: repo.filterOverrides,
-          deadlineMs
-        }, fs4);
-        if (numstat.exitCode === 0) {
-          const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated);
-          for (const entry2 of files) {
-            if (entry2.status === "untracked") continue;
-            const statEntry = statsMap.get(entry2.path);
-            if (statEntry !== void 0) {
-              entry2.additions = statEntry.additions;
-              entry2.deletions = statEntry.deletions;
-              entry2.isBinary = statEntry.isBinary;
-            }
-          }
-        } else if (isNotGitRepoStderr(numstat.stderr)) {
-          return emptyStatusResult(scope3);
-        }
-      }
-      let untrackedCounted = 0;
-      for (const entry2 of files) {
-        if (entry2.status !== "untracked") continue;
-        if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
-        untrackedCounted += 1;
-        const stats = await inspectUntrackedFile(canonicalRoot, entry2.path, fs4);
-        if (stats !== void 0) {
-          entry2.additions = stats.additions;
-          entry2.deletions = stats.deletions;
-          entry2.isBinary = stats.isBinary;
-        }
-      }
-      let totalAdditions = 0;
-      let totalDeletions = 0;
-      for (const entry2 of files) {
-        if (entry2.additions !== null) totalAdditions += entry2.additions;
-        if (entry2.deletions !== null) totalDeletions += entry2.deletions;
-      }
+      await sampleUntrackedFileStats(canonicalRoot, files, fs4);
+      const { totalAdditions, totalDeletions } = summarizeStatusTotals(files);
       return {
         isGitRepo: true,
         ...repo.branch === void 0 ? {} : { branch: repo.branch },
@@ -119805,59 +120881,26 @@ var WorkspaceGitHost = class {
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs;
       const { root: canonicalRoot, fs: fs4 } = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      let targetCheck;
-      if (requestedPath !== void 0) {
-        targetCheck = await validateTargetPath(canonicalRoot, requestedPath, fs4);
-      }
+      const targetCheck = requestedPath !== void 0 ? await validateTargetPath(canonicalRoot, requestedPath, fs4) : void 0;
       const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs, void 0, fs4);
-      if (!repo.isGitRepo) {
-        return emptyDiffResult(scope3, requestedPath, false);
-      }
+      if (!repo.isGitRepo) return emptyDiffResult(scope3, requestedPath, false);
       if (params.turnId !== void 0) {
         if (this.turnDiffStore === void 0) {
           throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
         }
         return this.turnDiffStore.getTurnDiff(params.sessionId, params.turnId, requestedPath, scope3, contextLines);
       }
-      if (requestedPath !== void 0 && scope3 !== "staged" && targetCheck?.exists && targetCheck.isFile) {
-        const [tracked, ignored] = await Promise.all([
-          this.isPathTrackedInIndexOrHead(
-            canonicalRoot,
-            requestedPath,
-            repo.prefix,
-            repo.hasHead,
-            repo.filterOverrides,
-            deadlineMs,
-            fs4
-          ),
-          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs, fs4)
-        ]);
-        if (!tracked) {
-          if (ignored) {
-            return emptyDiffResult(scope3, requestedPath, true);
-          }
-          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3, fs4);
-        }
-      }
-      const args = [
-        "--literal-pathspecs",
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--ignore-submodules=all",
-        "--no-color",
-        "--relative",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        `--unified=${contextLines}`
-      ];
-      if (scope3 === "staged") {
-        args.push("--cached");
-      } else if (scope3 === "all") {
-        args.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
-      }
-      args.push("--", requestedPath ?? ".");
-      const diffResult = await this.runGit(args, {
+      const untrackedDiff = await this.trySynthesizeUntrackedDiff(
+        canonicalRoot,
+        requestedPath,
+        scope3,
+        targetCheck,
+        repo,
+        deadlineMs,
+        fs4
+      );
+      if (untrackedDiff !== void 0) return untrackedDiff;
+      const diffResult = await this.runGit(buildDiffArgs(scope3, repo.hasHead, contextLines, requestedPath), {
         cwd: canonicalRoot,
         allowTruncate: true,
         maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
@@ -119892,6 +120935,50 @@ var WorkspaceGitHost = class {
       })
     ]);
     if (timer2 !== void 0) clearTimeout(timer2);
+  }
+  getTurnStatusOrThrow(sessionId, turnId, scope3, repo) {
+    if (this.turnDiffStore === void 0) {
+      throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
+    }
+    return this.turnDiffStore.getTurnStatus(sessionId, turnId, scope3, {
+      branch: repo.branch,
+      headShortSha: repo.headShortSha,
+      hasHead: repo.hasHead
+    });
+  }
+  async applyTrackedNumstat(canonicalRoot, files, scope3, repo, deadlineMs, fs4) {
+    const numstat = await this.runGit(buildNumstatArgs(scope3, repo.hasHead), {
+      cwd: canonicalRoot,
+      allowTruncate: true,
+      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+      filterOverrides: repo.filterOverrides,
+      deadlineMs
+    }, fs4);
+    if (numstat.exitCode === 0) {
+      mergeNumstatIntoEntries(files, parseNumstatZ(numstat.stdout, numstat.stdoutTruncated));
+      return true;
+    }
+    return !isNotGitRepoStderr(numstat.stderr);
+  }
+  async trySynthesizeUntrackedDiff(canonicalRoot, requestedPath, scope3, targetCheck, repo, deadlineMs, fs4) {
+    if (requestedPath === void 0 || scope3 === "staged" || !targetCheck?.exists || !targetCheck.isFile) {
+      return void 0;
+    }
+    const [tracked, ignored] = await Promise.all([
+      this.isPathTrackedInIndexOrHead(
+        canonicalRoot,
+        requestedPath,
+        repo.prefix,
+        repo.hasHead,
+        repo.filterOverrides,
+        deadlineMs,
+        fs4
+      ),
+      this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs, fs4)
+    ]);
+    if (tracked) return void 0;
+    if (ignored) return emptyDiffResult(scope3, requestedPath, true);
+    return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3, fs4);
   }
   async withConcurrencySlot(operation) {
     this.assertLive();
@@ -119943,23 +121030,47 @@ var WorkspaceGitHost = class {
       this.timeoutMs
     );
   }
+  async tryResolveCachedRoot(sessionId) {
+    const cached2 = this.rootCache.get(sessionId);
+    if (cached2 === void 0 || this.now() - cached2.checkedAt >= this.rootCacheTtlMs) {
+      return void 0;
+    }
+    try {
+      const fs4 = await this.workspaceFsFor(cached2.hostId, cached2.platform);
+      const canonical = await validateCanonicalDirectory(cached2.sourceRoot, fs4);
+      if (canonical === cached2.root) return { root: canonical, fs: fs4 };
+    } catch {
+    }
+    this.rootCache.delete(sessionId);
+    return void 0;
+  }
+  cacheCanonicalRoot(sessionId, sourceRoot, canonical, hostId, platform3) {
+    this.rootCache.delete(sessionId);
+    this.rootCache.set(sessionId, {
+      sourceRoot,
+      root: canonical,
+      ...hostId === void 0 ? {} : { hostId },
+      platform: platform3,
+      checkedAt: this.now()
+    });
+    if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
+      const oldest = this.rootCache.keys().next().value;
+      if (oldest !== void 0) this.rootCache.delete(oldest);
+    }
+  }
   async resolveCanonicalRoot(sessionId, deadlineMs, externalSignal) {
     this.assertLive();
     if (externalSignal?.aborted) {
       throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
     }
-    const cached2 = this.rootCache.get(sessionId);
-    if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
-      try {
-        const fs5 = await this.workspaceFsFor(cached2.hostId, cached2.platform);
-        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot, fs5);
-        if (canonical2 === cached2.root) return { root: canonical2, fs: fs5 };
-      } catch {
-      }
-      this.rootCache.delete(sessionId);
-    }
+    const cached2 = await this.tryResolveCachedRoot(sessionId);
+    if (cached2 !== void 0) return cached2;
     const remainingMs = this.remainingTimeoutMs(deadlineMs);
-    const signal = externalSignal === void 0 ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
+    const signal = AbortSignal.any([
+      this.lifetime.signal,
+      ...externalSignal === void 0 ? [] : [externalSignal],
+      AbortSignal.timeout(remainingMs)
+    ]);
     let source;
     try {
       source = await this.resolveRoot(sessionId, signal);
@@ -119982,18 +121093,7 @@ var WorkspaceGitHost = class {
     } catch {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
-    this.rootCache.delete(sessionId);
-    this.rootCache.set(sessionId, {
-      sourceRoot: target3.root,
-      root: canonical,
-      ...target3.hostId === void 0 ? {} : { hostId: target3.hostId },
-      platform: fs4.platform,
-      checkedAt: this.now()
-    });
-    if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
-      const oldest = this.rootCache.keys().next().value;
-      if (oldest !== void 0) this.rootCache.delete(oldest);
-    }
+    this.cacheCanonicalRoot(sessionId, target3.root, canonical, target3.hostId, fs4.platform);
     return { root: canonical, fs: fs4 };
   }
   async getGitBin(cwd2) {
@@ -120034,9 +121134,7 @@ var WorkspaceGitHost = class {
       }
       throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect the Git repository.");
     }
-    const revLines = toplevelResult.stdout.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-    const rawToplevel = revLines[0] ?? "";
-    const rawGitDir = revLines[1] ?? "";
+    const { rawToplevel, rawGitDir } = parseRevParseToplevel(toplevelResult.stdout);
     if (rawToplevel.length === 0) {
       return { isGitRepo: false, prefix: "", hasHead: false };
     }
@@ -120046,17 +121144,13 @@ var WorkspaceGitHost = class {
     } catch {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
-    if (fs4.platform === "win32") {
-      if (fs4.path.parse(canonicalToplevel).root.toLowerCase() !== fs4.path.parse(canonicalRoot).root.toLowerCase()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
-      }
-    }
-    const rel = fs4.path.relative(canonicalToplevel, canonicalRoot);
-    if (isPathOutside(rel, fs4.path)) {
+    if (!isInsideCanonicalRoot(canonicalToplevel, canonicalRoot, fs4)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
     }
+    const rel = fs4.path.relative(canonicalToplevel, canonicalRoot);
     const prefix = rel.length === 0 ? "" : `${rel.split(fs4.path.sep).join("/")}/`;
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal, fs4);
+    const boundRunGit = (args, opts) => this.runGit(args, opts, fs4);
+    await verifyGitDirOwnership(canonicalToplevel, rawGitDir, boundRunGit, deadlineMs, signal, fs4);
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
         cwd: canonicalRoot,
@@ -120072,16 +121166,9 @@ var WorkspaceGitHost = class {
         deadlineMs,
         signal
       }, fs4) : Promise.resolve(void 0),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal, fs4)
+      collectFilterOverrides(canonicalRoot, this.sanitizedEnv, boundRunGit, deadlineMs, signal, fs4)
     ]);
-    const hasHead = headResult.exitCode === 0;
-    const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
-    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
-    let branch;
-    if (branchResult !== void 0 && branchResult.exitCode === 0) {
-      const rawBranch = branchResult.stdout.toString("utf8").replace(/\r?\n$/, "");
-      if (rawBranch.length > 0) branch = rawBranch.slice(0, 256);
-    }
+    const { hasHead, headShortSha, branch } = parseHeadAndBranchInfo(headResult, branchResult);
     return {
       isGitRepo: true,
       canonicalToplevel,
@@ -120091,152 +121178,6 @@ var WorkspaceGitHost = class {
       branch,
       filterOverrides
     };
-  }
-  /**
-   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
-   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
-   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
-   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
-   * `canonicalToplevel`.
-   */
-  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
-    if (rawGitDir.length === 0) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    let canonicalGitDir;
-    try {
-      canonicalGitDir = await fs4.realpath(rawGitDir);
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const sameDrive = fs4.platform !== "win32" || fs4.path.parse(canonicalToplevel).root.toLowerCase() === fs4.path.parse(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside(fs4.path.relative(canonicalToplevel, canonicalGitDir), fs4.path)) {
-      return;
-    }
-    let dotGitInfo;
-    try {
-      dotGitInfo = await fs4.lstat(fs4.path.join(canonicalToplevel, ".git"));
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const backlink = await readBoundedRegularText(fs4.path.join(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES, fs4);
-    if (backlink !== void 0) {
-      const trimmed = backlink.trim();
-      if (trimmed.length > 0) {
-        const resolvedBacklink = fs4.path.resolve(canonicalGitDir, trimmed);
-        const expectedName = fs4.path.basename(resolvedBacklink);
-        const nameMatches = fs4.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
-        if (nameMatches) {
-          try {
-            const backlinkParent = await fs4.realpath(fs4.path.dirname(resolvedBacklink));
-            if (normalizeDirForCompare(backlinkParent, fs4.platform) === normalizeDirForCompare(canonicalToplevel, fs4.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    const configPath = fs4.path.join(canonicalGitDir, "config");
-    let configInfo;
-    try {
-      configInfo = await fs4.lstat(configPath);
-    } catch {
-      configInfo = void 0;
-    }
-    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
-      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
-        cwd: canonicalToplevel,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
-        deadlineMs,
-        signal
-      }, fs4);
-      if (wtResult.exitCode === 0) {
-        const rawWorktree = wtResult.stdout.toString("utf8").trim();
-        if (rawWorktree.length > 0) {
-          try {
-            const resolvedWt = await fs4.realpath(fs4.path.resolve(canonicalGitDir, rawWorktree));
-            if (normalizeDirForCompare(resolvedWt, fs4.platform) === normalizeDirForCompare(canonicalToplevel, fs4.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-  }
-  async collectFilterOverrides(canonicalRoot, deadlineMs, signal, fs4 = localWorkspaceGitFs) {
-    const configResult = await this.runGit(
-      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
-        deadlineMs,
-        signal
-      },
-      fs4
-    );
-    if (configResult.stdoutTruncated) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-    }
-    if (configResult.exitCode === 1) {
-      return void 0;
-    }
-    if (configResult.exitCode !== 0) {
-      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect repository filter configuration.");
-    }
-    const { tokens } = splitNulTerminated(configResult.stdout);
-    const names = /* @__PURE__ */ new Set();
-    for (const key of tokens) {
-      if (key.length === 0) continue;
-      const lower = key.toLowerCase();
-      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Partial-clone promisor repositories are not supported for read-only inspection.");
-      }
-      const firstDot = key.indexOf(".");
-      const lastDot = key.lastIndexOf(".");
-      if (firstDot <= 0 || lastDot <= firstDot) continue;
-      const subsection = key.slice(firstDot + 1, lastDot);
-      if (subsection.length === 0) continue;
-      if (/[\r\n\0]/.test(subsection)) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
-      }
-      names.add(subsection);
-      if (fs4.execHost && subsection.includes("=")) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
-      }
-      if (names.size > MAX_FILTER_DRIVERS) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-      }
-    }
-    if (names.size === 0) return void 0;
-    const args = [];
-    const env = { ...this.sanitizedEnv };
-    let count = 0;
-    for (const name2 of names) {
-      for (const [field2, value] of [
-        ["clean", ""],
-        ["smudge", ""],
-        ["process", ""],
-        ["required", "false"]
-      ]) {
-        const key = `filter.${name2}.${field2}`;
-        env[`GIT_CONFIG_KEY_${count}`] = key;
-        env[`GIT_CONFIG_VALUE_${count}`] = value;
-        count += 1;
-        if (!name2.includes("=")) {
-          args.push("-c", `${key}=${value}`);
-        }
-      }
-    }
-    env.GIT_CONFIG_COUNT = String(count);
-    return { args, env };
   }
   async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs, fs4 = localWorkspaceGitFs) {
     const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
@@ -120248,8 +121189,7 @@ var WorkspaceGitHost = class {
     }, fs4);
     if (lsFiles.exitCode === 0) return true;
     if (!hasHead) return false;
-    const repoPath = `${prefix}${relPath}`;
-    const inHead = await this.runGit(["cat-file", "-e", `HEAD:${repoPath}`], {
+    const inHead = await this.runGit(["cat-file", "-e", `HEAD:${prefix}${relPath}`], {
       cwd: canonicalRoot,
       allowTruncate: false,
       maxStdoutBytes: 1024,
@@ -120355,8 +121295,8 @@ var WorkspaceGitHost = class {
         stdoutBytes += chunk2.length;
       });
       child.stderr.on("data", (chunk2) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return;
-        const remaining = MAX_STDERR_BYTES - stderrBytes;
+        if (stderrBytes >= MAX_STDERR_BYTES2) return;
+        const remaining = MAX_STDERR_BYTES2 - stderrBytes;
         const slice = chunk2.length > remaining ? chunk2.subarray(0, remaining) : chunk2;
         stderrChunks.push(slice);
         stderrBytes += slice.length;
@@ -120433,129 +121373,20 @@ var WorkspaceGitHost = class {
     ]);
     try {
       const result = await client.git(fs4.hostId, ["git", ...spawnArgs], options.cwd, signal, binaryStdout ? { encoding: "base64", rcMarker: `dsh-remote-rc-${randomUUID16()}` } : void 0);
-      const stderr = result.stderr.length > MAX_STDERR_BYTES ? result.stderr.slice(0, MAX_STDERR_BYTES) : result.stderr;
-      if (result.exitCode !== 0 && isDubiousOwnershipStderr(stderr)) {
-        throw new RpcError(
-          "WORKSPACE_GIT_UNSAFE_REPO",
-          "Git rejected this workspace because of repository ownership checks."
-        );
-      }
-      if (isMissingGitOutput(result.exitCode, stderr)) {
-        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
-      }
-      let stdout;
-      let truncated = result.stdoutTruncated;
-      if (result.encoding === "base64") {
-        if (result.stdoutTruncated) {
-          stdout = Buffer.alloc(0);
-        } else {
-          stdout = Buffer.from(result.stdout, "base64");
-          if (stdout.length > options.maxStdoutBytes) {
-            stdout = stdout.subarray(0, options.maxStdoutBytes);
-            truncated = true;
-          }
-        }
-      } else {
-        let stdoutText = result.stdout;
-        if (Buffer.byteLength(stdoutText, "utf8") > options.maxStdoutBytes) {
-          stdoutText = Buffer.from(stdoutText, "utf8").subarray(0, options.maxStdoutBytes).toString("utf8");
-          truncated = true;
-        }
-        stdout = Buffer.from(stdoutText, "utf8");
-      }
-      if (truncated && !options.allowTruncate) {
-        return { exitCode: 1, stdout, stderr, stdoutTruncated: true };
-      }
-      return {
-        exitCode: result.exitCode ?? 1,
-        stdout,
-        stderr,
-        stdoutTruncated: truncated
-      };
+      return normalizeExecHostGitOutput(result, options.maxStdoutBytes, options.allowTruncate);
     } catch (error62) {
-      if (error62 instanceof RpcError) throw error62;
-      if (this.lifetime.signal.aborted || options.signal?.aborted) {
-        throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
-      }
-      if (timeout.signal.aborted) {
-        throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
-      }
-      const message = error62 instanceof Error ? error62.message : String(error62);
-      if (/ENOENT|not found|not recognized|spawn/i.test(message)) {
-        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this execution host.");
-      }
-      throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed.");
+      throw mapExecHostGitError(error62, this.lifetime.signal.aborted || Boolean(options.signal?.aborted), timeout.signal.aborted);
     } finally {
       clearTimeout(timer2);
     }
   }
 };
-function emptyStatusResult(scope3) {
-  return {
-    isGitRepo: false,
-    hasHead: false,
-    scope: scope3,
-    files: [],
-    totalFiles: 0,
-    truncated: false,
-    totalAdditions: 0,
-    totalDeletions: 0
-  };
-}
-function emptyDiffResult(scope3, path, isGitRepo) {
-  return {
-    isGitRepo,
-    ...path === void 0 ? {} : { path },
-    scope: scope3,
-    diff: "",
-    bytes: 0,
-    lines: 0,
-    additions: 0,
-    deletions: 0,
-    isBinary: false,
-    truncated: false
-  };
-}
-function readPathEnv(env, platform3) {
-  if (platform3 !== "win32") return env.PATH;
-  if (typeof env.PATH === "string") return env.PATH;
-  if (typeof env.Path === "string") return env.Path;
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toLowerCase() === "path" && typeof value === "string") return value;
-  }
-  return void 0;
-}
-function stripOuterQuotes(value, platform3) {
-  if (platform3 !== "win32") return value;
-  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-    return value.slice(1, -1);
-  }
-  return value;
-}
-function isStrictAbsolutePath(value, platform3) {
-  if (platform3 === "win32") {
-    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
-    if (process.platform !== "win32" && value.startsWith("/")) return true;
-    return false;
-  }
-  return value.startsWith("/");
-}
-function normalizeDirForCompare(dir, platform3) {
-  let normalized = platform3 === "win32" ? win326.normalize(dir) : posix5.normalize(dir);
-  if (platform3 === "win32") {
-    normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
-    if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
-    return normalized.toLowerCase();
-  }
-  normalized = normalized.replace(/\/+$/, "");
-  return normalized.length === 0 ? "/" : normalized;
-}
 async function collectExcludedDirs(cwd2, platform3) {
   const excluded = /* @__PURE__ */ new Set();
   if (!cwd2) return excluded;
   excluded.add(normalizeDirForCompare(cwd2, platform3));
   try {
-    const canonical = await realpath4(cwd2);
+    const canonical = await realpath5(cwd2);
     excluded.add(normalizeDirForCompare(canonical, platform3));
   } catch {
   }
@@ -120564,7 +121395,7 @@ async function collectExcludedDirs(cwd2, platform3) {
 async function isSameDirectory(left, right, platform3) {
   if (normalizeDirForCompare(left, platform3) === normalizeDirForCompare(right, platform3)) return true;
   try {
-    const [realLeft, realRight] = await Promise.all([realpath4(left), realpath4(right)]);
+    const [realLeft, realRight] = await Promise.all([realpath5(left), realpath5(right)]);
     return normalizeDirForCompare(realLeft, platform3) === normalizeDirForCompare(realRight, platform3);
   } catch {
     return false;
@@ -120575,699 +121406,6 @@ function killProcess(child) {
     child.kill("SIGKILL");
   } catch {
   }
-}
-function isDubiousOwnershipStderr(stderr) {
-  return /dubious ownership/i.test(stderr);
-}
-function isNotGitRepoStderr(stderr) {
-  return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
-}
-function isMissingGitOutput(exitCode, stderr) {
-  if (exitCode === 0) return false;
-  if (exitCode === 127) return true;
-  return /^(?:[^\s/]*\/)?sh(?:: \d+)?: (?:exec: )?git: not found\s*$/m.test(stderr) || /^git: command not found\s*$/m.test(stderr) || /^(?:git\s*:\s*)?The term 'git' is not recognized\b/m.test(stderr);
-}
-function isPathOutside(rel, pathApi = process.platform === "win32" ? win326 : posix5) {
-  return rel === ".." || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel);
-}
-function isAllowedWorkspaceGitPath(relPath) {
-  if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
-  return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
-}
-async function validateCanonicalDirectory(sourceRoot, fs4 = localWorkspaceGitFs) {
-  if (!fs4.path.isAbsolute(sourceRoot)) {
-    throw new Error("Workspace root must be absolute.");
-  }
-  const canonical = await fs4.realpath(sourceRoot);
-  const info = await fs4.lstat(canonical);
-  if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw new Error("Workspace root must be a directory.");
-  }
-  return canonical;
-}
-async function verifyDirectoryNoSymlinks(canonicalRoot, relDir, fs4 = localWorkspaceGitFs) {
-  const segments = relDir.split("/");
-  let current = canonicalRoot;
-  for (const segment of segments) {
-    current = fs4.path.join(current, segment);
-    if (isPathOutside(fs4.path.relative(canonicalRoot, current), fs4.path)) return void 0;
-    try {
-      const info = await fs4.lstat(current);
-      if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  try {
-    const canonical = await fs4.realpath(current);
-    if (isPathOutside(fs4.path.relative(canonicalRoot, canonical), fs4.path)) return void 0;
-    return canonical;
-  } catch {
-    return void 0;
-  }
-}
-async function validateTargetPath(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
-  const segments = relPath.split("/");
-  let current = canonicalRoot;
-  for (let index = 0; index < segments.length - 1; index += 1) {
-    current = fs4.path.join(current, segments[index]);
-    if (isPathOutside(fs4.path.relative(canonicalRoot, current), fs4.path)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-    let dirInfo;
-    try {
-      dirInfo = await fs4.lstat(current);
-    } catch (error62) {
-      if (error62.code === "ENOENT") {
-        return { exists: false, isFile: false, absolutePath: fs4.path.join(canonicalRoot, ...segments) };
-      }
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-    }
-    if (dirInfo.isSymbolicLink()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-    }
-    if (!dirInfo.isDirectory()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
-    }
-  }
-  const target3 = fs4.path.join(current, segments[segments.length - 1]);
-  if (isPathOutside(fs4.path.relative(canonicalRoot, target3), fs4.path)) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-  }
-  let targetInfo;
-  try {
-    targetInfo = await fs4.lstat(target3);
-  } catch (error62) {
-    if (error62.code === "ENOENT") {
-      return { exists: false, isFile: false, absolutePath: target3 };
-    }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  if (targetInfo.isSymbolicLink()) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-  }
-  try {
-    const canonicalTarget = await fs4.realpath(target3);
-    if (fs4.platform === "win32") {
-      if (fs4.path.parse(canonicalRoot).root.toLowerCase() !== fs4.path.parse(canonicalTarget).root.toLowerCase()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-    }
-    if (isPathOutside(fs4.path.relative(canonicalRoot, canonicalTarget), fs4.path)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-  } catch (error62) {
-    if (error62 instanceof RpcError) throw error62;
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  return {
-    exists: true,
-    isFile: targetInfo.isFile(),
-    absolutePath: target3
-  };
-}
-async function isRegularUntrackedFile(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
-  try {
-    const check2 = await validateTargetPath(canonicalRoot, relPath, fs4);
-    return check2.exists && check2.isFile;
-  } catch {
-    return false;
-  }
-}
-async function readBoundedRegularText(filePath, maxBytes2, fs4 = localWorkspaceGitFs) {
-  let info;
-  try {
-    info = await fs4.lstat(filePath);
-  } catch {
-    return void 0;
-  }
-  if (info.isSymbolicLink() || !info.isFile()) return void 0;
-  try {
-    if (info.size > maxBytes2) return void 0;
-    const readResult = await fs4.readFile(filePath, maxBytes2);
-    if (readResult.exceededLimit) return void 0;
-    return readResult.data.toString("utf8");
-  } catch {
-    return void 0;
-  }
-}
-function splitNulTerminated(buffer3) {
-  const tokens = [];
-  let start = 0;
-  for (let index = 0; index < buffer3.length; index += 1) {
-    if (buffer3[index] === 0) {
-      tokens.push(buffer3.subarray(start, index).toString("utf8"));
-      start = index + 1;
-    }
-  }
-  return {
-    tokens,
-    hadTrailingRemainder: start < buffer3.length
-  };
-}
-function parsePorcelainZ(buffer3, stdoutTruncated) {
-  const { tokens, hadTrailingRemainder } = splitNulTerminated(buffer3);
-  let truncated = stdoutTruncated || hadTrailingRemainder;
-  const entries = [];
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index++];
-    if (token.length < 4 || token[2] !== " ") {
-      if (stdoutTruncated) truncated = true;
-      continue;
-    }
-    const x = token[0];
-    const y = token[1];
-    const rawPath = token.slice(3);
-    if (x === "R" || x === "C" || y === "R" || y === "C") {
-      const rawOldPath = tokens[index++];
-      if (rawOldPath === void 0) {
-        truncated = true;
-        break;
-      }
-      entries.push({ x, y, rawPath, rawOldPath });
-    } else {
-      entries.push({ x, y, rawPath });
-    }
-  }
-  return { entries, truncated };
-}
-function parseNumstatZ(buffer3, stdoutTruncated) {
-  const { tokens } = splitNulTerminated(buffer3);
-  const map2 = /* @__PURE__ */ new Map();
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index++];
-    const firstTab = token.indexOf("	");
-    if (firstTab < 0) continue;
-    const secondTab = token.indexOf("	", firstTab + 1);
-    if (secondTab < 0) continue;
-    const addStr = token.slice(0, firstTab);
-    const delStr = token.slice(firstTab + 1, secondTab);
-    let filePath = token.slice(secondTab + 1);
-    if (filePath.length === 0) {
-      const oldPath = tokens[index++];
-      const newPath = tokens[index++];
-      if (oldPath === void 0 || newPath === void 0) {
-        if (stdoutTruncated) break;
-        break;
-      }
-      filePath = newPath;
-    }
-    if (!isAllowedWorkspaceGitPath(filePath)) continue;
-    const isBinary2 = addStr === "-" || delStr === "-";
-    const parsedAdd = isBinary2 ? null : Number.parseInt(addStr, 10);
-    const parsedDel = isBinary2 ? null : Number.parseInt(delStr, 10);
-    map2.set(filePath, {
-      additions: parsedAdd !== null && Number.isSafeInteger(parsedAdd) && parsedAdd >= 0 ? parsedAdd : null,
-      deletions: parsedDel !== null && Number.isSafeInteger(parsedDel) && parsedDel >= 0 ? parsedDel : null,
-      isBinary: isBinary2
-    });
-  }
-  return map2;
-}
-function stripRepoPrefix(repoRelativePath, prefix) {
-  if (prefix.length === 0) return repoRelativePath;
-  if (!repoRelativePath.startsWith(prefix)) return void 0;
-  return repoRelativePath.slice(prefix.length);
-}
-function stripUntrackedDirPrefix(repoDirPath, prefix) {
-  if (prefix.length === 0) {
-    const stripped2 = repoDirPath.replace(/\/+$/, "");
-    return stripped2.length === 0 ? void 0 : stripped2;
-  }
-  if (repoDirPath === prefix) return "";
-  if (!repoDirPath.startsWith(prefix)) return void 0;
-  const stripped = repoDirPath.slice(prefix.length).replace(/\/+$/, "");
-  return stripped.length === 0 ? "" : stripped;
-}
-function isUnmergedPair(x, y) {
-  return x === "U" || y === "U" || x === "A" && y === "A" || x === "D" && y === "D";
-}
-function mapPorcelainChar(ch) {
-  switch (ch) {
-    case "A":
-      return "added";
-    case "D":
-      return "deleted";
-    case "R":
-      return "renamed";
-    case "C":
-      return "copied";
-    default:
-      return "modified";
-  }
-}
-function classifyTrackedStatus(x, y, isUnmerged, scope3) {
-  if (isUnmerged) return "unmerged";
-  if (scope3 === "staged") return mapPorcelainChar(x);
-  if (scope3 === "unstaged") return mapPorcelainChar(y);
-  if (x === "R") return "renamed";
-  if (x === "C") return "copied";
-  if (x === "D" || y === "D") return "deleted";
-  if (x !== " ") return mapPorcelainChar(x);
-  return mapPorcelainChar(y);
-}
-async function inspectUntrackedFile(canonicalRoot, relPath, fs4 = localWorkspaceGitFs) {
-  let check2;
-  try {
-    check2 = await validateTargetPath(canonicalRoot, relPath, fs4);
-  } catch {
-    return void 0;
-  }
-  if (!check2.exists || !check2.isFile) return void 0;
-  try {
-    const info = await fs4.lstat(check2.absolutePath);
-    if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
-    const readResult = await fs4.readFile(check2.absolutePath, UNTRACKED_MAX_BYTES);
-    if (readResult.exceededLimit) return void 0;
-    const data2 = readResult.data;
-    if (isBinaryBuffer(data2)) {
-      return { additions: null, deletions: null, isBinary: true };
-    }
-    return {
-      additions: countBufferLines(data2),
-      deletions: 0,
-      isBinary: false
-    };
-  } catch {
-    return void 0;
-  }
-}
-async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3, fs4 = localWorkspaceGitFs) {
-  let data2;
-  let exceededBytes;
-  try {
-    const readResult = await fs4.readFile(absolutePath, WORKSPACE_GIT_MAX_DIFF_BYTES);
-    data2 = readResult.data;
-    exceededBytes = readResult.exceededLimit;
-  } catch (error62) {
-    const code = error62.code;
-    if (code === "ELOOP") {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-    }
-    if (code === "EINVAL") {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
-    }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  if (isBinaryBuffer(data2)) {
-    return {
-      isGitRepo: true,
-      path: relPath,
-      scope: scope3,
-      diff: "",
-      bytes: 0,
-      lines: 0,
-      additions: 0,
-      deletions: 0,
-      isBinary: true,
-      truncated: false
-    };
-  }
-  const oldHeaderPath = formatGitDiffPath("a/", relPath);
-  const newHeaderPath = formatGitDiffPath("b/", relPath);
-  if (data2.length === 0) {
-    const emptyDiff = `diff --git ${oldHeaderPath} ${newHeaderPath}
-new file mode 100644
-`;
-    return {
-      isGitRepo: true,
-      path: relPath,
-      scope: scope3,
-      diff: emptyDiff,
-      bytes: Buffer.byteLength(emptyDiff, "utf8"),
-      lines: 2,
-      additions: 0,
-      deletions: 0,
-      isBinary: false,
-      truncated: false
-    };
-  }
-  let text = (exceededBytes ? trimIncompleteUtf8Tail(data2) : data2).toString("utf8");
-  let truncated = exceededBytes;
-  let truncatedReason = exceededBytes ? "max-bytes" : void 0;
-  if (exceededBytes && !text.endsWith("\n")) {
-    const lastNewline = text.lastIndexOf("\n");
-    if (lastNewline >= 0) {
-      text = text.slice(0, lastNewline + 1);
-    }
-  }
-  const hasTrailingNewline = text.endsWith("\n");
-  const contentLines = (hasTrailingNewline ? text.slice(0, -1) : text).split("\n");
-  const candidateLines = [
-    `diff --git ${oldHeaderPath} ${newHeaderPath}`,
-    "new file mode 100644",
-    "--- /dev/null",
-    `+++ ${newHeaderPath}`,
-    `@@ -0,0 +1,${contentLines.length} @@`,
-    ...contentLines.map((line) => `+${line}`)
-  ];
-  if (!hasTrailingNewline && !exceededBytes) {
-    candidateLines.push("\\ No newline at end of file");
-  }
-  const keptLines = [];
-  let keptBytes = 0;
-  let endedWithNewline = true;
-  for (const line of candidateLines) {
-    if (keptLines.length >= WORKSPACE_GIT_MAX_DIFF_LINES) {
-      truncated = true;
-      truncatedReason = "max-lines";
-      break;
-    }
-    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
-    if (keptBytes + lineBytes > WORKSPACE_GIT_MAX_DIFF_BYTES) {
-      const remaining = WORKSPACE_GIT_MAX_DIFF_BYTES - keptBytes;
-      const hasAddedContentLine = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ "));
-      if (remaining > 1 && line.startsWith("+") && !hasAddedContentLine) {
-        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
-        if (sliced.length > 0) {
-          keptLines.push(sliced);
-          keptBytes += Buffer.byteLength(sliced, "utf8");
-          endedWithNewline = false;
-        }
-      }
-      truncated = true;
-      truncatedReason = "max-bytes";
-      break;
-    }
-    keptLines.push(line);
-    keptBytes += lineBytes;
-  }
-  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
-` : keptLines.join("\n");
-  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
-  return {
-    isGitRepo: true,
-    path: relPath,
-    scope: scope3,
-    diff,
-    bytes: Buffer.byteLength(diff, "utf8"),
-    lines: keptLines.length,
-    additions,
-    deletions,
-    isBinary: false,
-    truncated,
-    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
-  };
-}
-async function readHandleBounded(handle, maxBytes2) {
-  const chunks = [];
-  let total = 0;
-  const chunkSize2 = 32 * 1024;
-  while (total <= maxBytes2) {
-    const remaining = maxBytes2 + 1 - total;
-    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize2, remaining));
-    const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
-    if (bytesRead === 0) break;
-    chunks.push(buffer3.subarray(0, bytesRead));
-    total += bytesRead;
-  }
-  const combined = Buffer.concat(chunks);
-  if (combined.length > maxBytes2) {
-    return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
-  }
-  return { data: combined, exceededLimit: false };
-}
-function isBinaryBuffer(data2) {
-  const sniffLength = Math.min(data2.length, BINARY_SNIFF_BYTES);
-  return data2.subarray(0, sniffLength).includes(0);
-}
-function countBufferLines(data2) {
-  if (data2.length === 0) return 0;
-  let count = 0;
-  for (let index = 0; index < data2.length; index += 1) {
-    if (data2[index] === 10) count += 1;
-  }
-  if (data2[data2.length - 1] !== 10) count += 1;
-  return count;
-}
-function trimIncompleteUtf8Tail(buffer3) {
-  if (buffer3.length === 0) return buffer3;
-  let index = buffer3.length - 1;
-  let continuations = 0;
-  while (index >= 0 && continuations < 3 && (buffer3[index] & 192) === 128) {
-    index -= 1;
-    continuations += 1;
-  }
-  if (index < 0) return buffer3.subarray(0, 0);
-  const lead = buffer3[index];
-  let expectedLength = 1;
-  if ((lead & 128) === 0) {
-    expectedLength = 1;
-  } else if ((lead & 224) === 192) {
-    expectedLength = 2;
-  } else if ((lead & 240) === 224) {
-    expectedLength = 3;
-  } else if ((lead & 248) === 240) {
-    expectedLength = 4;
-  } else {
-    return buffer3.subarray(0, index);
-  }
-  const actualLength = buffer3.length - index;
-  return actualLength < expectedLength ? buffer3.subarray(0, index) : buffer3;
-}
-function formatGitDiffPath(prefix, relPath) {
-  const full = `${prefix}${relPath}`;
-  if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full;
-  let escaped = "";
-  for (const ch of full) {
-    const code = ch.charCodeAt(0);
-    if (ch === "\\") escaped += "\\\\";
-    else if (ch === '"') escaped += '\\"';
-    else if (ch === "	") escaped += "\\t";
-    else if (ch === "\n") escaped += "\\n";
-    else if (ch === "\r") escaped += "\\r";
-    else if (code < 32 || code === 127) escaped += `\\${code.toString(8).padStart(3, "0")}`;
-    else escaped += ch;
-  }
-  return `"${escaped}"`;
-}
-function unquoteGitHeaderPath(raw) {
-  const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).replace(/\\(["\\tnr])/g, (_, ch) => {
-      if (ch === "t") return "	";
-      if (ch === "n") return "\n";
-      if (ch === "r") return "\r";
-      return ch;
-    });
-  }
-  return trimmed;
-}
-function extractDiffSectionPaths(headerLine) {
-  if (headerLine.startsWith("diff --cc ")) {
-    const p = unquoteGitHeaderPath(headerLine.slice("diff --cc ".length));
-    return p.length > 0 ? [p] : [];
-  }
-  if (headerLine.startsWith("diff --combined ")) {
-    const p = unquoteGitHeaderPath(headerLine.slice("diff --combined ".length));
-    return p.length > 0 ? [p] : [];
-  }
-  if (!headerLine.startsWith("diff --git ")) return [];
-  const rest = headerLine.slice("diff --git ".length);
-  const paths = [];
-  const stripPrefix = (raw, prefix) => {
-    const unquoted = unquoteGitHeaderPath(raw);
-    return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
-  };
-  if (rest.startsWith('"')) {
-    let idx = 1;
-    while (idx < rest.length) {
-      if (rest[idx] === "\\") {
-        idx += 2;
-        continue;
-      }
-      if (rest[idx] === '"') {
-        idx += 1;
-        break;
-      }
-      idx += 1;
-    }
-    const left = rest.slice(0, idx);
-    const right = rest.slice(idx + 1);
-    if (left.length > 0) paths.push(stripPrefix(left, "a/"));
-    if (right.length > 0) paths.push(stripPrefix(right, "b/"));
-    return paths;
-  }
-  if (rest.endsWith('"')) {
-    const split3 = rest.indexOf(' "b/');
-    if (split3 > 0) {
-      paths.push(stripPrefix(rest.slice(0, split3), "a/"));
-      paths.push(stripPrefix(rest.slice(split3 + 1), "b/"));
-      return paths;
-    }
-  }
-  if (rest.startsWith("a/") && (rest.length - 1) % 2 === 0) {
-    const half = (rest.length - 1) / 2;
-    if (rest[half] === " " && rest.slice(half + 1, half + 3) === "b/" && rest.slice(2, half) === rest.slice(half + 3)) {
-      const same = rest.slice(2, half);
-      return [same, same];
-    }
-  }
-  const plain = /^a\/(.+?) b\/(.+)$/.exec(rest);
-  if (plain !== null && plain[1] !== void 0 && plain[2] !== void 0) {
-    return [plain[1], plain[2]];
-  }
-  return [];
-}
-function isDiffFileHeaderLine(line) {
-  return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
-}
-function filterAllowedDiffSections(lines) {
-  const result = [];
-  let keepCurrent = true;
-  for (const line of lines) {
-    if (isDiffFileHeaderLine(line)) {
-      const paths = extractDiffSectionPaths(line);
-      keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
-    }
-    if (keepCurrent) result.push(line);
-  }
-  return result;
-}
-function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
-  let truncated = stdoutTruncated;
-  let truncatedReason = stdoutTruncated ? "max-bytes" : void 0;
-  const cleanBuffer = stdoutTruncated ? trimIncompleteUtf8Tail(rawStdout) : rawStdout;
-  let text = cleanBuffer.toString("utf8");
-  if (stdoutTruncated && !text.endsWith("\n")) {
-    const lastNewline = text.lastIndexOf("\n");
-    if (lastNewline >= 0) {
-      text = text.slice(0, lastNewline + 1);
-    }
-  }
-  let linesList = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
-  if (path === void 0 && linesList.length > 0) {
-    const filtered = filterAllowedDiffSections(linesList);
-    if (filtered.length !== linesList.length) {
-      linesList = filtered;
-      text = linesList.length === 0 ? "" : `${linesList.join("\n")}
-`;
-    }
-  }
-  if (linesList.length > WORKSPACE_GIT_MAX_DIFF_LINES) {
-    linesList = linesList.slice(0, WORKSPACE_GIT_MAX_DIFF_LINES);
-    text = `${linesList.join("\n")}
-`;
-    truncated = true;
-    truncatedReason = "max-lines";
-  }
-  const isBinary2 = linesList.some(
-    (line) => /^Binary files .* differ$/.test(line) || line === "GIT binary patch"
-  );
-  const { additions, deletions } = countUnifiedDiffChanges(linesList);
-  return {
-    isGitRepo: true,
-    ...path === void 0 ? {} : { path },
-    scope: scope3,
-    diff: text,
-    bytes: Buffer.byteLength(text, "utf8"),
-    lines: linesList.length,
-    additions,
-    deletions,
-    isBinary: isBinary2,
-    truncated,
-    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
-  };
-}
-function countUnifiedDiffChanges(lines) {
-  let additions = 0;
-  let deletions = 0;
-  let hunkPrefixWidth = 0;
-  for (const line of lines) {
-    if (isDiffFileHeaderLine(line)) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    if (line.startsWith("@@ ")) {
-      hunkPrefixWidth = 1;
-      continue;
-    }
-    const combinedMatch = COMBINED_HUNK_HEADER_RE.exec(line);
-    if (combinedMatch !== null && combinedMatch[1] !== void 0) {
-      hunkPrefixWidth = combinedMatch[1].length - 1;
-      continue;
-    }
-    if (hunkPrefixWidth === 0) continue;
-    if (line.startsWith("\\")) continue;
-    if (hunkPrefixWidth === 1) {
-      if (line.startsWith("+")) {
-        additions += 1;
-      } else if (line.startsWith("-")) {
-        deletions += 1;
-      } else if (!line.startsWith(" ")) {
-        hunkPrefixWidth = 0;
-      }
-      continue;
-    }
-    if (line.length < hunkPrefixWidth) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    const prefix = line.slice(0, hunkPrefixWidth);
-    if (!/^[ +-]+$/.test(prefix)) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    if (prefix.includes("+")) {
-      additions += 1;
-    } else if (prefix.includes("-")) {
-      deletions += 1;
-    }
-  }
-  return { additions, deletions };
-}
-async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs, fs4 = localWorkspaceGitFs) {
-  const verifiedDirs = [];
-  let includeWholeWorkspace = false;
-  for (const dirRel of dirRelPaths) {
-    if (dirRel.length === 0) {
-      includeWholeWorkspace = true;
-      break;
-    }
-    if (!isAllowedWorkspaceGitPath(dirRel)) continue;
-    if (dirRel.split("/").includes("node_modules")) continue;
-    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel, fs4);
-    if (verified !== void 0) {
-      verifiedDirs.push(dirRel);
-    }
-  }
-  const targets = includeWholeWorkspace ? ["."] : verifiedDirs;
-  if (targets.length === 0) {
-    return { files: [], truncated: false };
-  }
-  const lsResult = await runGit(
-    ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...targets],
-    {
-      cwd: canonicalRoot,
-      allowTruncate: true,
-      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-      deadlineMs
-    }
-  );
-  if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
-    return { files: [], truncated: false };
-  }
-  const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout);
-  const collected = [];
-  let truncated = lsResult.stdoutTruncated || hadTrailingRemainder;
-  for (const rawPath of tokens) {
-    assertLive();
-    if (rawPath.length === 0) continue;
-    const relPath = rawPath.replace(/\/+$/, "");
-    if (!isAllowedWorkspaceGitPath(relPath)) continue;
-    if (relPath.split("/").includes("node_modules")) continue;
-    if (seenPaths.has(relPath)) continue;
-    if (!await isRegularUntrackedFile(canonicalRoot, relPath, fs4)) continue;
-    if (collected.length >= remainingBudget) {
-      truncated = true;
-      break;
-    }
-    seenPaths.add(relPath);
-    collected.push(relPath);
-  }
-  return { files: collected, truncated };
 }
 
 // packages/plugin/src/workspace-turn-diff.ts
@@ -121444,7 +121582,7 @@ var WorkspaceTurnDiffStore = class {
     await this.flushSession(sessionId);
     this.assertLive();
     const turn = this.findAndTouchTurn(sessionId, turnId);
-    const scopedFiles = turn.files.filter((file2) => matchesScope(file2.entry, scope3)).map((file2) => ({ ...file2.entry }));
+    const scopedFiles = turn.files.filter((file2) => matchesScope2(file2.entry, scope3)).map((file2) => ({ ...file2.entry }));
     let totalAdditions = 0;
     let totalDeletions = 0;
     for (const file2 of scopedFiles) {
@@ -121473,7 +121611,7 @@ var WorkspaceTurnDiffStore = class {
     await this.flushSession(sessionId);
     this.assertLive();
     const turn = this.findAndTouchTurn(sessionId, turnId);
-    const scopedFiles = turn.files.filter((file2) => matchesScope(file2.entry, scope3));
+    const scopedFiles = turn.files.filter((file2) => matchesScope2(file2.entry, scope3));
     if (turn.baselineIncomplete) {
       return { ...emptyTurnDiffResult(scope3, turn.turnId, path), truncated: true };
     }
@@ -122184,7 +122322,7 @@ var WorkspaceTurnDiffStore = class {
     }
     let handle;
     try {
-      handle = await open5(check2.absolutePath, constants5.O_RDONLY | (constants5.O_NOFOLLOW ?? 0));
+      handle = await open5(check2.absolutePath, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
     } catch {
       return { kind: "missing" };
     }
@@ -122254,7 +122392,7 @@ function normalizeNativeTurnId(value) {
 function globalTurnKey(sessionId, turnId) {
   return `${sessionId}\0${turnId}`;
 }
-function matchesScope(entry2, scope3) {
+function matchesScope2(entry2, scope3) {
   if (scope3 === "all") return true;
   if (scope3 === "staged") return entry2.staged;
   return entry2.unstaged;
@@ -124360,8 +124498,8 @@ var CodexRemoteDomain = class {
 };
 
 // packages/plugin/src/acp/cursor-workspaces.ts
-import { constants as constants6 } from "node:fs";
-import { lstat as lstat6, open as open6, readdir as readdir5, realpath as realpath5, stat as stat9 } from "node:fs/promises";
+import { constants as constants7 } from "node:fs";
+import { lstat as lstat6, open as open6, readdir as readdir5, realpath as realpath6, stat as stat9 } from "node:fs/promises";
 import { homedir as homedir5 } from "node:os";
 import { dirname as dirname9, isAbsolute as isAbsolute7, join as join12, relative as relative2, resolve as resolve5 } from "node:path";
 
@@ -124446,7 +124584,7 @@ function cursorWorkspaceStorageDirectory(platform3 = process.platform, home = ho
 }
 async function readMetadata(path) {
   if (!(await lstat6(path).catch(() => void 0))?.isFile()) return void 0;
-  const file2 = await open6(path, constants6.O_RDONLY | constants6.O_NOFOLLOW).catch(() => void 0);
+  const file2 = await open6(path, constants7.O_RDONLY | constants7.O_NOFOLLOW).catch(() => void 0);
   if (!file2) return void 0;
   try {
     const info = await file2.stat();
@@ -124464,12 +124602,12 @@ async function readMetadata(path) {
 }
 async function discoverCursorWorkspaces(storage = cursorWorkspaceStorageDirectory()) {
   const entries = await readdir5(storage, { withFileTypes: true }).catch(() => []);
-  const root2 = await realpath5(storage).catch(() => void 0);
+  const root2 = await realpath6(storage).catch(() => void 0);
   if (!root2) return [];
   const paths = /* @__PURE__ */ new Set();
   for (const entry2 of entries.filter((item) => item.isDirectory()).slice(0, MAX_WORKSPACES)) {
     const directory = join12(storage, entry2.name);
-    const actual = await realpath5(directory).catch(() => void 0);
+    const actual = await realpath6(directory).catch(() => void 0);
     if (!actual || relative2(root2, actual) !== entry2.name) continue;
     const metadata = await readMetadata(join12(actual, "workspace.json"));
     const candidates = [];
@@ -124493,7 +124631,7 @@ async function discoverCursorWorkspaces(storage = cursorWorkspaceStorageDirector
     }
     for (const candidate of candidates) {
       if (!isAbsolute7(candidate)) continue;
-      const canonical = await realpath5(candidate).catch(() => void 0);
+      const canonical = await realpath6(candidate).catch(() => void 0);
       if (canonical && (await stat9(canonical).catch(() => void 0))?.isDirectory()) paths.add(canonical);
       if (paths.size >= MAX_WORKSPACES) return [...paths];
     }
@@ -126516,7 +126654,7 @@ function wslWorkspacePathAlias(path, workspaceRoot) {
 }
 
 // packages/plugin/src/tmp-file-root.ts
-import { realpath as realpath6 } from "node:fs/promises";
+import { realpath as realpath7 } from "node:fs/promises";
 import { isAbsolute as isAbsolute9, relative as relative4, resolve as resolve6 } from "node:path";
 async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   if (process.platform === "win32" || !isAbsolute9(path) || path.split("/").includes("..")) return;
@@ -126526,14 +126664,14 @@ async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   };
   if (inside(workspaceRoot) || inside(cwd2)) return;
   if (!inside("/tmp") && !(process.platform === "darwin" && inside("/private/tmp"))) return;
-  const root2 = await realpath6("/tmp");
+  const root2 = await realpath7("/tmp");
   const alias = inside("/tmp") ? "/tmp" : root2;
   if (!inside(alias)) return;
   return { root: root2, path: resolve6(root2, relative4(alias, path)) };
 }
 
 // packages/plugin/src/workspace-bridge.ts
-import { realpath as realpath7, lstat as lstat7, readdir as readdir6, open as open7, stat as stat10, watch as watch2 } from "node:fs/promises";
+import { realpath as realpath8, lstat as lstat7, readdir as readdir6, open as open7, stat as stat10, watch as watch2 } from "node:fs/promises";
 import { isAbsolute as isAbsolute11, join as join14, parse as parse3, relative as relative5, resolve as resolve7, sep as sep2 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
@@ -126543,7 +126681,7 @@ var import_addon_serialize = __toESM(require_addon_serialize(), 1);
 // packages/plugin/src/remote-terminal-provider.ts
 import { execFile as execFile5, spawn as spawn4 } from "node:child_process";
 import { access as access4 } from "node:fs/promises";
-import { constants as constants7 } from "node:fs";
+import { constants as constants8 } from "node:fs";
 import { userInfo } from "node:os";
 import { delimiter as delimiter2, isAbsolute as isAbsolute10, join as join13 } from "node:path";
 import { PassThrough } from "node:stream";
@@ -126558,7 +126696,7 @@ async function localExecutable(file2, _env, signal) {
   const paths = isAbsolute10(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join13(dir, file2));
   for (const path of paths) for (const extension3 of extensions) {
     try {
-      await access4(path + extension3, process.platform === "win32" ? constants7.F_OK : constants7.X_OK);
+      await access4(path + extension3, process.platform === "win32" ? constants8.F_OK : constants8.X_OK);
       signal?.throwIfAborted();
       return path + extension3;
     } catch (error62) {
@@ -127812,7 +127950,7 @@ var WorkspaceBridge = class {
     const cwd2 = await this.resolveCwd(parsed.nativeId, signal);
     if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
     try {
-      const root2 = await realpath7(cwd2);
+      const root2 = await realpath8(cwd2);
       const info = await stat10(root2);
       if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
       return root2;
@@ -127856,7 +127994,7 @@ var WorkspaceBridge = class {
       if (info.isSymbolicLink()) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "symlink" });
       }
-      const canonical = await realpath7(candidate);
+      const canonical = await realpath8(candidate);
       if (process.platform === "win32") {
         const rootDrive = parse3(root2).root.toLowerCase();
         const canonicalDrive = parse3(canonical).root.toLowerCase();
@@ -128054,7 +128192,7 @@ var AcpWorkspaceTools = class {
 
 // packages/plugin/src/acp/gateway.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
-import { readdir as readdir7, realpath as realpath10, stat as stat11 } from "node:fs/promises";
+import { readdir as readdir7, realpath as realpath11, stat as stat11 } from "node:fs/promises";
 import { homedir as homedir9 } from "node:os";
 import { basename as basename8, isAbsolute as isAbsolute13, join as join19, relative as relative7, resolve as resolve9 } from "node:path";
 
@@ -128814,7 +128952,7 @@ function agySelectionArgs(catalog, modelId, effort2) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/image-store.ts
-import { promises as fs, realpathSync as realpathSync2, constants as constants8 } from "node:fs";
+import { promises as fs, realpathSync as realpathSync2, constants as constants9 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join15, basename as basename7 } from "node:path";
 import { createHash as createHash7, randomUUID as randomUUID18 } from "node:crypto";
@@ -128900,7 +129038,7 @@ async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
     await privateDirectory(join15(root2, sessionFolder(sessionId)));
     const info = await fs.lstat(path);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024 || Date.now() - info.mtimeMs > TTL) return void 0;
-    const file2 = await fs.open(path, constants8.O_RDONLY | (constants8.O_NOFOLLOW ?? 0));
+    const file2 = await fs.open(path, constants9.O_RDONLY | (constants9.O_NOFOLLOW ?? 0));
     try {
       const current = await file2.stat();
       if (current.ino !== info.ino || current.dev !== info.dev || current.size !== info.size) return void 0;
@@ -129996,12 +130134,12 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 };
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
-import { realpath as realpath9 } from "node:fs/promises";
+import { realpath as realpath10 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
 import { randomBytes as randomBytes14 } from "node:crypto";
 import { createServer as createServer3 } from "node:net";
-import { realpath as realpath8 } from "node:fs/promises";
+import { realpath as realpath9 } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
 var MAX_RESPONSE_BYTES = 64 * 1024;
 var MAX_LIST_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -130053,7 +130191,7 @@ var OpencodeNativeApi = class {
         if (archived.has(row.id) || typeof row.directory !== "string" || !isNativeRecord(row.time)) throw unavailable();
         let path = paths.get(row.directory);
         if (!path) {
-          path = realpath8(row.directory);
+          path = realpath9(row.directory);
           paths.set(row.directory, path);
         }
         if (await path !== cwd2) throw unavailable();
@@ -130084,7 +130222,7 @@ var OpencodeNativeApi = class {
         MAX_RESPONSE_BYTES,
         method === "PATCH" ? JSON.stringify({ time: { archived: Date.now() } }) : void 0
       );
-      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath8(result.directory) !== cwd2) throw unavailable();
+      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath9(result.directory) !== cwd2) throw unavailable();
       return result;
     } catch {
       throw unavailable();
@@ -130388,7 +130526,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       const resolveCwd = (rawCwd) => {
         let cached2 = realpathCache.get(rawCwd);
         if (!cached2) {
-          cached2 = realpath9(rawCwd).catch(() => void 0);
+          cached2 = realpath10(rawCwd).catch(() => void 0);
           realpathCache.set(rawCwd, cached2);
         }
         return cached2;
@@ -132375,7 +132513,7 @@ var AcpRemoteGateway = class {
       const backend = String(call2.params.backend);
       this.requireAcp(backend);
       const rawPath = String(call2.params.path);
-      const canonical = await realpath10(rawPath).catch(() => rawPath);
+      const canonical = await realpath11(rawPath).catch(() => rawPath);
       assertCurrent();
       await this.workspaceStore.deleteWorkspace(backend, canonical);
       if (canonical !== rawPath) await this.workspaceStore.deleteWorkspace(backend, rawPath);
@@ -132390,7 +132528,7 @@ var AcpRemoteGateway = class {
       const persistedPaths = new Set(persisted.map((item) => item.path));
       const canonicalPaths = [];
       for (const rawPath of rawPaths) {
-        const resolved = await realpath10(rawPath).catch(() => void 0);
+        const resolved = await realpath11(rawPath).catch(() => void 0);
         assertCurrent();
         if (resolved !== void 0 && persistedPaths.has(resolved)) {
           canonicalPaths.push(resolved);
@@ -134609,7 +134747,7 @@ var AcpRemoteGateway = class {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
-      const canonical = await realpath10(path);
+      const canonical = await realpath11(path);
       const info = await stat11(canonical);
       if (!info.isDirectory()) {
         throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
@@ -134631,7 +134769,7 @@ var AcpRemoteGateway = class {
   }
   async requireAllowedWorkspaceDirectory(path, sessionBackend) {
     const canonical = await this.requireExistingDirectory(path);
-    const allowExistingUserHome = sessionBackend !== void 0 && path === canonical && canonical === await realpath10(homedir9()).catch(() => void 0) && await this.hasHomeWorkspace(sessionBackend, canonical);
+    const allowExistingUserHome = sessionBackend !== void 0 && path === canonical && canonical === await realpath11(homedir9()).catch(() => void 0) && await this.hasHomeWorkspace(sessionBackend, canonical);
     const options = {
       invalidCode: "CURSOR_PATH_NOT_ALLOWED",
       deniedCode: "CURSOR_PATH_NOT_ALLOWED",
@@ -137787,8 +137925,8 @@ var HostPairing = class {
 
 // packages/plugin/src/workspace-upload.ts
 import { randomUUID as randomUUID23 } from "node:crypto";
-import { constants as constants9 } from "node:fs";
-import { link as link2, lstat as lstat8, open as open9, realpath as realpath11, stat as stat14, unlink as unlink2 } from "node:fs/promises";
+import { constants as constants10 } from "node:fs";
+import { link as link2, lstat as lstat8, open as open9, realpath as realpath12, stat as stat14, unlink as unlink2 } from "node:fs/promises";
 import { extname, join as join22 } from "node:path";
 
 // packages/plugin/src/host-path.ts
@@ -137951,14 +138089,14 @@ var WorkspaceUploadHost = class {
     if (!target3 || !isAbsoluteHostPath(target3.root)) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     if (target3.hostId !== void 0) return this.beginExec(p, { ...target3, hostId: target3.hostId });
     const sourceRoot = target3.root;
-    const root2 = await realpath11(sourceRoot);
+    const root2 = await realpath12(sourceRoot);
     const directory = await stat14(root2);
     if (!directory.isDirectory()) throw failure4("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
     const temp = join22(root2, `.dsh-upload-${randomUUID23()}.part`);
     let handle;
     try {
-      handle = await open9(temp, constants9.O_CREAT | constants9.O_EXCL | constants9.O_RDWR | (constants9.O_NOFOLLOW ?? 0), 384);
+      handle = await open9(temp, constants10.O_CREAT | constants10.O_EXCL | constants10.O_RDWR | (constants10.O_NOFOLLOW ?? 0), 384);
     } catch (error62) {
       reservation.release();
       throw error62;
@@ -138199,7 +138337,7 @@ var WorkspaceUploadHost = class {
       if (upload.exec !== void 0) {
         if (current.root !== upload.sourceRoot) throw failure4("UPLOAD_WORKSPACE_CHANGED");
         await this.validateExecRoot(upload);
-      } else if (current.root !== upload.sourceRoot || await realpath11(current.root) !== upload.root) {
+      } else if (current.root !== upload.sourceRoot || await realpath12(current.root) !== upload.root) {
         throw failure4("UPLOAD_WORKSPACE_CHANGED");
       }
       upload.authorityCheckedAt = this.now();
@@ -138209,7 +138347,7 @@ var WorkspaceUploadHost = class {
       await this.validateExecRoot(upload);
       return;
     }
-    if (await realpath11(upload.root) !== upload.root) throw failure4("UPLOAD_WORKSPACE_CHANGED");
+    if (await realpath12(upload.root) !== upload.root) throw failure4("UPLOAD_WORKSPACE_CHANGED");
     const directory = await stat14(upload.root);
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure4("UPLOAD_WORKSPACE_CHANGED");
   }
@@ -138430,9 +138568,9 @@ async function execHostReadFileRunner(request2, env) {
     }
     return void 0;
   };
-  const constants10 = env.fs.constants ?? {};
-  const oReadonly = constants10.O_RDONLY ?? 0;
-  const oNofollow = constants10.O_NOFOLLOW ?? 0;
+  const constants11 = env.fs.constants ?? {};
+  const oReadonly = constants11.O_RDONLY ?? 0;
+  const oNofollow = constants11.O_NOFOLLOW ?? 0;
   let handle;
   try {
     const entry2 = await env.fs.lstat(request2.path);
@@ -138615,8 +138753,8 @@ async function execHostUploadRunner(request2, env) {
     const disk = await env.fs.statfs(root2);
     return disk.bavail * disk.bsize;
   };
-  const constants10 = env.fs.constants ?? {};
-  const readWriteFlags = (constants10.O_RDWR ?? 2) | (constants10.O_NOFOLLOW ?? 0);
+  const constants11 = env.fs.constants ?? {};
+  const readWriteFlags = (constants11.O_RDWR ?? 2) | (constants11.O_NOFOLLOW ?? 0);
   const pinPath = (temp) => temp + ".pin";
   const matches = async (path, dev, ino) => {
     const info = await env.fs.lstat(path).catch(() => void 0);
@@ -138633,7 +138771,7 @@ async function execHostUploadRunner(request2, env) {
       const temp = env.path.join(root2, request2.tempName);
       const handle = await env.fs.open(
         temp,
-        (constants10.O_CREAT ?? 0) | (constants10.O_EXCL ?? 0) | readWriteFlags,
+        (constants11.O_CREAT ?? 0) | (constants11.O_EXCL ?? 0) | readWriteFlags,
         384
       );
       try {
@@ -142287,7 +142425,7 @@ function requiresWorkspaceChangePath(version3) {
 }
 
 // packages/plugin/src/harness-remote-bridge-workspace-guard.ts
-import { lstat as lstat9, realpath as realpath12, stat as stat15 } from "node:fs/promises";
+import { lstat as lstat9, realpath as realpath13, stat as stat15 } from "node:fs/promises";
 import { dirname as dirname12, isAbsolute as isAbsolute14, join as join23, parse as parse4, posix as posix7, relative as relative8, resolve as resolve10, sep as sep4, win32 as win328 } from "node:path";
 
 // packages/plugin/src/message-file-attachment.ts
@@ -142603,7 +142741,7 @@ var WorkspaceFileGuard = class {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
     }
     try {
-      const root2 = await realpath12(cwd2);
+      const root2 = await realpath13(cwd2);
       const info = await stat15(root2);
       if (!info.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
@@ -142647,7 +142785,7 @@ var WorkspaceFileGuard = class {
     if (targetLstat.isSymbolicLink()) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
     }
-    const canonical = await realpath12(candidate);
+    const canonical = await realpath13(candidate);
     assertSameWindowsDrive(root2, canonical);
     const canonicalRel = relative8(root2, canonical);
     if (isPathOutside3(canonicalRel)) {
@@ -142666,7 +142804,7 @@ var WorkspaceFileGuard = class {
     }
     const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
     const dispatchedCandidate = resolve10(root2, safeRel);
-    const dispatchedCanonical = await realpath12(dispatchedCandidate);
+    const dispatchedCanonical = await realpath13(dispatchedCandidate);
     if (isPathOutside3(relative8(root2, dispatchedCanonical))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
@@ -142693,7 +142831,7 @@ async function resolveVerifiedAttachmentPath(attachmentHostPath, reference, deny
     path = attachmentHostPath(reference);
     if (path !== void 0 && isAbsolute14(path)) {
       const info = await lstat9(path);
-      path = !info.isSymbolicLink() && info.isFile() && info.size === reference.bytes ? await realpath12(path) : void 0;
+      path = !info.isSymbolicLink() && info.isFile() && info.size === reference.bytes ? await realpath13(path) : void 0;
     }
   } catch {
     throw deny();
@@ -142923,7 +143061,7 @@ function isBinary(value) {
   return value instanceof Uint8Array;
 }
 async function canonicalRelativeInRoot(root2, target3) {
-  const canonical = await realpath12(target3);
+  const canonical = await realpath13(target3);
   assertSameWindowsDrive(root2, canonical);
   const canonicalRel = relative8(root2, canonical);
   if (isPathOutside3(canonicalRel)) {
@@ -142951,7 +143089,7 @@ function locatedFilePayload(payload, hostId) {
 }
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir8, realpath as realpath13, readdir as readdir8, stat as stat16 } from "node:fs/promises";
+import { mkdir as mkdir8, realpath as realpath14, readdir as readdir8, stat as stat16 } from "node:fs/promises";
 import { homedir as homedir11, platform as platform2 } from "node:os";
 import { basename as basename9, dirname as dirname13, isAbsolute as isAbsolute15, join as join24, parse as parse5, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
@@ -142964,7 +143102,7 @@ async function createHostChildDirectory(parent, name2) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join24(await realpath13(parent), name2);
+    const target3 = join24(await realpath14(parent), name2);
     await mkdir8(target3);
     return target3;
   } catch (error62) {
