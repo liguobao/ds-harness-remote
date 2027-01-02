@@ -6,11 +6,13 @@ import {
   ATTENTION_SIGNAL_CAPABILITY,
   ICE_PREFETCH_CAPABILITY,
   FAST_LAN_CAPABILITY,
+  PROTOCOL_VERSION,
   createControlFrame,
   decodeControlFrame,
   hostAttentionSignalPayloadSchema,
   MAX_CONTROL_FRAME_BYTES,
   MAX_RELAY_FRAME_BYTES,
+  parseWireJson,
   SERVER_SHUTDOWN_CLOSE_CODE,
   SERVER_SHUTDOWN_CLOSE_REASON,
   type AttentionDigest,
@@ -543,9 +545,8 @@ export class Gateway {
       if (ws.readyState !== WebSocket.OPEN) return
       let frame: ControlFrame | undefined
       try {
-        if (binary) throw new ApiError('INVALID_MESSAGE')
-        const text = raw.toString()
-        const frameBytes = Buffer.byteLength(text)
+        if (binary || !Buffer.isBuffer(raw)) throw new ApiError('INVALID_MESSAGE')
+        const frameBytes = raw.byteLength
         if (Date.now() - windowStart >= 1000) {
           windowStart = Date.now()
           frames = 0
@@ -562,9 +563,19 @@ export class Gateway {
         if (state === 'awaiting_hello' && (++frames > this.maxFramesPerSec || (bytes += frameBytes) > 16 * MAX_RELAY_FRAME_BYTES)) {
           throw new ApiError('RATE_LIMITED')
         }
-        const envelope = JSON.parse(text) as { v?: unknown }
-        if (envelope && envelope.v !== 1) throw new ApiError('UNSUPPORTED_VERSION')
-        frame = decodeControlFrame(text)
+        const parsed = parseWireJson(raw)
+        if (
+          parsed !== null
+          && typeof parsed === 'object'
+          && !Array.isArray(parsed)
+          && 'v' in parsed
+          && typeof parsed.v === 'number'
+          && Number.isSafeInteger(parsed.v)
+          && parsed.v !== PROTOCOL_VERSION
+        ) {
+          throw new ApiError('UNSUPPORTED_VERSION')
+        }
+        frame = decodeControlFrame(raw)
         if (state === 'awaiting_hello') {
           if (frame.type !== 'hello') throw new ApiError('AUTH_REQUIRED')
           const p = frame.payload as HelloPayload

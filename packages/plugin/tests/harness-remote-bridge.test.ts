@@ -3399,7 +3399,10 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await expect(relayBridge.call({ ...scope, payload: { args: { cursor: 'other' } } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       await expect(uncachedRelayBridge.call(scope)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
       await expect(relayBridge.call(scope)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
-      for (const sessionListScope of [{ workspaceId: '' }, { workspaceId: 'a\0b' }, { path: '/client' }, { workspaceId: 'X'.repeat(129) }]) {
+      for (const _request of [{ cursor: '' }, { cursor: 'unknown' }, { cursor: 'bad', extra: 1 }]) {
+        await expect(relayBridge.call({ ...scope, payload: { args: { _request } } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      for (const sessionListScope of [{ limit: 0 }, { limit: 1.5 }, { limit: 2049 }, { cursor: 'other' }, { workspaceId: '' }, { workspaceId: 'a\0b' }, { path: '/client' }, { workspaceId: 'X'.repeat(129) }]) {
         await expect(relayBridge.call({ ...scope, sessionListScope })).rejects.toThrow()
       }
       expect(dispatch).not.toHaveBeenCalled()
@@ -4153,5 +4156,98 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     const closed = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
     await expect(closed.call({ endpoint: 'usageMonitor/getSettings', payload: { args: {} } }))
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+  })
+
+  it('rejects unverified execution host claims and workspace symlink escapes before gateway dispatch', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'dsh-guard-contract-'))
+    const workspaceDir = join(baseDir, 'workspace')
+    const outsideFile = join(baseDir, 'outside.txt')
+    const escapeLink = join(workspaceDir, 'escape.txt')
+    try {
+      await mkdir(workspaceDir, { recursive: true })
+      await writeFile(outsideFile, 'secret', 'utf8')
+      await symlink(outsideFile, escapeLink, 'file')
+
+      const dispatch = vi.fn(async () => ({ ok: true as const, value: { text: 'unexpected' } }))
+      const bridge = new HarnessRemoteBridge(
+        gateway({ dispatch }),
+        vi.fn(async () => undefined),
+        undefined,
+        '0.4.0',
+        undefined,
+        undefined,
+        async () => workspaceDir,
+      )
+
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-1', location: { hostId: 'unverified-exec-host', path: 'readme.md' } } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-1', path: 'escape.txt' } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'symlink' } })
+
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await rm(baseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces restricted write validation for dsBot/call upgrades and protected settings namespaces', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+
+    await expect(bridge.call({
+      endpoint: 'dsBot/call',
+      payload: { args: { endpoint: 'dsh-update-install', payload: null } },
+    })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+    await expect(bridge.call({
+      endpoint: 'dsBot/call',
+      payload: { args: { endpoint: 'unknown-remote-op', payload: null } },
+    })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+    for (const ns of ['ds-harness-remote', 'dsh-remote', 'ds-remote']) {
+      await expect(bridge.call({
+        endpoint: 'settings/update',
+        payload: { args: { ns, patch: { enabled: false } } },
+      })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    }
+
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('aborts workspace guard resolution after await when the bridge closes before dispatch', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'dsh-guard-abort-'))
+    const targetFile = join(baseDir, 'note.txt')
+    try {
+      await writeFile(targetFile, 'ok', 'utf8')
+      let resolveRoot!: (dir: string) => void
+      const rootReady = new Promise<string>(resolve => { resolveRoot = resolve })
+      const dispatch = vi.fn(async () => ({ ok: true as const, value: { text: 'ok' } }))
+      const bridge = new HarnessRemoteBridge(
+        gateway({ dispatch }),
+        vi.fn(async () => undefined),
+        undefined,
+        '0.4.0',
+        undefined,
+        undefined,
+        async () => rootReady,
+      )
+
+      const pendingCall = bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-abort', path: 'note.txt' } },
+      })
+      await bridge.closeAll('peer-disconnected')
+      resolveRoot(baseDir)
+
+      await expect(pendingCall).rejects.toBeDefined()
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await rm(baseDir, { recursive: true, force: true })
+    }
   })
 })

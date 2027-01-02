@@ -3062,6 +3062,34 @@ describe('HarnessAlphaClient live session events and control changes', () => {
     }
   })
 
+  it('negotiates session/list paging and sends opaque cursors only in the native request slot', async () => {
+    const items = [{ sessionId: 'older', updatedAt: 1, running: false, blank: false }]
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { items, truncated: true, nextCursor: 'opaque-2' } })
+      .mockResolvedValueOnce({ ok: true, value: { items: [], truncated: false } })
+      .mockResolvedValueOnce({ ok: true, value: { items, truncated: true, nextCursor: 'opaque-2' } })
+      .mockResolvedValueOnce({ ok: true, value: { items, truncated: false, nextCursor: 'unexpected' } })
+    const core = { rpc } as unknown as RemoteClientCore
+    const capabilities = ['harness.remote.v3', 'remote.session.list.archive-filter.v1', 'remote.session.list.scope.v1']
+    const scopeOnly = new HarnessAlphaClient(core, { capabilities })
+    const scope = { workspaceId: 'older', limit: 1 }
+    await expect(scopeOnly.scopedSessionList(scope)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+    const client = new HarnessAlphaClient(core, { capabilities: [...capabilities, 'remote.session.list.pagination.v1'] })
+    await expect(client.scopedSessionList({ limit: 2049 })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    await expect(client.scopedSessionList({ cursor: '' })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    expect(rpc).not.toHaveBeenCalled()
+    const first = await client.scopedSessionList(scope)
+    expect(first.nextCursor).toBe('opaque-2')
+    const next = { ...scope, cursor: first.nextCursor }
+    await expect(client.scopedSessionList(next)).resolves.toEqual({ items: [], truncated: false })
+    expect(rpc.mock.calls[1]?.[1]).toEqual({
+      endpoint: 'session/list', archivedFilter: 'active', sessionListScope: scope,
+      payload: { args: { _request: { cursor: 'opaque-2' } } },
+    })
+    await expect(client.scopedSessionList(next)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    await expect(client.scopedSessionList(scope)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+  })
+
   it('negotiates scoped reads separately, validates truncation and never replaces the global list with a workspace', async () => {
     const rpc = vi.fn(async (_method: string, params: { sessionListScope?: { workspaceId?: string } }) => {
       const id = params.sessionListScope?.workspaceId ?? 'global'

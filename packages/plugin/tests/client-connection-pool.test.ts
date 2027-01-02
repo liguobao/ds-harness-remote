@@ -6,6 +6,7 @@ import { createNoisePrologue, fromBase64Url, generateKeyPair, NoiseIkSession, to
 import { createControlFrame } from '@ds-harness-remote/protocol'
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { ClientModeRuntime } from '../src/client-runtime.js'
+import { ClientConnectionPool } from '../src/client-connection-pool.js'
 import type { ClientConnection } from '../src/client-connection.js'
 import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { resolveConfig } from '../src/config.js'
@@ -657,5 +658,99 @@ describe('Per-gateway parallelConnections detection, legacy fail-safe, and multi
     expect(await toolB).toBe('host-b')
     expect(stats().activeSocketCount).toBe(1)
     expect(stats().evictedCount).toBe(0)
+  })
+})
+
+describe('ClientConnectionPool releaseCountedLease & legacy wakeup', () => {
+  function createPool(connectImpl: (deviceId: string) => Promise<ConnectedRemote>) {
+    const sessionLifetime = new AbortController()
+    const connection = {
+      connect: vi.fn((deviceId: string) => connectImpl(deviceId)),
+      clearConnectionProgress: vi.fn(),
+    } as unknown as ClientConnection
+    const keys = generateKeyPair(new Uint8Array(32).fill(99))
+    const identity = {
+      schemaVersion: 1 as const,
+      deviceId: 'client-1',
+      name: 'Client',
+      fingerprint: 'CLIENT',
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+    }
+    const pool: ClientConnectionPool = new ClientConnectionPool({
+      isClosed: () => false,
+      sessionLifetimeSignal: () => sessionLifetime.signal,
+      identity: () => identity,
+      ensureIdentity: async () => identity,
+      connection,
+      connect: (deviceId, signal) => pool.acquirePeerRemote(deviceId, signal ?? sessionLifetime.signal, { foreground: true, leaseKind: 'tool' }),
+      connected: () => undefined,
+      gatewayTargetDeviceId: () => undefined,
+      connectionProgressRun: 0,
+      connectionProgress: undefined,
+      noteClientAuthFailure: vi.fn(),
+      onRemoteClose: vi.fn(),
+    })
+    cleanups.push(() => pool.closeAllPooledConnections())
+    return { pool, connection }
+  }
+
+  it('applies one unified reclaim policy to both tool and borrow leases', async () => {
+    vi.useFakeTimers()
+    const fake = makeFakeRemote('host-shared')
+    const { pool } = createPool(async () => fake.remote)
+    pool.poolIdleTimeoutMs = 3_000
+
+    const signal = new AbortController().signal
+    const toolRemote = await pool.acquirePeerRemote('host-shared', signal, { foreground: false, leaseKind: 'tool' })
+    const borrowRemote = await pool.acquireBorrowRemote('host-shared', signal)
+    expect(borrowRemote).toBe(toolRemote)
+    expect(pool.remoteLeases.get(toolRemote)).toEqual({ ui: false, tools: 1, borrow: 1 })
+
+    // Releasing only the tool lease keeps the connection open for the active borrow stream.
+    pool.releaseCountedLease(toolRemote, 'tool')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(fake.close).not.toHaveBeenCalled()
+
+    // Releasing the final borrow lease arms the idle timer and reclaims once it expires.
+    pool.releaseCountedLease(toolRemote, 'borrow')
+    expect(fake.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(fake.close).toHaveBeenCalledOnce()
+
+    // closeIfUnused=true closes immediately when the last counted lease releases.
+    const immediate = makeFakeRemote('host-immediate')
+    const { pool: immediatePool } = createPool(async () => immediate.remote)
+    const acquired = await immediatePool.acquireBorrowRemote('host-immediate', signal)
+    immediatePool.releaseCountedLease(acquired, 'borrow', true)
+    expect(immediate.close).toHaveBeenCalledOnce()
+  })
+
+  it('wakes legacy gateway waiters only when both tool and borrow leases drain on a pinned UI host', async () => {
+    const gatewayUrl = 'https://legacy-gw.example.com'
+    const fake = makeFakeRemote('host-ui', gatewayUrl)
+    const { pool } = createPool(async () => fake.remote)
+    const signal = new AbortController().signal
+
+    const remote = await pool.acquirePeerRemote('host-ui', signal, { foreground: false, leaseKind: 'tool' })
+    await pool.acquireBorrowRemote('host-ui', signal)
+    pool.pinUiRemote(remote)
+
+    const wake = vi.fn()
+    pool.gatewayStates.set(gatewayUrl, {
+      parallelConnections: false,
+      legacyActiveHostId: 'host-ui',
+      legacyWaiters: new Set([wake]),
+    })
+
+    // Draining tool while borrow is still held must not wake legacy waiters yet.
+    pool.releaseCountedLease(remote, 'tool')
+    expect(wake).not.toHaveBeenCalled()
+    expect(fake.close).not.toHaveBeenCalled()
+
+    // Draining the last borrow lease wakes legacy waiters while keeping the pinned UI remote open.
+    pool.releaseCountedLease(remote, 'borrow')
+    expect(wake).toHaveBeenCalledOnce()
+    expect(fake.close).not.toHaveBeenCalled()
   })
 })

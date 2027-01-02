@@ -13,6 +13,8 @@ import {
   REMOTE_COMPACTION_CAPABILITY,
   REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY,
   REMOTE_SESSION_LIST_SCOPE_CAPABILITY,
+  REMOTE_SESSION_LIST_PAGINATION_CAPABILITY,
+  SESSION_LIST_CURSOR_MAX_LENGTH,
   SESSION_LIST_ROW_BUDGET,
   SESSION_LIST_SCOPE_BYTES,
   type SessionListScope,
@@ -461,21 +463,37 @@ export class HarnessAlphaClient {
       && this.host.capabilities?.includes(REMOTE_SESSION_LIST_SCOPE_CAPABILITY) === true
   }
 
+  supportsSessionListPagination(): boolean {
+    return this.supportsSessionListScope()
+      && this.host.capabilities?.includes(REMOTE_SESSION_LIST_PAGINATION_CAPABILITY) === true
+  }
+
   /** A partial view must never populate the global list or its short-lived reuse cache. */
   async scopedSessionList(
-    scope: SessionListScope = {},
+    scope: SessionListScope & { cursor?: string } = {},
     archivedFilter: SessionListArchivedFilter = 'active',
   ): Promise<ScopedSessionList<HarnessRemoteSession>> {
     if (!this.supportsSessionListScope()) {
       throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable on this Host.')
     }
-    const result = await this.callValue<unknown>('session/list', { _request: {} }, undefined, {
+    const { cursor, ...sessionListScope } = scope
+    if ((cursor !== undefined || scope.limit !== undefined) && !this.supportsSessionListPagination()) {
+      throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'Session list pagination is unavailable on this Host.')
+    }
+    if ((scope.limit !== undefined && (!Number.isInteger(scope.limit) || scope.limit < 1 || scope.limit > SESSION_LIST_ROW_BUDGET))
+      || (cursor !== undefined && !isSessionListCursor(cursor))) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid session list page.')
+    }
+    const result = await this.callValue<unknown>('session/list', { _request: cursor === undefined ? {} : { cursor } }, undefined, {
       archivedFilter,
-      sessionListScope: scope,
+      sessionListScope,
       maxResponseBytes: SESSION_LIST_SCOPE_BYTES + 128, // Include the carrier envelope on transfer fallback.
     })
     if (!isRecord(result) || !Array.isArray(result.items) || result.items.length > SESSION_LIST_ROW_BUDGET
-      || typeof result.truncated !== 'boolean') {
+      || (scope.limit !== undefined && result.items.length > scope.limit)
+      || typeof result.truncated !== 'boolean'
+      || (result.nextCursor !== undefined && (!this.supportsSessionListPagination() || !result.truncated
+        || !isSessionListCursor(result.nextCursor) || result.nextCursor === cursor))) {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid scoped session list.')
     }
     const items = result.items.map(row => {
@@ -483,7 +501,7 @@ export class HarnessAlphaClient {
       if (session === undefined) throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid scoped session row.')
       return session
     })
-    return { items, truncated: result.truncated }
+    return { items, truncated: result.truncated, ...(result.nextCursor === undefined ? {} : { nextCursor: result.nextCursor }) }
   }
 
   async sessionList(options?: { archivedFilter?: SessionListArchivedFilter }): Promise<HarnessRemoteSession[]> {
@@ -2489,6 +2507,11 @@ function clientTimeZone(): string | undefined {
   } catch {
     return undefined
   }
+}
+
+function isSessionListCursor(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= SESSION_LIST_CURSOR_MAX_LENGTH
+    && !/[\s\0]/u.test(value)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

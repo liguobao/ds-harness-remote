@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
 import { posix, win32 } from 'node:path'
 import {
   SESSION_LIST_ROW_BUDGET,
+  SESSION_LIST_CURSOR_MAX_LENGTH,
   SESSION_LIST_SCOPE_BYTES,
   type ScopedSessionList,
   type SessionListArchivedFilter,
@@ -424,22 +427,83 @@ function workspaceRows(items: unknown[], registry: WorkspaceRegistry, id: string
   }
 }
 
-function boundScopedList(items: unknown[], matched: number): ScopedSessionList<unknown> {
-  // Leave room for the longer of the two boolean spellings and both brackets.
-  let bytes = Buffer.byteLength('{"items":[],"truncated":false}')
-  let count = 0
-  for (const item of items) {
-    bytes += Buffer.byteLength(JSON.stringify(item)) + (count === 0 ? 0 : 1)
-    if (bytes > SESSION_LIST_SCOPE_BYTES) break
-    count++
+interface SessionListPage extends SessionListScope {
+  emptyArgs?: boolean
+  cursor?: string
+  /** Applied after archive redaction. Budget exactly the row sent on the wire. */
+  projectRow?: (row: unknown) => unknown
+}
+
+const cursorPayload = z.strictObject({
+  args: z.strictObject({
+    _request: z.strictObject({
+      cursor: z.string().max(SESSION_LIST_CURSOR_MAX_LENGTH).regex(/^v1\.[er]\.[A-Za-z0-9_-]{43}\.\d{10}$/u),
+    }),
+  }),
+})
+
+function pageOrder(items: unknown[], archivedSet?: ReadonlySet<string>): unknown[] {
+  if (items.length <= SESSION_LIST_ROW_BUDGET) return items
+  // Preserve the legacy first page's root priority without losing its tail.
+  return items.slice().sort((left, right) =>
+    Number(isListableRemoteSession(right)) - Number(isListableRemoteSession(left))
+    || Number(isArchivedRow(left, archivedSet)) - Number(isArchivedRow(right, archivedSet))
+    || updatedAtOf(right) - updatedAtOf(left))
+}
+
+function boundScopedList(
+  rows: unknown[],
+  page: SessionListPage,
+  filter: SessionListArchivedFilter,
+  archived: ReadonlySet<string> | undefined,
+): ScopedSessionList<unknown> {
+  // Bind the offset to the filtered order, not to a scan's short TTL. This
+  // detects changes between pages. Every read still checks live membership.
+  const digest = createHash('sha256')
+  digest.update(JSON.stringify([filter, page.workspaceId ?? null]))
+  for (const row of rows) digest.update(JSON.stringify([isRecord(row) ? row.sessionId : null]))
+  const prefix = (page.emptyArgs ? 'v1.e.' : 'v1.r.') + digest.digest('base64url') + '.'
+  const token = (position: number) => prefix + String(position).padStart(10, '0')
+  let position = 0
+  if (page.cursor !== undefined) {
+    position = Number(page.cursor.slice(prefix.length))
+    if (position < 1 || position >= rows.length || token(position) !== page.cursor) {
+      throw new RpcError('INVALID_MESSAGE', 'Invalid or stale session list cursor. Restart at the first page.')
+    }
   }
-  return { items: items.slice(0, count), truncated: count < matched }
+
+  const limit = page.limit ?? SESSION_LIST_ROW_BUDGET
+  const finalBytes = Buffer.byteLength(JSON.stringify({ items: [], truncated: false }))
+  const moreBytes = Buffer.byteLength(JSON.stringify({ items: [], truncated: true, nextCursor: token(0) }))
+  const items: unknown[] = []
+  let skipped = false
+  let rowBytes = 0
+  for (; position < rows.length && items.length < limit; position++) {
+    const row = rows[position]
+    const safe = archived && isRecord(row) && typeof row.sessionId === 'string' && archived.has(row.sessionId)
+      ? stripArchivedSessionProjections(row)
+      : row
+    const item = page.projectRow === undefined ? safe : page.projectRow(safe)
+    const bytes = Buffer.byteLength(JSON.stringify(item))
+    const overhead = position + 1 < rows.length ? moreBytes : finalBytes
+    if (bytes + overhead > SESSION_LIST_SCOPE_BYTES) {
+      // This row cannot fit even on a fresh page. Advance past it exactly once.
+      skipped = true
+      continue
+    }
+    const total = rowBytes + bytes + (items.length === 0 ? 0 : 1)
+    if (total + overhead > SESSION_LIST_SCOPE_BYTES) break
+    items.push(item)
+    rowBytes = total
+  }
+  if (position < rows.length) return { items, truncated: true, nextCursor: token(position) }
+  return { items, truncated: skipped }
 }
 
 function projectSessionListResult(
   sanitizedResult: TypertRpcResult,
   options: FilterSessionListOptions,
-  scope?: { request: SessionListScope; registry: WorkspaceRegistry },
+  scope?: { request: SessionListPage; registry: WorkspaceRegistry },
 ): TypertRpcResult {
   const archivedSet = options.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
   function project(items: unknown[]): ScopedSessionList<unknown> {
@@ -452,13 +516,16 @@ function projectSessionListResult(
     const selected = scope?.request.workspaceId === undefined
       ? filtered
       : workspaceRows(filtered, scope.registry, scope.request.workspaceId)
+    if (scope !== undefined) {
+      return boundScopedList(pageOrder(selected, archivedSet), scope.request, options.archivedFilter ?? 'all', archivedOrSubagentIds)
+    }
     const projected = trimSessionCatalogRows('session/list', selected, archivedSet)
     const rows = archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
       ? projected.map(item => isRecord(item) && typeof item.sessionId === 'string' && archivedOrSubagentIds.has(item.sessionId)
           ? stripArchivedSessionProjections(item)
           : item)
       : projected
-    return scope === undefined ? { items: rows, truncated: false } : boundScopedList(rows, selected.length)
+    return { items: rows, truncated: false }
   }
   if (scope === undefined) return transformSessionListResult(sanitizedResult, items => project(items).items)
   if (!sanitizedResult.ok) return sanitizedResult
@@ -564,9 +631,20 @@ export class HostSessionListCache {
     payload: unknown,
     signal: AbortSignal,
     archivedFilter: SessionListArchivedFilter = 'all',
-    scope?: SessionListScope,
+    scope?: SessionListPage,
   ): Promise<SessionListLookupResult> {
     if (!scope) return this.lookup(payload, signal, archivedFilter)
+    if (!isDefaultSessionListPayload(payload)) {
+      const parsed = cursorPayload.safeParse(payload)
+      if (!parsed.success) throw new RpcError('INVALID_MESSAGE', 'Invalid session list cursor payload.')
+      const cursor = parsed.data.args._request.cursor
+      payload = cursor.startsWith('v1.e.') ? { args: {} } : { args: { _request: {} } }
+      scope = { ...scope, cursor }
+    }
+    scope = { ...scope, emptyArgs: defaultSessionListPayloadKey(payload) === 'empty' }
+    if (scope.limit !== undefined && (!Number.isInteger(scope.limit) || scope.limit < 1 || scope.limit > SESSION_LIST_ROW_BUDGET)) {
+      throw new RpcError('INVALID_MESSAGE', 'Invalid session list limit.')
+    }
     if (!this.supportsScope() || !readArchivedSessionIdsSafe(this.readArchivedSessionIds)) {
       throw new RpcError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable.')
     }
@@ -589,7 +667,7 @@ export class HostSessionListCache {
     payload: unknown,
     signal: AbortSignal,
     archivedFilter: SessionListArchivedFilter,
-    scope?: SessionListScope,
+    scope?: SessionListPage,
   ): Promise<SessionListLookupResult> {
     signal.throwIfAborted()
     if (this.closed) {
@@ -778,7 +856,7 @@ export class HostSessionListCache {
   private projectOutcome(
     outcome: SessionListScanOutcome,
     archivedFilter: SessionListArchivedFilter,
-    scope?: SessionListScope,
+    scope?: SessionListPage,
   ): SessionListProjectionEntry {
     const archivedSessionIds = readArchivedSessionIdsSafe(this.readArchivedSessionIds)
     if (scope !== undefined) {

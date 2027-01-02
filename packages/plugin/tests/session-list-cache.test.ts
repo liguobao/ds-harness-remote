@@ -1,3 +1,4 @@
+import { SESSION_LIST_SCOPE_BYTES } from '@ds-harness-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -243,6 +244,72 @@ describe('HostSessionListCache', () => {
         },
       },
     ])
+  })
+
+  it('pages all matching rows past the legacy cap and rejects a changed view', async () => {
+    const signal = new AbortController().signal
+    const rows = Array.from({ length: 2051 }, (_, i) => ({ sessionId: 's' + i, updatedAt: 2051 - i, cwd: '/a' }))
+    const members = rows.slice(1).map(row => row.sessionId)
+    const dispatch = vi.fn(async (_endpoint: string, _payload: unknown) => ({ ok: true as const, value: { items: rows } }))
+    const cache = new HostSessionListCache(gateway({ dispatch }), {
+      readWorkspaceRegistry: () => ({ get: () => ({ path: '/a', sessionIds: members, attachSession: vi.fn() }) }),
+      readArchivedSessionIds: () => ['s2050'],
+    })
+    const page = async (workspaceId?: string, cursor?: string, limit = 2048) => {
+      const payload = { args: { _request: cursor ? { cursor } : {} } }
+      const { result } = await cache.get(payload, signal, 'active', { workspaceId, limit })
+      if (!result.ok) throw new Error('read failed')
+      return result.value as { items: typeof rows; nextCursor?: string; truncated: boolean }
+    }
+    try {
+      const global = await page()
+      expect(global.items).toEqual(rows.slice(0, 2048))
+      expect(await page(undefined, global.nextCursor)).toEqual({ items: rows.slice(2048, -1), truncated: false })
+      const scoped = await page('A')
+      expect(scoped.items).toEqual(rows.slice(1, 2049))
+      expect(await page('A', scoped.nextCursor, 1)).toEqual({ items: [rows[2049]], truncated: false })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+      expect(dispatch.mock.calls[0]?.[1]).toEqual({ args: { _request: {} } })
+      await expect(page('A', global.nextCursor)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(page('B', scoped.nextCursor)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(cache.get({ args: { _request: { cursor: scoped.nextCursor } } }, signal, 'all', { workspaceId: 'A' }))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      members.shift()
+      await expect(page('A', scoped.nextCursor)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    } finally {
+      await cache.close()
+    }
+  })
+
+  it('budgets final UTF-8 rows and cursor bytes, advancing over a single oversized summary', async () => {
+    const signal = new AbortController().signal
+    const giant = { sessionId: 'giant', title: '字'.repeat(700_000) }
+    const a = { sessionId: 'A', title: '字'.repeat(400_000) }
+    const b = { sessionId: 'B', title: '字'.repeat(400_000) }
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { items: [giant, a, b] } }))
+    const cache = new HostSessionListCache(gateway({ dispatch }), {
+      readWorkspaceRegistry: () => ({ get: () => undefined }), readArchivedSessionIds: () => [],
+    })
+    try {
+      const payload = { args: { _request: {} } }
+      const { result } = await cache.get(payload, signal, 'all', {})
+      if (!result.ok) throw new Error('read failed')
+      const first = result.value as { items: unknown[]; nextCursor: string; truncated: boolean }
+      expect(first.items).toEqual([a])
+      expect(first.truncated).toBe(true)
+      expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(SESSION_LIST_SCOPE_BYTES)
+      const next = await cache.get({ args: { _request: { cursor: first.nextCursor } } }, signal, 'all', {})
+      expect(next.result).toEqual({ ok: true, value: { items: [b], truncated: false } })
+      const compact = await cache.get(payload, signal, 'all', {
+        projectRow: row => ({ sessionId: (row as typeof giant).sessionId }),
+      })
+      expect(compact.result).toEqual({ ok: true, value: {
+        items: [{ sessionId: 'giant' }, { sessionId: 'A' }, { sessionId: 'B' }], truncated: false,
+      } })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+    } finally {
+      await cache.close()
+    }
   })
 
   it('detects canonical default session/list payloads and bypasses scoped, request-alias, or probe payloads', () => {

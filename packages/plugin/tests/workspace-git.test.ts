@@ -27,6 +27,15 @@ import {
   resolveGitExecutable,
   type WorkspaceGitHostOptions,
 } from '../src/workspace-git.js'
+import { extractDiffSectionPaths } from '../src/workspace-git/diff.js'
+import { parseNumstatZ } from '../src/workspace-git/parsers.js'
+import {
+  collectFilterOverrides,
+  localWorkspaceGitFs,
+  verifyGitDirOwnership,
+  type GitRunner,
+} from '../src/workspace-git/security.js'
+import { synthesizeUntrackedFileDiff } from '../src/workspace-git/untracked.js'
 import {
   MAX_TURN_SNAPSHOT_FILE_BYTES,
   WorkspaceTurnDiffStore,
@@ -1521,5 +1530,147 @@ describe('WorkspaceTurnDiffStore & Per-Turn Git Diff', { timeout: 30_000 }, () =
     expect(listed.turns).toHaveLength(1)
     expect(listed.turns[0]?.files.map(f => f.path)).toEqual(['bulk/f-0000.txt'])
     expect(listed.turns[0]?.truncated).toBe(true)
+  })
+})
+
+describe('workspace-git submodule boundaries', () => {
+  it('parseNumstatZ parses text, binary, NUL-separated renames, and filters disallowed .git paths', () => {
+    const raw = Buffer.from(
+      '12\t3\tsrc/app.ts\0'
+      + '-\t-\tassets/logo.png\0'
+      + '5\t2\t\0old/name.ts\0new/name.ts\0'
+      + '1\t0\t.git/config\0'
+      + '4\t1\t\0truncated-old.ts\0',
+      'utf8',
+    )
+    const parsed = parseNumstatZ(raw, true)
+    expect(parsed.get('src/app.ts')).toEqual({ additions: 12, deletions: 3, isBinary: false })
+    expect(parsed.get('assets/logo.png')).toEqual({ additions: null, deletions: null, isBinary: true })
+    expect(parsed.get('new/name.ts')).toEqual({ additions: 5, deletions: 2, isBinary: false })
+    expect(parsed.has('.git/config')).toBe(false)
+    expect(parsed.has('truncated-old.ts')).toBe(false)
+  })
+
+  it('extractDiffSectionPaths parses plain, quoted, and combined diff headers', () => {
+    expect(extractDiffSectionPaths('diff --git a/src/a.ts b/src/a.ts')).toEqual(['src/a.ts', 'src/a.ts'])
+    expect(extractDiffSectionPaths('diff --git "a/dir/with \\"quote\\".ts" "b/dir/with \\"quote\\".ts"')).toEqual([
+      'dir/with "quote".ts',
+      'dir/with "quote".ts',
+    ])
+    expect(extractDiffSectionPaths('diff --cc src/conflict.ts')).toEqual(['src/conflict.ts'])
+    expect(extractDiffSectionPaths('diff --combined src/merged.ts')).toEqual(['src/merged.ts'])
+  })
+
+  it('verifyGitDirOwnership accepts in-tree .git, worktree backlinks, and submodule core.worktree, and rejects forged gitfiles', async () => {
+    const root = await createTempDir('dsh-gitdir-verify-')
+    const repoTop = join(root, 'repo')
+    const inTreeGit = join(repoTop, '.git')
+    await mkdir(inTreeGit, { recursive: true })
+    const unusedRunner: GitRunner = async () => ({ exitCode: 1, stdout: Buffer.alloc(0), stderr: '', stdoutTruncated: false })
+    await expect(verifyGitDirOwnership(repoTop, inTreeGit, unusedRunner)).resolves.toBeUndefined()
+
+    // Forged gitfile pointing at an unrelated external gitdir without a matching backlink
+    const forgedTop = join(root, 'forged')
+    const foreignGitDir = join(root, 'foreign.git')
+    await mkdir(forgedTop, { recursive: true })
+    await mkdir(foreignGitDir, { recursive: true })
+    await writeFile(join(forgedTop, '.git'), `gitdir: ${foreignGitDir}\n`)
+    await expect(verifyGitDirOwnership(forgedTop, foreignGitDir, unusedRunner)).rejects.toMatchObject({
+      code: 'WORKSPACE_GIT_UNSAFE_REPO',
+    })
+
+    // Valid linked worktree backlink: <gitdir>/gitdir -> <toplevel>/.git
+    await writeFile(join(foreignGitDir, 'gitdir'), `${join(forgedTop, '.git')}\n`)
+    await expect(verifyGitDirOwnership(forgedTop, foreignGitDir, unusedRunner)).resolves.toBeUndefined()
+
+    // Valid submodule backlink via <gitdir>/config core.worktree
+    const subTop = join(root, 'sub')
+    const subGitDir = join(root, 'modules-sub')
+    await mkdir(subTop, { recursive: true })
+    await mkdir(subGitDir, { recursive: true })
+    await writeFile(join(subTop, '.git'), `gitdir: ${subGitDir}\n`)
+    await writeFile(join(subGitDir, 'config'), `[core]\n\tworktree = ${subTop}\n`)
+    const submoduleRunner: GitRunner = async () => ({
+      exitCode: 0,
+      stdout: Buffer.from(`${subTop}\n`, 'utf8'),
+      stderr: '',
+      stdoutTruncated: false,
+    })
+    await expect(verifyGitDirOwnership(subTop, subGitDir, submoduleRunner)).resolves.toBeUndefined()
+  })
+
+  it('collectFilterOverrides neutralizes filter drivers and rejects promisor, oversized, or unsafe filter names', async () => {
+    const baseEnv = buildSanitizedGitEnv({})
+    const okRunner: GitRunner = async () => ({
+      exitCode: 0,
+      stdout: Buffer.from('filter.lfs.clean\0filter.lfs.smudge\0', 'utf8'),
+      stderr: '',
+      stdoutTruncated: false,
+    })
+    const overrides = await collectFilterOverrides('/tmp', baseEnv, okRunner)
+    expect(overrides).toBeDefined()
+    expect(overrides?.args).toContain('filter.lfs.clean=')
+    expect(overrides?.args).toContain('filter.lfs.process=')
+    expect(overrides?.args).toContain('filter.lfs.required=false')
+    expect(overrides?.env.GIT_CONFIG_COUNT).toBe('4')
+
+    const promisorRunner: GitRunner = async () => ({
+      exitCode: 0,
+      stdout: Buffer.from('extensions.partialclone\0', 'utf8'),
+      stderr: '',
+      stdoutTruncated: false,
+    })
+    await expect(collectFilterOverrides('/tmp', baseEnv, promisorRunner)).rejects.toMatchObject({
+      code: 'WORKSPACE_GIT_UNSAFE_REPO',
+    })
+
+    const manyDrivers = Array.from({ length: 129 }, (_, idx) => `filter.d${idx}.clean\0`).join('')
+    const tooManyRunner: GitRunner = async () => ({
+      exitCode: 0,
+      stdout: Buffer.from(manyDrivers, 'utf8'),
+      stderr: '',
+      stdoutTruncated: false,
+    })
+    await expect(collectFilterOverrides('/tmp', baseEnv, tooManyRunner)).rejects.toMatchObject({
+      code: 'WORKSPACE_GIT_UNSAFE_REPO',
+    })
+
+    const equalsRunner: GitRunner = async () => ({
+      exitCode: 0,
+      stdout: Buffer.from('filter.bad=name.clean\0', 'utf8'),
+      stderr: '',
+      stdoutTruncated: false,
+    })
+    const execHostFs = { ...localWorkspaceGitFs, execHost: true }
+    await expect(collectFilterOverrides('/tmp', baseEnv, equalsRunner, undefined, undefined, execHostFs)).rejects.toMatchObject({
+      code: 'WORKSPACE_GIT_UNSAFE_REPO',
+    })
+  })
+
+  it('synthesizeUntrackedFileDiff handles empty, binary, no-trailing-newline, and max-lines truncation', async () => {
+    const dir = await createTempDir('dsh-untracked-diff-')
+
+    const emptyPath = join(dir, 'empty.txt')
+    await writeFile(emptyPath, '')
+    const emptyRes = await synthesizeUntrackedFileDiff(emptyPath, 'empty.txt', 'all')
+    expect(emptyRes).toMatchObject({ isBinary: false, additions: 0, deletions: 0, lines: 2, truncated: false })
+
+    const binPath = join(dir, 'data.bin')
+    await writeFile(binPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
+    const binRes = await synthesizeUntrackedFileDiff(binPath, 'data.bin', 'all')
+    expect(binRes).toMatchObject({ isBinary: true, diff: '', bytes: 0, truncated: false })
+
+    const noNlPath = join(dir, 'nonl.txt')
+    await writeFile(noNlPath, 'line1\nline2', 'utf8')
+    const noNlRes = await synthesizeUntrackedFileDiff(noNlPath, 'nonl.txt', 'all')
+    expect(noNlRes.diff).toContain('\\ No newline at end of file')
+    expect(noNlRes.additions).toBe(2)
+
+    const longPath = join(dir, 'long.txt')
+    await writeFile(longPath, `${Array.from({ length: WORKSPACE_GIT_MAX_DIFF_LINES + 25 }, (_, i) => `row-${i}`).join('\n')}\n`, 'utf8')
+    const longRes = await synthesizeUntrackedFileDiff(longPath, 'long.txt', 'all')
+    expect(longRes.truncated).toBe(true)
+    expect(longRes.truncatedReason).toBe('max-lines')
+    expect(longRes.lines).toBe(WORKSPACE_GIT_MAX_DIFF_LINES)
   })
 })
