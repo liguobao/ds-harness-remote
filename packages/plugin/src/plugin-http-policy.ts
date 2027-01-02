@@ -59,3 +59,12 @@ export function validHttpEndpoint(key: string): boolean {
     && !RESERVED_REMOTE_RPC_NAMESPACES.has(ns)
     && !segments.some(part => forbidden.test(part))
 }
+
+export const TIMELINE_PACKAGE = '@deepseek-ai/dsh-timeline'
+export const TIMELINE_CHANNEL = '/timeline'
+export const TIMELINE_EDIT_ENDPOINT = 'web POST /timeline/edit'
+
+/** Built-in HTTP routes that require an explicit Host grant in `remoteRpcPluginGrants`. */
+export function isGrantableBuiltInHttpEndpoint(packageName: unknown, endpoint: unknown): boolean {
+  return packageName === TIMELINE_PACKAGE && endpoint === TIMELINE_EDIT_ENDPOINT
+}

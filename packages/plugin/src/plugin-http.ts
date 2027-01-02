@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { z } from 'zod'
 import { Readable } from 'node:stream'
 import { GrindUpload } from './grind-upload.js'
@@ -5,7 +6,16 @@ import { grindRequestSchema } from '@ds-harness-remote/protocol'
 import type { Context } from '@deepseek-ai/cordis'
 import { MAX_SECURE_MESSAGE_BYTES, type PluginHttpCall } from '@ds-harness-remote/protocol'
 import { browserCookie, resolvePluginWebRuntime } from './dsh-web-upstream.js'
-import { BOT_ENDPOINT, isBuiltInPluginPackage, parseHttpEndpointKey, validHttpEndpoint, type ParsedHttpEndpoint } from './plugin-http-policy.js'
+import {
+  BOT_ENDPOINT,
+  isBuiltInPluginPackage,
+  parseHttpEndpointKey,
+  TIMELINE_CHANNEL,
+  TIMELINE_EDIT_ENDPOINT,
+  TIMELINE_PACKAGE,
+  validHttpEndpoint,
+  type ParsedHttpEndpoint,
+} from './plugin-http-policy.js'
 import { withSignal } from './plugin-route-dispatcher.js'
 import type { OwnerPeerLike } from './owner-peer.js'
 import { RpcError } from './safe-error.js'
@@ -136,7 +146,9 @@ function* labels(effects: ReturnType<Fiber['getEffects']>): Generator<string> {
 export function httpOwners(ctx: Context, only?: string): Map<string, string> {
   const owners = new Map<string, string>()
   const add = (key: string, name: string) => {
-    if ((only && only !== key) || !validHttpEndpoint(key) || (key === BOT_ENDPOINT && name !== 'ds-bot')) return
+    if ((only && only !== key) || !validHttpEndpoint(key)
+      || (key === BOT_ENDPOINT && name !== 'ds-bot')
+      || (key === TIMELINE_EDIT_ENDPOINT && name !== TIMELINE_PACKAGE)) return
     owners.set(key, owners.has(key) ? '' : name)
   }
   const connection = ctx.get('connection', false) as Connection | undefined
@@ -168,6 +180,9 @@ export function httpOwners(ctx: Context, only?: string): Map<string, string> {
     // A bare WebServer handler has no method metadata. Never infer POST.
     for (const method of route.resource ? ['GET'] : route.methods ?? ['GET']) add(`web ${method} ${path}`, name)
   }
+  if ((!only || only === TIMELINE_EDIT_ENDPOINT) && findTimelineEditRoute(ctx) !== undefined) {
+    add(TIMELINE_EDIT_ENDPOINT, TIMELINE_PACKAGE)
+  }
   return owners
 }
 
@@ -195,6 +210,49 @@ function storedPrefixRoutes(server: WebServer): WebRoute[] {
     }
   }
   return routes
+}
+
+function findConnectionRpcChannelOwner(ctx: Context, channel: string): string | undefined {
+  const impl = ctx.reflect._getImpl('connection')
+  if (!impl) return undefined
+  const expectedLabel = `client-connection: ${channel} rpc channel`
+  let owner: string | undefined
+  let count = 0
+  for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+    if (fiber.ctx.reflect._getImpl('connection') !== impl) continue
+    for (const label of labels(fiber.getEffects())) {
+      if (label !== expectedLabel) continue
+      count += 1
+      const name = loaderName(ctx, fiber)
+      if (!name) return undefined
+      owner = name
+    }
+  }
+  return count === 1 ? owner : undefined
+}
+
+/**
+ * Verify the active `@deepseek-ai/dsh-timeline` `/timeline` Connection RPC
+ * prefix route without depending on `observeWebRoutes()` registration order.
+ */
+function findTimelineEditRoute(ctx: Context): WebRoute | undefined {
+  if (findConnectionRpcChannelOwner(ctx, TIMELINE_CHANNEL) !== TIMELINE_PACKAGE) return undefined
+  const rawServer = ctx.reflect._getImpl('webServer')?.value as WebServer | undefined
+  const server = (rawServer ?? ctx.get('webServer', false)) as WebServer | undefined
+  if (!server) return undefined
+  if (server.exact instanceof Map && server.exact.has('/timeline/edit')) return undefined
+  let matched: WebRoute | undefined
+  for (const route of storedPrefixRoutes(server)) {
+    if (route.kind !== 'prefix' || normalizePrefix(route.path) !== TIMELINE_CHANNEL) continue
+    if (matched !== undefined) return undefined
+    matched = route
+  }
+  if (!matched || matched.auth !== 'required' || typeof matched.handler !== 'function') return undefined
+  const observed = webOwners.get(matched)
+  if (observed !== undefined && (observed.handler !== matched.handler || loaderName(ctx, observed.fiber) !== TIMELINE_PACKAGE)) {
+    return undefined
+  }
+  return matched
 }
 
 /**
@@ -271,12 +329,21 @@ function resolveWebRoute(
     if (!name) return { kind: 'blocked' }
     if (isBuiltInPluginPackage(name)) return { kind: 'builtin' }
     const forwardableMethods = route.resource ? ['GET'] : route.methods ?? ['GET']
-    if (allowForward && validHttpEndpoint(key) && isThirdPartyPackage(name)
+    if (allowForward && key !== TIMELINE_EDIT_ENDPOINT && validHttpEndpoint(key) && isThirdPartyPackage(name)
       && (route.auth === undefined || route.auth === 'required')
       && forwardableMethods.includes(parsed.method)) {
       return { kind: 'forwardable', packageName: name }
     }
     return { kind: 'blocked' }
+  }
+  if (allowForward && key === TIMELINE_EDIT_ENDPOINT) {
+    if (findTimelineEditRoute(ctx) !== undefined) {
+      return { kind: 'forwardable', packageName: TIMELINE_PACKAGE }
+    }
+    const hasTimelineRoute = storedPrefixRoutes(server).some(route =>
+      route.kind === 'prefix' && normalizePrefix(route.path) === TIMELINE_CHANNEL)
+      || connectionChannelOwners(ctx).has(TIMELINE_CHANNEL)
+    return hasTimelineRoute ? { kind: 'blocked' } : { kind: 'none' }
   }
   const channelOwners = connectionChannelOwners(ctx)
   const checkedRoutes = new Set<WebRoute>()
@@ -393,6 +460,10 @@ export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], p
     || !validHttpEndpoint(body.endpoint) || !allowed()) refused()
   signal = AbortSignal.any([signal, owner.signal])
   signal.throwIfAborted()
+  if (body.endpoint === TIMELINE_EDIT_ENDPOINT) {
+    if (body.packageName !== TIMELINE_PACKAGE) refused()
+    return dispatchTimelineEdit(ctx, owner, body.payload, allowed, signal)
+  }
   const [kind, method, path] = body.endpoint.split(' ')
   const init: RequestInit = { method, redirect: 'error', signal }
   const headers = new Headers({ accept: 'application/json' })
@@ -441,6 +512,84 @@ export async function dispatchHttp(ctx: Context, body: PluginHttpCall['body'], p
   } finally {
     void reader.cancel().catch(() => {})
   }
+}
+
+async function dispatchTimelineEdit(
+  ctx: Context,
+  owner: OwnerPeerLike,
+  payload: unknown,
+  allowed: () => boolean,
+  signal: AbortSignal,
+) {
+  const route = findTimelineEditRoute(ctx)
+  if (!route || typeof route.handler !== 'function') refused()
+  const bodyBuffer = Buffer.from(JSON.stringify(payload), 'utf8')
+  const req = Object.assign(Readable.from([bodyBuffer]), {
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'content-length': String(bodyBuffer.byteLength),
+    },
+    method: 'POST',
+    url: '/timeline/edit',
+  })
+  const headers = new Map<string, string>()
+  const chunks: Buffer[] = []
+  let length = 0
+  let oversized = false
+  const res = Object.assign(new EventEmitter(), {
+    statusCode: 200,
+    destroyed: false,
+    writableEnded: false,
+    setHeader(key: string, value: string | number | readonly string[]) {
+      headers.set(key.toLowerCase(), Array.isArray(value) ? value.join(', ') : String(value))
+    },
+    writeHead(status: number, extra?: Record<string, string | number | readonly string[]>) {
+      res.statusCode = status
+      if (extra) {
+        for (const [key, value] of Object.entries(extra)) res.setHeader(key, value)
+      }
+      return res
+    },
+    write(chunk: Uint8Array | string): boolean {
+      if (res.destroyed || res.writableEnded) return false
+      const buffer = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.from(chunk)
+      length += buffer.byteLength
+      if (length > MAX_SECURE_MESSAGE_BYTES) {
+        oversized = true
+        res.destroyed = true
+        res.emit('close')
+        return false
+      }
+      chunks.push(buffer)
+      return true
+    },
+    end(chunk?: Uint8Array | string) {
+      if (chunk !== undefined) res.write(chunk)
+      if (!res.writableEnded) {
+        res.writableEnded = true
+      }
+      return res
+    },
+  })
+  const onAbort = () => {
+    if (res.destroyed) return
+    res.destroyed = true
+    res.emit('close')
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    await withSignal(Promise.resolve(route.handler(req, res, owner)), signal)
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    req.destroy()
+  }
+  if (oversized) throw new RpcError('RESPONSE_TOO_LARGE', 'Plugin response too large.')
+  if (!res.writableEnded || !allowed() || findTimelineEditRoute(ctx) !== route) refused()
+  if (res.statusCode < 200 || res.statusCode >= 300 || !headers.get('content-type')?.match(/^application\/json(?:;|$)/i)) {
+    return { status: res.statusCode >= 400 || res.statusCode === 204 ? res.statusCode : 502, json: null }
+  }
+  return { status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown }
 }
 
 // Invoke only the installed Grind handler, in process. No HTTP listener, browser
