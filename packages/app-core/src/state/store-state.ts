@@ -73,6 +73,12 @@ export interface HandoffSessionResult {
   error?: string
 }
 
+export interface CreateSessionOptions {
+  excludeSavedDraft?: boolean
+  excludeSessionId?: string
+  onSession?: (session: RemoteSession) => void
+}
+
 export interface AppState {
   bootPhase: BootPhase
   config?: ServerConfig
@@ -227,7 +233,7 @@ export interface AppState {
   respondApproval(itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string): Promise<void>
   holdQuestionTimeout(itemId: string): void
   respondQuestion(itemId: string, selected: Record<string, string[]>, custom?: Record<string, string>): Promise<void>
-  createSession(workspaceId?: string, backend?: AgentBackend): Promise<boolean>
+  createSession(workspaceId?: string, backend?: AgentBackend, options?: CreateSessionOptions): Promise<boolean>
   loadSessionHandoffItems(session: RemoteSession): Promise<ChatItem[]>
   handoffSession(params: HandoffSessionParams): Promise<HandoffSessionResult>
   forkSession(sessionId: string, backend?: RemoteSession['backend'], lastTurnId?: string, messageId?: string): Promise<RemoteSession | undefined>

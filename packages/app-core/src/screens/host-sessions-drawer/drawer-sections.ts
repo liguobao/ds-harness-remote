@@ -8,17 +8,35 @@ import type { SessionFilterMode, SessionGroupBy, SessionOrderBy } from '../../se
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
 import { SESSION_PAGE_SIZE, type DrawerSection } from './types'
 
+export function resolveQuickNewSessionTargetWorkspace({
+  selected,
+  backend,
+  backendWorkspaces,
+  expandedWorkspaces,
+}: {
+  selected?: RemoteSession
+  backend: AgentBackend
+  backendWorkspaces: readonly WorkspaceView[]
+  expandedWorkspaces: Readonly<Record<string, boolean>>
+}): WorkspaceView | undefined {
+  return (selected && (selected.backend ?? 'harness') === backend
+    ? backendWorkspaces.find(w => w.sessionIds.includes(selected.sessionId))
+    : undefined)
+    ?? backendWorkspaces.find(w => expandedWorkspaces[`workspace:${backend}:${w.workspaceId}`])
+    ?? backendWorkspaces[0]
+}
+
 export function formatRelativeTime(timestamp?: number | string, now: number = Date.now()): string {
   if (!timestamp) return ''
   const time = typeof timestamp === 'string' ? new Date(timestamp).getTime() : timestamp
   const diff = Math.max(0, now - time)
   const mins = Math.floor(diff / 60000)
   if (mins < 1) return strings.time.now
-  if (mins < 60) return `${mins}m`
+  if (mins < 60) return strings.time.shortMinutes(mins)
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
+  if (hours < 24) return strings.time.shortHours(hours)
   const days = Math.floor(hours / 24)
-  return `${days}d`
+  return strings.time.shortDays(days)
 }
 
 export function isSessionRowPinned(
@@ -106,8 +124,6 @@ export interface BuildDrawerSectionsParams {
   backend: AgentBackend
   backendWorkspaces: readonly WorkspaceView[]
   filteredSessions: RemoteSession[]
-  recentIds: readonly string[]
-  selected?: RemoteSession
   expandedWorkspaces: Readonly<Record<string, boolean>>
   visibleCounts: Readonly<Record<string, number>>
   pinnedSet: ReadonlySet<string>
@@ -116,7 +132,6 @@ export interface BuildDrawerSectionsParams {
   manualOrders: Readonly<Record<string, string[]>>
   searchQuery: string
   allSessionsTitle: string
-  recentTitle: string
   pageSize?: number
 }
 
@@ -191,8 +206,6 @@ export function buildDrawerSections({
   backend,
   backendWorkspaces,
   filteredSessions,
-  recentIds,
-  selected,
   expandedWorkspaces,
   visibleCounts,
   pinnedSet,
@@ -201,7 +214,6 @@ export function buildDrawerSections({
   manualOrders,
   searchQuery,
   allSessionsTitle,
-  recentTitle,
   pageSize = SESSION_PAGE_SIZE,
 }: BuildDrawerSectionsParams): DrawerSection[] {
   const partitionPinned = (items: RemoteSession[]) => partitionPinnedSessions(items, pinnedSet, archivedSet)
@@ -215,49 +227,26 @@ export function buildDrawerSections({
     return [{ id: 'all', title: allSessionsTitle, data: partitioned, total: partitioned.length, expanded: true, depth: 0 }]
   }
 
-  const recentOrder = new Map(recentIds.map((id, index) => [id, index]))
-  if (selected) recentOrder.set(selected.sessionId, recentIds.length)
-  const recent = partitionPinned(
-    filteredSessions
-      .filter(session => recentOrder.has(session.sessionId))
-      .sort((a, b) => recentOrder.get(b.sessionId)! - recentOrder.get(a.sessionId)!)
-      .slice(0, 5),
-  )
-  const recentExpanded = expandedWorkspaces[`recent:${backend}`] ?? false
-  const recentSections: DrawerSection[] = recent.length
-    ? [{
-        id: `recent:${backend}`,
-        title: recentTitle,
-        data: recentExpanded ? recent : [],
-        total: recent.length,
-        expanded: recentExpanded,
-        depth: 0,
-      }]
-    : []
-
   const wsList: readonly (WorkspaceView | { workspaceId: string; title: string; path: string; sessionIds: string[] })[] =
     backendWorkspaces.length > 0 ? backendWorkspaces : [{ workspaceId: 'default', title: 'Default', path: '', sessionIds: [] }]
 
   if (groupBy === 'workspace') {
-    return [
-      ...recentSections,
-      ...buildFlatWorkspaceSections(
-        wsList,
-        backendWorkspaces,
-        filteredSessions,
-        backend,
-        orderBy,
-        manualOrders,
-        expandedWorkspaces,
-        visibleCounts,
-        partitionPinned,
-        pageSize,
-      ),
-    ]
+    return buildFlatWorkspaceSections(
+      wsList,
+      backendWorkspaces,
+      filteredSessions,
+      backend,
+      orderBy,
+      manualOrders,
+      expandedWorkspaces,
+      visibleCounts,
+      partitionPinned,
+      pageSize,
+    )
   }
 
   // groupBy === 'workspace-tree'
-  const treeSections = buildTreeSections({
+  return buildTreeSections({
     backend,
     wsList: [...wsList],
     filteredSessions,
@@ -271,8 +260,6 @@ export function buildDrawerSections({
     pageSize,
     defaultExpanded: false,
   })
-
-  return [...recentSections, ...treeSections]
 }
 
 export interface ComputeDragReorderParams {

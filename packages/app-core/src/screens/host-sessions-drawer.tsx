@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Animated, AppState, Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GlassBackdrop } from '../ui/components'
+import { KeyboardInset } from '../ui/keyboard-inset'
 import { useTheme } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { WINDOW_SIZE_MEDIUM, resolveOverlayDrawerWidth, resolveTopInset, useResponsiveLayout } from '../ui/responsive'
@@ -23,7 +24,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   onOpenDeviceInfo,
   onSelect,
   onHandoffSession,
-  onNewSession: _onNewSession,
+  onNewSession,
   onOpenAutomationTasks,
   onOpenPlugins,
   onOpenUsageQuota,
@@ -128,6 +129,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       onClose={motion.stableOnClose}
       onOpenDeviceInfo={onOpenDeviceInfo}
       onHandoffSession={onHandoffSession}
+      onNewSession={onNewSession}
       onSelect={onSelect}
       onOpenAutomationTasks={onOpenAutomationTasks}
       onOpenPlugins={onOpenPlugins}
@@ -207,11 +209,11 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
           <View
             style={[
               styles.drawerClip,
-              { paddingTop: topInset, paddingBottom: insets.bottom },
+              { paddingTop: topInset },
               cappedDrawer && styles.drawerClipCapped,
             ]}
           >
-            {body}
+            <KeyboardInset>{body}</KeyboardInset>
           </View>
         </Animated.View>
       </View>

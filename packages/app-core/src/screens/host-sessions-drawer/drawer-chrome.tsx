@@ -1,265 +1,39 @@
-import type { RefObject } from 'react'
-import { Animated, Keyboard, type LayoutChangeEvent, Platform, Pressable, Text, TextInput, View } from 'react-native'
-import { useInputFocus } from '../../ui/themed-text-input'
+import { useEffect, useRef, type RefObject } from 'react'
+import { ActivityIndicator, Animated, Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import {
   ArrowLeft,
+  Bot,
   ChevronDown,
   ChevronLeft,
   ChevronsUpDown,
   FolderPlus,
   Laptop,
+  ListFilter,
   Monitor,
-  MoreHorizontal,
   MoreVertical,
+  Plus,
   Search,
   Server,
-  Settings,
-  Sliders,
   X,
 } from 'lucide-react-native'
-import type { AgentBackend } from '../../types'
-import { strings } from '../../locales/i18n'
 import { harnessDisplayName } from '../../lib/handoff-preview'
+import { isCjkLanguage, strings } from '../../locales/i18n'
+import type { AgentBackend } from '../../types'
 import { IconButton } from '../../ui/components'
 import { ModeSwitchButton } from '../../ui/mode-switch-button'
-import type { ThemeColors } from '../../ui/theme-context'
+import { useInputFocus } from '../../ui/themed-text-input'
+import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { AttentionInboxPill } from '../attention-inbox-sheet'
-import { openMembershipPlan } from '../setup-screens'
 import type { DrawerStyles } from './types'
-
-export interface DrawerBrandHeaderProps {
-  inline: boolean
-  drawerMode: 'agent' | 'bot'
-  membershipLinkHidden: boolean
-  hasSettings: boolean
-  colors: ThemeColors
-  styles: DrawerStyles
-  onLayoutHeight: (height: number) => void
-  onDismissMembership: () => void
-  onGrind?: () => void
-  onOpenUsageQuota?: () => void
-  onSwitchMode: (nextMode: 'agent' | 'bot') => void
-  onOpenAppMenu: () => void
-}
-
-export function DrawerBrandHeader({
-  inline,
-  drawerMode,
-  membershipLinkHidden,
-  hasSettings,
-  colors,
-  styles,
-  onLayoutHeight,
-  onDismissMembership,
-  onSwitchMode,
-  onGrind,
-  onOpenUsageQuota,
-  onOpenAppMenu,
-}: DrawerBrandHeaderProps) {
-  const brandName = inline ? 'DSH Remote' : 'DS Harness Remote'
-  const more = !inline && hasSettings && (
-    <IconButton
-      dense
-      round
-      label={strings.settings.more}
-      icon={MoreVertical}
-      onPress={() => { Keyboard.dismiss(); onOpenAppMenu() }}
-    />
-  )
-  const onLayout = (event: LayoutChangeEvent) => {
-    const nextHeight = Math.round(event.nativeEvent.layout.height)
-    if (nextHeight > 0) onLayoutHeight(nextHeight)
-  }
-  if (drawerMode === 'bot') {
-    return (
-      <View style={[styles.brandHeader, styles.botHeader]} onLayout={onLayout}>
-        <IconButton
-          dense
-          round
-          label={strings.common.back}
-          icon={Platform.OS === 'ios' ? ChevronLeft : ArrowLeft}
-          onPress={() => { Keyboard.dismiss(); onSwitchMode('agent') }}
-        />
-        <Text accessibilityRole="header" style={[styles.brandTitle, styles.botTitle]} numberOfLines={1}>DS Bot</Text>
-        <View style={styles.botHeaderAction}>{more}</View>
-      </View>
-    )
-  }
-  return (
-    <View style={styles.brandHeader} onLayout={onLayout}>
-      <View style={styles.brandTitleSlot}>
-        <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>
-          {brandName}
-        </Text>
-        {!membershipLinkHidden && (
-          <View style={styles.membershipChip}>
-            <Pressable
-              accessibilityRole="link"
-              hitSlop={{ top: 4, bottom: 8, left: 6 }}
-              onPress={() => void openMembershipPlan()}
-              style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}
-            >
-              <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.settings.membership.hideLink}
-              hitSlop={{ top: 4, bottom: 8, right: 6 }}
-              onPress={onDismissMembership}
-              style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}
-            >
-              <X size={11} color={colors.muted} strokeWidth={2} />
-            </Pressable>
-          </View>
-        )}
-      </View>
-      <View style={styles.brandActions}>
-        <ModeSwitchButton
-          onGrind={onGrind}
-          onOpenUsageQuota={onOpenUsageQuota}
-          round
-          onPress={() => { Keyboard.dismiss(); onSwitchMode('bot') }}
-        />
-        {more}
-      </View>
-    </View>
-  )
-}
-
-export interface DrawerWorkspacesToolbarProps {
-  toolbarRef: RefObject<View | null>
-  backend: AgentBackend
-  showSearch: boolean
-  searchMounted: boolean
-  searchMotion: Animated.Value
-  searchQuery: string
-  showConfigModal: boolean
-  colors: ThemeColors
-  styles: DrawerStyles
-  onOpenHarnessPicker: () => void
-  onToggleSearch: () => void
-  onChangeSearchQuery: (query: string) => void
-  onToggleConfig: () => void
-  onOpenCreateWorkspace: () => void
-}
-
-export function DrawerWorkspacesToolbar({
-  toolbarRef,
-  backend,
-  showSearch,
-  searchMounted,
-  searchMotion,
-  searchQuery,
-  showConfigModal,
-  colors,
-  styles,
-  onOpenHarnessPicker,
-  onToggleSearch,
-  onChangeSearchQuery,
-  onToggleConfig,
-  onOpenCreateWorkspace,
-}: DrawerWorkspacesToolbarProps) {
-  const searchFocus = useInputFocus()
-  return (
-    <>
-      <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
-        <View style={styles.workspacesToolbar}>
-          <View style={styles.workspacesTitleGroup}>
-            <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
-              hitSlop={6}
-              onPress={onOpenHarnessPicker}
-              style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
-            >
-              <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
-              <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
-            </Pressable>
-          </View>
-          <View style={styles.toolbarActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.comfort.search}
-              hitSlop={6}
-              onPress={onToggleSearch}
-              style={styles.iconBtn}
-            >
-              <Search size={17} color={showSearch ? colors.ink : colors.muted} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.sessions.viewOptions}
-              hitSlop={6}
-              onPress={onToggleConfig}
-              style={styles.iconBtn}
-            >
-              <Sliders size={17} color={showConfigModal ? colors.ink : colors.muted} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.sessions.addWorkspace}
-              hitSlop={6}
-              onPress={onOpenCreateWorkspace}
-              style={styles.iconBtn}
-            >
-              <FolderPlus size={17} color={colors.muted} />
-            </Pressable>
-          </View>
-        </View>
-      </View>
-
-      {searchMounted && (
-        <Animated.View
-          style={[styles.searchContainer, searchFocus.frameStyle, {
-            opacity: searchMotion,
-            transform: [{ translateY: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
-          }]}
-        >
-          <Search size={16} color={colors.muted} />
-          <TextInput
-            {...searchFocus.inputProps}
-            value={searchQuery}
-            maxLength={500}
-            onChangeText={onChangeSearchQuery}
-            placeholder={strings.comfort.search}
-            placeholderTextColor={colors.muted}
-            style={styles.searchInput}
-            autoFocus
-          />
-        </Animated.View>
-      )}
-    </>
-  )
-}
-
-export interface DrawerHostFooterProps {
-  inline: boolean
-  hasBottomInset: boolean
-  connected: boolean
-  hasTrustedHost: boolean
-  connectionPhase: string
-  deviceName?: string
-  platform?: string
-  footerToolbarRef: RefObject<View | null>
-  colors: ThemeColors
-  styles: DrawerStyles
-  onLayoutAnchor?: () => void
-  onOpenDeviceInfo?: () => void
-  onOpenHostSwitcher?: () => void
-  onOpenAttentionInbox?: () => void
-  onOpenSettings?: () => void
-  onOpenInlineMenu: () => void
-}
 
 function resolveHostStatusMeta(connectionPhase: string, colors: ThemeColors) {
   if (connectionPhase === 'connected') {
-    return { dotColor: colors.onlineDot, label: strings.status.online }
+    return { dotColor: colors.onlineDot, label: strings.status.online, isOnline: true }
   }
   if (connectionPhase === 'connecting' || connectionPhase === 'reconnecting') {
-    return { dotColor: colors.warning, label: strings.status.waiting }
+    return { dotColor: colors.warning, label: strings.status.waiting, isOnline: false }
   }
-  return { dotColor: colors.disabled, label: strings.status.offline }
+  return { dotColor: colors.disabled, label: strings.status.offline, isOnline: false }
 }
 
 function resolveHostPlatformIcon(platform?: string) {
@@ -268,105 +42,498 @@ function resolveHostPlatformIcon(platform?: string) {
   return Laptop
 }
 
-export function DrawerHostFooter({
+export interface DrawerTopDeviceBarProps {
+  inline: boolean
+  narrowScreen?: boolean
+  language?: string
+  drawerMode: 'agent' | 'bot'
+  connected: boolean
+  hasTrustedHost: boolean
+  showConfigModal: boolean
+  hasActiveViewFilter?: boolean
+  toolbarRef: RefObject<View | null>
+  actionsPillRef: RefObject<View | null>
+  filterButtonRef?: RefObject<View | null>
+  colors: ThemeColors
+  styles: DrawerStyles
+  onLayoutHeight: (height: number) => void
+  onGrind?: () => void
+  onOpenUsageQuota?: () => void
+  onLayoutAnchor?: () => void
+  onSwitchMode: (nextMode: 'agent' | 'bot') => void
+  onOpenAttentionInbox?: () => void
+  onToggleConfig: () => void
+  onOpenAppMenu: () => void
+}
+
+export function DrawerTopDeviceBar({
   inline,
-  hasBottomInset,
+  narrowScreen = false,
+  language,
+  drawerMode,
   connected,
   hasTrustedHost,
+  showConfigModal,
+  hasActiveViewFilter = false,
+  toolbarRef,
+  actionsPillRef,
+  filterButtonRef,
+  colors,
+  styles,
+  onLayoutHeight,
+  onGrind,
+  onOpenUsageQuota,
+  onLayoutAnchor,
+  onSwitchMode,
+  onOpenAttentionInbox,
+  onToggleConfig,
+  onOpenAppMenu,
+}: DrawerTopDeviceBarProps) {
+  const brandName = inline || narrowScreen ? 'DSH Remote' : 'DS Harness Remote'
+  const showInbox = (connected || hasTrustedHost) && onOpenAttentionInbox !== undefined
+  const cjk = isCjkLanguage(language)
+
+  return (
+    <View
+      ref={toolbarRef}
+      collapsable={false}
+      style={[styles.topDeviceBar, inline && styles.topDeviceBarInline]}
+      onLayout={event => {
+        const nextHeight = Math.round(event.nativeEvent.layout.height)
+        if (nextHeight > 0) onLayoutHeight(nextHeight)
+        onLayoutAnchor?.()
+      }}
+    >
+      <View style={styles.brandTitleSlot}>
+        <Text
+          accessibilityRole="header"
+          style={[styles.brandTitle, cjk && styles.brandTitleCjk]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          {drawerMode === 'bot' ? 'DS\u00A0Bot' : brandName}
+        </Text>
+      </View>
+
+      <View style={styles.topRightGroup}>
+        {showInbox && (
+          <AttentionInboxPill
+            hideWhenEmpty
+            onPress={() => {
+              Keyboard.dismiss()
+              onOpenAttentionInbox()
+            }}
+          />
+        )}
+        {drawerMode === 'bot' ? (
+          <IconButton
+            dense
+            round
+            label={strings.common.back}
+            icon={Platform.OS === 'ios' ? ChevronLeft : ArrowLeft}
+            onPress={() => { Keyboard.dismiss(); onSwitchMode('agent') }}
+          />
+        ) : (
+          <ModeSwitchButton
+            round
+            onGrind={onGrind}
+            onOpenUsageQuota={onOpenUsageQuota}
+            onPress={() => { Keyboard.dismiss(); onSwitchMode('bot') }}
+          />
+        )}
+        <View
+          ref={actionsPillRef}
+          collapsable={false}
+          onLayout={onLayoutAnchor}
+          style={[styles.headerActionsPill, inline && styles.headerActionsPillInline]}
+        >
+          {drawerMode === 'agent' && (
+            <Pressable
+              ref={filterButtonRef}
+              accessibilityRole="button"
+              accessibilityLabel={strings.sessions.viewOptions}
+              accessibilityState={{ expanded: showConfigModal }}
+              hitSlop={{ top: 3, bottom: 3, left: 2, right: 1 }}
+              onPress={() => {
+                Keyboard.dismiss()
+                onToggleConfig()
+              }}
+              style={({ pressed }) => [
+                styles.headerActionBtn,
+                inline && styles.headerActionBtnInline,
+                pressed && styles.pressedBg,
+              ]}
+            >
+              <ListFilter
+                size={18}
+                color={showConfigModal || hasActiveViewFilter ? colors.primary : colors.ink}
+                strokeWidth={2}
+              />
+              {hasActiveViewFilter && !showConfigModal && (
+                <View pointerEvents="none" style={styles.filterActiveDot} />
+              )}
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={strings.settings.more}
+            hitSlop={{ top: 3, bottom: 3, left: 1, right: 2 }}
+            onPress={() => {
+              Keyboard.dismiss()
+              onOpenAppMenu()
+            }}
+            style={({ pressed }) => [
+              styles.headerActionBtn,
+              inline && styles.headerActionBtnInline,
+              pressed && styles.pressedBg,
+            ]}
+          >
+            <MoreVertical size={18} color={colors.ink} strokeWidth={2} />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  )
+}
+
+export interface DrawerContextBarProps {
+  inline: boolean
+  drawerMode: 'agent' | 'bot'
+  connectionPhase: string
+  deviceName?: string
+  platform?: string
+  backend: AgentBackend
+  colors: ThemeColors
+  styles: DrawerStyles
+  onOpenHostSwitcher?: () => void
+  onOpenDeviceInfo?: () => void
+  onOpenHarnessPicker: () => void
+  onOpenCreateWorkspace: () => void
+  onOfflineAction?: (message: string) => void
+}
+
+export function DrawerContextBar({
+  inline,
+  drawerMode,
   connectionPhase,
   deviceName,
   platform,
-  footerToolbarRef,
+  backend,
   colors,
   styles,
-  onLayoutAnchor,
-  onOpenDeviceInfo,
   onOpenHostSwitcher,
-  onOpenAttentionInbox,
-  onOpenSettings,
-  onOpenInlineMenu,
-}: DrawerHostFooterProps) {
-  const { dotColor: hostStatusDotColor, label: hostStatusLabel } = resolveHostStatusMeta(connectionPhase, colors)
-  const FooterHostIcon = resolveHostPlatformIcon(platform)
+  onOpenDeviceInfo,
+  onOpenHarnessPicker,
+  onOpenCreateWorkspace,
+  onOfflineAction,
+}: DrawerContextBarProps) {
+  const { highContrast } = useTheme()
+  const { dotColor, label: statusLabel, isOnline } = resolveHostStatusMeta(connectionPhase, colors)
+  const HostIcon = resolveHostPlatformIcon(platform)
   const hostTitle = deviceName ?? strings.devices.title
-  const showInbox = (connected || hasTrustedHost) && onOpenAttentionInbox !== undefined
-  const inboxPill = showInbox && (
-    <AttentionInboxPill
-      onPress={() => {
-        Keyboard.dismiss()
-        onOpenAttentionInbox()
-      }}
-    />
+  const canOpenDeviceInfo = isOnline && onOpenDeviceInfo !== undefined
+  const showStatusText = !isOnline || highContrast || drawerMode === 'bot'
+  const agentLabel = harnessDisplayName(backend)
+
+  const hostIconBadge = (
+    <View style={styles.deviceIconWrap}>
+      <HostIcon size={15} color={colors.ink} strokeWidth={1.9} />
+      <View style={[styles.contextStatusDot, { backgroundColor: dotColor }]} />
+    </View>
   )
 
   return (
-    <View style={[styles.hostFooterBar, hasBottomInset && styles.hostFooterBarWithInset, inline && styles.inlineFooterBar]} onLayout={onLayoutAnchor}>
-      <View style={[styles.hostFooterLeft, inline && styles.inlineHostRow]}>
+    <View style={[styles.contextBar, inline && styles.contextBarInline]}>
+      <View style={styles.contextHostPill}>
+        {canOpenDeviceInfo ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${hostTitle} · ${strings.devices.openInfo}`}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 0 }}
+            onPress={() => {
+              Keyboard.dismiss()
+              onOpenDeviceInfo()
+            }}
+            style={({ pressed }) => [styles.contextHostIconBtn, pressed && styles.pressedBg]}
+          >
+            {hostIconBadge}
+          </Pressable>
+        ) : (
+          <View style={styles.contextHostIconBtn} pointerEvents="none">
+            {hostIconBadge}
+          </View>
+        )}
+
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${hostTitle} · ${strings.devices.openInfo}`}
-          disabled={connectionPhase !== 'connected' || onOpenDeviceInfo === undefined}
+          accessibilityLabel={`${hostTitle} · ${statusLabel} · ${strings.remoteHosts.switchTitle}`}
+          accessibilityState={{ disabled: onOpenHostSwitcher === undefined }}
+          disabled={onOpenHostSwitcher === undefined}
+          hitSlop={{ top: 2, bottom: 2, left: 0, right: 2 }}
           onPress={() => {
             Keyboard.dismiss()
-            onOpenDeviceInfo?.()
+            onOpenHostSwitcher?.()
           }}
-          hitSlop={4}
-          style={({ pressed }) => [styles.hostFooterIcon, pressed && styles.pressedBg]}
+          style={({ pressed }) => [
+            styles.contextHostSwitchBtn,
+            pressed && onOpenHostSwitcher !== undefined && styles.pressedBg,
+          ]}
         >
-          <FooterHostIcon size={17} color={colors.ink} strokeWidth={1.8} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${hostTitle} · ${strings.remoteHosts.switchTitle}`}
-          disabled={onOpenHostSwitcher === undefined}
-          onPress={() => { Keyboard.dismiss(); onOpenHostSwitcher?.() }}
-          hitSlop={4}
-          style={({ pressed }) => [styles.hostFooterInfo, pressed && styles.pressedBg]}
-        >
-          <View style={[styles.hostFooterNameRow, inline && styles.inlineHostNameRow]}>
-            <Text numberOfLines={inline ? undefined : 1} style={styles.hostFooterName}>{hostTitle}</Text>
-          </View>
-          <View style={styles.hostFooterStatusRow}>
-            <View style={[styles.hostFooterDot, { backgroundColor: hostStatusDotColor }]} />
-            <Text numberOfLines={1} style={styles.hostFooterStatusText}>{hostStatusLabel}</Text>
-          </View>
-          {onOpenHostSwitcher !== undefined && <ChevronsUpDown size={13} color={colors.muted} strokeWidth={1.8} />}
+          <Text style={styles.contextHostName} numberOfLines={1} ellipsizeMode="tail">
+            {hostTitle}
+          </Text>
+          {showStatusText && (
+            <Text style={styles.contextHostStatus} numberOfLines={1}>
+              {statusLabel}
+            </Text>
+          )}
+          {onOpenHostSwitcher !== undefined && (
+            <ChevronsUpDown size={13} color={colors.muted} strokeWidth={1.9} />
+          )}
         </Pressable>
       </View>
-      {(showInbox || onOpenSettings !== undefined) && (
-        <View
-          ref={inline ? footerToolbarRef : undefined}
-          collapsable={inline ? false : undefined}
-          onLayout={onLayoutAnchor}
-          style={[styles.hostFooterRight, inline && styles.inlineToolbar]}
-        >
-          {inboxPill && (inline ? <View style={styles.inlineToolSlot}>{inboxPill}</View> : inboxPill)}
-          {inline && onOpenSettings !== undefined && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.settings.more}
-              onPress={() => { Keyboard.dismiss(); onOpenInlineMenu() }}
-              style={({ pressed }) => [styles.inlineToolSlot, pressed && styles.pressedBg]}
-            >
-              <MoreHorizontal size={20} color={colors.ink} strokeWidth={2} />
-            </Pressable>
-          )}
-          {onOpenSettings !== undefined && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.settings.title}
-              onPress={() => {
-                Keyboard.dismiss()
-                onOpenSettings()
-              }}
-              hitSlop={inline ? { top: 8, bottom: 8 } : 6}
-              style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
-            >
-              <Settings size={inline ? 18 : 17} color={colors.ink} strokeWidth={1.9} />
-            </Pressable>
-          )}
-        </View>
+
+      {drawerMode === 'agent' && (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${strings.sessions.agentPlatform} · ${agentLabel}`}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
+            onPress={() => {
+              Keyboard.dismiss()
+              onOpenHarnessPicker()
+            }}
+            style={({ pressed }) => [styles.contextAgentPill, pressed && styles.pressedBg]}
+          >
+            <Bot size={14} color={colors.muted} strokeWidth={1.9} />
+            <Text style={styles.contextAgentText} numberOfLines={1} ellipsizeMode="tail">
+              {agentLabel}
+            </Text>
+            <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isOnline ? strings.sessions.addWorkspace : `${strings.sessions.addWorkspace} · ${strings.plugins.connectHostFirst}`}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
+            onPress={() => {
+              Keyboard.dismiss()
+              if (!isOnline) {
+                onOfflineAction?.(strings.plugins.connectHostFirst)
+                return
+              }
+              onOpenCreateWorkspace()
+            }}
+            style={({ pressed }) => [
+              styles.contextAddWorkspaceBtn,
+              !isOnline && styles.contextControlMuted,
+              pressed && styles.pressedBg,
+            ]}
+          >
+            <FolderPlus size={17} color={isOnline ? colors.ink : colors.muted} strokeWidth={1.9} />
+          </Pressable>
+        </>
       )}
+    </View>
+  )
+}
+
+export interface DrawerBottomActionBarProps {
+  hasBottomInset: boolean
+  connected: boolean
+  creatingSession: boolean
+  busy: boolean
+  deviceName?: string
+  backend: AgentBackend
+  targetWorkspaceTitle?: string
+  showSearch: boolean
+  searchMounted: boolean
+  searchMotion: Animated.Value
+  searchQuery: string
+  reduceMotion: boolean
+  colors: ThemeColors
+  styles: DrawerStyles
+  onCreateSession: () => void
+  onOpenHostSwitcher?: () => void
+  onOfflineAction?: (message: string) => void
+  onOpenSearch: () => void
+  onCloseSearch: () => void
+  onChangeSearchQuery: (query: string) => void
+}
+
+export function DrawerBottomActionBar({
+  hasBottomInset,
+  connected,
+  creatingSession,
+  busy,
+  deviceName,
+  backend,
+  targetWorkspaceTitle,
+  showSearch,
+  searchMounted,
+  searchMotion,
+  searchQuery,
+  reduceMotion,
+  colors,
+  styles,
+  onCreateSession,
+  onOpenHostSwitcher,
+  onOfflineAction,
+  onOpenSearch,
+  onCloseSearch,
+  onChangeSearchQuery,
+}: DrawerBottomActionBarProps) {
+  const searchFocus = useInputFocus()
+  const searchInputRef = useRef<TextInput | null>(null)
+  const pending = creatingSession || busy
+  const agentLabel = harnessDisplayName(backend)
+  const newSessionLabel = deviceName
+    ? strings.sessions.newOnHost(deviceName)
+    : strings.sessions.newSession
+  const createA11yLabel = connected
+    ? (targetWorkspaceTitle
+        ? `${newSessionLabel} · ${targetWorkspaceTitle} · ${agentLabel}`
+        : `${newSessionLabel} · ${agentLabel}`)
+    : `${newSessionLabel} · ${strings.status.offline}`
+
+  // Collapse the morphing search pill back into the idle "+ New" + Search bar
+  // when the keyboard hides while the query is empty (matches swipe-down/back dismissal).
+  useEffect(() => {
+    if (!showSearch) return
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      if (searchQuery.trim() === '') onCloseSearch()
+    })
+    return () => sub.remove()
+  }, [showSearch, searchQuery, onCloseSearch])
+
+  const idleOpacity = searchMounted
+    ? searchMotion.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })
+    : 1
+  const idleScale = searchMounted && !reduceMotion
+    ? searchMotion.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] })
+    : 1
+  const searchTranslateX = reduceMotion
+    ? 0
+    : searchMotion.interpolate({ inputRange: [0, 1], outputRange: [18, 0] })
+  const searchScale = reduceMotion
+    ? 1
+    : searchMotion.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] })
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.bottomFloatingBar, hasBottomInset && styles.bottomFloatingBarWithInset]}
+    >
+      <View style={styles.bottomActionStack} pointerEvents="box-none">
+        <Animated.View
+          pointerEvents={showSearch ? 'none' : 'auto'}
+          accessibilityElementsHidden={showSearch}
+          importantForAccessibility={showSearch ? 'no-hide-descendants' : 'auto'}
+          style={[
+            styles.bottomActionRow,
+            { opacity: idleOpacity, transform: [{ scale: idleScale }] },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={createA11yLabel}
+            accessibilityState={{ disabled: pending, busy: creatingSession }}
+            onPress={() => {
+              if (pending) return
+              Keyboard.dismiss()
+              if (!connected) {
+                if (onOpenHostSwitcher) onOpenHostSwitcher()
+                else onOfflineAction?.(strings.plugins.connectHostFirst)
+                return
+              }
+              onCreateSession()
+            }}
+            style={({ pressed }) => [
+              styles.newSessionPill,
+              !connected && styles.newSessionPillOffline,
+              pressed && !pending && styles.floatingPillPressed,
+            ]}
+          >
+            <View style={styles.newSessionIconSlot}>
+              {creatingSession ? (
+                <ActivityIndicator size="small" color={colors.muted} />
+              ) : (
+                <Plus size={18} color={connected ? colors.ink : colors.muted} strokeWidth={2.1} />
+              )}
+            </View>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.newSessionPillText, !connected && styles.newSessionPillTextDisabled]}
+            >
+              {newSessionLabel}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={strings.comfort.search}
+            onPress={onOpenSearch}
+            style={({ pressed }) => [styles.floatingCircleBtn, pressed && styles.floatingPillPressed]}
+          >
+            <Search size={20} color={colors.ink} strokeWidth={2} />
+          </Pressable>
+        </Animated.View>
+
+        {searchMounted && (
+          <Animated.View
+            pointerEvents={showSearch ? 'auto' : 'none'}
+            accessibilityElementsHidden={!showSearch}
+            importantForAccessibility={showSearch ? 'auto' : 'no-hide-descendants'}
+            style={[
+              styles.floatingSearchOverlay,
+              {
+                opacity: searchMotion,
+                transform: [{ translateX: searchTranslateX }, { scale: searchScale }],
+              },
+            ]}
+          >
+            <View style={[styles.floatingSearchPill, searchFocus.frameStyle]}>
+              <Search size={18} color={colors.muted} strokeWidth={2} />
+              <TextInput
+                ref={searchInputRef}
+                {...searchFocus.inputProps}
+                accessibilityLabel={strings.comfort.search}
+                value={searchQuery}
+                editable={showSearch}
+                maxLength={500}
+                onChangeText={onChangeSearchQuery}
+                onSubmitEditing={() => Keyboard.dismiss()}
+                onBlur={event => {
+                  searchFocus.inputProps.onBlur?.(event)
+                  if (searchQuery.trim() === '') onCloseSearch()
+                }}
+                placeholder={strings.comfort.search}
+                placeholderTextColor={colors.muted}
+                style={styles.floatingSearchInput}
+                returnKeyType="search"
+                autoFocus
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={searchQuery.length > 0 ? strings.workspaces.clearSearch : strings.common.close}
+                hitSlop={4}
+                onPress={() => {
+                  if (searchQuery.length > 0) {
+                    onChangeSearchQuery('')
+                    searchInputRef.current?.focus()
+                    return
+                  }
+                  Keyboard.dismiss()
+                  onCloseSearch()
+                }}
+                style={({ pressed }) => [styles.searchClearBtn, pressed && styles.pressedBg]}
+              >
+                <X size={16} color={colors.muted} strokeWidth={2.1} />
+              </Pressable>
+            </View>
+          </Animated.View>
+        )}
+      </View>
     </View>
   )
 }

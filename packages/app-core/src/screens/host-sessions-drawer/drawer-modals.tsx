@@ -10,7 +10,8 @@ import { Alert } from '../../ui/alert'
 import { resolveSessionDisplayTitle } from '../session-title'
 import { SessionContextMenuModal } from '../session-context-menu-modal'
 import { CreateWorkspaceModal, RenameWorkspaceModal, WorkspaceActionsModal } from '../workspace-modals'
-import { HomeActionsMenu, type HomeActionsMenuAnchor } from '../setup-screens'
+import type { HomeActionsMenuAnchor } from '../../ui/home-menu-geometry'
+import { HomeActionsMenu } from '../setup-screens'
 import type { createModalActionQueue } from '../chat/modal-action-queue'
 import { HarnessPickerModal } from './harness-picker-modal'
 import { RenameSessionModal } from './rename-session-modal'
@@ -54,7 +55,6 @@ const CREATE_WORKSPACE_BUSY_ACTIONS = new Set([
 ])
 
 export interface DrawerModalsProps {
-  inline: boolean
   language: string
   connected: boolean
   busy?: string
@@ -134,7 +134,6 @@ export interface DrawerModalsProps {
 }
 
 export function DrawerModals({
-  inline,
   language,
   connected,
   busy,
@@ -427,10 +426,10 @@ export function DrawerModals({
                   Alert.alert(strings.automation.title, strings.automation.empty)
                 }
               }}
-              onSettings={inline ? undefined : () => {
+              onSettings={onOpenSettings ? () => {
                 onCloseAppMenu()
-                onOpenSettings?.()
-              }}
+                onOpenSettings()
+              } : undefined}
               onAbout={() => {
                 onCloseAppMenu()
                 onOpenAbout?.()

@@ -1,6 +1,6 @@
 import { GrindScreen } from '../grind-screen'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
 import { triggerLightHaptic } from '../../ui/haptics'
 import { Star, X } from 'lucide-react-native'
 import { useAppStore } from '../../state/store'
@@ -14,7 +14,7 @@ import { DEFAULT_BRAND_HEADER_HEIGHT, resolveDrawerHeaderMenuAnchor, type HomeAc
 import { spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
-import { DRAWER_FULL_CONTENT_MAX_WIDTH } from '../../ui/responsive'
+import { DRAWER_FULL_CONTENT_MAX_WIDTH, useResponsiveLayout } from '../../ui/responsive'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { browseStatus } from '../../lib/backend-groups'
 import { harnessDisplayName } from '../../lib/handoff-preview'
@@ -24,9 +24,9 @@ import { confirmInboundShareSessionIfPicking } from '../../services/inbound-shar
 import { saveWorkspaceBackend } from '../../services/storage'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
 import { BotSidebarSection } from '../bot-sidebar-section'
-import { DrawerBrandHeader, DrawerHostFooter, DrawerWorkspacesToolbar } from './drawer-chrome'
+import { DrawerBottomActionBar, DrawerContextBar, DrawerTopDeviceBar } from './drawer-chrome'
 import { DrawerModals } from './drawer-modals'
-import { buildDrawerSections, filterDrawerSessions, formatRelativeTime } from './drawer-sections'
+import { buildDrawerSections, filterDrawerSessions, formatRelativeTime, resolveQuickNewSessionTargetWorkspace } from './drawer-sections'
 import { SessionListRow } from './session-list-row'
 import { createStyles } from './styles'
 import { EMPTY_SECTIONS, SESSION_PAGE_SIZE, type DrawerSection, type HostSessionsDrawerBodyProps } from './types'
@@ -64,6 +64,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onOpenDeviceInfo,
   onSelect,
   onHandoffSession,
+  onNewSession,
   onOpenAutomationTasks,
   onOpenPlugins,
   onOpenUsageQuota,
@@ -97,13 +98,28 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const activeBotMode = botMode ?? store.persistedBotMode
   const [drawerMode, setDrawerMode] = useState<'agent' | 'bot'>(activeBotMode ? 'bot' : 'agent')
   const reduceMotion = useReduceMotion()
+  const { height: windowHeight } = useResponsiveLayout()
   const [refreshing, setRefreshing] = useState(false)
+  const [creatingQuickSession, setCreatingQuickSession] = useState(false)
+  const creatingQuickSessionRef = useRef(false)
   const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({})
   const toolbarRef = useRef<View>(null)
   const containerRef = useRef<View>(null)
-  const footerToolbarRef = useRef<View>(null)
-  const [footerAnchor, setFooterAnchor] = useState<HomeActionsMenuAnchor>()
+  const actionsPillRef = useRef<View>(null)
+  const filterButtonRef = useRef<View>(null)
+  const [inlineMenuAnchor, setInlineMenuAnchor] = useState<HomeActionsMenuAnchor>()
   const [brandHeaderHeight, setBrandHeaderHeight] = useState(DEFAULT_BRAND_HEADER_HEIGHT)
+
+  // The header toggle only browses the other roster. In single-pane phone
+  // overlay mode the underlying conversation stays untouched until an item is
+  // chosen; wide inline layouts commit the shell mode right away.
+  const handleSwitchMode = useCallback((nextMode: 'agent' | 'bot') => {
+    setDrawerMode(nextMode)
+    if (inline) {
+      saveHostMode(store.hostScope, nextMode)
+      onBotModeChange?.(nextMode === 'bot')
+    }
+  }, [inline, store.hostScope, onBotModeChange])
 
   const overlays = useDrawerOverlays({
     searchScope: JSON.stringify([store.hostScope, store.deviceId, backend]),
@@ -161,17 +177,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
   }, [store.connected, store.agentsOnly, backend, prefs.filterMode, store.archivedIds, loadArchivedSessions])
 
-  // The header toggle only browses the other roster. In single-pane phone
-  // overlay mode the underlying conversation stays untouched until an item is
-  // chosen; wide inline layouts commit the shell mode right away.
-  const handleSwitchMode = useCallback((nextMode: 'agent' | 'bot') => {
-    setDrawerMode(nextMode)
-    if (inline) {
-      saveHostMode(store.hostScope, nextMode)
-      onBotModeChange?.(nextMode === 'bot')
-    }
-  }, [inline, store.hostScope, onBotModeChange])
-
   const activateAgentMode = useCallback(() => {
     setDrawerMode('agent')
     saveHostMode(store.hostScope, 'agent')
@@ -214,15 +219,12 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const filteredSessions = useMemo(() => bodyHits.size === 0 ? matches
     : matches.filter(item => !bodyHits.has(item.sessionId)), [matches, bodyHits])
   const allSessionsTitle = strings.sessions.allSessions
-  const recentTitle = strings.comfort.recent
   const sections = useMemo<DrawerSection[]>(
     () => buildDrawerSections({
       groupBy: prefs.groupBy,
       backend,
       backendWorkspaces: store.backendWorkspaces,
       filteredSessions,
-      recentIds: store.recentIds,
-      selected: store.selected,
       expandedWorkspaces: prefs.expandedWorkspaces,
       visibleCounts,
       pinnedSet: store.pinnedSet,
@@ -231,19 +233,15 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       manualOrders: prefs.manualOrders,
       searchQuery: overlays.searchQuery,
       allSessionsTitle,
-      recentTitle,
     }),
     [
       prefs.groupBy,
       store.backendWorkspaces,
       backend,
       filteredSessions,
-      store.recentIds,
-      store.selected,
       prefs.expandedWorkspaces,
       visibleCounts,
       allSessionsTitle,
-      recentTitle,
       store.pinnedSet,
       store.archivedSet,
       prefs.orderBy,
@@ -261,6 +259,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     handleRowTouchMove,
     handleRowTouchEnd,
     handleRowTouchCancel,
+    handleRowOpenMenu,
   } = useDrawerDragReorder({
     dragActiveRef,
     searchQuery: overlays.searchQuery,
@@ -325,15 +324,62 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
   }, [refreshing, store.busy, store.connected, store.devicesRefreshing, refreshDevices, drawerMode, backend])
 
+  const quickCreateTargetWorkspace = useMemo(
+    () => resolveQuickNewSessionTargetWorkspace({
+      selected: store.selected,
+      backend,
+      backendWorkspaces: store.backendWorkspaces,
+      expandedWorkspaces: prefs.expandedWorkspaces,
+    }),
+    [store.selected, backend, store.backendWorkspaces, prefs.expandedWorkspaces],
+  )
+
   const handleCreateSessionInWorkspace = useCallback(async (workspace: WorkspaceView) => {
     const targetBackend = workspace.backend ?? backend
     const created = await createSession(workspace.workspaceId, targetBackend)
     if (created) {
       confirmShareForCreatedSession()
       activateAgentMode()
-      if (!inline) closeDrawer()
+      void onNewSession?.({ autoFocusComposer: true })
+      if (!inline) {
+        overlays.clearTransientOverlays()
+        smoothClose(true, true)
+      }
     }
-  }, [backend, createSession, activateAgentMode, inline, closeDrawer])
+  }, [backend, createSession, activateAgentMode, onNewSession, inline, overlays, smoothClose])
+
+  const handleQuickCreateSession = useCallback(async () => {
+    if (creatingQuickSessionRef.current || !store.connected) return
+    creatingQuickSessionRef.current = true
+    setCreatingQuickSession(true)
+    try {
+      const targetWorkspace = quickCreateTargetWorkspace
+      const targetBackend = targetWorkspace?.backend ?? backend
+      const created = await createSession(targetWorkspace?.workspaceId, targetBackend)
+      if (created) {
+        confirmShareForCreatedSession()
+        activateAgentMode()
+        void onNewSession?.({ autoFocusComposer: false })
+        if (!inline) {
+          overlays.clearTransientOverlays()
+          smoothClose(true, true)
+        }
+      }
+    } finally {
+      creatingQuickSessionRef.current = false
+      setCreatingQuickSession(false)
+    }
+  }, [
+    store.connected,
+    quickCreateTargetWorkspace,
+    backend,
+    createSession,
+    activateAgentMode,
+    onNewSession,
+    inline,
+    overlays,
+    smoothClose,
+  ])
 
   const handleOpenFavorite = useCallback(async (workspaceId: string, favBackend: AgentBackend) => {
     if (favBackend !== backend) {
@@ -404,12 +450,17 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [store.deviceId, markWorkspaceExpanded, createSession, inline, gate, onSelect, releaseFreeze, closeDrawer, activateAgentMode])
 
   const handleConfirmRename = useCallback(async () => {
-    if (overlays.renaming || !overlays.renameDraft.trim() || !overlays.renameTarget) return
+    if (overlays.renaming || !overlays.renameTarget) return
+    const trimmed = overlays.renameDraft.trim()
+    if (!trimmed) {
+      setRenameError(strings.sessions.renamePlaceholder)
+      return
+    }
     const target = overlays.renameTarget
     setRenaming(true)
     setRenameError(null)
     try {
-      const ok = await renameSession(target.sessionId, overlays.renameDraft.trim(), target.backend)
+      const ok = await renameSession(target.sessionId, trimmed, target.backend)
       if (ok) {
         setRenameTarget(null)
         setRenameError(null)
@@ -489,10 +540,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       })
   }, [justDraggedRef, inline, gate, closeDrawer, smoothClose, releaseFreeze])
 
-  const handleRowMorePress = useCallback((item: RemoteSession) => {
-    setMenuSession(item)
-  }, [setMenuSession])
-
   const handleToggleWorkspace = useCallback((sectionId: string) => {
     actionCallbacksRef.current.toggleWorkspace(sectionId)
   }, [])
@@ -552,8 +599,8 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               Keyboard.dismiss()
               handleRowPress(target, false, { query: body.query, snippet })
             }}>
-            <Text numberOfLines={1} style={{ color: colors.ink }}>{target.title || sessionId}</Text>
-            {!!snippet && <Text numberOfLines={3} style={{ color: colors.muted }}>{snippet}</Text>}
+            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.searchResultTitle}>{target.title || sessionId}</Text>
+            {!!snippet && <Text numberOfLines={2} ellipsizeMode="tail" style={styles.searchResultSnippet}>{snippet}</Text>}
           </Pressable>
         )
       })}
@@ -603,6 +650,17 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     [prefs.groupsReady, loadingLabel, colors.muted],
   )
 
+  const firstSectionId = sections[0]?.id
+  const afterExpandedSectionIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (let i = 1; i < sections.length; i += 1) {
+      const prev = sections[i - 1]
+      if (prev && prev.expanded && prev.data.length > 0) {
+        ids.add(sections[i]!.id)
+      }
+    }
+    return ids
+  }, [sections])
   const renderSectionHeader = useCallback(
     ({ section }: { section: DrawerSection }) => {
       if (prefs.groupBy === 'list' || !section.title) return null
@@ -616,6 +674,8 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           total={section.total}
           expanded={section.expanded}
           hasItems={section.expanded && section.data.length > 0}
+          isFirst={section.id === firstSectionId}
+          afterExpanded={afterExpandedSectionIds.has(section.id)}
           depth={section.depth ?? 0}
           workspace={matchedWorkspace}
           language={store.language}
@@ -627,7 +687,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       )
     },
-    [prefs.groupBy, store.backendWorkspaceById, store.language, styles, colors, handleToggleWorkspace, handleWorkspaceLongPress, handleWorkspaceCreateSession],
+    [firstSectionId, afterExpandedSectionIds, prefs.groupBy, store.backendWorkspaceById, store.language, styles, colors, handleToggleWorkspace, handleWorkspaceLongPress, handleWorkspaceCreateSession],
   )
 
   const renderSectionFooter = useCallback(
@@ -653,8 +713,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const renderItem = useCallback(
     ({ item, section, index }: { item: RemoteSession; section: DrawerSection; index: number }) => {
       const activeDrag = dragState
-      const isSelected = item.sessionId === selectedSessionId && !section.id.startsWith('recent:')
-      const hasFooter = prefs.groupBy !== 'list' && section.expanded && section.hasMoreFooter !== false && section.data.length < section.total
+      const isSelected = item.sessionId === selectedSessionId
       const isHarness = (item.backend ?? 'harness') === 'harness'
       const canPin = isHarness || isAcpManagedBackend(item.backend ?? 'harness')
       const isPinned = canPin && store.pinnedSet.has(item.sessionId) && !store.archivedSet.has(item.sessionId)
@@ -677,9 +736,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           accountKey={section.workspaceId ? `workspace:${backend}:${section.workspaceId}` : section.id}
           index={index}
           isSelected={isSelected}
-          outlinedGroup={prefs.groupBy !== 'list' && colors.outlineWidth > 0}
-          isFirstInCard={index === 0 && (prefs.groupBy === 'list' || (!section.title && colors.outlineWidth > 0))}
-          isLastInCard={index === section.data.length - 1 && !hasFooter}
+          indented={prefs.groupBy !== 'list' && Boolean(section.title)}
           attentionStatus={attentionStatus}
           animateRunning={attentionStatus === 'running' && animateRunning}
           scheme={scheme}
@@ -695,11 +752,11 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           colors={colors}
           onPress={handleRowPress}
           onLongPress={handleRowLongPress}
+          onOpenMenu={handleRowOpenMenu}
           onTouchStart={handleRowTouchStart}
           onTouchMove={handleRowTouchMove}
           onTouchEnd={handleRowTouchEnd}
           onTouchCancel={handleRowTouchCancel}
-          onMorePress={handleRowMorePress}
         />
       )
     },
@@ -720,18 +777,18 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       colors,
       handleRowPress,
       handleRowLongPress,
+      handleRowOpenMenu,
       handleRowTouchStart,
       handleRowTouchMove,
       handleRowTouchEnd,
       handleRowTouchCancel,
-      handleRowMorePress,
     ],
   )
 
   const measureMenuAnchor = useCallback((open = false) => {
-    footerToolbarRef.current?.measureInWindow((left, top, width) => {
+    actionsPillRef.current?.measureInWindow((left, top, width, height) => {
       if (width <= 0) return
-      setFooterAnchor({ left, top, width, placement: 'above-end' })
+      setInlineMenuAnchor({ left, top: top + height + spacing.xs, width, placement: 'below' })
       if (open) setAppMenuOpen(true)
     })
   }, [setAppMenuOpen])
@@ -752,6 +809,19 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }),
     [inline, fullWidthCentered, screenWidth, drawerWidth, insetsLeft, insetsRight, topInset, brandHeaderHeight],
   )
+  const popoverMaxHeight = Math.max(180, windowHeight - overlays.popoverTop - topInset - spacing.xl)
+  const popoverWidth = Math.min(300, Math.max(248, drawerWidth - spacing.md * 2))
+  const hasActiveViewFilter = prefs.groupBy !== 'workspace' || prefs.orderBy !== 'updated' || prefs.filterMode !== 'hideArchived'
+  const closeConfigPopover = useCallback(() => {
+    overlays.setShowConfigModal(false)
+    const node = filterButtonRef.current ? findNodeHandle(filterButtonRef.current) : null
+    if (node !== null) AccessibilityInfo.setAccessibilityFocus(node)
+  }, [overlays])
+  const resetViewDefaults = useCallback(() => {
+    prefs.updateGroupBy('workspace')
+    prefs.updateOrderBy('updated')
+    prefs.updateFilterMode('hideArchived')
+  }, [prefs])
 
   const actionTargetIndex = overlays.workspaceActionTarget
     ? store.backendWorkspaces.findIndex(w => w.workspaceId === overlays.workspaceActionTarget!.workspaceId)
@@ -772,7 +842,12 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [store.connected, store.deviceId, grind])
   return (
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
-      <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
+      <View
+        style={[styles.container, fullWidthCentered && styles.centeredColumn]}
+        pointerEvents={overlays.showConfigModal ? 'none' : 'auto'}
+        accessibilityElementsHidden={overlays.showConfigModal}
+        importantForAccessibility={overlays.showConfigModal ? 'no-hide-descendants' : 'auto'}
+      >
         {grind && store.connected && grind.host === store.deviceId &&
           <GrindScreen workspaceId={grind.workspaceId} onClose={() => setGrind(undefined)} onChat={session => {
             const current = useAppStore.getState()
@@ -784,19 +859,53 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             activateAgentMode()
             handleRowPress(session, false)
           }} />}
-        <DrawerBrandHeader
+        <DrawerTopDeviceBar
           onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
           onOpenUsageQuota={onOpenUsageQuota}
           inline={inline}
+          narrowScreen={drawerWidth <= 390}
+          language={store.language}
           drawerMode={drawerMode}
-          membershipLinkHidden={store.membershipLinkHidden}
-          hasSettings={onOpenSettings !== undefined}
+          connected={store.connected}
+          hasTrustedHost={store.hasTrustedHost}
+          showConfigModal={overlays.showConfigModal}
+          hasActiveViewFilter={hasActiveViewFilter}
+          toolbarRef={toolbarRef}
+          actionsPillRef={actionsPillRef}
+          filterButtonRef={filterButtonRef}
           colors={colors}
           styles={styles}
           onLayoutHeight={nextHeight => setBrandHeaderHeight(prev => (prev === nextHeight ? prev : nextHeight))}
-          onDismissMembership={() => void useAppStore.getState().hideMembershipLink().catch(() => prefs.setGroupStorageError(strings.comfort.cacheSaveFailed))}
+          onLayoutAnchor={updateMenuAnchor}
           onSwitchMode={handleSwitchMode}
-          onOpenAppMenu={() => overlays.setAppMenuOpen(true)}
+          onOpenAttentionInbox={onOpenAttentionInbox}
+          onToggleConfig={() => overlays.setShowConfigModal(prev => !prev)}
+          onOpenAppMenu={() => {
+            if (inline) measureMenuAnchor(true)
+            else overlays.setAppMenuOpen(true)
+          }}
+        />
+
+        <DrawerContextBar
+          inline={inline}
+          drawerMode={drawerMode}
+          connectionPhase={store.connectionPhase}
+          deviceName={store.deviceName}
+          platform={store.platform}
+          backend={backend}
+          colors={colors}
+          styles={styles}
+          onOpenHostSwitcher={onOpenHostSwitcher}
+          onOpenDeviceInfo={onOpenDeviceInfo}
+          onOpenHarnessPicker={() => {
+            overlays.setHarnessPickerEverOpened(true)
+            overlays.setHarnessPickerOpen(true)
+          }}
+          onOpenCreateWorkspace={() => {
+            overlays.setCreateWorkspaceEverOpened(true)
+            overlays.setCreateWorkspaceOpen(true)
+          }}
+          onOfflineAction={overlays.setToastMessage}
         />
 
         {errorBannerVisible && store.error !== undefined && (
@@ -842,29 +951,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           />
         ) : (
           <>
-            <DrawerWorkspacesToolbar
-              toolbarRef={toolbarRef}
-              backend={backend}
-              showSearch={overlays.showSearch}
-              searchMounted={overlays.searchMounted}
-              searchMotion={overlays.searchMotion}
-              searchQuery={overlays.searchQuery}
-              showConfigModal={overlays.showConfigModal}
-              colors={colors}
-              styles={styles}
-              onOpenHarnessPicker={() => {
-                overlays.setHarnessPickerEverOpened(true)
-                overlays.setHarnessPickerOpen(true)
-              }}
-              onToggleSearch={() => overlays.setShowSearch(prev => !prev)}
-              onChangeSearchQuery={overlays.setSearchQuery}
-              onToggleConfig={() => overlays.setShowConfigModal(prev => !prev)}
-              onOpenCreateWorkspace={() => {
-                overlays.setCreateWorkspaceEverOpened(true)
-                overlays.setCreateWorkspaceOpen(true)
-              }}
-            />
-
             {prefs.groupStorageError && (
               <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>
                 {prefs.groupStorageError}
@@ -880,6 +966,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               ListEmptyComponent={body.query ? null : listEmptyComponent}
               keyExtractor={sessionKeyExtractor}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               style={styles.sectionList}
               contentContainerStyle={styles.listContainer}
               stickySectionHeadersEnabled={false}
@@ -887,33 +974,42 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               renderSectionFooter={renderSectionFooter}
               renderItem={renderItem}
             />
+
+            <DrawerBottomActionBar
+              hasBottomInset={hasBottomInset}
+              connected={store.connected}
+              creatingSession={creatingQuickSession}
+              busy={store.busy !== undefined}
+              deviceName={store.deviceName}
+              backend={backend}
+              targetWorkspaceTitle={quickCreateTargetWorkspace?.title}
+              showSearch={overlays.showSearch}
+              searchMounted={overlays.searchMounted}
+              searchMotion={overlays.searchMotion}
+              searchQuery={overlays.searchQuery}
+              reduceMotion={reduceMotion}
+              colors={colors}
+              styles={styles}
+              onCreateSession={() => void handleQuickCreateSession()}
+              onOpenHostSwitcher={onOpenHostSwitcher}
+              onOfflineAction={overlays.setToastMessage}
+              onOpenSearch={() => overlays.setShowSearch(true)}
+              onCloseSearch={() => {
+                overlays.setShowSearch(false)
+                if (overlays.searchQuery !== '') overlays.setSearchQuery('')
+              }}
+              onChangeSearchQuery={overlays.setSearchQuery}
+            />
           </>
         )}
-
-        <DrawerHostFooter
-          inline={inline}
-          hasBottomInset={hasBottomInset}
-          connected={store.connected}
-          hasTrustedHost={store.hasTrustedHost}
-          connectionPhase={store.connectionPhase}
-          deviceName={store.deviceName}
-          platform={store.platform}
-          footerToolbarRef={footerToolbarRef}
-          colors={colors}
-          styles={styles}
-          onLayoutAnchor={updateMenuAnchor}
-          onOpenDeviceInfo={onOpenDeviceInfo}
-          onOpenHostSwitcher={onOpenHostSwitcher}
-          onOpenAttentionInbox={onOpenAttentionInbox}
-          onOpenSettings={onOpenSettings}
-          onOpenInlineMenu={() => measureMenuAnchor(true)}
-        />
       </View>
 
       <ViewConfigPopover
-        visible={overlays.showConfigModal}
+        visible={overlays.showConfigModal && drawerMode === 'agent'}
         popoverTop={overlays.popoverTop}
         popoverRight={overlays.popoverRight}
+        popoverWidth={popoverWidth}
+        maxHeight={popoverMaxHeight}
         configMotion={overlays.configMotion}
         groupBy={prefs.groupBy}
         orderBy={prefs.orderBy}
@@ -923,11 +1019,11 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         onSelectGroupBy={prefs.updateGroupBy}
         onSelectOrderBy={prefs.updateOrderBy}
         onSelectFilterMode={prefs.updateFilterMode}
-        onClose={() => overlays.setShowConfigModal(false)}
+        onResetDefaults={resetViewDefaults}
+        onClose={closeConfigPopover}
       />
 
       <DrawerModals
-        inline={inline}
         language={store.language}
         connected={store.connected}
         busy={store.busy}
@@ -969,7 +1065,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         actionTargetIndex={actionTargetIndex}
         actionTargetFavorited={actionTargetFavorited}
         appMenuOpen={overlays.appMenuOpen}
-        appMenuAnchor={inline ? footerAnchor : headerAnchor}
+        appMenuAnchor={inline ? inlineMenuAnchor : headerAnchor}
         colors={colors}
         styles={styles}
         onCloseMenu={() => overlays.setMenuSession(null)}

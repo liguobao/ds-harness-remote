@@ -45,7 +45,7 @@ import { tabularNumsStyle } from '../../ui/platform-style'
 import Svg, { Path } from 'react-native-svg'
 import { parseHandoffMessage, type ParsedHandoffMessage } from '../../lib/handoff-context'
 import { parseDiffReviewPrompt, type ParsedDiffReviewPrompt } from '../../lib/unified-diff'
-import { strings as zhCN } from '../../locales/i18n'
+import { isCjkLanguage, strings as zhCN } from '../../locales/i18n'
 import { foldHistory, hasVisibleMessageText } from '../../state/event-reducer'
 import { readToolHistoryDetail, useAppStore } from '../../state/store'
 import { formatQuoteDraftSnippet } from '../../ui/quote-helpers'
@@ -2290,12 +2290,53 @@ export function ReplyStatusBanner({ label, stopping }: { label: string; stopping
   )
 }
 
-export function WelcomeMessage({ policyHint }: { policyHint?: string } = {}) {
+export function WelcomeMessage({
+  policyHint,
+  variant = 'default',
+  greeting,
+}: {
+  policyHint?: string
+  variant?: 'default' | 'new-session'
+  greeting?: string
+} = {}) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  if (variant === 'new-session') {
+    const resolvedGreeting = greeting ?? (() => {
+      const hour = new Date().getHours()
+      if (hour >= 5 && hour < 12) return zhCN.chat.greetingMorning
+      if (hour >= 12 && hour < 18) return zhCN.chat.greetingAfternoon
+      return zhCN.chat.greetingEvening
+    })()
+    const cjk = isCjkLanguage()
+    return (
+      <View style={[styles.welcome, styles.welcomeNewSession]}>
+        <Svg
+          accessible={false}
+          importantForAccessibility="no"
+          width={52}
+          height={(52 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
+          viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
+        >
+          <Path d={FISH_LOGO_PATH} fill={colors.ink} />
+        </Svg>
+        <Text
+          accessibilityRole="header"
+          style={[styles.welcomeGreeting, cjk && styles.welcomeGreetingCjk]}
+        >
+          {resolvedGreeting}
+        </Text>
+        <Text textBreakStrategy="balanced" style={styles.welcomePrompt}>
+          {zhCN.chat.newSessionPrompt}
+        </Text>
+      </View>
+    )
+  }
   return (
     <View style={styles.welcome}>
       <Svg
+        accessible={false}
+        importantForAccessibility="no"
         width={64}
         height={(64 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
         viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
@@ -2309,7 +2350,7 @@ export function WelcomeMessage({ policyHint }: { policyHint?: string } = {}) {
         </View>
       </View>
       {policyHint !== undefined && policyHint.length > 0 && (
-        <Text style={styles.welcomePolicyHint} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+        <Text style={styles.welcomePolicyHint} numberOfLines={2}>
           {policyHint}
         </Text>
       )}

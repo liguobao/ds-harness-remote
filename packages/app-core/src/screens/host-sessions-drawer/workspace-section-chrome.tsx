@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { ChevronDown, ChevronRight, Folder, FolderOpen, Plus } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react-native'
 import type { WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { spacing } from '../../ui/theme'
@@ -14,6 +14,8 @@ export interface WorkspaceSectionHeaderProps {
   total: number
   expanded: boolean
   hasItems: boolean
+  isFirst?: boolean
+  afterExpanded?: boolean
   depth: number
   workspace: WorkspaceView | undefined
   language: string
@@ -29,7 +31,9 @@ export const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
   title,
   total,
   expanded,
-  hasItems,
+  hasItems: _hasItems,
+  isFirst = false,
+  afterExpanded = false,
   depth,
   workspace,
   language: _language,
@@ -39,48 +43,53 @@ export const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
   onLongPress,
   onCreateSession,
 }: WorkspaceSectionHeaderProps) {
+  const toggleLabel = total > 0 ? `${title}, ${total}` : title
+
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={toggleLabel}
+      accessibilityState={{ expanded }}
       accessibilityHint={workspace ? strings.workspaces.options : undefined}
+      accessibilityActions={workspace
+        ? [
+            { name: 'manageWorkspace', label: strings.workspaces.options },
+            { name: 'newSession', label: strings.workspaces.newSessionIn(title) },
+          ]
+        : undefined}
+      onAccessibilityAction={event => {
+        if (!workspace) return
+        if (event.nativeEvent.actionName === 'manageWorkspace') {
+          onLongPress(workspace)
+        } else if (event.nativeEvent.actionName === 'newSession') {
+          onCreateSession(workspace)
+        }
+      }}
+      hitSlop={{ top: 2, bottom: 2, left: 0, right: 0 }}
       onPress={() => onToggle(sectionId)}
       onLongPress={() => {
         if (workspace) onLongPress(workspace)
       }}
       style={({ pressed }) => [
         styles.workspaceRow,
-        hasItems ? styles.workspaceRowCardTop : styles.workspaceRowCardSingle,
+        isFirst && styles.workspaceRowFirst,
+        !isFirst && afterExpanded && styles.workspaceRowAfterExpanded,
         pressed && styles.pressedBg,
         depth > 0 && { paddingLeft: spacing.md + depth * 14 },
       ]}
     >
       <View style={styles.workspaceRowLeft}>
         {expanded
-          ? <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
-          : <Folder size={18} color={colors.muted} strokeWidth={1.8} />}
-        <Text style={styles.workspaceRowTitle} numberOfLines={1}>
+          ? <FolderOpen size={15} color={colors.muted} strokeWidth={1.7} />
+          : <Folder size={15} color={colors.muted} strokeWidth={1.7} />}
+        <Text style={styles.workspaceRowTitle} numberOfLines={1} ellipsizeMode="tail">
           {title}
         </Text>
-        {total > 0 && (
-          <Text style={styles.workspaceCountText}>{total}</Text>
-        )}
       </View>
       <View style={styles.workspaceRowRight}>
-        {workspace !== undefined && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={strings.workspaces.newSessionIn(title)}
-            hitSlop={8}
-            onPress={e => {
-              e.stopPropagation()
-              onCreateSession(workspace)
-            }}
-            style={({ pressed }) => [styles.workspaceSmallBtn, pressed && styles.pressedBg]}
-          >
-            <Plus size={16} color={colors.muted} strokeWidth={2} />
-          </Pressable>
-        )}
-        {expanded ? <ChevronDown size={16} color={colors.subtle} /> : <ChevronRight size={16} color={colors.subtle} />}
+        {expanded
+          ? <ChevronDown size={15} color={colors.subtle} strokeWidth={1.8} />
+          : <ChevronRight size={15} color={colors.subtle} strokeWidth={1.8} />}
       </View>
     </Pressable>
   )
@@ -107,9 +116,10 @@ export const WorkspaceSectionFooter = memo(function WorkspaceSectionFooter({
     <Pressable
       accessibilityRole="button"
       onPress={() => onShowMore(countKey)}
-      style={[
+      style={({ pressed }) => [
         styles.showMoreRow,
-        depth > 0 && { paddingLeft: styles.showMoreRow.paddingLeft + nestedSessionIndent(depth) },
+        pressed && styles.pressedBg,
+        depth > 0 && { paddingLeft: spacing.lg + spacing.sm + nestedSessionIndent(depth) },
       ]}
     >
       <Text style={styles.showMoreText}>{strings.sessions.showMoreSessions(remaining)}</Text>

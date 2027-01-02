@@ -59,12 +59,14 @@ import { cancelPendingInboundShare } from '../services/share-intent'
 import { sessionPermissions } from '../services/session-permissions'
 import { sessionImageLimits } from './chat-images'
 import type { CustomPrompt } from '../services/storage'
-import { BUILT_IN_PROMPTS } from '../services/storage'
+import { BUILT_IN_PROMPTS, saveWorkspaceBackend } from '../services/storage'
 import type { ChatSection } from '../state/message-helpers'
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import { chatImageConnectionGeneration, requireConnectionRpc, requireSessionTools, selectCommandRunning, sessionChatImageLoader, useAppStore } from '../state/store'
+import { selectCustomAcpBackends } from '../state/store-state'
 import { type UiArtifact } from '../state/ui-artifacts'
 import type {
+  AgentBackend,
   ApprovalActivity,
   ChatFile,
   ChatItem,
@@ -159,6 +161,17 @@ import { HandoffDraftPreviewModal, HandoffModal } from './chat/handoff-modal'
 import { resolveSessionHandoffBadge } from './session-title'
 import { harnessDisplayName } from '../lib/handoff-preview'
 import { SessionInfo } from './chat/session-info'
+import {
+  replaceOrMoveSessionWorkspace,
+  switchBlankSessionBackendAction,
+  useDeferredComposerFocus,
+} from './chat/new-session-actions'
+import {
+  NewSessionAgentPickerModal,
+  NewSessionProjectPickerModal,
+  NewSessionTargetBar,
+  type NewSessionSwitchingSlot,
+} from './chat/new-session-chrome'
 import { createStyles } from './chat/styles'
 import { formatUploadedChatFiles } from './chat/submitted-files'
 import { useChatAttachments } from './chat/use-chat-attachments'
@@ -170,7 +183,9 @@ import { useChatTranscript } from './chat/use-chat-transcript'
 import { BotModeScreen } from './bot-mode-screen'
 import { useLiveSessionStatus } from './device-screens'
 import { HostSessionsDrawer } from './host-sessions-drawer'
+import { isDrawerBackendAvailable } from './host-sessions-drawer/use-drawer-store'
 import { useOverlayDrawerMotionController } from './host-sessions-drawer/use-drawer-overlay-motion'
+import { CreateWorkspaceModal } from './workspace-modals'
 import { PluginsModal } from './plugins-modal'
 import { ReferenceChatModal, ReferencedChatPills } from './bot/reference-chat-modal'
 import type { ReferenceChatCandidate } from './bot/at-menu'
@@ -539,6 +554,14 @@ export function ChatScreen({
   const handleBotDeviceInfo = useCallback(() => onOpenDeviceInfoRef.current?.(), [])
   const handleBotMore = useCallback(() => onOpenSettingsRef.current?.(), [])
 
+  const [composerFocusRevision, setComposerFocusRevision] = useState(0)
+  const handleDrawerNewSession = useCallback((options?: { autoFocusComposer?: boolean }) => {
+    markConversationChosen()
+    if (options?.autoFocusComposer === true) {
+      setComposerFocusRevision(n => n + 1)
+    }
+    onNewSessionRef.current?.()
+  }, [markConversationChosen])
   const handleDrawerSelectBot = useCallback((id: string) => {
     markConversationChosen()
     onSelectBotRef.current?.(id)
@@ -856,6 +879,7 @@ export function ChatScreen({
       onOpenAttentionInbox={openAttentionInbox}
       onOpenSettings={handleDrawerOpenSettings}
       onSelect={handleDrawerSelect}
+      onNewSession={handleDrawerNewSession}
       onHandoffSession={handleOpenHandoff}
     />
   )
@@ -930,6 +954,7 @@ export function ChatScreen({
                   onOpenHandoff={handleOpenHandoff}
                   onBack={stableOnBack}
                   onNewSession={hasNewSession ? stableOnNewSession : undefined}
+                  composerFocusRevision={composerFocusRevision}
                   onOpenWorkspaces={hasOpenWorkspaces ? stableOnOpenWorkspaces : undefined}
                   onOpenHostSwitcher={hasOpenHostSwitcher ? stableOnOpenHostSwitcher : undefined}
                   onOpenUsageQuota={hasOpenUsageQuota ? handleDrawerOpenUsageQuota : undefined}
@@ -994,6 +1019,7 @@ interface ChatConversationPaneProps {
   onOpenHandoff: (session: RemoteSession, workspace?: WorkspaceView) => void
   onBack: () => void
   onNewSession?: () => void
+  composerFocusRevision?: number
   onOpenWorkspaces?: (focusWorkspaceKey?: string) => void
   onOpenHostSwitcher?: () => void
   onOpenUsageQuota?: () => void
@@ -1021,6 +1047,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   onOpenHandoff,
   onBack,
   onNewSession,
+  composerFocusRevision = 0,
   onOpenWorkspaces,
   onOpenHostSwitcher,
   onOpenUsageQuota,
@@ -1034,7 +1061,20 @@ const ChatConversationPane = memo(function ChatConversationPane({
   // Keep this mounted in chat so subagent/running updates still arrive when list screens unmount.
   useLiveSessionStatus(session !== undefined && (session.backend ?? 'harness') === 'harness')
   const hostId = useAppStore(state => state.selectedDevice?.deviceId)
+  const hostName = useAppStore(state => state.selectedDevice?.name)
   const hostPlatform = useAppStore(state => state.selectedDevice?.platform)
+  const agentsOnly = useAppStore(state => state.agentsOnly)
+  const codexAvailable = useAppStore(state => state.codexAvailable)
+  const cursorAvailable = useAppStore(state => state.cursorAvailable)
+  const antigravityAvailable = useAppStore(state => state.antigravityAvailable)
+  const piAvailable = useAppStore(state => state.piAvailable)
+  const opencodeAvailable = useAppStore(state => state.opencodeAvailable)
+  const claudeAvailable = useAppStore(state => state.claudeAvailable)
+  const hermesAvailable = useAppStore(state => state.hermesAvailable)
+  const kimiAvailable = useAppStore(state => state.kimiAvailable)
+  const copilotAvailable = useAppStore(state => state.copilotAvailable)
+  const customAcpBackends = useAppStore(selectCustomAcpBackends)
+  const createWorkspace = useAppStore(state => state.workspaceCreate)
   const messages = useAppStore(state => session === undefined ? EMPTY_CHAT_ITEMS : state.messages[session.sessionId] ?? EMPTY_CHAT_ITEMS)
   const storeError = useAppStore(state => state.error)
   const clearError = useAppStore(state => state.clearError)
@@ -1070,6 +1110,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const loadAgentPresets = useAppStore(state => state.loadAgentPresets)
   const selectAgentPreset = useAppStore(state => state.selectAgentPreset)
   const createSession = useAppStore(state => state.createSession)
+  const refreshWorkspaces = useAppStore(state => state.refreshWorkspaces)
   const archiveSession = useAppStore(state => state.archiveSession)
   const unarchiveSession = useAppStore(state => state.unarchiveSession)
   const pinSession = useAppStore(state => state.pinSession)
@@ -1349,6 +1390,18 @@ const ChatConversationPane = memo(function ChatConversationPane({
   useEffect(() => () => headerPopoverActions.cancel(), [headerPopoverActions])
   const fileViewerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
   useEffect(() => () => fileViewerActions.cancel(), [fileViewerActions])
+  const newSessionAgentPickerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
+  useEffect(() => () => newSessionAgentPickerActions.cancel(), [newSessionAgentPickerActions])
+  const newSessionProjectPickerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
+  useEffect(() => () => newSessionProjectPickerActions.cancel(), [newSessionProjectPickerActions])
+  const blankSessionActionInFlightRef = useRef(false)
+  const [blankSessionSwitchingSlot, setBlankSessionSwitchingSlot] = useState<NewSessionSwitchingSlot | undefined>(undefined)
+  const blankSessionSwitching = blankSessionSwitchingSlot !== undefined
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const [recentSendKey, setRecentSendKey] = useState<string>()
   const sendGraceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
@@ -1378,6 +1431,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [memoryKey, draft, quotes, images, stagedFiles, stagedReferences, pendingHandoff])
 
   const [modePickerOpen, setModePickerOpen] = useState(false)
+  const [newSessionAgentPickerOpen, setNewSessionAgentPickerOpen] = useState(false)
+  const [newSessionProjectPickerOpen, setNewSessionProjectPickerOpen] = useState(false)
+  const [newSessionCreateWorkspaceOpen, setNewSessionCreateWorkspaceOpen] = useState(false)
   const [headerPopoverView, setHeaderPopoverView] = useState<HeaderPopoverView | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -1471,6 +1527,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const replyKey = replyQuestion && JSON.stringify([memoryKey, replyQuestion])
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
+    || newSessionAgentPickerOpen || newSessionProjectPickerOpen || newSessionCreateWorkspaceOpen
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
     || promptsPickerOpen || promptsManagerOpen || promptEditing !== null || sessionInfoOpen
     || pendingHandoffPreviewOpen
@@ -1479,6 +1536,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     setHeaderPopoverView(null)
     setModelPickerOpen(false)
     setPermissionPickerOpen(false)
+    setNewSessionAgentPickerOpen(false)
+    setNewSessionProjectPickerOpen(false)
+    setNewSessionCreateWorkspaceOpen(false)
     setSearchOpen(false)
     setSearchQuery('')
     setDebouncedSearchQuery('')
@@ -1768,6 +1828,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     { open: composerExpanded, close: () => setComposerExpanded(false) },
     { open: plusMenuOpen, close: () => { Keyboard.dismiss(); setPlusMenuOpen(false) } },
     { open: referenceChatOpen, close: () => setReferenceChatOpen(false) },
+    { open: newSessionCreateWorkspaceOpen, close: () => setNewSessionCreateWorkspaceOpen(false) },
+    { open: newSessionProjectPickerOpen, close: () => setNewSessionProjectPickerOpen(false) },
+    { open: newSessionAgentPickerOpen, close: () => setNewSessionAgentPickerOpen(false) },
     { open: modelPickerVisible, close: () => setModelPickerOpen(false) },
     { open: modePickerOpen, close: () => setModePickerOpen(false) },
     { open: permissionPickerVisible, close: () => setPermissionPickerOpen(false) },
@@ -2056,6 +2119,22 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [acpReadOnly, beginSendScroll, connected, currentSessionId, sendMessage, sendReady])
 
   const sessionIsBot = session !== undefined && isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)
+  useDeferredComposerFocus({
+    revision: composerFocusRevision,
+    drawerCovering: !splitNav && sessionsOpen,
+    blocked: !active
+      || panelOpen
+      || referenceChatOpen
+      || searchOpen
+      || previewImageUri !== undefined
+      || session === undefined
+      || sessionIsBot
+      || acpReadOnly,
+    sessionId: session?.sessionId,
+    delayMs: Platform.OS === 'ios' ? 240 : 80,
+    isModalOpen: isAndroidModalVisible,
+    focus: () => composerInputRef.current?.focus(),
+  })
   useAndroidModalBack(session !== undefined && !sessionIsBot && previewImageUri !== undefined, () => setPreviewImageUri(undefined))
   if (session === undefined || sessionIsBot) {
     const emptyHeader = (
@@ -2541,47 +2620,80 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }
 
+  const blankSessionActionDeps = {
+    getState: () => useAppStore.getState(),
+    setState: (updater: Parameters<typeof replaceOrMoveSessionWorkspace>[0]['deps']['setState'] extends (arg: infer U) => void ? U : never) => {
+      useAppStore.setState(state => updater(state))
+    },
+    archiveSession,
+    createSession,
+    refreshWorkspaces,
+    saveWorkspaceBackend,
+    isBackendAvailable: isDrawerBackendAvailable,
+    onAlert: (title: string, message: string) => Alert.alert(title, message),
+  }
+
+  const setBlankSwitchingSlotSafe = (slot: NewSessionSwitchingSlot) => (next: boolean) => {
+    if (mountedRef.current) setBlankSessionSwitchingSlot(next ? slot : undefined)
+  }
+
   const moveSessionToWorkspace = async (workspace: WorkspaceView) => {
-    if (!connected) {
-      Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
-      return
-    }
-    const previousId = session.sessionId
-    const opened = await createSession(workspace.workspaceId)
-    if (!opened) {
-      Alert.alert(strings.chat.moveFailedTitle, strings.chat.moveFailedBody)
-      return
-    }
     // A blank conversation carries nothing to lose: recreate it inside the
     // chosen workspace and archive or drop the old placeholder so it reads as a move.
-    if (sessionBlank && useAppStore.getState().selectedSession?.sessionId !== previousId) {
-      const supportsNativeArchive = session.backend === undefined
-        || session.backend === 'harness'
-        || session.backend === 'codex'
-        || (session.backend === 'opencode' && opencodeArchiveSupported)
-      if (supportsNativeArchive) {
-        await archiveSession(previousId)
-      } else {
-        useAppStore.setState(state => ({
-          sessions: state.sessions.filter(item => item.sessionId !== previousId),
-          workspaces: state.workspaces.map(item => ({
-            ...item,
-            sessionIds: item.sessionIds.filter(id => id !== previousId),
-          })),
-        }))
-      }
+    const result = await replaceOrMoveSessionWorkspace({
+      workspace,
+      previousId: session.sessionId,
+      previousBackend: session.backend,
+      initialBlank: sessionBlank,
+      connected,
+      expectedScope: memoryScope,
+      expectedDeviceId: hostId,
+      getDraft: () => draftRef.current,
+      inFlightRef: blankSessionActionInFlightRef,
+      onBusyChange: setBlankSwitchingSlotSafe('project'),
+      alerts: {
+        failedTitle: strings.chat.moveFailedTitle,
+        offlineBody: strings.chat.offlineNotice,
+        failedBody: strings.chat.moveFailedBody,
+      },
+      deps: blankSessionActionDeps,
+    })
+    if (result === 'moved') {
+      AccessibilityInfo.announceForAccessibility(`${strings.chat.selectProject} · ${workspace.title}`)
+    }
+  }
+
+  const switchBlankSessionBackend = async (targetBackend: AgentBackend) => {
+    setNewSessionAgentPickerOpen(false)
+    const result = await switchBlankSessionBackendAction({
+      targetBackend,
+      previousId: session.sessionId,
+      previousBackend: session.backend,
+      currentWorkspacePath: currentWorkspace?.path,
+      initialBlank: sessionBlank,
+      connected,
+      expectedScope: memoryScope,
+      expectedDeviceId: hostId,
+      getDraft: () => draftRef.current,
+      inFlightRef: blankSessionActionInFlightRef,
+      onBusyChange: setBlankSwitchingSlotSafe('agent'),
+      alerts: {
+        failedTitle: strings.chat.newChatFailedTitle,
+        offlineBody: strings.chat.offlineNotice,
+        failedBody: strings.chat.newChatFailedBody,
+        unavailableTitle: strings.common.unavailable,
+        unavailableBody: strings.sessions.backendUnavailable(harnessDisplayName(targetBackend)),
+      },
+      deps: blankSessionActionDeps,
+    })
+    if (result === 'switched') {
+      AccessibilityInfo.announceForAccessibility(`${strings.chat.selectAgent} · ${harnessDisplayName(targetBackend)}`)
     }
   }
 
   const pickWorkspace = (workspace: WorkspaceView) => {
     setHeaderPopoverView(null)
-    if (!connected) {
-      Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
-      return
-    }
-    const state = useAppStore.getState()
-    if (state.busyAction !== undefined || browseScope(state) !== memoryScope
-      || state.selectedSession?.sessionId !== session.sessionId || workspace.sessionIds.includes(session.sessionId)) return
+    setNewSessionProjectPickerOpen(false)
     void moveSessionToWorkspace(workspace)
   }
 
@@ -2600,7 +2712,26 @@ const ChatConversationPane = memo(function ChatConversationPane({
     } else apply()
   }
 
-  const sessionBackend = session.backend ?? 'harness'
+  const sessionBackend: AgentBackend = session.backend ?? 'harness'
+  const isNewSessionCanvas = sessionBlank && !trajectory && !searchActive && !isSubagentSession(session) && !acpReadOnly
+  const availableNewSessionBackends: AgentBackend[] = [...new Set<AgentBackend>([
+    ...([
+      !agentsOnly && 'harness',
+      codexAvailable && 'codex',
+      cursorAvailable && 'cursor',
+      antigravityAvailable && 'antigravity',
+      piAvailable && 'pi',
+      opencodeAvailable && 'opencode',
+      claudeAvailable && 'claude',
+      hermesAvailable && 'hermes',
+      kimiAvailable && 'kimi',
+      copilotAvailable && 'copilot',
+      ...customAcpBackends,
+    ].filter(Boolean) as AgentBackend[]),
+    ...workspaces.map(workspace => workspace.backend ?? 'harness'),
+    sessionBackend,
+  ])].filter(id => !agentsOnly || id !== 'harness')
+  const newSessionBackendWorkspaces = workspaces.filter(w => (w.backend ?? 'harness') === sessionBackend)
   const showBackArrow = trajectory || codexChild
   const canPinCurrentSession = !isSubagentSession(session)
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
@@ -2844,15 +2975,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
                   onPress={() => { Keyboard.dismiss(); setMentionType(null); setTrajectory(false) }}
                 />
               )
-              : (
-                <IconButton
-                  label={strings.chat.newChat}
-                  icon={OfficialMenuIcons.newChat}
-                  dense
-                  onPress={() => void startNewSession()}
-                  disabled={missingCodexWorkspace || (sessionBlank && !hasComposerContent) || newSessionPending || busy !== undefined}
-                />
-              )}
+              : isNewSessionCanvas && !hasComposerContent
+                ? null
+                : (
+                  <IconButton
+                    label={strings.chat.newChat}
+                    icon={OfficialMenuIcons.newChat}
+                    dense
+                    onPress={() => void startNewSession()}
+                    disabled={missingCodexWorkspace || (sessionBlank && !hasComposerContent) || newSessionPending || busy !== undefined}
+                  />
+                )}
             <IconButton
               label={strings.sessions.moreActions}
               icon={MoreHorizontal}
@@ -2941,7 +3074,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onMomentumScrollEnd={onListMomentumEnd}
           ListEmptyComponent={approval !== undefined ? null : showCenterLoader
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator accessibilityLabel={statusLabel ?? strings.chat.syncingHistory} size="large" color={colors.muted} /></View>
-            : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
+            : (
+              <WelcomeMessage
+                variant={isNewSessionCanvas ? 'new-session' : 'default'}
+                policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]}
+              />
+            )}
           ListFooterComponent={replyActive ? (
             <ReplyStatusBanner
               label={stopping
@@ -3036,6 +3174,21 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           )}
           {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
+          {isNewSessionCanvas && (
+            <NewSessionTargetBar
+              deviceName={hostName}
+              devicePlatform={hostPlatform}
+              connectionPhase={connection.phase}
+              backend={sessionBackend}
+              workspaceTitle={currentWorkspace?.title}
+              busy={busy !== undefined || blankSessionSwitching}
+              switchingSlot={blankSessionSwitchingSlot}
+              canSwitchDevice={onOpenHostSwitcher !== undefined}
+              onPressDevice={onOpenHostSwitcher}
+              onPressAgent={() => setNewSessionAgentPickerOpen(true)}
+              onPressProject={() => setNewSessionProjectPickerOpen(true)}
+            />
+          )}
           {replyQuestion && replyKey !== dismissedQuestion && !hasComposerContent && draft === '' && !trajectory && (
             <ScrollView key={replyKey} keyboardShouldPersistTaps="handled"
               style={{ flexGrow: 0, maxHeight: height * 0.42 }}>
@@ -3133,6 +3286,91 @@ const ChatConversationPane = memo(function ChatConversationPane({
         />
       )}
 
+      <LazySheetHost
+        visible={newSessionAgentPickerOpen}
+        render={() => (
+          <NewSessionAgentPickerModal
+            visible={newSessionAgentPickerOpen}
+            backend={sessionBackend}
+            backends={availableNewSessionBackends}
+            customAcpBackends={customAcpBackends}
+            onClose={() => setNewSessionAgentPickerOpen(false)}
+            onDismiss={newSessionAgentPickerActions.onDismiss}
+            onSelect={target => {
+              const generation = sessionGenerationRef.current
+              newSessionAgentPickerActions.run(
+                () => setNewSessionAgentPickerOpen(false),
+                () => {
+                  if (sessionGenerationRef.current === generation) {
+                    void switchBlankSessionBackend(target)
+                  }
+                },
+              )
+            }}
+          />
+        )}
+      />
+      <LazySheetHost
+        visible={newSessionProjectPickerOpen}
+        render={() => (
+          <NewSessionProjectPickerModal
+            visible={newSessionProjectPickerOpen}
+            workspaces={newSessionBackendWorkspaces}
+            currentWorkspaceId={currentWorkspace?.workspaceId}
+            connected={connected}
+            onClose={() => setNewSessionProjectPickerOpen(false)}
+            onDismiss={newSessionProjectPickerActions.onDismiss}
+            onSelect={workspace => {
+              const generation = sessionGenerationRef.current
+              newSessionProjectPickerActions.run(
+                () => setNewSessionProjectPickerOpen(false),
+                () => {
+                  if (sessionGenerationRef.current === generation) {
+                    pickWorkspace(workspace)
+                  }
+                },
+              )
+            }}
+            onCreateWorkspace={() => {
+              const generation = sessionGenerationRef.current
+              newSessionProjectPickerActions.run(
+                () => setNewSessionProjectPickerOpen(false),
+                () => {
+                  if (sessionGenerationRef.current === generation) {
+                    setNewSessionCreateWorkspaceOpen(true)
+                  }
+                },
+              )
+            }}
+          />
+        )}
+      />
+      <LazySheetHost
+        visible={newSessionCreateWorkspaceOpen}
+        render={() => (
+          <CreateWorkspaceModal
+            visible={newSessionCreateWorkspaceOpen}
+            codexAvailable={codexAvailable}
+            cursorAvailable={cursorAvailable}
+            antigravityAvailable={antigravityAvailable}
+            piAvailable={piAvailable}
+            opencodeAvailable={opencodeAvailable}
+            claudeAvailable={claudeAvailable}
+            hermesAvailable={hermesAvailable}
+            kimiAvailable={kimiAvailable}
+            copilotAvailable={copilotAvailable}
+            customAcpBackends={customAcpBackends}
+            initialBackend={sessionBackend}
+            busy={busy !== undefined && busy.startsWith('create-') && busy.endsWith('-workspace')}
+            onClose={() => setNewSessionCreateWorkspaceOpen(false)}
+            onCreate={createWorkspace}
+            onCreated={workspace => {
+              setNewSessionCreateWorkspaceOpen(false)
+              pickWorkspace(workspace)
+            }}
+          />
+        )}
+      />
       <LazySheetHost
         visible={modelPickerVisible}
         render={() => (

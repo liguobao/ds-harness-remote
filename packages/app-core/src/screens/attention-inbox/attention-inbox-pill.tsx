@@ -117,8 +117,10 @@ export function ChatInboxButton({ onPress, sessionId }: { onPress: () => void; s
  */
 export function AttentionInboxPill({
   onPress,
+  hideWhenEmpty = false,
 }: {
   onPress: () => void
+  hideWhenEmpty?: boolean
 }) {
   const counts = useInboxCounts()
   const { colors, scheme, highContrast } = useTheme()
@@ -129,6 +131,7 @@ export function AttentionInboxPill({
   const styles = useThemedStyles(createPillStyles)
 
   const { severity, displayCount, hasAny } = resolvePillPriority(counts)
+  if (hideWhenEmpty && !hasAny) return null
 
   // 'active' covers both running and completed-unread; when only completed
   // items remain, show the green completed tone instead of the grey bell.
