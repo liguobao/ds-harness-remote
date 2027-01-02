@@ -115,9 +115,9 @@ non-obvious pieces and where they live:
 
 ## Dependency patches
 
-`patches/` carries five pnpm patches applied by `pnpm install`. All five touch
-only `ios/`, `apple/` or CocoaPods ruby scripts, so the Android build is
-unaffected:
+The following five pnpm patches affect iOS builds. The separate
+`react-native-webrtc` patch adds an Android-only binary inbox. Its shared
+event handler keeps the standard binary path for iOS.
 
 | Patch | Effect |
 | --- | --- |

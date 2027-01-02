@@ -4,6 +4,8 @@ import { browserRtcFactory, type RtcBinarySender, type RtcPeerConnectionFactory 
 
 type NativeRtc = {
   isAvailable(): boolean
+  enableReceive?(peer: number, tag: string): boolean
+  takeBinary?(peer: number, tag: string, handle: number): Uint8Array | null
   send(peerConnectionId: number, reactTag: string, payload: Uint8Array): void
 }
 
@@ -12,10 +14,15 @@ export function createNativeRtcSender(native: NativeRtc | undefined): RtcBinaryS
   return (channel, data) => {
     // These fields belong to the pinned react-native-webrtc 124 data channel.
     // A different/native-less implementation retains its own public send method.
-    const raw = channel as { _peerConnectionId?: unknown; _reactTag?: unknown } | null
+    const raw = channel as { _peerConnectionId?: unknown; _reactTag?: unknown; _takeBinary?: NativeRtc['takeBinary'] } | null
     if (!raw || typeof raw._peerConnectionId !== 'number' || !Number.isSafeInteger(raw._peerConnectionId)
       || raw._peerConnectionId < 0 || raw._peerConnectionId > 0x7fffffff
       || typeof raw._reactTag !== 'string' || !raw._reactTag || raw._reactTag.length > 128) return false
+    // Install once before the first outbound handshake. Older modules and
+    // channels without a native inbox keep the original Base64 event path.
+    if (!raw._takeBinary && native.takeBinary && native.enableReceive?.(raw._peerConnectionId, raw._reactTag)) {
+      raw._takeBinary = native.takeBinary.bind(native)
+    }
     native.send(raw._peerConnectionId, raw._reactTag, new Uint8Array(data))
     return true
   }

@@ -14,6 +14,14 @@ class RemoteWebRtcBinaryModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RemoteWebRtcBinary")
     Function("isAvailable") { webRtc() != null }
+    // The DataChannel still delivers events in order. Only the ciphertext bytes
+    // cross JSI separately, once, while the original channel owns the handle.
+    Function("enableReceive") { peer: Int, tag: String ->
+      webRtc()?.binaryInbox?.enable(peer, tag) == true
+    }
+    Function("takeBinary") { peer: Int, tag: String, handle: Int ->
+      webRtc()?.binaryInbox?.take(peer, tag, handle)
+    }
     Function("send") { peerConnectionId: Int, reactTag: String, payload: ByteArray ->
       require(peerConnectionId >= 0 && reactTag.isNotEmpty() && reactTag.length <= 128 && payload.size <= 16384)
       val module = requireNotNull(webRtc()) { "WebRTC module unavailable" }

@@ -41,3 +41,16 @@ it('limits Android ICE candidates only on confirmed local dials, independently o
     vi.unstubAllGlobals()
   }
 })
+
+it('opts in once per channel and only hands handles to the native receiver on that channel', () => {
+  const takeBinary = vi.fn((_peer: number, _tag: string, _id: number) => new Uint8Array([1, 2]))
+  const enableReceive = vi.fn((_peer: number, tag: string) => tag === 'active')
+  const sender = createNativeRtcSender({ isAvailable: () => true, send: vi.fn(), enableReceive, takeBinary })!
+  const channel = { _peerConnectionId: 4, _reactTag: 'active', _takeBinary: undefined as typeof takeBinary | undefined }
+  const closed = { ...channel, _reactTag: 'closed' }
+  for (const target of [channel, channel, closed]) expect(sender(target, new ArrayBuffer(1))).toBe(true)
+  expect(enableReceive.mock.calls).toEqual([[4, 'active'], [4, 'closed']])
+  expect(closed._takeBinary).toBeUndefined()
+  expect(channel._takeBinary?.(4, 'active', 7)).toEqual(new Uint8Array([1, 2]))
+  expect(takeBinary).toHaveBeenCalledWith(4, 'active', 7)
+})

@@ -34,6 +34,9 @@ patchedDependencies:
   react-native-svg@15.15.4:
     hash: 32fvwcplamrkq66fwmb5ie7agq
     path: patches/react-native-svg@15.15.4.patch
+  react-native-webrtc@124.0.8:
+    hash: sjmrobmsa3rcegcqdsh4jmwlae
+    path: patches/react-native-webrtc@124.0.8.patch
   react-native-webview@13.16.1:
     hash: 2wboy24tkw7epzgscwqynfkx6m
     path: patches/react-native-webview@13.16.1.patch
@@ -268,7 +271,7 @@ importers:
         version: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-webrtc:
         specifier: ^124.0.8
-        version: 124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
+        version: 124.0.8(patch_hash=sjmrobmsa3rcegcqdsh4jmwlae)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       react-native-webview:
         specifier: 13.16.1
         version: 13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -423,7 +426,7 @@ importers:
         version: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-webrtc:
         specifier: ^124.0.8
-        version: 124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
+        version: 124.0.8(patch_hash=sjmrobmsa3rcegcqdsh4jmwlae)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       react-native-webview:
         specifier: 13.16.1
         version: 13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -602,7 +605,7 @@ importers:
         version: 15.15.4(patch_hash=32fvwcplamrkq66fwmb5ie7agq)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       react-native-webrtc:
         specifier: ^124.0.8
-        version: 124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
+        version: 124.0.8(patch_hash=sjmrobmsa3rcegcqdsh4jmwlae)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))
       react-native-webview:
         specifier: 13.16.1
         version: 13.16.1(patch_hash=2wboy24tkw7epzgscwqynfkx6m)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -10161,7 +10164,7 @@ snapshots:
       react-native: 0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)
       warn-once: 0.1.1
 
-  react-native-webrtc@124.0.8(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)):
+  react-native-webrtc@124.0.8(patch_hash=sjmrobmsa3rcegcqdsh4jmwlae)(react-native@0.86.2(patch_hash=di7ht2k2dkk5maole2edjc3ceu)(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3)):
     dependencies:
       base64-js: 1.5.1
       debug: 4.3.4

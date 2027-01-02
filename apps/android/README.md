@@ -64,6 +64,14 @@ Harness `0.1.1-rc.2` ApiProxy-only Hosts are no longer supported; capability dis
   prompt to send it, or edit the list in the same panel. Built-in translations, saved overrides,
   deletions, and custom entries use the existing local storage. Files and Terminal remain under `+` → **Tool access**; Trajectory has a chat-header entry.
 
+Android WebRTC uses a pnpm patch and `RemoteWebRtcBinary` to hand incoming
+binary frames of 1–16 KiB to JS through JSI. After the first native send,
+the existing message event carries a single-use handle scoped to the peer
+and channel. The native inbox is capped at 256 frames and 2 MiB across the
+module. Frames outside the size range or beyond the budget keep the standard
+Base64 path in event order. A missing or out-of-order handle closes the channel.
+Rebuild the APK after changing either side of this bridge.
+
 The app does not run in Expo Go because WebRTC includes native code. Use a development build.
 
 ## Conversation browsing and local previews

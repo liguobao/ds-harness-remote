@@ -1,0 +1,173 @@
+diff --git a/android/src/main/java/com/oney/WebRTCModule/BinaryInbox.java b/android/src/main/java/com/oney/WebRTCModule/BinaryInbox.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2b6071e04816e3cafaf1ab5ddd9c356b6aa2ec6
+--- /dev/null
++++ b/android/src/main/java/com/oney/WebRTCModule/BinaryInbox.java
+@@ -0,0 +1,70 @@
++package com.oney.WebRTCModule;
++
++import java.nio.ByteBuffer;
++import java.util.ArrayDeque;
++
++/** One module's bounded binary handoff. JS consumes handles in the original event order. */
++public final class BinaryInbox {
++    private static final int MAX_BYTES = 2 * 1024 * 1024;
++    private static final int MAX_FRAMES = 256;
++    private final java.util.Map<String, Channel> channels = new java.util.HashMap<>();
++    private int pendingBytes;
++    private int pendingFrames;
++    private int nextId = 1;
++
++    private static final class Channel {
++        final int peer;
++        final ArrayDeque<Frame> frames = new ArrayDeque<>();
++        boolean enabled;
++        Channel(int peer) { this.peer = peer; }
++    }
++
++    private static final class Frame {
++        final int id;
++        final byte[] bytes;
++        Frame(int id, byte[] bytes) { this.id = id; this.bytes = bytes; }
++    }
++
++    synchronized void register(int peer, String tag) {
++        channels.put(tag, new Channel(peer));
++    }
++
++    public synchronized boolean enable(int peer, String tag) {
++        Channel channel = channels.get(tag);
++        if (channel == null || channel.peer != peer) return false;
++        channel.enabled = true;
++        return true;
++    }
++
++    synchronized int offer(int peer, String tag, ByteBuffer data) {
++        Channel channel = channels.get(tag);
++        int size = data.remaining();
++        if (channel == null || !channel.enabled || channel.peer != peer || size < 1024 || size > 16384
++                || pendingFrames >= MAX_FRAMES || pendingBytes + size > MAX_BYTES) return 0;
++        byte[] bytes = new byte[size];
++        data.duplicate().get(bytes);
++        int id = nextId;
++        nextId = id == Integer.MAX_VALUE ? 1 : id + 1;
++        channel.frames.addLast(new Frame(id, bytes));
++        pendingFrames++;
++        pendingBytes += size;
++        return id;
++    }
++
++    public synchronized byte[] take(int peer, String tag, int id) {
++        Channel channel = channels.get(tag);
++        if (channel == null || channel.peer != peer || channel.frames.isEmpty()
++                || channel.frames.getFirst().id != id) return null;
++        pendingFrames--;
++        byte[] bytes = channel.frames.removeFirst().bytes;
++        pendingBytes -= bytes.length;
++        return bytes;
++    }
++
++    synchronized void release(String tag) {
++        Channel channel = channels.remove(tag);
++        if (channel == null) return;
++        pendingFrames -= channel.frames.size();
++        for (Frame frame : channel.frames) pendingBytes -= frame.bytes.length;
++    }
++}
+diff --git a/android/src/main/java/com/oney/WebRTCModule/DataChannelWrapper.java b/android/src/main/java/com/oney/WebRTCModule/DataChannelWrapper.java
+index 8a4a797b0cf87edb3ea4dbfb474bd04cbd787670..54d7fa18bca5fac67b7aa20119a05beda450f620 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/DataChannelWrapper.java
++++ b/android/src/main/java/com/oney/WebRTCModule/DataChannelWrapper.java
+@@ -22,6 +22,11 @@ class DataChannelWrapper implements DataChannel.Observer {
+         this.peerConnectionId = peerConnectionId;
+         this.reactTag = reactTag;
+         mDataChannel = dataChannel;
++        webRTCModule.binaryInbox.register(peerConnectionId, reactTag);
++    }
++
++    void releaseInbox() {
++        webRTCModule.binaryInbox.release(reactTag);
+     }
+ 
+     public DataChannel getDataChannel() {
+@@ -63,6 +68,16 @@ class DataChannelWrapper implements DataChannel.Observer {
+         params.putString("reactTag", reactTag);
+         params.putInt("peerConnectionId", peerConnectionId);
+ 
++        if (buffer.binary) {
++            int handle = webRTCModule.binaryInbox.offer(peerConnectionId, reactTag, buffer.data);
++            if (handle != 0) {
++                params.putString("type", "binaryHandle");
++                params.putInt("data", handle);
++                webRTCModule.sendEvent("dataChannelReceiveMessage", params);
++                return;
++            }
++        }
++
+         byte[] bytes;
+         if (buffer.data.hasArray()) {
+             bytes = buffer.data.array();
+diff --git a/android/src/main/java/com/oney/WebRTCModule/PeerConnectionObserver.java b/android/src/main/java/com/oney/WebRTCModule/PeerConnectionObserver.java
+index 510435b8885b43fd51780595aa9e02c98385627f..b616996f7dbdcd495d2397f2f346f0a4cb9a71cf 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/PeerConnectionObserver.java
++++ b/android/src/main/java/com/oney/WebRTCModule/PeerConnectionObserver.java
+@@ -82,6 +82,7 @@ class PeerConnectionObserver implements PeerConnection.Observer {
+         for (DataChannelWrapper dcw : dataChannels.values()) {
+             DataChannel dataChannel = dcw.getDataChannel();
+             dataChannel.unregisterObserver();
++            dcw.releaseInbox();
+         }
+ 
+         // At this point there should be no local MediaStreams in the associated
+@@ -207,6 +208,7 @@ class PeerConnectionObserver implements PeerConnection.Observer {
+ 
+         DataChannel dataChannel = dcw.getDataChannel();
+         dataChannel.unregisterObserver();
++        dcw.releaseInbox();
+         dataChannels.remove(reactTag);
+     }
+ 
+diff --git a/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java b/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java
+index d5a9fb493bced8f2447bbed1e9d2725ed82cbad4..064899659f37ea5430f49f056868c1b93e054e56 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java
++++ b/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java
+@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutionException;
+ 
+ @ReactModule(name = "WebRTCModule")
+ public class WebRTCModule extends ReactContextBaseJavaModule {
++    public final BinaryInbox binaryInbox = new BinaryInbox();
+     static final String TAG = WebRTCModule.class.getCanonicalName();
+ 
+     PeerConnectionFactory mFactory;
+diff --git a/src/RTCDataChannel.ts b/src/RTCDataChannel.ts
+index da3af4a2b97cfa05611833148e82a9cb3d4be907..576406f5416aeae841d3696e845a530b06876ed1 100644
+--- a/src/RTCDataChannel.ts
++++ b/src/RTCDataChannel.ts
+@@ -22,6 +22,7 @@ type DataChannelEventMap = {
+ export default class RTCDataChannel extends EventTarget<DataChannelEventMap> {
+     _peerConnectionId: number;
+     _reactTag: string;
++    _takeBinary?: (peer: number, tag: string, handle: number) => Uint8Array | null;
+     _bufferedAmount: number;
+     _id: number;
+     _label: string;
+@@ -205,6 +206,19 @@ export default class RTCDataChannel extends EventTarget<DataChannelEventMap> {
+ 
+             if (ev.type === 'binary') {
+                 data = base64.toByteArray(ev.data).buffer;
++            } else if (ev.type === 'binaryHandle') {
++                try {
++                    const bytes = this._takeBinary?.(this._peerConnectionId, this._reactTag, ev.data);
++                    if (!bytes || bytes.byteLength === 0) {
++                        this.close();
++                        return;
++                    }
++                    data = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
++                        ? bytes.buffer : bytes.slice().buffer;
++                } catch {
++                    this.close();
++                    return;
++                }
+             }
+ 
+             this.dispatchEvent(new MessageEvent('message', { data }));
