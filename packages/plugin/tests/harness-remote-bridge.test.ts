@@ -3011,11 +3011,14 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
     const dispatch = vi.fn(async () => callOutcome)
     const open = vi.fn(async () => (async function* () {
       yield { event: 'hello', data: { revision: 1, api: 1, boot: 'b1', seq: 0 } }
+      yield { event: 'live', data: { phone: { ssh: {} }, cloudAuth: {}, work: { workers: {} } } }
     })())
     const publish = vi.fn(async () => undefined)
     const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), publish)
 
-    await expect(bridge.call({ endpoint: 'dsBot/call', payload: callPayload })).resolves.toEqual(callOutcome)
+    await expect(bridge.call({ endpoint: 'dsBot/call', payload: callPayload })).resolves.toEqual({
+      ok: true, value: { ok: true, value: { api: 1, capabilities: ['rpc', 'remote-worker-routes'] } },
+    })
     expect(dispatch).toHaveBeenCalledTimes(1)
     expect(dispatch).toHaveBeenCalledWith('dsBot/call', callPayload, expect.any(AbortSignal))
     await expect(bridge.openStream({ streamId: 'dsbot-call-stream', endpoint: 'dsBot/call', payload: callPayload }))
@@ -3034,6 +3037,10 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
       streamId: 'dsbot-feed-1',
       hasValue: true,
       value: { event: 'hello', data: { revision: 1, api: 1, boot: 'b1', seq: 0 } },
+    })
+    expect(publish).toHaveBeenCalledWith('harness.remote.frame', {
+      streamId: 'dsbot-feed-1', hasValue: true,
+      value: { event: 'live', data: { phone: {}, work: { workers: {} } } },
     })
     await expect(bridge.call({ endpoint: 'dsBot/feed', payload: feedPayload }))
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
@@ -3054,7 +3061,7 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
       .toEqual({ accepted: true, transferId: callTransferId, index: 0 })
     await expect(bridge.commitTransfer({ transferId: callTransferId })).resolves.toEqual({
       kind: 'inline',
-      response: callOutcome,
+      response: { ok: true, value: { ok: true, value: { api: 1, capabilities: ['rpc', 'remote-worker-routes'] } } },
     })
 
     const feedTransferId = '00000000-0000-4000-8000-0000000000d2'

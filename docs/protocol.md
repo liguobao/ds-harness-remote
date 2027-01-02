@@ -993,14 +993,21 @@ Host 只返回已验证的 `path` 和 `created`。远程工具调用 `workspace/
 远程工具用 `operationId` 保存创建结果。HTTP 500 等结果为 `unknown`，调用方不得自动重试。
 注册失败时，回执保留已知路径供用户检查。
 
+[DS-Bot v0.5.0](https://github.com/Fei-Craft/DS-Bot/tree/v0.5.0) 在下述基线上新增六个命名操作：
+`worker-page`、`worker-inspect`、`worker-start`、`worker-send`、`worker-stop` 和 `set-all-work-mode`。
+Host 在支持原生 RPC 的 `hello.capabilities` 中追加 `remote-worker-routes`，App 同时确认 `state.work.workers` 存在才显示管理入口。
+群聊分页只传群聊归属，查看、追问和停止保留所属成员与群聊 ID。追问与停止携带 Worker revision，创建和追问使用独立 requestId，不自动重放。
+Worker 运行状态按所属 Bot 或群聊汇总到 Attention，不创建额外 Harness 会话。切换工作模式需单独确认。
+以上六个操作、工作模式与 Worker 配置、`file-text`、`markdown-image` 均要求原生 RPC，不回落到本机 HTTP。
+
 2026-12-04 对齐 [DS-Bot v0.4.6](https://github.com/Fei2411/DS-Bot/tree/v0.4.6)：
 暴露团队与会话相关命名 endpoint（含模型供应商（0.4.3 起的 `provider-detail`/`provider-save` 编辑）、密钥、连接器、IM、部分电脑/浏览器辅助动作、诊断、头像、分组、记忆编辑与 Side Chat），并保留旧 Host 兼容端点 `btw`、`btw-cancel`、`room-continue`、`bot-new-part`、`bot-open-part`，以及 `provider-models-save`（仅 DS-Bot <0.4.6 主机可用，0.4.6 起由 `provider-detail`/`provider-save` 取代，新版主机将其视为未分类端点并拒绝）。
 上游 0.4.5 起退役了 per-Bot 后台任务：`bot-move-to-background`、`bot-stop-task`、`bot-task-send` 在 0.4.5+ 主机上固定返回 `{ ok: false, error: { code: 'bot/unsupported' } }`（Client 应按错误码降级为提示，不匹配文案、不重试），`bot-task-read` 仍为遗留归档只读；旧主机上这些端点照常工作。
 精确清单见 `packages/plugin/src/plugin-route-bridge.ts` 的 `BOT_REMOTE_OPERATIONS`（由 `PluginRouteBridge` 与 `HarnessRemoteBridge` `dsBot/call` 共享）；
 独立上游快照见 `packages/plugin/tests/fixtures/ds-bot-v0.4.6-endpoints.json`（快照为上游 v0.4.6 `remote-endpoints.js` 的 `TEAM_ENDPOINTS` 减去 `dsh-update-install` 与 `push-register`/`push-unregister`，共 178 个端点，加上上述 6 个旧 Host 兼容端点）。
 安全与宿主专有端点（如 `dsh-update-install`、`phone-*`、大部分 `computer-*` 如截屏/键鼠抢占/系统权限/前置允许、本地 `folder-pick`、`browser-wait`/`browser-result`、`connector-import*`）不在远程白名单中，调用直接返回 `INVALID_MESSAGE`。
-- 请求归一化：`approval-answer` 的 `choice` 严格限制为 `'allow' | 'reject'`；`image` 禁止携带非空 `parent`；`set-prefs` 剥离 `css` 及桌面端外观键（`mode`、`uiFont`、`codeFont`、`fontSize`、`lineHeight`、`material`）。
-- 响应脱敏（200 JSON / `dsBot/call` 成功值）：`folders` 剥离 `data`；`state` 剥离 `userQuestions`、`sessionQueues`、`api`、`telemetryPrompt`、`releaseNotes`、`phone.pairing` 以及 `work.approvals[*].alwaysAllow`。
+- 请求归一化：禁止远程创建脚本定时任务；`computer-app-answer` 只接受 `once` 和 `deny`；`approval-answer` 的 `choice` 严格限制为 `'allow' | 'reject'`；`image` 禁止携带非空 `parent`；`set-prefs` 剥离 `css` 及桌面端外观键（`mode`、`uiFont`、`codeFont`、`fontSize`、`lineHeight`、`material`）。
+- 响应脱敏（200 JSON / `dsBot/call` 成功值）：`folders` 剥离 `data`；`state`、返回状态的变更操作及实时状态事件按上游 remoteState 规则剥离本机公告、云账号、Side App、异常会话、已解析视图和手机网络诊断字段，同时剥离 `userQuestions`、`sessionQueues`、`api`、`telemetryPrompt`、`releaseNotes`、`phone.pairing` 以及 `work.approvals[*].alwaysAllow`。
 其余已放行操作仅能通过既有认证 Remote 通道调用，业务校验由 DS-Bot 执行；不新增 HTTP 路径或通用 endpoint 通配符。
 原有消息/响应大小（`MAX_SECURE_MESSAGE_BYTES`）与固定 30 秒调用预算保持不变，超大图片或长操作仍受此边界限制；Client 可在支持的 `dsBot/call` 文件下载上按 `file-download-chunks` 能力分块拉取。
 这表示 Host 命名接口受控转发覆盖，不表示 Android 原生界面已支持所有功能。

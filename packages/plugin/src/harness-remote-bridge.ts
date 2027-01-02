@@ -21,6 +21,7 @@ import {
   TRANSFER_IDLE_MS,
 } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
+import { sanitizeBotResponseJson } from './plugin-route-bridge.js'
 import type { CodexWorkspaceBridge } from './codex-workspace-bridge.js'
 import { compactHistory } from './compact-history.js'
 import { publishWithEncoded } from './encoded-message.js'
@@ -578,7 +579,7 @@ export class HarnessRemoteBridge {
       throw error
     }
 
-    if (params.endpoint === 'dsBot/feed' && this.botAllowed) source = this.authorizedBotFeed(source)
+    if (params.endpoint === 'dsBot/feed') source = this.authorizedBotFeed(source)
     if (params.endpoint === '$events') source = this.remoteEventsWithFallback(source, signal)
     if (params.endpoint === 'terminal/watch') source = this.terminal.watch(params.payload, source)
     const historyFollow = params.endpoint === 'session/follow'
@@ -717,7 +718,11 @@ export class HarnessRemoteBridge {
   private async *authorizedBotFeed(source: AsyncIterable<unknown>): AsyncIterable<unknown> {
     for await (const frame of source) {
       this.assertAllowed('dsBot/feed')
-      yield frame
+      if (isRecord(frame) && (frame.event === 'live' || frame.event === 'state') && isRecord(frame.data)) {
+        yield { ...frame, data: sanitizeBotResponseJson('state', frame.data) }
+      } else {
+        yield frame
+      }
     }
   }
 

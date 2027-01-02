@@ -103,6 +103,7 @@ export function BotTaskBar({
 }
 
 export function BotTaskDetailModal({
+  archived,
   task,
   botId,
   client,
@@ -110,6 +111,7 @@ export function BotTaskDetailModal({
   onClose,
   perform,
 }: {
+  archived?: boolean
   task: BotObject | undefined
   botId: string
   client?: BotRemoteClient
@@ -187,7 +189,7 @@ export function BotTaskDetailModal({
             <Text style={styles.title} numberOfLines={1}>{title}</Text>
             {status !== '' && <Text style={styles.muted}>{status}</Text>}
           </View>
-          {running && (
+          {!archived && running && (
             <Button
               variant="secondary"
               label={s.bots.stop}
@@ -215,7 +217,7 @@ export function BotTaskDetailModal({
           )}
         </ScrollView>
 
-        <View style={localStyles.followupRow}>
+        {!archived && <View style={localStyles.followupRow}>
           <ThemedTextInput
             value={followup}
             onChangeText={setFollowup}
@@ -231,7 +233,7 @@ export function BotTaskDetailModal({
             disabled={busy || followup.trim().length === 0}
             onPress={() => void sendFollowup()}
           />
-        </View>
+        </View>}
       </ModalSurface>
     </Modal>
   )

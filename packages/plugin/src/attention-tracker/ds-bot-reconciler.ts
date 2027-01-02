@@ -11,6 +11,7 @@ import {
   isRecord,
   sessionItemId,
   setBoundedLru,
+  truncateId,
   type AttentionInteractionInfo,
   type AttentionSessionInfo,
 } from './helpers.js'
@@ -19,6 +20,7 @@ interface DsBotReconcilerHost {
   isClosed: () => boolean
   getItems: () => ReadonlyMap<string, AttentionItem>
   rememberMeta: (key: string, info: AttentionSessionInfo) => void
+  onSessionCancelled: (sessionId: string) => void
   onSessionRunning: (info: AttentionSessionInfo) => void
   onSessionCompleted: (info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }) => void
   onInteractionPending: (info: AttentionInteractionInfo) => void
@@ -41,6 +43,9 @@ export class DsBotReconciler {
   private readonly roomNamesById = new Map<string, { name: string; sessionId: string }>()
   private readonly titleBySessionId = new Map<string, string>()
   private readonly taskOwnerBySessionId = new Map<string, { botId: string; sessionId: string; name: string }>()
+  private readonly workers = new Map<string, { sessionId: string; active: boolean }>()
+  private readonly cancelledTransitions = new Set<string>()
+  private readonly failedOwners = new Set<string>()
   private botWorkspaceId: string | undefined
 
   constructor(private readonly host: DsBotReconcilerHost) {}
@@ -75,6 +80,9 @@ export class DsBotReconciler {
     this.roomNamesById.clear()
     this.titleBySessionId.clear()
     this.taskOwnerBySessionId.clear()
+    this.workers.clear()
+    this.failedOwners.clear()
+    this.cancelledTransitions.clear()
     this.botWorkspaceId = undefined
   }
 
@@ -196,6 +204,9 @@ export class DsBotReconciler {
     const workspaceId = this.botWorkspaceId
 
     this.reconcileBotCatalog(state, workspaceId)
+    if (Array.isArray(state.bots) && Array.isArray(state.rooms)) {
+      this.reconcileWorkers([...state.bots, ...state.rooms])
+    }
 
     // Reconcile pending approvals only when the snapshot includes an approvals array.
     const work = isRecord(state.work) ? state.work : undefined
@@ -317,6 +328,10 @@ export class DsBotReconciler {
       if (approval.answerable === false) continue
       if (isRecord(approval.review) && approval.review.status === 'reviewing') continue
       const { sessionId, sessionTitle } = this.resolveBotTarget(approval, [approval.sessionId, approval.botId, approval.id])
+      if (typeof approval.workerId === 'string' && this.workers.get(approval.workerId)?.sessionId === sessionId
+        && typeof approval.sessionId === 'string' && typeof approval.botId === 'string') {
+        setBoundedLru(this.taskOwnerBySessionId, approval.sessionId, { botId: approval.botId, sessionId, name: sessionTitle }, MAX_TRACKED_TITLES)
+      }
       const itemId = botApprovalItemId(approval.id)
       activeApprovalIds.add(itemId)
       const tool = typeof approval.tool === 'string' ? approval.tool.trim() : ''
@@ -392,6 +407,41 @@ export class DsBotReconciler {
     this.resolveStalePrefixItems('ds-bot:inbox:', activeInboxIds)
   }
 
+  // Aggregate into the navigable owner session. Worker IDs are not Harness sessions.
+  private reconcileWorkers(owners: unknown[]): void {
+    const questions = new Set<string>()
+    const previous = new Map(this.workers)
+    this.workers.clear()
+    for (const owner of owners) {
+      if (!isRecord(owner) || !Array.isArray(owner.workers)) continue
+      const sessionId = firstNonEmptyString(owner.sessionId, owner.id)
+      if (!sessionId) continue
+      for (const row of owner.workers) {
+        if (!isRecord(row) || typeof row.id !== 'string') continue
+        const active = ['queued', 'starting', 'running', 'stopping'].includes(String(row.status))
+        const report = isRecord(row.report) ? row.report : undefined
+        const waiting = row.status === 'blocked' || row.status === 'needs_input'
+        if (waiting && report?.askRouter !== true) {
+          const id = truncateId('ds-bot:worker:' + row.id, 256)
+          questions.add(id)
+          const summary = firstNonEmptyString(report?.summary, row.title)
+          this.host.onInteractionPending({
+            id, backend: 'ds-bot', mode: 'bot', sessionId, status: 'waiting_question',
+            sessionTitle: this.titleBySessionId.get(sessionId) ?? 'DS-Bot',
+            ...(this.botWorkspaceId ? { workspaceId: this.botWorkspaceId } : {}),
+            ...(summary ? { summary } : {}),
+          })
+        }
+        if (previous.get(row.id)?.active) {
+          if (row.status === 'failed' || row.status === 'needs_verification') this.failedOwners.add(sessionId)
+          if (row.status === 'stopped' || waiting) this.cancelledTransitions.add(sessionId)
+        }
+        this.workers.set(row.id, { sessionId, active })
+      }
+    }
+    this.resolveStalePrefixItems('ds-bot:worker:', questions)
+  }
+
   private collectActiveBotWork(
     entries: unknown,
     lookup: ReadonlyMap<string, { name: string; sessionId: string }>,
@@ -418,17 +468,33 @@ export class DsBotReconciler {
     const activeSessionIds = new Set<string>()
     this.collectActiveBotWork(work.bots, this.botNamesById, workspaceId, activeSessionIds)
     this.collectActiveBotWork(work.rooms, this.roomNamesById, workspaceId, activeSessionIds)
+    // Only the roster is authoritative for lifecycle. Live steps can arrive out of order.
+    for (const { sessionId, active } of this.workers.values()) {
+      if (!active || activeSessionIds.has(sessionId)) continue
+      activeSessionIds.add(sessionId)
+      this.host.onSessionRunning({
+        backend: 'ds-bot', mode: 'bot', sessionId, sessionTitle: this.titleBySessionId.get(sessionId) ?? 'DS-Bot',
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+      })
+    }
     for (const item of [...this.host.getItems().values()]) {
       if (item.backend === 'ds-bot' && item.status === 'running' && !activeSessionIds.has(item.sessionId)) {
+        if (!this.failedOwners.has(item.sessionId) && this.cancelledTransitions.has(item.sessionId)) {
+          this.host.onSessionCancelled(item.sessionId)
+          continue
+        }
         this.host.onSessionCompleted({
           backend: 'ds-bot',
           mode: 'bot',
           ...(item.workspaceId === undefined ? {} : { workspaceId: item.workspaceId }),
           sessionId: item.sessionId,
           sessionTitle: item.sessionTitle,
+          failed: this.failedOwners.has(item.sessionId),
         })
       }
     }
+    this.cancelledTransitions.clear()
+    for (const id of this.failedOwners) if (!activeSessionIds.has(id)) this.failedOwners.delete(id)
   }
 
   /**
@@ -491,6 +557,13 @@ export class DsBotReconciler {
     if (context === undefined) return
     const { sessionId, title, summary, kind } = context
 
+    if (COMPLETED_NOTICE_KINDS.has(kind) || FAILED_NOTICE_KINDS.has(kind)) {
+      for (const worker of this.workers.values()) {
+        if (worker.sessionId !== sessionId || !worker.active) continue
+        if (FAILED_NOTICE_KINDS.has(kind)) this.failedOwners.add(sessionId)
+        return
+      }
+    }
     if (kind === 'approval' || kind === 'waiting_approval') {
       this.handleApprovalNotice(entry, sessionId, title, summary)
     } else if (kind === 'question' || kind === 'waiting_question') {

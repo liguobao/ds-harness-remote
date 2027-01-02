@@ -21,6 +21,7 @@ import { GroupCard, GroupRow, SectionTitle } from '../../../ui/components'
 import { useTheme } from '../../../ui/theme-context'
 import { Toggle } from '../../../ui/toggle'
 import { useThemedStyles } from '../../../ui/use-themed-styles'
+import { WorkerSettings } from '../worker-settings'
 import { BotAgentBadge } from '../agent-badge'
 import { createDsBotSettingsSharedStyles } from '../ds-bot-settings-styles'
 import {
@@ -35,6 +36,8 @@ import {
 } from './model'
 
 export interface DsBotGeneralSubpageProps {
+  perform: BotPerformFn
+  busy: boolean
   effectiveState: BotState
   isLiveState: boolean
   prefs: DsBotSettingsPrefs
@@ -54,6 +57,8 @@ const BACKGROUND_AFTER_OPTIONS = [
 ] as const
 
 export function DsBotGeneralSubpage({
+  perform,
+  busy,
   effectiveState,
   isLiveState,
   prefs,
@@ -140,7 +145,12 @@ export function DsBotGeneralSubpage({
         />
       </GroupCard>
 
-      <GroupCard style={{ padding: 15, gap: 10 }}>
+      {isLiveState && effectiveState.workerRoutes && (
+        <><SectionTitle>{s.bots.workMode}</SectionTitle>
+          <WorkerSettings state={effectiveState} perform={perform} disabled={busy || !!effectiveState.readOnly} />
+        </>
+      )}
+      {!effectiveState.archivedTasks && <GroupCard style={{ padding: 15, gap: 10 }}>
         <View>
           <Text style={sharedStyles.rowTitle}>{s.dsBotSettings.backgroundAfter}</Text>
           <Text style={sharedStyles.rowSub}>{s.dsBotSettings.backgroundAfterDetail}</Text>
@@ -160,7 +170,7 @@ export function DsBotGeneralSubpage({
             )
           })}
         </View>
-      </GroupCard>
+      </GroupCard>}
 
       <SectionTitle>{s.dsBotSettings.sectionLocation}</SectionTitle>
       <GroupCard>
