@@ -54,7 +54,9 @@ describe('native DSH Hive seat', () => {
     expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['project/list', 'thread/start', 'turn/start'])
     expect(codex.call.mock.calls[1]![0].params).toEqual({ cwd: project, permissionPreset: 'danger-full-access' })
     expect(call).toHaveBeenCalledOnce()
-    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes', 'session/new', 'dsh/sessionModes'])
+    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual([
+      'session/new', 'dsh/sessionModes', 'dsh/sessionModels', 'session/new', 'dsh/sessionModes', 'dsh/sessionModels',
+    ])
     expect((await send({ op: 'list' })).result).toMatchObject({ live: Object.entries(modes).map(([backendId, current]) => ({
       backendId, capabilities: { modes: { current }, syntheticBypass: backendId !== 'codex' },
     })) })
