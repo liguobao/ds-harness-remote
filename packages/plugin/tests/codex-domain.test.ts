@@ -803,7 +803,7 @@ describe('CodexRemoteDomain', () => {
     const peer = domain.createPeer({ connectionId: 'desktop', peerDeviceId: 'device' }, async () => {})!
     const upstream = app.call.bind(app)
     let loaded = false
-    const resume = vi.fn(async (params: unknown) => ({
+    const resume = vi.fn(async (_params: unknown) => ({
       thread: { id: threadId, cwd: root }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' },
     }))
     vi.spyOn(app, 'call').mockImplementation(async (method, params) => {

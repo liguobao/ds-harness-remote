@@ -47,6 +47,7 @@ const EXPECTED_LOCALES = [
   'values-ru',
   'values-pt',
   'values-uk',
+  'values-vi',
 ] as const
 
 const INTEGER_FORMAT_KEYS = [

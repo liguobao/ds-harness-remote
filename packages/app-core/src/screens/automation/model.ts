@@ -438,7 +438,7 @@ export function formatNextRun(
 
   let absolute = ''
   try {
-    absolute = new Intl.DateTimeFormat(language === 'en-US' ? 'en-US' : 'zh-CN', {
+    absolute = new Intl.DateTimeFormat(language || 'zh-CN', {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',

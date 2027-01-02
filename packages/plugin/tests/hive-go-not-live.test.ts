@@ -6,12 +6,10 @@ import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 const unavailable = { code: 'internal', message: 'Unavailable', details: {} }
 const bridges: HarnessRemoteBridge[] = []
 afterEach(async () => {
-  vi.unstubAllEnvs()
   for (const bridge of bridges.splice(0)) await bridge.closeAll()
 })
 
 async function fixture() {
-  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   const gateway: LocalTypertGateway = {
     supportsCarrier: true, invoke: async () => undefined, dispatch: async () => ({ ok: true }),
     open: async () => (async function* () { yield { ready: true }; throw new NotLive() })(),
@@ -24,7 +22,7 @@ async function fixture() {
   const publish = vi.fn(async () => undefined)
   const bridge = new HarnessRemoteBridge(gateway, publish)
   bridges.push(bridge)
-  bridge.setHive(new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired'))
+  bridge.setHive(new HiveHost(peer, () => true, undefined, undefined, undefined, undefined, undefined, 'paired', true))
   const watch = (streamId: string, request: unknown) => bridge.openStream({
     streamId, endpoint: 'agentBackends/watch', payload: { args: { request } },
   })

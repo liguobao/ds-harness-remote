@@ -25,7 +25,7 @@ it('binds uploads and model/course changes to a live authenticated Grind owner',
   const options = { name: 'dsh-grind', disabled: false }
   ctx.provide('loader', { locate: () => 'entry', resolve: () => ({ options }) })
   new Server(ctx)
-  observeWebRoutes(ctx)
+  await observeWebRoutes(ctx)
   const received: Array<[string, Buffer]> = []
   const handler: Route['handler'] = async (req, res) => {
     const parts: Buffer[] = []
@@ -125,7 +125,7 @@ it('rejects missing or revoked owners, cancels in-flight calls and releases uplo
   const ctx = new Context()
   ctx.provide('loader', { locate: () => 'entry', resolve: () => ({ options: { name: 'dsh-grind' } }) })
   new Server(ctx)
-  observeWebRoutes(ctx)
+  await observeWebRoutes(ctx)
   let finish!: () => void
   const handler = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
   const fiber = ctx.plugin((c: Context) => {
@@ -177,4 +177,40 @@ it('rejects missing or revoked owners, cancels in-flight calls and releases uplo
     vi.useRealTimers()
     await ctx.fiber.dispose()
   }
+})
+
+it('recovers only the Grind HTTP mount when Remote loads second and rejects unobserved routes', async () => {
+  const ctx = new Context()
+  const server = new Server(ctx)
+  const foreign = vi.fn()
+  server.register({ kind: 'prefix', path: '/diagnostic-tutor/book', auth: 'required', handler: foreign })
+  const handler = vi.fn<Route['handler']>(async (_, res) => res.end('{"ok":true}'))
+  const start = vi.fn((c: Context) => {
+    c.inject(['webServer'], scope => {
+      scope.effect(() => (scope.get('webServer') as unknown as Server).register({
+        kind: 'prefix', path: '/diagnostic-tutor/study', auth: 'required', handler,
+      }), 'study')
+    })
+  })
+  const grind = ctx.plugin(start)
+  ctx.provide('loader', {
+    locate: (fiber: Context['fiber']) => fiber.parent.fiber === grind.ctx.fiber ? 'grind' : undefined,
+    resolve: () => ({ fiber: grind, options: { name: 'dsh-grind' } }),
+  })
+  try {
+    await grind.await()
+    const original = server.prefixes.get('/diagnostic-tutor/study')
+    expect(original).toBeDefined()
+    await observeWebRoutes(ctx)
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(server.prefixes.get('/diagnostic-tutor/study')).not.toBe(original)
+    const signal = new AbortController().signal
+    const dispatch = createGrindDispatcher(ctx, { principal: { kind: 'owner' }, signal })
+    await expect(dispatch({ method: 'POST', operation: 'study/model', payload: { own: null } }, signal))
+      .resolves.toMatchObject({ status: 200 })
+    expect(handler).toHaveBeenCalledOnce()
+    await expect(dispatch({ method: 'GET', operation: 'book/list', query: {} }, signal))
+      .rejects.toMatchObject({ code: 'CAPABILITY_NOT_SUPPORTED' })
+    expect(foreign).not.toHaveBeenCalled()
+  } finally { await ctx.fiber.dispose() }
 })

@@ -254,6 +254,7 @@ export class HostPluginRuntime {
       this.turnDiff,
       this.probeCache,
     )
+    this.codex.setGoOwnerWatch(config.hive?.enabled === true && config.hive.goOwnerWatch)
     this.acp = new AcpRemoteGateway(
       config.acp ?? { enabled: false, backends: [] },
       logger,
@@ -389,9 +390,12 @@ export class HostPluginRuntime {
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === 'v3' ? { bridge: harnessRemote, gateway: peerGateway } : undefined
         const toggle = (enabled: boolean) => {
-          if (enabled === Boolean(hive)) return
+          if (enabled === Boolean(hive)) {
+            hive?.setGoOwnerWatch(this.config.hive?.goOwnerWatch === true)
+            return
+          }
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId), this.codexSubmissions, context.peerDeviceId) : undefined
+            () => this.codex.hiveWorkspaceRoots(context.connectionId), this.codexSubmissions, context.peerDeviceId, this.config.hive?.goOwnerWatch) : undefined
           harnessRemote.setHive(hive)
         }
         this.hivePeers.set(toggle, () => hive)
@@ -497,9 +501,10 @@ export class HostPluginRuntime {
     return false
   }
 
-  setHiveEnabled(enabled: boolean): void {
-    this.config.hive = { enabled }
-    for (const toggle of this.hivePeers.keys()) toggle(enabled)
+  setHiveConfig(config: NonNullable<ResolvedConfig['hive']>): void {
+    this.config.hive = config
+    this.codex.setGoOwnerWatch(config.enabled && config.goOwnerWatch)
+    for (const toggle of this.hivePeers.keys()) toggle(config.enabled)
   }
 
   setTerminalEnabled(enabled: boolean): void {

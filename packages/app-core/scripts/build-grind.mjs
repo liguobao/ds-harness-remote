@@ -1,17 +1,24 @@
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 const require = createRequire(import.meta.url)
 const dir = dirname(require.resolve('dsh-grind/package.json'))
 const read = file => readFile(resolve(dir, file), 'utf8')
+// Grind detects the host's KaTeX stylesheet before choosing HTML or native MathML.
+// Use its own KaTeX dependency and inline only WOFF2 for the offline WebView.
+const katexPath = createRequire(resolve(dir, 'package.json')).resolve('katex/dist/katex.min.css')
+const katexCss = (await readFile(katexPath, 'utf8')).replace(/src:url\((fonts\/[\w-]+\.woff2)\)[^;}]+/g, (_, file) =>
+  `src:url(data:font/woff2;base64,${readFileSync(resolve(dirname(katexPath), file)).toString('base64')}) format("woff2")`)
+if (katexCss.includes('url(fonts/')) throw new Error('Check Grind KaTeX font embedding')
 const { version, homepage } = JSON.parse(await read('package.json'))
 const repository = new URL(homepage)
 if (repository.origin !== 'https://github.com') throw new Error('Invalid Grind repository')
-const info = { version, developer: repository.pathname.split('/')[1], url: repository.origin + repository.pathname }
+const info = { version, credit: `Power by ${repository.pathname.slice(1)}`, developer: repository.pathname.split('/')[1], url: repository.origin + repository.pathname }
 const { outputFiles } = await build({
   entryPoints: [resolve(import.meta.dirname, 'grind-client.jsx')],
-  bundle: true, write: false, minify: true, define: { 'process.env.NODE_ENV': '"production"' },
+  bundle: true, write: false, minify: true, define: { 'globalThis.grindCredit': JSON.stringify(info.credit), 'process.env.NODE_ENV': '"production"' },
 })
 const notices = await Promise.all(['LICENSE', 'NOTICE', 'licenses/CC-BY-NC-SA-4.0.txt', 'lib/katex.LICENSE', 'lib/react.LICENSE', 'lib/csdiy.LICENSE'].map(read))
 // The packaged desktop client ships its own Chinese and English copy.
@@ -34,7 +41,8 @@ const adapted = client.replace(voiceFactory, `return{silent:!1,prepare:lines=>gl
 const script = outputFiles[0].text + '\n;((localStorage)=>{\n' + adapted + '\n})(window.grindStorage)'
 const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">
-<style>html,body,#root{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-serif}*{box-sizing:border-box}
+<style>${katexCss}
+html,body,#root{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-serif}*{box-sizing:border-box}
 /* Leave out desktop-only actions that have no Remote capability. */
 .dt2-chat-col,.dt2-obsidian-put,.dt2-kept > button:last-child,
 [data-dt2-tts="dialog"] .dt2-tabs,[data-dt2-tts="dialog"] .dt2-tabs ~ *,[data-dt2-tts="fix-voice-dsh"],
@@ -90,6 +98,11 @@ header[data-native-bar] .dt2-give > .dt2-menu{position:fixed;right:14px;top:6px;
     color:var(--dt2-accent-ink);background:var(--dt2-tint-2);transform:scale(.94)}
 }
 .dt2-home-credit,.dt2-about .dt2-about-credit{text-wrap:balance;line-height:1.7}
+.dt2-home-credit .grind-repository{
+  display:block;margin:auto;padding:0 6px;min-height:44px;border:0;background:none;
+  color:var(--dt2-accent-ink);font:inherit;text-decoration:underline;text-underline-offset:3px;
+  cursor:pointer;overflow-wrap:anywhere
+}
 .dt2-credit-line{display:block}
 .dt2-credit-line > span{display:inline-block;white-space:nowrap}
 @media(min-width:360px){.dt2-credit-line > span::before{content:"· "}}

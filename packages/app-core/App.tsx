@@ -27,6 +27,7 @@ import { useResponsiveLayout } from './src/ui/responsive'
 import { clearActiveAndroidSelectionScope } from './src/ui/selectable-text'
 import { spacing, type } from './src/ui/theme'
 import { ThemeProvider, useTheme, type ThemeColors } from './src/ui/theme-context'
+import { useReduceMotion } from './src/ui/use-reduce-motion'
 import { useThemedStyles } from './src/ui/use-themed-styles'
 
 bindHaptics(kind => playNativeHaptic(kind, useAppStore.getState().hapticsEnabled))
@@ -79,6 +80,7 @@ function ThemedStatusBar() {
 function AppNavigator() {
   const styles = useThemedStyles(createStyles)
   const { splitNav } = useResponsiveLayout()
+  const reduceMotion = useReduceMotion()
   const config = useAppStore(state => state.config)
   const devices = useAppStore(state => state.devices)
   const startupPins = useAppStore(state => state.startupPins)
@@ -131,6 +133,7 @@ function AppNavigator() {
 
   const homeMenuVisible = homeMenuOpen && nav.route.name === 'server'
   useHardwareBack({
+    transitioning: nav.exitingLayer !== undefined,
     signingOut, attentionInboxOpen, hostSwitcherOpen, homeMenuOpen: homeMenuVisible, route: nav.route,
     routesLength: nav.routes.length, cancelInboundShareDevicePick: deepLinks.cancelInboundShareDevicePick,
     setHostSwitcherOpen, setHomeMenuOpen, pop: hardwareBackPop,
@@ -201,8 +204,8 @@ function AppNavigator() {
           <RouteLayer
             key={layer.id}
             zIndex={layer.exiting ? Math.max(layer.index + 1, nav.stack.length + 1) : layer.index + 1}
-            animateEnter={layer.index > 0 && !(splitNav && layer.route.name === 'settings')}
-            active={active} exiting={layer.exiting} canEdgeBack={canEdgeBack}
+            animate={!reduceMotion && layer.index > 0 && !(splitNav && layer.route.name === 'settings')}
+            active={active && nav.exitingLayer === undefined} exiting={layer.exiting} canEdgeBack={canEdgeBack}
             onEdgeBack={handleEdgeBack}
             onExitComplete={layer.exiting ? () => nav.clearExitingLayer(layer.id) : undefined}
           >

@@ -90,7 +90,7 @@ describe('package-scoped plugin HTTP', () => {
     const connection = new HostConnectionService(ctx, [])
     const server = new TestWebServer(ctx)
     const register = server.register
-    observeWebRoutes(ctx)
+    await observeWebRoutes(ctx)
     const read = vi.fn(async (request: Request) => Response.json({ input: await request.json() }))
     const summary = vi.fn(async () => Response.json({ count: 1 }))
     const fiber = ctx.plugin((c: Context) => {
@@ -164,7 +164,7 @@ describe('package-scoped plugin HTTP', () => {
         requestRejection: () => undefined,
       })
       ctx.provide('loader', { locate: () => 'entry', resolve: () => ({ options: { name: packageName } }) })
-      observeWebRoutes(ctx)
+      await observeWebRoutes(ctx)
       const fiber = ctx.plugin((c: Context) => {
         const webServer = c.get('webServer') as unknown as { register(route: object): () => void }
         for (const path of ['/notes/summary', '/notes/redirect']) {
@@ -256,7 +256,7 @@ describe('package-scoped plugin HTTP', () => {
     new ConnectionAuthentication(ctx)
     new HostConnectionService(ctx, [])
     const server = new TestWebServer(ctx)
-    observeWebRoutes(ctx)
+    await observeWebRoutes(ctx)
     const noopFetch = async () => Response.json({ ok: true })
     const mountPlugin = async (id: string, name: string, setup: (c: Context) => void) => {
       loaderEntries.set(id, { options: { name, disabled: false } })
@@ -478,7 +478,7 @@ describe('package-scoped plugin HTTP', () => {
     const server = new TestWebServer(ctx)
     // Register a pre-existing exact route BEFORE observeWebRoutes so ownership is untraceable.
     server.register({ kind: 'exact', path: '/legacy/unobserved', methods: ['GET'], handler() {} })
-    observeWebRoutes(ctx)
+    await observeWebRoutes(ctx)
     const noopFetch = async () => Response.json({ ok: true })
     const notesOptions = { name: packageName, disabled: false }
     loaderEntries.set('notes', { options: notesOptions })
@@ -741,7 +741,7 @@ describe('package-scoped plugin HTTP', () => {
       })
 
       // Now install observeWebRoutes() on a reloadable child fiber.
-      let observerFiber = ctx.plugin(c => { observeWebRoutes(c) })
+      let observerFiber = ctx.plugin(c => observeWebRoutes(c))
       await observerFiber.await()
 
       // Register both third-party and built-in routes while the first observer is active.
@@ -758,7 +758,7 @@ describe('package-scoped plugin HTTP', () => {
 
       // Reload the observer fiber and register one more route after reload.
       await observerFiber.dispose()
-      observerFiber = ctx.plugin(c => { observeWebRoutes(c) })
+      observerFiber = ctx.plugin(c => observeWebRoutes(c))
       await observerFiber.await()
       await mountPlugin('post-reload', packageName, c => {
         const webSrv = c.get('webServer') as unknown as TestWebServer

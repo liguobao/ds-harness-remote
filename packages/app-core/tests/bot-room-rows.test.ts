@@ -8,7 +8,7 @@ const progressEntry = (callId: string, replies: unknown[]) => ({ callId, replies
 /** A transport that answers each endpoint from a script and records the order. */
 function transport(answers: Partial<Record<'group-rows' | 'room-progress', (unknown | Error)[]>>): { call: RoomRowsCall; calls: string[] } {
   const calls: string[] = []
-  const call: RoomRowsCall = async (endpoint, payload) => {
+  const call: RoomRowsCall = async (endpoint, _payload) => {
     calls.push(endpoint)
     const queue = answers[endpoint]
     if (queue === undefined) throw new Error(`unexpected ${endpoint}`)

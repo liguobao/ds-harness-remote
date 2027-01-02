@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
   Modal,
@@ -17,16 +17,13 @@ import {
   AlignLeft,
   ArrowLeftRight,
   Bot,
-  Check,
   ChevronDown,
   ChevronUp,
   CircleAlert,
   Copy,
   CopyPlus,
-  Download,
   Pencil,
   Pin,
-  PinOff,
   Plus,
   RefreshCw,
   Search,
@@ -53,13 +50,14 @@ import {
 } from '../services/bot-catalog'
 import { requireBotClient, useAppStore } from '../state/store'
 import { useBotTeamStore } from '../state/bot-store'
-import { Button, EmptyState, GroupCard, GroupRow, IconButton } from '../ui/components'
+import { Button, EmptyState, GroupCard, IconButton } from '../ui/components'
 import { Alert } from '../ui/alert'
 import { OfficialMenuIcons } from '../ui/official-menu-icons'
 import { radius, spacing, type } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useResponsiveLayout } from '../ui/responsive'
 import { useThemedStyles } from '../ui/use-themed-styles'
+import { PluginInstallCard } from './plugin-install-card'
 import { ModalSurface } from './chat/modal'
 import { resolveSessionDisplayTitle } from './session-title'
 import { BotAgentBadge, engineOfModel } from './bot/agent-badge'
@@ -764,12 +762,14 @@ export function BotModalsHost() {
   const detailBot = state?.bots.find(entry => entry.id === selectedId)
   const detailRoom = state?.rooms.find(entry => entry.id === selectedId)
 
+  const detailBotId = detailBot?.id
+
   useEffect(() => {
-    if (!detailsOpen || !detailBot) return
+    if (!detailsOpen || !detailBotId) return
     const control = new AbortController()
-    void loadRunStats(detailBot.id, control.signal)
+    void loadRunStats(detailBotId, control.signal)
     return () => control.abort()
-  }, [detailsOpen, detailBot?.id, loadRunStats])
+  }, [detailsOpen, detailBotId, loadRunStats])
 
   let clientInstance: BotRemoteClient | undefined
   try {
@@ -1026,73 +1026,15 @@ function BotReportView({ value, kind, state }: { value: unknown; kind: 'usage' |
 }
 
 export function DsBotInstallCard({ error, loading = false, onRetry }: { error?: string; loading?: boolean; onRetry: () => void }) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  const rows = [
-    { label: s.plugins.installDesktop, value: 'ds-bot' },
-    { label: s.plugins.installCli, value: 'dsh plugin --profile web add -w ds-bot' },
-    { label: s.plugins.installGithub, value: 'github:Fei2411/DS-Bot#main&path:/ds-bot' },
-  ]
   return (
-    <View style={styles.sectionBlock}>
-      <GroupCard>
-        <View style={styles.installCardBody}>
-          <View style={styles.installHeaderRow}>
-            <View style={styles.installIconBadge}>
-              <Download size={18} color={colors.ink} />
-            </View>
-            <View style={styles.grow}>
-              <Text style={styles.installTitle}>{s.plugins.installTitle}</Text>
-              <Text style={styles.installStatusText}>{error ?? s.bots.notInstalled}</Text>
-            </View>
-          </View>
-          <Text style={styles.installDescription}>{s.plugins.installHint}</Text>
-          <View style={styles.installCopyList}>
-            {rows.map(row => (
-              <DsBotInstallCopyRow key={row.value} label={row.label} value={row.value} />
-            ))}
-          </View>
-        </View>
-        <GroupRow
-          icon={RefreshCw}
-          label={s.bots.retry}
-          detail={s.plugins.installOnDesktop}
-          onPress={onRetry}
-          disabled={loading}
-          accessory={loading ? <ActivityIndicator size="small" color={colors.muted} /> : undefined}
-        />
-      </GroupCard>
-    </View>
-  )
-}
-
-function DsBotInstallCopyRow({ label, value }: { label: string; value: string }) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(timer)
-  }, [copied])
-  return (
-    <View style={styles.installCopyRow}>
-      <Text style={styles.installCopyLabel}>{label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${s.plugins.copy}: ${value}`}
-        onPress={() => {
-          void copyText(value).then(() => setCopied(true)).catch(() => undefined)
-        }}
-        style={({ pressed }) => [styles.installCodeBox, pressed && styles.rowPressed]}
-      >
-        <Text style={styles.installCodeText} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}>{value}</Text>
-        <View style={styles.installCopyAction}>
-          {copied ? <Check size={15} color={colors.success} /> : <Copy size={15} color={colors.muted} />}
-          {!copied && <Text style={styles.installCopyActionText}>{s.plugins.copy}</Text>}
-        </View>
-      </Pressable>
-    </View>
+    <PluginInstallCard
+      packageName="ds-bot"
+      github="github:Fei2411/DS-Bot#main&path:/ds-bot"
+      status={error ?? s.bots.notInstalled}
+      retryDetail={s.plugins.installOnDesktop}
+      loading={loading}
+      onRetry={onRetry}
+    />
   )
 }
 
@@ -1442,83 +1384,6 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       gap: 4,
-    },
-    installCardBody: {
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.md,
-      gap: spacing.sm,
-    },
-    installHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    installIconBadge: {
-      width: 36,
-      height: 36,
-      borderRadius: radius.lg,
-      backgroundColor: colors.surfaceStrong,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    installTitle: {
-      ...type.bodyStrong,
-      fontSize: 15,
-      color: colors.ink,
-    },
-    installStatusText: {
-      ...type.caption,
-      color: colors.muted,
-      marginTop: 1,
-    },
-    installDescription: {
-      ...type.small,
-      fontSize: 13,
-      lineHeight: 19,
-      color: colors.muted,
-    },
-    installCopyList: {
-      gap: spacing.xs,
-      marginTop: 2,
-    },
-    installCopyRow: {
-      gap: 4,
-    },
-    installCopyLabel: {
-      ...type.caption,
-      fontSize: 12,
-      color: colors.muted,
-    },
-    installCodeBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 8,
-      borderRadius: radius.lg,
-      backgroundColor: colors.surfaceStrong,
-      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
-      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
-    },
-    installCodeText: {
-      flex: 1,
-      ...type.small,
-      fontSize: 12.5,
-      color: colors.ink,
-    },
-    installCopyAction: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      flexShrink: 0,
-    },
-    installCopyActionText: {
-      ...type.caption,
-      fontSize: 12,
-      color: colors.ink,
-      fontWeight: '600',
     },
   })
 }
