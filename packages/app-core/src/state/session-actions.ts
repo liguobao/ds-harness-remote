@@ -137,7 +137,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
     const { config, selectedDevice } = state
     if (!config?.baseUrl || !config.account || !selectedDevice?.deviceId || !selectedDevice.identityKey) return undefined
     const identity = browseScope(state)
-    return { runtime, identity, current: () => generation === runtime.connectionGeneration && browseScope(get()) === identity }
+    const owner = runtime.accountEffects.receiptOwner
+    return { runtime: owner, identity, current: () => generation === runtime.connectionGeneration
+      && runtime.accountEffects.receiptOwner === owner && browseScope(get()) === identity }
   }
 
   const isHarnessBackend = (backend?: RemoteSession['backend']) =>
@@ -251,9 +253,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const targetWorkspaceId = (workspaceId ?? workspace?.workspaceId)?.trim()
       const proxy = backend === 'harness' && targetWorkspaceId ? runtime.connection.requireProxy() : undefined
       const confirmation = proxy && sessionConfirmation(proxy, [
-        'create', targetWorkspaceId, defaultPermission, state.selectedSession?.sessionId, excludeSessionId,
+        'create', targetWorkspaceId, defaultPermission, excludeSessionId,
       ], confirmationScope(generation))
-      const recovering = confirmation?.sessionId !== undefined
+      const recovering = confirmation?.pending === true
       const scope = excludeSavedDraft || recovering ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
       const isUnused = (item: RemoteSession) => {
         const current = get()
@@ -274,6 +276,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!opened.ok || !guard) return opened
         const current = get()
         const latest = current.sessions.find(item => item.sessionId === target.sessionId) ?? target
+        if (excludeSavedDraft && current.selectedSession?.sessionId !== target.sessionId) return { ok: false } as const
         if (isUnused(latest)) return opened
         // A live frame can claim the target while its history is opening.
         // Only undo our own navigation, never a newer selection or reconnect.
@@ -290,7 +293,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         .sort((a, b) => b.updatedAt - a.updatedAt)[0]
       // A catalogue event may have exposed a blank session before the retry.
       // Confirm the exact receipt and its permissions before opening it.
-      if (reusable !== undefined && confirmation?.sessionId === undefined) {
+      if (reusable !== undefined && !recovering) {
         return await openBlankTarget(reusable, excludeSavedDraft && backend === 'harness')
       }
       const explicitPath = typeof workspace?.path === 'string' && workspace.path.trim().length > 0

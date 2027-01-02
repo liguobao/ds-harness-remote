@@ -7,7 +7,7 @@ type ConfirmationScope = { runtime: object; identity: string; current: () => boo
 
 // Save only acknowledged IDs, never a promise or a mutation to replay. With
 // incomplete host identity the receipt cannot outlive its authenticated proxy.
-type SessionReceipt = { sessionId: string; permissionSent?: boolean }
+type SessionReceipt = { sessionId?: string; permissionSent?: boolean }
 const pendingConfirmations = new WeakMap<object, Map<string, SessionReceipt>>()
 
 export function sessionConfirmation(proxy: ActionClient, intent: readonly (string | number | undefined)[], scope?: ConfirmationScope) {
@@ -17,13 +17,23 @@ export function sessionConfirmation(proxy: ActionClient, intent: readonly (strin
   pendingConfirmations.set(owner, receipts)
 
   return {
-    sessionId: receipts.get(key)?.sessionId,
+    pending: receipts.has(key),
     async submit(action: () => Promise<{ sessionId: string }>) {
       const pending = receipts.get(key)
-      if (pending !== undefined) return pending.sessionId
-      const { sessionId } = await action()
-      if (!receipts.has(key)) receipts.set(key, { sessionId })
-      return sessionId
+      if (pending !== undefined) {
+        if (pending.sessionId === undefined) throw Object.assign(new Error('Session request pending.'), { code: 'AGENT_BUSY' })
+        return pending.sessionId
+      }
+      // A reconnect may clear the UI busy flag while the first request is on the wire.
+      const receipt: SessionReceipt = {}
+      receipts.set(key, receipt)
+      try {
+        receipt.sessionId = (await action()).sessionId
+        return receipt.sessionId
+      } catch (error) {
+        receipts.delete(key)
+        throw error
+      }
     },
     // An interrupted reply is ambiguous. Only a definite Host rejection lets
     // a later user action request the permission again on the same receipt.

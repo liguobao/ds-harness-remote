@@ -50,6 +50,30 @@ describe('official message action contracts', () => {
     expect(proxy.sessionFork).toHaveBeenCalledTimes(3)
   })
 
+  it('reserves a fork until its acknowledgement even if a new proxy takes over', async () => {
+    const message = { kind: 'message', role: 'assistant', sessionId: 'source', id: 'm', text: '', nativeSeq: 0, createdAt: 1 } as const
+    let acknowledge!: (result: { sessionId: string }) => void
+    const proxy = {
+      sessionFork: vi.fn(() => new Promise<{ sessionId: string }>(resolve => { acknowledge = resolve })),
+      sessionList: vi.fn().mockResolvedValue([{ sessionId: 'child' }]),
+      workspaceList: vi.fn().mockResolvedValue({ items: [] }),
+    }
+    const scope = { runtime: {}, identity: 'host', current: () => true }
+    const first = forkMessage(message, proxy as unknown as HarnessAlphaClient, { ...scope, current: () => false })
+    const next = { ...proxy, sessionFork: vi.fn().mockRejectedValueOnce(new Error('rejected')).mockResolvedValueOnce({ sessionId: 'child' }) }
+    const client = next as unknown as HarnessAlphaClient
+    await expect(forkMessage(message, client, scope)).rejects.toMatchObject({ code: 'AGENT_BUSY' })
+    acknowledge({ sessionId: 'child' })
+    await first
+    await expect(forkMessage(message, client, scope)).resolves.toMatchObject({ session: { sessionId: 'child' } })
+    expect(proxy.sessionFork).toHaveBeenCalledOnce()
+    expect(next.sessionFork).not.toHaveBeenCalled()
+    // Confirmation and explicit failure both release the reservation.
+    await expect(forkMessage(message, client, scope)).rejects.toThrow('rejected')
+    await expect(forkMessage(message, client, scope)).resolves.toMatchObject({ session: { sessionId: 'child' } })
+    expect(next.sessionFork).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the receipt when the workspace read fails first', async () => {
     const proxy = {
       sessionFork: vi.fn().mockResolvedValueOnce({ sessionId: 'child' }),

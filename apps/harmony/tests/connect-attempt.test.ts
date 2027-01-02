@@ -186,28 +186,37 @@ describe('AppRuntime directory backpressure and acknowledged writes', () => {
   })
 
   it('recovers acknowledged creates and forks only for the same verified host and intent', async () => {
-    await runScenarios(['create', 'fork'].flatMap(action => ['same', 'other', 'occupied'].map(mode => ({
+    await runScenarios(['create', 'fork'].flatMap(action => ['same', 'other', 'occupied', 'late'].map(mode => ({
       name: action + '-' + mode,
       run: async () => {
         const app = connected()
         const submit = vi.fn().mockResolvedValueOnce('child').mockResolvedValueOnce('other-child')
         const history = vi.fn().mockRejectedValueOnce(new Error('lost reply'))
-          .mockResolvedValue({ entries: [], hasMore: false })
+          .mockImplementation(async (id: string) => ({
+            entries: id === 'child' && mode === 'late' ? [{ event: { type: 'turn/start' } }] : [],
+            hasMore: false,
+          }))
         const list = vi.fn(async () => [{ sessionId: 'child', blank: true, running: mode === 'occupied' }])
-        const client = { sessionCreate: submit, sessionFork: submit, sessionHistory: history, sessionList: list }
+        const client = { sessionCreate: submit, sessionFork: submit, sessionHistory: history, sessionList: list, close: vi.fn(async () => {}) }
         app.harness = client
         const act = () => action === 'fork' ? app.forkCurrentSession(3) : app.createNewSession()
         await Promise.all([act(), act()])
         expect(app.currentSessionId).toBe('source')
         expect(submit).toHaveBeenCalledOnce()
         expect(app.canRetry()).toBe(true)
+        expect(history.mock.calls.map(args => args[0])).toEqual(['child', 'source'])
+        app.teardownConnection()
+        app.teardownConnection() // Another attempt failed before reaching the Host.
+        app.connectedDeviceId = 'host'
+        app.connectedHostIdentity = 'host-key'
+        app.currentSessionId = 'source'
         app.harness = { ...client }
         if (mode === 'other') app.connectedHostIdentity = 'another-key'
         await act()
         expect(submit).toHaveBeenCalledTimes(mode === 'other' ? 2 : 1)
         expect(list).toHaveBeenCalledTimes(mode === 'other' ? 0 : 1)
-        const blocked = mode === 'occupied' && action === 'create'
-        expect(history).toHaveBeenCalledTimes(blocked ? 1 : 2)
+        const blocked = ['occupied', 'late'].includes(mode) && action === 'create'
+        expect(history).toHaveBeenCalledTimes(blocked ? mode === 'late' ? 4 : 2 : 3)
         expect(app.currentSessionId).toBe(blocked ? 'source' : mode === 'other' ? 'other-child' : 'child')
       }
     }))))

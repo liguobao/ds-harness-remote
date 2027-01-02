@@ -434,6 +434,7 @@ export class AppRuntime {
   // Only acknowledged IDs, never a mutation or its payload. A receipt with
   // no verified identity is discarded together with its connection.
   private pendingOpens: Map<string, string> = new Map<string, string>();
+  private connectionOpens: Map<string, string> = new Map<string, string>();
   private openingMutation: boolean = false;
   private composerTarget: ComposerTarget = new ComposerTarget();
   private botTargets: Map<string, BotCatalogRow> = new Map<string, BotCatalogRow>();
@@ -832,6 +833,7 @@ export class AppRuntime {
       await this.commitAuth(async () => {
         if (attempt !== this.loginAttempt) return;
         await this.store.clearCredentials();
+        this.pendingOpens = new Map<string, string>();
         this.credentials = undefined;
         this.authPromise = undefined;
         await this.store.clearHostPins();
@@ -1538,6 +1540,7 @@ export class AppRuntime {
     try {
       await this.commitAuth(async () => {
         await this.store.resetIdentity();
+        this.pendingOpens = new Map<string, string>();
         this.identity = undefined;
         this.credentials = undefined;
         this.authPromise = undefined;
@@ -1568,11 +1571,11 @@ export class AppRuntime {
   }
 
   async logout(): Promise<void> {
-    this.pendingOpens.clear();
     this.cancelQrLogin();
     try {
       await this.commitAuth(async () => {
         await this.store.clearCredentials();
+        this.pendingOpens = new Map<string, string>();
         this.credentials = undefined;
         this.authPromise = undefined;
       });
@@ -2029,10 +2032,17 @@ export class AppRuntime {
     const key: string = atSeq === undefined
       ? JSON.stringify([scope, 'create', workspaceId, workspaceId.length > 0 ? '' : cwd])
       : JSON.stringify([scope, 'fork', source, atSeq]);
-    const pending: string | undefined = this.pendingOpens.get(key);
-    if (retryKey !== undefined && (retryKey !== key || pending === undefined)) return;
+    const receipts: Map<string, string> = scope.length > 0 ? this.pendingOpens : this.connectionOpens;
+    const pending: string | undefined = receipts.get(key);
+    if (pending === '' || (retryKey !== undefined && (retryKey !== key || pending === undefined))) return;
     const current = (): boolean => this.harness === harness && this.phase === PHASE_CHAT
-      && this.sessionKey('receipt') === scope;
+      && this.sessionKey('receipt') === scope
+      && receipts === (scope.length > 0 ? this.pendingOpens : this.connectionOpens);
+    const restoreSource = async (): Promise<void> => {
+      if (current() && source.length > 0 && this.currentSessionId === source) {
+        await this.openSessionInternal(harness, source, this.currentSessionTitle).catch(() => undefined);
+      }
+    };
     this.openingMutation = true;
     this.setBusy(true);
     this.clearRetry();
@@ -2045,27 +2055,55 @@ export class AppRuntime {
         const rows: HarnessRemoteSession[] = await this.sessionListWithRetry(harness);
         if (!current() || this.currentSessionId !== source) return;
         const target: HarnessRemoteSession | undefined = rows.find((row: HarnessRemoteSession) => row.sessionId === id);
+        if (this.archivedSessionIds.includes(id)) {
+          receipts.delete(key);
+          throw new Error('会话已归档');
+        }
         if (target === undefined) throw new Error('会话列表待刷新');
-        if (atSeq === undefined && (!target.blank || target.running || this.draftOf(id).trim().length > 0)) {
-          this.pendingOpens.delete(key);
+        if (atSeq === undefined && (!target.blank || target.running || this.hasDraft(id))) {
+          receipts.delete(key);
           throw new Error('会话已被使用，请重新选择');
         }
       } else {
-        id = atSeq === undefined ? await harness.sessionCreate(cwd, workspaceId)
-          : await harness.sessionFork(source, atSeq);
-        if (scope.length > 0 || current()) this.pendingOpens.set(key, id);
+        // The next connection can arrive before the old one returns its ID.
+        receipts.set(key, '');
+        try {
+          id = atSeq === undefined ? await harness.sessionCreate(cwd, workspaceId)
+            : await harness.sessionFork(source, atSeq);
+          receipts.set(key, id);
+        } catch (error) {
+          receipts.delete(key);
+          throw asError(error);
+        }
       }
       if (!current() || this.currentSessionId !== source) return;
       // Keep the source selected until the read succeeds. A failed history
       // read must never turn the retry button into another create or fork.
-      const page: HistoryPage = await harness.sessionHistory(id, -1, HISTORY_PAGE_SIZE);
+      let page: HistoryPage;
+      try {
+        page = await harness.sessionHistory(id, -1, HISTORY_PAGE_SIZE);
+      } catch (error) {
+        // sessionHistory replaces the sole follow stream before its first frame.
+        if (error instanceof RemoteGatewayError && error.code === 'CANCELLED') return;
+        await restoreSource();
+        throw asError(error);
+      }
       if (!current() || this.currentSessionId !== source) return;
       if (atSeq === undefined) {
-        if (this.selectedWorkspaceId !== workspaceId) return;
-        this.archiveBlankCurrentSession();
+        if (this.selectedWorkspaceId !== workspaceId) {
+          await restoreSource();
+          return;
+        }
+        if (pending !== undefined && (this.hasDraft(id) || this.archivedSessionIds.includes(id)
+          || page.entries.some(entry => entry.event.type === 'turn/start' || entry.event.type === 'user/message'))) {
+          receipts.delete(key);
+          await restoreSource();
+          throw new Error('会话已被使用，请重新选择');
+        }
+        if (id !== source) this.archiveBlankCurrentSession();
         this.selectedWorkspaceId = '';
       }
-      this.pendingOpens.delete(key);
+      receipts.delete(key);
       await this.openSessionInternal(harness, id, atSeq === undefined ? '新会话' : '', page);
       if (!current() || this.currentSessionId !== id) return;
       if (atSeq !== undefined) this.rememberRecentSession(id);
@@ -2073,7 +2111,7 @@ export class AppRuntime {
     } catch (error) {
       if (!current() || this.currentSessionId !== source) return;
       this.errorMsg = errorMessage(error);
-      if (this.pendingOpens.has(key)) {
+      if (receipts.has(key)) {
         this.setRetry('重新打开会话', () => {
           if (current() && this.currentSessionId === source) this.createOrFork(atSeq, key).catch(() => undefined);
         });
@@ -4952,7 +4990,7 @@ export class AppRuntime {
       });
     }
     const harness: HarnessAlphaClient | undefined = this.harness;
-    if (this.sessionKey('receipt').length === 0) this.pendingOpens.clear();
+    this.connectionOpens = new Map<string, string>();
     this.openingMutation = false;
     this.harness = undefined;
     this.promptAttempts.clear();

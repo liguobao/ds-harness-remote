@@ -676,6 +676,38 @@ describe('session pin, unpin, rename, unarchive, and fork actions', () => {
     expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
   })
 
+  it('resumes creation on a new proxy after reconnect clears the selected session', async () => {
+    const child = { ...session('child', false), blank: true }
+    state.config = { baseUrl: 'https://example.invalid', account: 'alice' }
+    state.selectedDevice = { deviceId: 'host', name: 'Host', platform: 'linux', identityKey: 'key', membershipId: 'member', online: true, trusted: true }
+    state.selectedSession = session('source', false)
+    state.archivedSessionIds = []
+    state.defaultPermissionPreset = 'workspace-write'
+    state.workspaces = []
+    state.openSession = vi.fn(async () => true)
+    proxy.sessionCreate.mockImplementationOnce(async () => {
+      runtime.connectionGeneration++
+      return { sessionId: child.sessionId }
+    })
+    expect(await state.createSession('workspace-a')).toBe(false)
+    expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
+    state.selectedSession = undefined
+    state.sessions = [child]
+    state.workspaces = [{ workspaceId: 'workspace-a', title: 'A', path: '/a', createdAt: '', updatedAt: '', sessionIds: ['child'] }]
+    const next = {
+      ...proxy, sessionCreate: vi.fn(), sessionSelectPermission: vi.fn(),
+      sessionList: vi.fn().mockResolvedValueOnce([child])
+        .mockResolvedValueOnce([{ ...child, projections: { values: { permissions: { currentValue: 'workspace-write' } } } }]),
+    }
+    vi.spyOn(runtime.connection, 'requireProxy').mockReturnValue(next as unknown as ReturnType<typeof runtime.connection.requireProxy>)
+    expect(await state.createSession('workspace-a')).toBe(true)
+    expect(proxy.sessionCreate).toHaveBeenCalledOnce()
+    expect(next.sessionCreate).not.toHaveBeenCalled()
+    expect(next.sessionSelectPermission.mock.calls).toEqual([['child', 'workspace-write']])
+    expect(next.sessionList).toHaveBeenCalledTimes(2)
+    expect(state.openSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: child.sessionId }))
+  })
+
   it('confirms a committed session fork after directory throttling', async () => {
     const source = session('source', false)
     const child = session('child', false)
@@ -732,6 +764,22 @@ describe('session pin, unpin, rename, unarchive, and fork actions', () => {
     expect(proxy.sessionFork).toHaveBeenCalledOnce()
     expect(next.sessionFork).toHaveBeenCalledOnce()
     expect(state.openSession).toHaveBeenCalledWith(child)
+  })
+
+  it('forgets an unconfirmed fork after logging out even when reconnecting as the same account', async () => {
+    const source = session('source', false)
+    state.config = { baseUrl: 'https://example.invalid', account: 'alice' }
+    state.selectedDevice = { deviceId: 'host', name: 'Host', platform: 'linux', identityKey: 'key', membershipId: 'member', online: true, trusted: true }
+    state.selectedSession = source
+    state.sessions = [source]
+    state.openSession = vi.fn(async () => true)
+    proxy.sessionFork.mockResolvedValueOnce({ sessionId: 'old' }).mockResolvedValueOnce({ sessionId: 'new' })
+    proxy.workspaceList.mockResolvedValue({ items: [], archivedSessionIds: [] })
+    proxy.sessionList.mockResolvedValueOnce([source]).mockResolvedValueOnce([session('new', false)])
+    expect(await state.forkSession(source.sessionId)).toBeUndefined()
+    runtime.accountEffects.resetMembership()
+    expect((await state.forkSession(source.sessionId))?.sessionId).toBe('new')
+    expect(proxy.sessionFork).toHaveBeenCalledTimes(2)
   })
 
   it('routes a Codex fork to the native thread and opens the child in the source workspace', async () => {
