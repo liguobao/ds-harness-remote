@@ -60,7 +60,7 @@
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^22.10.7",
     "@types/react": "~19.2.2",
-    "dsh-grind": "0.5.3",
+    "dsh-grind": "0.5.5",
     "esbuild": "0.25.12",
     "expo-intent-launcher": "~57.0.1",
     "react-dom": "19.2.3",

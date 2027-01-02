@@ -46,7 +46,7 @@ html,body,#root{height:100%;margin:0;overflow:hidden;font:15px system-ui,sans-se
 /* Leave out desktop-only actions that have no Remote capability. */
 .dt2-chat-col,.dt2-obsidian-put,.dt2-kept > button:last-child,
 [data-dt2-tts="dialog"] .dt2-tabs,[data-dt2-tts="dialog"] .dt2-tabs ~ *,[data-dt2-tts="fix-voice-dsh"],
-[data-dt2-action="put-folder"],[data-dt2-action="web-open"],[data-dt2-action="erase"],
+[data-dt2-action="put-folder"],[data-dt2-action="put-workspace"],[data-dt2-action="web-open"],[data-dt2-action="erase"],
 [data-dt2-book-choice="3"],[data-dt2-book-choice="4"]{display:none!important}
 @supports (-webkit-touch-callout:none){input,textarea,select{font-size:16px!important}}
 /* Mobile hides the adjacent remove control, so the file is a standalone button. */
