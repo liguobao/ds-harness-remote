@@ -147871,6 +147871,7 @@ var hiveKey = external_exports.string().min(1).max(256);
 var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
 var hiveFolder = external_exports.string().min(1).max(4096);
 var lang = external_exports.string().max(32).optional();
+var historyTurnsHint = external_exports.number().int().positive().optional();
 var onceDecision = external_exports.discriminatedUnion("kind", [
   external_exports.object({ kind: external_exports.literal("allow-once"), optionId: external_exports.literal("allow-once").optional() }).strict(),
   external_exports.object({ kind: external_exports.literal("reject"), optionId: external_exports.literal("reject").optional(), message: external_exports.string().max(1024).optional() }).strict()
@@ -147895,12 +147896,20 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
     limit: external_exports.number().int().positive().optional()
   }).strict(),
   external_exports.object({ op: external_exports.literal("frames"), node: nodeName, frames: external_exports.unknown() }).strict(),
-  external_exports.object({ op: external_exports.literal("open"), backend: agentId, lang, mode: directMode.optional(), feed: external_exports.literal(true), target: external_exports.discriminatedUnion("kind", [
-    external_exports.object({ kind: external_exports.literal("create"), cwd: hiveFolder.optional() }).strict(),
-    external_exports.object({ kind: external_exports.literal("resume"), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict()
-  ]) }).strict(),
+  external_exports.object({
+    op: external_exports.literal("open"),
+    backend: agentId,
+    lang,
+    mode: directMode.optional(),
+    feed: external_exports.literal(true),
+    historyTurns: historyTurnsHint,
+    target: external_exports.discriminatedUnion("kind", [
+      external_exports.object({ kind: external_exports.literal("create"), cwd: hiveFolder.optional() }).strict(),
+      external_exports.object({ kind: external_exports.literal("resume"), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict()
+    ])
+  }).strict(),
   external_exports.object({ op: external_exports.literal("mode"), key: hiveSessionKey, mode: directMode }).strict(),
-  external_exports.object({ op: external_exports.literal("attach"), key: hiveSessionKey, feed: external_exports.literal(true) }).strict(),
+  external_exports.object({ op: external_exports.literal("attach"), key: hiveSessionKey, feed: external_exports.literal(true), historyTurns: historyTurnsHint }).strict(),
   external_exports.object({ op: external_exports.literal("close"), key: hiveSessionKey }).strict(),
   external_exports.object({
     op: external_exports.literal("submit"),
