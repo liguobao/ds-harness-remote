@@ -50,13 +50,13 @@ export class LanUploadHost {
   ) {}
 
   async open(input: unknown): Promise<LanUploadOffer> {
-    return this.listen(lanUploadRequestSchema.parse(input))
+    return this.issueTicket(lanUploadRequestSchema.parse(input))
   }
 
   async openDownload(input: unknown, download: WorkspaceDownloadPeer): Promise<LanDownloadOffer> {
     const p = lanDownloadRequestSchema.parse(input)
     if (!download.canOpenLan(p.sessionId, p.transferId)) throw unavailable()
-    return this.listen(p, download)
+    return this.issueTicket(p, download)
   }
 
   closeDownload(transferId: string) {
@@ -65,9 +65,9 @@ export class LanUploadHost {
     }
   }
 
-  private listen(p: {sessionId:string; address:string; uploadId:string}): Promise<LanUploadOffer>
-  private listen(p: {sessionId:string; address:string; transferId:string}, download: WorkspaceDownloadPeer): Promise<LanDownloadOffer>
-  private async listen(p: {sessionId:string; address:string} & ({uploadId:string} | {transferId:string}), download?: WorkspaceDownloadPeer) {
+  private issueTicket(p: {sessionId:string; address:string; uploadId:string}): Promise<LanUploadOffer>
+  private issueTicket(p: {sessionId:string; address:string; transferId:string}, download: WorkspaceDownloadPeer): Promise<LanDownloadOffer>
+  private async issueTicket(p: {sessionId:string; address:string} & ({uploadId:string} | {transferId:string}), download?: WorkspaceDownloadPeer) {
     const transferId = 'transferId' in p ? p.transferId : p.uploadId
     if (!this.live() || !isLanUploadAddress(p.address) || !this.localAddresses().includes(p.address)
       || this.entries.size >= 2) throw unavailable()

@@ -137268,19 +137268,19 @@ var LanUploadHost = class {
   closed = false;
   entries = /* @__PURE__ */ new Set();
   async open(input4) {
-    return this.listen(lanUploadRequestSchema.parse(input4));
+    return this.issueTicket(lanUploadRequestSchema.parse(input4));
   }
   async openDownload(input4, download) {
     const p = lanDownloadRequestSchema.parse(input4);
     if (!download.canOpenLan(p.sessionId, p.transferId)) throw unavailable2();
-    return this.listen(p, download);
+    return this.issueTicket(p, download);
   }
   closeDownload(transferId2) {
     for (const entry2 of this.entries) {
       if (entry2.download && entry2.transferId === transferId2) void this.dispose(entry2);
     }
   }
-  async listen(p, download) {
+  async issueTicket(p, download) {
     const transferId2 = "transferId" in p ? p.transferId : p.uploadId;
     if (!this.live() || !isLanUploadAddress(p.address) || !this.localAddresses().includes(p.address) || this.entries.size >= 2) throw unavailable2();
     if ([...this.entries].some((e) => e.transferId === transferId2)) throw unavailable2();
