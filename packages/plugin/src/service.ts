@@ -177,6 +177,7 @@ export class HostPluginRuntime {
         const scopes = this.resolveWorkspaceFileScopes?.()
         return scopes === undefined ? Promise.resolve(undefined) : scopes.scopeOf(sessionId, signal)
       },
+      () => this.harnessVersion,
     )
   }
 

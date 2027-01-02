@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
 import { realpath, writeFile } from 'node:fs/promises'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import type { WorkspaceFileScopeResult } from '../src/workspace-file-scope.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { createWorkspaceFixture } from './workspace-fixture.js'
 
@@ -27,6 +28,8 @@ function gateway(overrides: Partial<LocalTypertGateway> = {}): LocalTypertGatewa
 function bridgeWithScope(options: {
   roots?: readonly ScopeRoot[]
   scopeFound?: boolean
+  harnessVersion?: string
+  scopeResponse?: unknown
   dispatch?: LocalTypertGateway['dispatch']
   open?: LocalTypertGateway['open']
   resolveWorkspaceRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>
@@ -38,15 +41,15 @@ function bridgeWithScope(options: {
   const open = options.open ?? vi.fn(async () => (async function* () { return })())
   const scopeOf = vi.fn(async () => options.scopeFound === false
     ? undefined
-    : {
+    : (options.scopeResponse ?? {
         sessionId: 's1',
         roots: options.roots ?? [{ host: { kind: 'exec-host', id: EXEC_HOST }, rootDir: HOST_ROOT }],
-      })
+      }) as WorkspaceFileScopeResult)
   const bridge = new HarnessRemoteBridge(
     gateway({ dispatch, open }),
     vi.fn(async () => undefined),
     undefined,
-    '0.4.0-rc.1',
+    options.harnessVersion ?? '0.4.0-rc.1',
     undefined,
     undefined,
     options.resolveWorkspaceRoot,
@@ -288,6 +291,84 @@ describe('HarnessRemoteBridge exec-host workspace files', () => {
       { args: { workspaceFileScopeId: 's1', location: { path: note } } },
       expect.any(AbortSignal),
     )
+  })
+
+  it('uses the authorized local root for DSH 0.3 scopeOf responses and keeps legacy wire arguments', async () => {
+    const root = await createWorkspaceFixture('.dsh-legacy-scope-')
+    await writeFile(join(root, 'note.txt'), 'hello')
+    const { bridge, dispatch, open } = bridgeWithScope({
+      harnessVersion: '0.3.0-rc.5',
+      scopeResponse: { sessionId: 's1', workspaceRoot: root },
+      resolveWorkspaceRoot: async () => root,
+    })
+    for (const [endpoint, path] of [
+      ['workspaceFiles/stat', 'note.txt'],
+      ['workspaceFiles/list', '.'],
+      ['workspaceFiles/read', 'note.txt'],
+    ] as const) {
+      await bridge.call({ endpoint, payload: { args: { workspaceFileScopeId: 's1', path } } })
+      expect(dispatch).toHaveBeenLastCalledWith(
+        endpoint, { args: { workspaceFileScopeId: 's1', path } }, expect.any(AbortSignal),
+      )
+    }
+    const searchArgs = {
+      workspaceFileScopeId: 's1',
+      request: { query: 'note', excludedPaths: [], includeHidden: false, respectGitignore: true },
+    }
+    await bridge.call({ endpoint: 'workspaceFiles/search', payload: { args: searchArgs } })
+    expect(dispatch).toHaveBeenLastCalledWith('workspaceFiles/search', { args: searchArgs }, expect.any(AbortSignal))
+    await bridge.openStream({
+      streamId: 'legacy-scope-watch',
+      endpoint: 'workspaceFiles/changes',
+      payload: { args: { workspaceFileScopeId: 's1', path: 'note.txt' } },
+    })
+    expect(open).toHaveBeenCalledWith(
+      'workspaceFiles/changes', { args: { workspaceFileScopeId: 's1', path: 'note.txt' } }, expect.any(AbortSignal),
+    )
+    await bridge.closeAll()
+  })
+
+  it('does not trust the legacy workspaceRoot or a client execution-host claim', async () => {
+    const root = await createWorkspaceFixture('.dsh-legacy-authority-')
+    const outside = await createWorkspaceFixture('.dsh-legacy-outside-')
+    await writeFile(join(outside, 'note.txt'), 'outside')
+    const { bridge, dispatch } = bridgeWithScope({
+      harnessVersion: '0.3.0-rc.5',
+      scopeResponse: { sessionId: 's1', workspaceRoot: outside },
+      resolveWorkspaceRoot: async () => root,
+    })
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/list',
+      payload: { args: { workspaceFileScopeId: 's1', path: outside } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    await expect(bridge.call({
+      endpoint: 'workspaceFiles/stat',
+      payload: { args: { workspaceFileScopeId: 's1', location: { hostId: EXEC_HOST, path: 'note.txt' } } },
+    })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('denies an old scope without local authority and a malformed new scope', async () => {
+    const root = await createWorkspaceFixture('.dsh-legacy-denied-')
+    const old = bridgeWithScope({
+      harnessVersion: '0.3.0-rc.5',
+      scopeResponse: { sessionId: 's1', workspaceRoot: root },
+    })
+    const call = { endpoint: 'workspaceFiles/stat', payload: { args: { workspaceFileScopeId: 's1', path: 'note.txt' } } }
+    await expect(old.bridge.call(call)).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+    expect(old.dispatch).not.toHaveBeenCalled()
+    for (const [harnessVersion, scopeResponse] of [
+      ['0.4.0-rc.1', { sessionId: 's1', workspaceRoot: root }],
+      ['0.3.0-rc.5', { sessionId: 'another-session', workspaceRoot: root }],
+      ['0.3.0-rc.5', { sessionId: 's1', workspaceRoot: root, roots: null }],
+      ['0.4.0-rc.1', { sessionId: 's1', workspaceRoot: root, roots: null }],
+    ] as const) {
+      const resolveWorkspaceRoot = vi.fn(async () => root)
+      const modern = bridgeWithScope({ harnessVersion, scopeResponse, resolveWorkspaceRoot })
+      await expect(modern.bridge.call(call)).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+      expect(resolveWorkspaceRoot).not.toHaveBeenCalled()
+      expect(modern.dispatch).not.toHaveBeenCalled()
+    }
   })
 
   it('rejects a client hostId on message attachment reads and changes watches', async () => {
