@@ -837,6 +837,9 @@ Relay 连接上，Host 可以短暂延后尚未提交发送的大型会话和插
 按队列字节数和 256 KiB/s 的假定速率为传输预留时间，并预留 850 毫秒往返时间。
 这只限制主动等待，无法抢占已开始发送的消息，也不保证端到端 RPC 时限。
 分块读取按连接、传输域和传输编号分别跟踪。调度不重放业务请求。
+已配对的 Go 单聊以 `{key}` 订阅时，首个含该会话事件的快照可优先发送，包括先省略
+`feed` 调用 `open` 的情况。蜂巢复用同一订阅流时，Host 在分块前记录本帧包含的
+数据频道，仅为对应频道的首帧跟踪分块。调度信息不随传输描述符发送，也不改变订阅权限。
 
 Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
 `harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和

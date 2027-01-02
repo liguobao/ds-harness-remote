@@ -8,15 +8,15 @@ import { array, record, string, type JsonRecord } from '../virtual-harness-core.
 import type { CodexObservers } from './codex-observers.js'
 import type { Submission } from './codex-submissions.js'
 import type { DshSession } from './dsh.js'
-import { HiveFeeds, hiveId, nodeName } from './feed.js'
+import { HiveFeeds, hiveId } from './feed.js'
+import { hiveKey, hiveSessionKey, nodeName } from './subscriptions.js'
 import type { VisitingSeat } from './guest.js'
 import { bypass, confirmedCodexMode, directMode, goOptions, isOrdinaryToolPermission, type DirectMode, type ModeOption } from './modes.js'
 import { agentId, roomRequests, type Room } from './room.js'
 
+export { hiveKey, hiveSessionKey, hiveSubscription, ownerSubscription } from './subscriptions.js'
+
 export const maxDirectSessions = 8
-export const hiveKey = z.string().min(1).max(256)
-// ACP native ids can occupy all 256 characters before Go adds the backend.
-export const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])
 export const hiveFolder = z.string().min(1).max(4096)
 const lang = z.string().max(32).optional()
 // Go echoes the option id from permission.request. Older clients send only
@@ -51,17 +51,6 @@ export const hiveRequest = z.discriminatedUnion('op', [
 ])
 
 export const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
-export const ownerSubscription = z.object({
-  args: z.object({ request: z.object({ key: hiveSessionKey }).strict() }).strict(),
-}).strict()
-export const hiveSubscription = z.object({
-  args: z.object({
-    request: z.object({
-      node: nodeName,
-      hiveOnly: z.boolean().optional(),
-    }).strict(),
-  }).strict(),
-}).strict()
 
 export type HiveRequest = z.infer<typeof hiveRequest>
 export type OpenTarget = Extract<HiveRequest, { op: 'open' }>['target']

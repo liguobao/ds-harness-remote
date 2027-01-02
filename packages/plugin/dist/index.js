@@ -118656,6 +118656,17 @@ var PeerTransferStore = class {
 
 // packages/plugin/src/encoded-message.ts
 var encodedPublishHandlers = /* @__PURE__ */ new WeakMap();
+var hiveTransferChannels = /* @__PURE__ */ new WeakMap();
+function markHiveTransfer(transfer, frames) {
+  const channels = /* @__PURE__ */ new Set();
+  for (const frame of frames) {
+    if (Array.isArray(frame) && frame[0] === "data" && Number.isSafeInteger(frame[1])) channels.add(frame[1]);
+  }
+  hiveTransferChannels.set(transfer, channels);
+}
+function carriesHiveChannel(transfer, channel) {
+  return hiveTransferChannels.get(transfer)?.has(channel) === true;
+}
 function attachEncodedPublish(publish, publishEncoded) {
   encodedPublishHandlers.set(publish, publishEncoded);
   return publish;
@@ -138773,6 +138784,22 @@ function execHostUnavailable() {
   return error62;
 }
 
+// packages/plugin/src/hive/subscriptions.ts
+var nodeName = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+var hiveKey = external_exports.string().min(1).max(256);
+var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
+var ownerSubscription = external_exports.object({
+  args: external_exports.object({ request: external_exports.object({ key: hiveSessionKey }).strict() }).strict()
+}).strict();
+var hiveSubscription = external_exports.object({
+  args: external_exports.object({
+    request: external_exports.object({
+      node: nodeName,
+      hiveOnly: external_exports.boolean().optional()
+    }).strict()
+  }).strict()
+}).strict();
+
 // packages/plugin/src/relay-session-queue.ts
 var MAX_LISTS = 8;
 var MAX_BYTES2 = 16 * 1024 * 1024;
@@ -138848,11 +138875,24 @@ var RelaySessionQueue = class {
           if (previous && successfulResult(response)) this.finish(previous);
         };
       }
-      const node2 = params.endpoint === "agentBackends/watch" && request2.hiveOnly !== true && typeof request2.node === "string" && Object.keys(request2).every((k) => k === "node" || k === "hiveOnly") ? request2.node : void 0;
-      if (params.endpoint !== "session/follow" && !node2) return;
+      let node2;
+      let key;
+      if (params.endpoint === "agentBackends/watch") {
+        if ("key" in request2) {
+          const owner = ownerSubscription.safeParse(params.payload);
+          if (!owner.success) return;
+          key = owner.data.args.request.key;
+        } else {
+          const hive = hiveSubscription.safeParse(params.payload);
+          if (!hive.success || hive.data.args.request.hiveOnly) return;
+          node2 = hive.data.args.request.node;
+        }
+      } else if (params.endpoint !== "session/follow") return;
       if (previous && !previous.closing) return;
       if (previous) this.reads.delete(previous);
-      const read2 = this.reserve({ streamId: id7, node: node2 });
+      const handoff2 = key && [...this.reads].find((r) => r.feed?.key === key && !r.subscription);
+      if (handoff2) this.reads.delete(handoff2);
+      const read2 = this.reserve({ streamId: id7, node: node2, key });
       if (read2) return (response) => {
         if (!successfulResult(response)) this.finish(read2);
       };
@@ -138862,7 +138902,7 @@ var RelaySessionQueue = class {
     if (method === "harness.remote.call" && params.endpoint === "agentBackends/call") {
       const { op, feed } = request2;
       if (op === "frames") return this.beginFeeds(request2);
-      awaitingFeed = (op === "open" || op === "attach") && feed === true;
+      awaitingFeed = op === "open" && !("feed" in request2) || (op === "open" || op === "attach") && feed === true;
       if (!awaitingFeed && op !== "preview") return;
     } else if (method === "codex.app.call" || method === "agent.acp.call") {
       if (params.method !== "dsh/sessionHistory") return;
@@ -138872,9 +138912,9 @@ var RelaySessionQueue = class {
     return (response) => {
       const result = successfulResult(response);
       const business3 = record5(result?.value);
-      const feed = record5(business3.result).feed;
+      const { feed, key } = record5(business3.result);
       if (awaitingFeed && result?.ok === true && business3.ok === true && typeof feed === "string") {
-        read.feed = feed;
+        read.feed = { name: feed, key: typeof key === "string" ? key : void 0 };
         this.finish(read, ROUND_TRIP_MS);
         return;
       }
@@ -138895,7 +138935,7 @@ var RelaySessionQueue = class {
     for (const frame of request2.frames) {
       if (!Array.isArray(frame) || frame[0] !== "open" || !Number.isSafeInteger(frame[1])) continue;
       for (const read of this.reads) {
-        if (!read.feed || read.subscription || read.feed !== frame[2]) continue;
+        if (!read.feed || read.subscription || read.feed.name !== frame[2]) continue;
         read.subscription = { stream, channel: frame[1] };
         read.until = performance.now() + READ_TIMEOUT_MS;
         pending.push(read);
@@ -138966,30 +139006,34 @@ var RelaySessionQueue = class {
     if (!this.reads.size || message.payload.event !== "harness.remote.frame") return;
     if (isRecord6(value) && Array.isArray(value.frames)) {
       const frames = value.frames;
-      const delivered = [...this.reads].filter((r) => !r.closing && r.subscription?.stream === streamId2 && frames.some((f) => Array.isArray(f) && f[0] === "data" && f[1] === r.subscription?.channel));
+      const delivered = [...this.reads].filter((r) => !r.closing && !r.transfer && r.subscription?.stream === streamId2 && frames.some((f) => Array.isArray(f) && f[0] === "data" && f[1] === r.subscription?.channel));
       return () => {
         for (const read of delivered) this.finish(read);
       };
     }
+    if (isRecord6(transfer) && typeof transfer.transferId === "string") {
+      const id7 = transfer.transferId;
+      const count = chunks(transfer, id7);
+      if (!count) return;
+      const [read, ...rest] = [...this.reads].filter((r) => !r.closing && !r.transfer && (r.streamId === streamId2 || r.subscription?.stream === streamId2 && carriesHiveChannel(transfer, r.subscription.channel)));
+      if (!read) return;
+      for (const other of rest) this.reads.delete(other);
+      read.transfer = { domain: "harness.remote", id: id7, chunks: count };
+      read.until = Infinity;
+      return () => this.finish(read, ROUND_TRIP_MS);
+    }
     for (const read of this.reads) {
       if (read.streamId !== streamId2 || read.closing || read.transfer) continue;
       if (isRecord6(value)) {
-        if (read.node && value.v === 1 && typeof value.node === "string") return () => {
+        if (read.node && (value.v === 0 || value.v === 1 && typeof value.node === "string")) return () => {
           if (this.reads.has(read) && !read.closing) {
-            if (this.nodes.size < MAX_READS) this.nodes.set(streamId2, read.node);
+            if (value.v === 1 && this.nodes.size < MAX_READS) this.nodes.set(streamId2, read.node);
             this.handoffUntil = performance.now() + ROUND_TRIP_MS;
           }
           this.finish(read);
         };
-        if (!read.node && value.type === "snapshot") return () => this.finish(read);
-      }
-      if (isRecord6(transfer) && typeof transfer.transferId === "string") {
-        const id7 = transfer.transferId;
-        const count = chunks(transfer, id7);
-        if (!count) return;
-        read.transfer = { domain: "harness.remote", id: id7, chunks: count };
-        read.until = Infinity;
-        return () => this.finish(read, ROUND_TRIP_MS);
+        const snapshot2 = read.key ? value.key === read.key && Array.isArray(value.events) : !read.node && value.type === "snapshot";
+        if (snapshot2) return () => this.finish(read);
       }
     }
   }
@@ -144524,11 +144568,10 @@ var HarnessRemoteBridge = class {
     }, 1e3);
     timer2.unref();
     try {
-      await this.publish("harness.remote.frame", {
-        streamId: frame.streamId,
-        hasValue: true,
-        transfer: { kind: "chunked", transferId: transferId2, totalBytes: bytes.byteLength, totalChunks }
-      });
+      const descriptor2 = { kind: "chunked", transferId: transferId2, totalBytes: bytes.byteLength, totalChunks };
+      const frames = record14(frame.value).frames;
+      if (this.streams.get(frame.streamId)?.hive && Array.isArray(frames)) markHiveTransfer(descriptor2, frames);
+      await this.publish("harness.remote.frame", { streamId: frame.streamId, hasValue: true, transfer: descriptor2 });
       await completed;
     } finally {
       clearInterval(timer2);
@@ -145958,7 +146001,6 @@ var HiveNeighbours = class {
 
 // packages/plugin/src/hive/feed.ts
 var hiveId = () => randomBytes18(6).toString("base64url");
-var nodeName = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 var hiveChannel = external_exports.number().int().nonnegative().safe();
 var hivePosition = external_exports.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() });
 var hiveIncoming = external_exports.array(external_exports.union([
@@ -147496,8 +147538,6 @@ var CodexSubmissions = class {
 // packages/plugin/src/hive/host-session.ts
 import { randomUUID as randomUUID29 } from "node:crypto";
 var maxDirectSessions = 8;
-var hiveKey = external_exports.string().min(1).max(256);
-var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
 var hiveFolder = external_exports.string().min(1).max(4096);
 var lang = external_exports.string().max(32).optional();
 var onceDecision = external_exports.discriminatedUnion("kind", [
@@ -147548,17 +147588,6 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
-var ownerSubscription = external_exports.object({
-  args: external_exports.object({ request: external_exports.object({ key: hiveSessionKey }).strict() }).strict()
-}).strict();
-var hiveSubscription = external_exports.object({
-  args: external_exports.object({
-    request: external_exports.object({
-      node: nodeName,
-      hiveOnly: external_exports.boolean().optional()
-    }).strict()
-  }).strict()
-}).strict();
 var ModeUnavailable = class extends Error {
 };
 var RoomLimit = class extends Error {
