@@ -808,4 +808,72 @@ describe('CopilotAcpClient', () => {
       await client.close()
     }
   })
+
+  it('recovers authStatus to authenticated when history session/load succeeds but overflows, without confirming on failure or mismatch', async () => {
+    await runScenarios(['unknown', 'auth_required'].map(initialState => ({
+      name: initialState,
+      run: async () => {
+        let loadMode: 'auth_fail' | 'generic_fail' | 'mismatch' | 'overflow' = 'auth_fail'
+        const { client } = setup((message, child, procIndex) => {
+          if (message.method === 'session/load' && procIndex > 0) {
+            if (loadMode === 'auth_fail') {
+              child.replyError(message, -32001, 'Authentication required. Run `copilot login`.')
+            } else if (loadMode === 'generic_fail') {
+              child.replyError(message, -32603, 'Upstream load failure')
+            } else if (loadMode === 'mismatch') {
+              child.reply(message, { sessionId: 'wrong-session-id' })
+            } else {
+              // Emit a single message just below the 16 MiB raw/pending cap so session/load succeeds
+              // and accumulator.finish() trips folded.overflow after envelope wrapping.
+              child.update('cop-overflow', {
+                sessionUpdate: 'available_commands_update',
+                availableCommands: [{ name: 'review' }],
+              })
+              child.update('cop-overflow', chunk('agent_message_chunk', 'z'.repeat(16 * 1024 * 1024 - 450)))
+              child.reply(message, { sessionId: 'cop-overflow', configOptions: buildConfigOptions() })
+            }
+            return true
+          }
+          return false
+        })
+        try {
+          await client.start()
+          expect(client.diagnostics().authStatus).toBe('unknown')
+
+          if (initialState === 'auth_required') {
+            loadMode = 'auth_fail'
+            await expect(client.history('cop-overflow', '/work/repo')).rejects.toMatchObject({
+              code: 'COPILOT_UPSTREAM_ERROR',
+            })
+            expect(client.diagnostics().authStatus).toBe('auth_required')
+          }
+
+          // Load failure must not falsely confirm auth.
+          loadMode = 'generic_fail'
+          await expect(client.history('cop-overflow', '/work/repo')).rejects.toMatchObject({
+            code: 'COPILOT_UPSTREAM_ERROR',
+          })
+          expect(client.diagnostics().authStatus).toBe(initialState)
+
+          // Mismatched sessionId must not falsely confirm auth.
+          loadMode = 'mismatch'
+          await expect(client.history('cop-overflow', '/work/repo')).rejects.toMatchObject({
+            code: 'ACP_INVALID_SESSION',
+          })
+          expect(client.diagnostics().authStatus).toBe(initialState)
+
+          // Successful session/load followed by history overflow must still reject ACP_HISTORY_TOO_LARGE,
+          // recover authStatus to authenticated, and skip post-load metadata population.
+          loadMode = 'overflow'
+          await expect(client.history('cop-overflow', '/work/repo')).rejects.toMatchObject({
+            code: 'ACP_HISTORY_TOO_LARGE',
+          })
+          expect(client.diagnostics().authStatus).toBe('authenticated')
+          expect(client.lastHistoryMetadata('cop-overflow')).toBeUndefined()
+        } finally {
+          await client.close()
+        }
+      },
+    })))
+  })
 })

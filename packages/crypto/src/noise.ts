@@ -7,7 +7,7 @@ import {
 } from '@lukeburns/clatterjs'
 import { randomBytes } from '@noble/ciphers/webcrypto'
 import { fromBase64Url } from '@ds-harness-remote/protocol/base64url'
-import { defaultNodeChaChaDecryptor, defaultNodeChaChaEncryptor } from './node-chacha-poly.js'
+import { defaultNodeChaChaDirectCiphers } from './node-chacha-poly.js'
 
 export const NOISE_IK_PROTOCOL = 'Noise_IK_25519_ChaChaPoly_SHA256' as const
 
@@ -43,8 +43,10 @@ export class NoiseIkSession {
     const localPublic = requireKey(options.localPublicKey, 'local public key')
     this.expectedRemoteStatic = requireKey(options.remotePublicKey, 'remote public key')
     const initiator = options.role === 'initiator'
-    const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor()
-    const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor()
+    const customEncrypt = options.encryptChaChaPoly
+    const customDecrypt = options.decryptChaChaPoly
+    const defaultDirect = (!customEncrypt || !customDecrypt) ? defaultNodeChaChaDirectCiphers() : undefined
+    const useCustomCipher = customEncrypt !== undefined || customDecrypt !== undefined || defaultDirect !== undefined
     const rng = options.random ?? randomBytes
     const provider = options.x25519
     // Keep Noise in charge of the transcript. The optional clatterjs hook only
@@ -62,29 +64,38 @@ export class NoiseIkSession {
       initiator,
       s: { secretKey: localPrivate, publicKey: localPublic },
       ...(initiator ? { rs: Uint8Array.from(this.expectedRemoteStatic) } : {}),
-      cipher: (encryptChaChaPoly || decryptChaChaPoly) ? {
+      cipher: useCustomCipher ? {
         ...chachaPoly,
-        ...(encryptChaChaPoly ? {
+        ...(customEncrypt ? {
           encrypt(key, nonce, ad, plaintext, out) {
-            const encrypted = encryptChaChaPoly(key, nonce, ad, plaintext)
+            const encrypted = customEncrypt(key, nonce, ad, plaintext)
             if (encrypted === undefined) return chachaPoly.encrypt(key, nonce, ad, plaintext, out)
             if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
               throw new NoiseSessionError('INVALID_ENCRYPTION_OUTPUT', 'ChaChaPoly accelerator returned an invalid length.')
             }
             out.set(encrypted)
           },
+        } : defaultDirect ? {
+          encrypt: defaultDirect.encryptInto,
         } : {}),
-        ...(decryptChaChaPoly ? {
+        ...(customDecrypt ? {
           decrypt(key, nonce, ad, ciphertext, out) {
             if (ciphertext.byteLength < chachaPoly.tagLen) {
               return chachaPoly.decrypt(key, nonce, ad, ciphertext, out)
             }
-            const decrypted = decryptChaChaPoly(key, nonce, ad, ciphertext)
+            const decrypted = customDecrypt(key, nonce, ad, ciphertext)
             if (decrypted === undefined) return chachaPoly.decrypt(key, nonce, ad, ciphertext, out)
             if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
               throw new NoiseSessionError('INVALID_DECRYPTION_OUTPUT', 'ChaChaPoly accelerator returned an invalid length.')
             }
             out.set(decrypted)
+          },
+        } : defaultDirect ? {
+          decrypt(key, nonce, ad, ciphertext, out) {
+            if (ciphertext.byteLength < chachaPoly.tagLen) {
+              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out)
+            }
+            defaultDirect.decryptInto(key, nonce, ad, ciphertext, out)
           },
         } : {}),
       } : chachaPoly,
