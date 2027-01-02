@@ -193,14 +193,21 @@ async function hydrateSessionMetadata(
     session.nativeMode = confirmedCodexMode(result)
     session.options = codexOptions
   } else if (agent.acp) {
-    const modes = await ctx.acp!.callHive({
+    const modes = await Promise.resolve(ctx.acp!.callHive({
       method: 'dsh/sessionModes',
       params: { backend: agent.acp, sessionId: session.sessionId },
-    }).catch(() => undefined)
+    })).catch(() => undefined)
     if (ctx.isClosed()) throw new Error('closed')
     const catalog = acpModeCatalog(agent.acp, modes)
     session.options = catalog.options
     session.nativeMode = catalog.current
+    const models = await Promise.resolve(ctx.acp!.callHive({
+      method: 'dsh/sessionModels',
+      params: { backend: agent.acp, sessionId: session.sessionId },
+    })).catch(() => undefined)
+    if (ctx.isClosed()) throw new Error('closed')
+    if (models === undefined) session.modelsChecked = true
+    else session.setModels(models)
   }
   if (claim && (!ctx.isDirectGo() || !claim.current() || !history || history.activeTurnId
     || session.cwd !== claim.cwd || record(thread.status).type === 'active')) {

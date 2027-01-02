@@ -63,7 +63,7 @@ import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
 import { mayExceedJsonUtf8Limit } from '../frame-size-guard.js'
 import { acpCwdWorkspaceId } from './virtual-catalog.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
-import { isAnyCommandResolvableAsync } from './backend-installer.js'
+import { isAnyCommandResolvableAsync, probeBackendVersion } from './backend-installer.js'
 import {
   BackendProbeCache,
   computeBackendProbeFingerprint,
@@ -165,7 +165,9 @@ export class AcpRemoteGateway {
     unsubscribeInbound: () => void
     unsubscribeUnavailable: () => void
     startedAt: number
+    binary: string
   }>()
+  private readonly backendVersionCache = new Map<string, { binary: string; version: Promise<string | undefined> }>()
   private readonly sessionCwds = new Map<string, { backend: string; cwd: string }>()
   private readonly workspaceState = new WorkspaceBridgeState(key => TerminalPolicy.releaseOwner(this.terminalOwners, key))
   private readonly terminalOwners = new Map<string, string>()
@@ -410,6 +412,29 @@ export class AcpRemoteGateway {
       if (!this.pendingReconfiguration.has(id) && this.enabledBackends().includes(id) && inst.client.isReady()) list.push(id)
     }
     return list
+  }
+
+  async backendVersions(): Promise<Record<string, string>> {
+    const entries = await Promise.all(this.availableBackends().map(async id => {
+      const instance = this.backendInstances.get(id)
+      if (!instance) return undefined
+      const version = await this.cachedBackendVersion(id, instance.binary)
+      return version === undefined ? undefined : [id, version] as const
+    }))
+    return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== undefined))
+  }
+
+  private cachedBackendVersion(id: string, binary: string): Promise<string | undefined> {
+    const cached = this.backendVersionCache.get(id)
+    if (cached?.binary === binary) return cached.version
+    const version = probeBackendVersion(binary).catch(() => undefined)
+    const entry = { binary, version }
+    this.backendVersionCache.set(id, entry)
+    // A timed-out probe is not a stable answer; let a later list retry it.
+    void version.then(result => {
+      if (result === undefined && this.backendVersionCache.get(id) === entry) this.backendVersionCache.delete(id)
+    })
+    return version
   }
 
   defaultBackend(): string {
@@ -2379,6 +2404,7 @@ export class AcpRemoteGateway {
       unsubscribeInbound,
       unsubscribeUnavailable,
       startedAt: Date.now(),
+      binary,
     })
     startupLogger.release()
 

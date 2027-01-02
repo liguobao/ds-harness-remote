@@ -11,12 +11,54 @@ import {
   candidateBinaryPaths,
   installOrConfigureBackend,
   isBuiltinAcpBackend,
+  parseBackendVersion,
+  probeBackendVersion,
   BUILTIN_ACP_SPECS,
   isAnyCommandResolvableAsync,
   isCommandResolvableAsync,
 } from '../src/acp/backend-installer.js'
 
 const directories: string[] = []
+const { execFileCommandMock } = vi.hoisted(() => ({ execFileCommandMock: vi.fn() }))
+
+vi.mock('../src/acp/windows-spawn.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/acp/windows-spawn.js')>()
+  return { ...actual, execFileCommand: execFileCommandMock }
+})
+
+describe('ACP backend version probe', () => {
+  it('extracts a short display version from real --version output', () => {
+    expect(parseBackendVersion('opencode v2.7.0\n')).toBe('2.7.0')
+    expect(parseBackendVersion('claude-agent-acp 1.2.3-beta.1')).toBe('1.2.3-beta.1')
+    expect(parseBackendVersion('\u001b[32mtool\u001b[0m 0.9')).toBe('0.9')
+    expect(parseBackendVersion('build 2027.1')).toBe('2027.1')
+    expect(parseBackendVersion('unknown option --version')).toBeUndefined()
+    expect(parseBackendVersion('"C:\\tools\\opencode.cmd" is not recognized')).toBeUndefined()
+    expect(parseBackendVersion('')).toBeUndefined()
+    expect(parseBackendVersion(undefined)).toBeUndefined()
+  })
+
+  it('uses --version and ignores probe failures', async () => {
+    const run = vi.fn(async () => ({ stdout: 'opencode v2.7.0\n' }))
+    expect(await probeBackendVersion('opencode-cli', run)).toBe('2.7.0')
+    expect(run).toHaveBeenCalledWith('opencode-cli', ['--version'], expect.objectContaining({
+      encoding: 'utf8', windowsHide: true,
+    }))
+    const failed = vi.fn(async () => { throw new Error('denied') })
+    expect(await probeBackendVersion('opencode-cli', failed)).toBeUndefined()
+    const stderr = vi.fn(async () => { throw { stderr: 'version 3.1.0' } })
+    expect(await probeBackendVersion('opencode-cli', stderr)).toBe('3.1.0')
+  })
+
+  it('routes the default probe through the batch-aware executor for Windows shims', async () => {
+    execFileCommandMock.mockResolvedValueOnce({ stdout: 'opencode v2.7.0\r\n', stderr: '' })
+    const shim = 'C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd'
+    expect(await probeBackendVersion(shim)).toBe('2.7.0')
+    expect(execFileCommandMock).toHaveBeenCalledWith(shim, ['--version'], expect.objectContaining({
+      timeout: 4_000, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024,
+    }))
+  })
+})
 
 afterEach(async () => {
   vi.restoreAllMocks()

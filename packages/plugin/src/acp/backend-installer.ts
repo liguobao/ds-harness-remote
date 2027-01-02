@@ -4,9 +4,57 @@ import { access, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutableAsync, WINDOWS_EXECUTABLE_EXTENSIONS } from './windows-spawn.js'
+import {
+  execFileCommand,
+  isWindowsExecutablePath,
+  selectWindowsExecutable,
+  selectWindowsExecutableAsync,
+  WINDOWS_EXECUTABLE_EXTENSIONS,
+} from './windows-spawn.js'
 
 const execFileAsync = promisify(execFile)
+
+const BACKEND_VERSION = /\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?/
+const BACKEND_VERSION_ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
+const BACKEND_VERSION_TIMEOUT_MS = 4_000
+const BACKEND_VERSION_MAX_BYTES = 64 * 1024
+
+/** Returns a short display version from `--version` output, or undefined. */
+export function parseBackendVersion(output: unknown): string | undefined {
+  if (typeof output !== 'string') return undefined
+  for (const line of output.split(/\r?\n/)) {
+    const text = line.replace(BACKEND_VERSION_ANSI, '').trim()
+    if (!text) continue
+    const match = BACKEND_VERSION.exec(text)
+    if (match) return match[0].slice(0, 64)
+  }
+  return undefined
+}
+
+export type BackendVersionRunner = (
+  file: string,
+  args: readonly string[],
+  options: { timeout: number; encoding: 'utf8'; windowsHide: boolean; maxBuffer: number },
+) => Promise<{ stdout?: unknown; stderr?: unknown }>
+
+export async function probeBackendVersion(
+  binary: string,
+  run: BackendVersionRunner = execFileCommand,
+): Promise<string | undefined> {
+  try {
+    const result = await run(binary, ['--version'], {
+      timeout: BACKEND_VERSION_TIMEOUT_MS,
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: BACKEND_VERSION_MAX_BYTES,
+    })
+    return parseBackendVersion(result.stdout) ?? parseBackendVersion(result.stderr)
+  } catch (error) {
+    if (typeof error !== 'object' || error === null) return undefined
+    const failure = error as { stdout?: unknown; stderr?: unknown }
+    return parseBackendVersion(failure.stdout) ?? parseBackendVersion(failure.stderr)
+  }
+}
 
 export type BuiltinAcpBackend = 'codex' | 'cursor' | 'antigravity' | 'pi' | 'claude' | 'opencode' | 'hermes' | 'kimi' | 'copilot'
 

@@ -11,6 +11,7 @@ import { NotLive } from './not-live.js'
 import { maxRoomMembers, Room, type Guest } from './room.js'
 import {
   goCodexUpdatedAt,
+  ModelChangeRefused,
   ModeUnavailable,
   RoomLimit,
   type AcpPeer,
@@ -56,6 +57,7 @@ export interface DispatchContext {
   readonly sessions: Map<string, Session>
   readonly streams: Map<string, Session>
   readonly submissions: CodexSubmissions
+  readonly modelMenus: Map<string, unknown>
   readonly peerDeviceId: string
   isClosed(): boolean
   isDirectGo(): boolean
@@ -83,8 +85,14 @@ export interface DispatchContext {
 
 // --- Discovery, frames & history ---
 
-function handleList(ctx: DispatchContext, req: Extract<HiveRequest, { op: 'list' }>) {
-  return Promise.resolve({
+async function handleList(ctx: DispatchContext, req: Extract<HiveRequest, { op: 'list' }>) {
+  let versions: Record<string, string> = {}
+  try {
+    versions = (await ctx.acp?.backendVersions?.()) ?? {}
+  } catch {
+    // Version display is optional; discovery must not fail when probing does.
+  }
+  return {
     // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
     backends: ctx.agents()
       .filter(a => (req.only ? req.only.includes(a.id) : !req.mode || a.id !== 'dsh'))
@@ -94,9 +102,10 @@ function handleList(ctx: DispatchContext, req: Extract<HiveRequest, { op: 'list'
         kind: a.id.startsWith('acp:') ? 'acp' : 'native',
         installed: true,
         resumable: a.id === 'codex' || !!a.acp,
+        ...(a.acp && versions[a.acp] ? { version: versions[a.acp] } : {}),
       })),
     live: Array.from(ctx.sessions.values(), session => session.view()),
-  })
+  }
 }
 
 function handleFrames(ctx: DispatchContext, req: Extract<HiveRequest, { op: 'frames' }>) {
@@ -361,13 +370,14 @@ function validateLiveSession(
 ): { session: Session; backend: string | undefined } {
   if (!session && req.op === 'attach') throw new NotLive()
   if (!session) throw new Error('not-live')
-  if (session.visitor && (req.op === 'mode' || req.op === 'close' ||
+  if (session.visitor && (req.op === 'mode' || req.op === 'model' || req.op === 'effort' || req.op === 'close' ||
     (req.op === 'submit' && visitor !== session.visitor))) {
     throw new Error('seat-unavailable')
   }
   if (session.room && ctx.changingRooms.has(session.room.id) && req.op !== 'cancel') throw new Error('busy')
   const backend = ctx.agent(session.agent.id).acp
-  if (req.op !== 'mode' && (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed'))) {
+  if (req.op !== 'mode' && req.op !== 'capabilities' &&
+    (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed'))) {
     throw new Error('mode-unconfirmed')
   }
   return { session, backend }
@@ -381,6 +391,116 @@ async function handleSessionMode(
   if (session.room) throw new ModeUnavailable()
   await ctx.setMode(session, req.mode)
   return { mode: session.mode, synthetic: session.syntheticBypass }
+}
+
+async function refreshSessionModels(ctx: DispatchContext, session: Session) {
+  const backend = session.agent.acp
+  if (!backend || !ctx.acp) return
+  try {
+    const models = await ctx.acp.callHive({
+      method: 'dsh/sessionModels',
+      params: { backend, sessionId: session.sessionId },
+    })
+    if (ctx.isClosed() || ctx.sessions.get(session.key) !== session) return
+    session.setModels(models)
+  } catch {
+    session.modelsChecked = true
+  }
+  if (session.models?.options.length) ctx.modelMenus.set(backend, session.modelMenu())
+}
+
+async function handleSessionCapabilities(
+  ctx: DispatchContext,
+  req: Extract<HiveRequest, { op: 'capabilities' }>,
+  session: Session,
+) {
+  if (session.agent.acp && (req.refreshModels || !session.modelsChecked)) {
+    await refreshSessionModels(ctx, session)
+  }
+  return session.capabilities()
+}
+
+function handleModelMenu(ctx: DispatchContext, req: Extract<HiveRequest, { op: 'model-menu' }>) {
+  if (!ctx.acp) return {}
+  let agent: Agent
+  try {
+    agent = ctx.agent(req.backend)
+  } catch {
+    return {}
+  }
+  return agent.acp ? ctx.modelMenus.get(agent.acp) ?? {} : {}
+}
+
+async function changeHiveModel(
+  ctx: DispatchContext,
+  session: Session,
+  model: string,
+  reasoningEffort?: string,
+) {
+  const backend = session.agent.acp
+  if (!backend || !ctx.acp) throw new ModelChangeRefused()
+  if (session.busy || session.pendingSubmit) throw new ModelChangeRefused('busy')
+  const live = () => !ctx.isClosed() && ctx.sessions.get(session.key) === session
+  const before = JSON.stringify([session.models, session.effort])
+  let reply: unknown
+  try {
+    reply = await ctx.acp.callHive({
+      method: 'dsh/selectModel',
+      params: {
+        sessionId: session.sessionId,
+        backend,
+        model,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      },
+    })
+  } catch {
+    throw new ModelChangeRefused()
+  }
+  if (!live()) throw new ModelChangeRefused()
+  await refreshSessionModels(ctx, session)
+  if (!live()) throw new ModelChangeRefused()
+  const selected = record(record(reply).selected)
+  const nextModel = string(selected.model) ?? model
+  const nextEffort = string(selected.reasoningEffort) ?? reasoningEffort
+  if (session.models?.current !== nextModel || (nextEffort !== undefined && session.effort?.current !== nextEffort)) {
+    session.noteModelSelection(nextModel, nextEffort)
+  }
+  if (before !== JSON.stringify([session.models, session.effort])) session.state()
+  if (session.models?.options.length) ctx.modelMenus.set(backend, session.modelMenu())
+  return session.models?.options.length
+    ? {
+        kind: 'switched' as const,
+        models: session.models,
+        effort: session.effort ?? { current: null, levels: [] },
+      }
+    : { kind: 'switched' as const }
+}
+
+async function handleSessionModel(
+  ctx: DispatchContext,
+  req: Extract<HiveRequest, { op: 'model' }>,
+  session: Session,
+) {
+  if (!session.agent.acp || !ctx.acp || !session.models?.options.some(option => option.id === req.model)) {
+    throw new ModelChangeRefused()
+  }
+  return changeHiveModel(ctx, session, req.model)
+}
+
+async function handleSessionEffort(
+  ctx: DispatchContext,
+  req: Extract<HiveRequest, { op: 'effort' }>,
+  session: Session,
+) {
+  if (req.effort === null) return {}
+  const backend = session.agent.acp
+  const model = session.models?.current
+  const levels = session.models?.options.find(option => option.id === model)?.efforts ?? []
+  if (!backend || !ctx.acp || !model || !levels.some(level => level.id === req.effort)) {
+    throw new ModelChangeRefused()
+  }
+  await changeHiveModel(ctx, session, model, req.effort)
+  return session.effort ? { effort: session.effort } : {}
 }
 
 async function handleSessionAttach(
@@ -576,6 +696,7 @@ type DispatchTable = {
 const dispatchTable: DispatchTable = {
   list: (ctx, req) => handleList(ctx, req),
   frames: (ctx, req) => handleFrames(ctx, req),
+  'model-menu': (ctx, req) => Promise.resolve(handleModelMenu(ctx, req)),
   preview: (ctx, req) => handlePreview(ctx, req),
   sessions: (ctx, req) => handleSessions(ctx, req),
   open: (ctx, req) => handleOpen(ctx, req),
@@ -589,6 +710,9 @@ const dispatchTable: DispatchTable = {
   'room-stop': (ctx, req) => handleRoomOperation(ctx, req),
   'room-say': (ctx, req) => handleRoomOperation(ctx, req),
   mode: withSession((ctx, req, session) => handleSessionMode(ctx, req, session)),
+  capabilities: withSession((ctx, req, session) => handleSessionCapabilities(ctx, req, session)),
+  model: withSession((ctx, req, session) => handleSessionModel(ctx, req, session)),
+  effort: withSession((ctx, req, session) => handleSessionEffort(ctx, req, session)),
   attach: withSession((ctx, req, session) => handleSessionAttach(ctx, req, session)),
   submit: withSession((ctx, req, session, backend, extra) => handleSessionSubmit(ctx, req, session, backend, extra.trackedSubmit)),
   cancel: withSession((ctx, req, session, backend) => handleSessionCancel(ctx, req, session, backend)),

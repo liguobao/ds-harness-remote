@@ -21,6 +21,7 @@ import {
   hiveEnvelope,
   hiveKey,
   hiveSubscription,
+  ModelChangeRefused,
   ModeUnavailable,
   ownerSubscription,
   rejectedRequest,
@@ -74,6 +75,7 @@ export class HiveHost {
   private readonly rooms = new Map<string, Room>()
   private readonly sessions = new Map<string, Session>()
   private readonly streams = new Map<string, Session>()
+  private readonly modelMenus = new Map<string, unknown>()
   private readonly lifetime = new AbortController()
   private opening = false
   private closed = false
@@ -655,6 +657,7 @@ export class HiveHost {
       sessions: this.sessions,
       streams: this.streams,
       submissions: this.submissions,
+      modelMenus: this.modelMenus,
       peerDeviceId: this.peerDeviceId,
       isClosed: () => this.closed,
       isDirectGo: () => this.directGo,
@@ -678,8 +681,12 @@ export class HiveHost {
     }
   }
 
-  private open(agent: Agent, target: OpenTarget, mode?: DirectMode, forRoom = false, claim?: Claim) {
-    return openHiveSession(this.openContext(), agent, target, mode, forRoom, claim)
+  private async open(agent: Agent, target: OpenTarget, mode?: DirectMode, forRoom = false, claim?: Claim) {
+    const session = await openHiveSession(this.openContext(), agent, target, mode, forRoom, claim)
+    if (session.agent.acp && session.models?.options.length) {
+      this.modelMenus.set(session.agent.acp, session.modelMenu())
+    }
+    return session
   }
 
   async call(payload: unknown, logger?: SafeLogger): Promise<
@@ -722,6 +729,12 @@ export class HiveHost {
       if (error instanceof ModeUnavailable) {
         logger?.warn('hive request rejected', { operation, field: 'mode', reason: 'unavailable' })
         return { ok: false, error: { code: 'unsupported', message: 'This agent does not offer the selected mode. Choose its default mode.' } }
+      }
+      if (error instanceof ModelChangeRefused) {
+        logger?.warn('hive request rejected', { operation, field: 'model', reason: error.reason })
+        return error.reason === 'busy'
+          ? { ok: false, error: { code: 'failed', message: 'Stop the current reply before changing the model.' } }
+          : { ok: false, error: { code: 'unsupported', message: 'This agent does not offer the selected model or reasoning effort.' } }
       }
       logger?.warn('hive request failed', { operation })
       return { ok: false, error: { code: 'failed', message: 'Agent operation could not be confirmed.' } }
