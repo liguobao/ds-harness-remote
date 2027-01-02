@@ -118200,12 +118200,12 @@ function preservedRound(text, budget) {
     budget.remaining -= round.length;
     return { text: round, preserved: true };
   }
-  return { text: text.slice(0, LIMIT) + MARKER, preserved: false };
+  return { text: truncatedPreview(text), preserved: false };
 }
 function summary2(value, budget) {
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
   if (text.length <= LIMIT) return text;
-  return preservedRound(text, budget)?.text ?? text.slice(0, LIMIT) + MARKER;
+  return preservedRound(text, budget)?.text ?? truncatedPreview(text);
 }
 function toolValue(value, budget) {
   if (Array.isArray(value)) return value.map((item) => toolValue(item, budget));
@@ -118292,14 +118292,14 @@ function agentBridgeToolEvent(event2) {
   if (!object3(event2.data)) return event2;
   const data2 = { ...event2.data };
   for (const key of ["input", "output", "error"]) {
-    if (typeof data2[key] === "string") data2[key] = bridgePreview(data2[key]);
+    if (typeof data2[key] === "string") data2[key] = truncatedPreview(data2[key]);
   }
   if (Array.isArray(data2.diffs)) {
-    data2.diffs = data2.diffs.map((diff) => object3(diff) && typeof diff.unifiedDiff === "string" ? { ...diff, unifiedDiff: bridgePreview(diff.unifiedDiff) } : diff);
+    data2.diffs = data2.diffs.map((diff) => object3(diff) && typeof diff.unifiedDiff === "string" ? { ...diff, unifiedDiff: truncatedPreview(diff.unifiedDiff) } : diff);
   }
   return { ...event2, data: data2 };
 }
-function bridgePreview(text) {
+function truncatedPreview(text) {
   if (text.length <= LIMIT) return text;
   const end = text.codePointAt(LIMIT - 1) > 65535 ? LIMIT - 1 : LIMIT;
   return text.slice(0, end) + MARKER;
