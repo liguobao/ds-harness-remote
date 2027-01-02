@@ -215,4 +215,102 @@ describe('PI ACP projection isolation', () => {
       expect(client.selectModel).toHaveBeenCalledTimes(1)
     } finally { await target.close() }
   })
+
+  describe('Pi live tool terminal output and update boundaries', () => {
+    it('enforces the 1 MiB Pi terminal output preview ceiling and isolates subsequent tool calls', async () => {
+      const client = fakePi()
+      let receive!: (frame: AgentAcpFrameData) => void
+      vi.mocked(client.openStream).mockImplementation(async (_id, handler) => {
+        receive = handler
+        return { close: async () => undefined }
+      })
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'pi')
+      const signal = new AbortController().signal
+      const update = (value: Record<string, unknown>) =>
+        receive({ frame: { method: 'session/update', params: { sessionId: 'saved', update: value } } } as AgentAcpFrameData)
+      try {
+        await target.selectOrCreateWorkspace('/project')
+        expect(await target.dispatch('session/prompt', {
+          args: { request: { sessionId: 'pi:saved', content: [{ type: 'text', text: 'stream big output' }] } },
+        }, signal)).toMatchObject({ ok: true })
+
+        // Pending updates buffer output and input without emitting a premature tool/call.
+        update({ sessionUpdate: 'tool_call', toolCallId: 'bash-big', title: 'bash', status: 'pending', rawInput: { command: 'seq 1 1000000' } })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-big', status: 'pending', _meta: { terminal_output: { data: 'x'.repeat(600_000) } } })
+        const midHistory = await target.dispatch('session/history', { args: { request: { sessionId: 'pi:saved' } } }, signal) as {
+          ok: true
+          value: { records: Array<{ event: { type: string } }> }
+        }
+        expect(midHistory.value.records.filter(r => r.event.type === 'tool/call')).toHaveLength(0)
+
+        // Crossing 1 MiB triggers overflow fallback; subsequent small call remains unaffected.
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-big', status: 'in_progress', _meta: { terminal_output: { data: 'y'.repeat(600_000) } } })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-big', status: 'completed', _meta: { terminal_output: { data: 'tail' } } })
+        update({ sessionUpdate: 'tool_call', toolCallId: 'bash-ok', title: 'bash', status: 'in_progress', rawInput: { command: 'echo ok' } })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-ok', status: 'completed', _meta: { terminal_output: { data: 'ok' } } })
+        update({ sessionUpdate: 'prompt_completed', stopReason: 'end_turn' })
+
+        const history = await target.dispatch('session/history', { args: { request: { sessionId: 'pi:saved' } } }, signal) as {
+          ok: true
+          value: { records: Array<{ event: { type: string; data: { message: { content: unknown[] } } } }> }
+        }
+        const results = history.value.records
+          .filter(r => r.event.type === 'tool/result')
+          .map(r => r.event.data.message.content[0])
+        expect(results).toEqual([
+          {
+            type: 'tool-result',
+            toolCallId: 'bash-big',
+            content: [{ type: 'text', text: '[Pi tool output exceeds the live preview limit; reload history to read the bounded persisted result.]' }],
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'bash-ok',
+            content: [{ type: 'text', text: 'ok' }],
+          },
+        ])
+      } finally {
+        await target.close()
+      }
+    })
+
+    it('replays prompt_completed catchUp only when no live stream content was received', async () => {
+      const client = fakePi()
+      let receive!: (frame: AgentAcpFrameData) => void
+      vi.mocked(client.openStream).mockImplementation(async (_id, handler) => {
+        receive = handler
+        return { close: async () => undefined }
+      })
+      const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'pi')
+      const signal = new AbortController().signal
+      const update = (value: Record<string, unknown>) =>
+        receive({ frame: { method: 'session/update', params: { sessionId: 'saved', update: value } } } as AgentAcpFrameData)
+      try {
+        await target.selectOrCreateWorkspace('/project')
+        const stream = await target.open('session/follow', { args: { request: { sessionId: 'pi:saved' } } }, signal)
+        const iter = stream[Symbol.asyncIterator]()
+        await iter.next()
+
+        update({
+          sessionUpdate: 'prompt_completed',
+          stopReason: 'end_turn',
+          catchUp: [
+            { method: 'ignored/method', params: {} },
+            { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'recovered from catchUp' } } } },
+          ],
+        })
+
+        const history = await target.dispatch('session/history', { args: { request: { sessionId: 'pi:saved' } } }, signal) as {
+          ok: true
+          value: { records: Array<{ event: { type: string; data: { message?: { content: unknown[] } } } }> }
+        }
+        const assistantMessages = history.value.records.filter(r => r.event.type === 'assistant/message')
+        expect(assistantMessages).toHaveLength(1)
+        expect(assistantMessages[0]!.event.data.message?.content).toEqual([{ type: 'text', text: 'recovered from catchUp' }])
+        await iter.return?.()
+      } finally {
+        await target.close()
+      }
+    })
+  })
 })

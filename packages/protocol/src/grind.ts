@@ -43,8 +43,11 @@ const page = z.number().int().positive()
 const picks = z.array(z.tuple([page, page]).refine(([from, to]) => from <= to)).min(1).max(300)
 const label = z.string().trim().min(1).max(200)
 const reader = z.union([z.literal('mac'), z.object({ provider: label, model: label, name: label }).strict()])
+const followup = session.extend({ segmentId: lessonKey })
+const materialSearch = z.object({ locale: z.enum(['zh', 'en']), words: z.string().trim().max(120) }).strict()
 const courseStart = session.extend({
   kind: z.enum(['review', 'long', 'short', 'paper']), topic: z.string().trim().min(1).max(300),
+  brief: z.string().trim().min(1).max(300).optional(),
   locale: z.enum(['zh', 'en']), textbooks: z.boolean().optional(),
   // Desktop file sources ask the tutor to read a Host path. Mobile sends text or book IDs only.
   source: z.object({ kind: z.literal('chat'), name: label, text: z.string().trim().min(1).max(12_000) }).strict().optional(),
@@ -52,6 +55,19 @@ const courseStart = session.extend({
   exams: z.array(bookId).min(1).max(24).optional(),
 }).strict()
 export const grindRequestSchema = z.union([
+  z.object({ method: z.literal('POST'), operation: z.literal('lecture/resume'), payload: session }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('lecture/followup'), payload: z.union([
+    followup.extend({ act: z.enum(['open', 'skip']) }).strict(),
+    followup.extend({ act: z.literal('answer'), reply: z.string().trim().min(1).max(120) }).strict(),
+  ]) }).strict(),
+  // The preview accepts an empty topic. Only an explicit search may incur a charge.
+  z.object({ method: z.literal('GET'), operation: z.literal('web/materials'), query: materialSearch }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('web/materials'), payload: materialSearch.extend({
+    words: materialSearch.shape.words.min(2),
+  }).strict() }).strict(),
+  z.object({ method: z.literal('POST'), operation: z.literal('web/add'), payload: z.object({
+    hit: z.string().max(40).regex(/^[1-9]\d*-\d+$/), as: z.enum(['syllabus', 'exam']),
+  }).strict() }).strict(),
   z.object({ method: z.literal('POST'), operation: z.literal('study/room'), payload: z.object({ workspaceId: z.string().min(1).max(200) }).strict() }).strict(),
   z.object({ method: z.literal('POST'), operation: z.literal('course/start'), payload: courseStart }).strict(),
   z.object({ method: z.literal('POST'), operation: z.literal('course/import'), payload: session.extend({

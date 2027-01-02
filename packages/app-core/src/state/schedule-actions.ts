@@ -62,17 +62,20 @@ export function createScheduleActions({
       }
 
       if (generation !== getConnectionGeneration()) return null
+      // A catalog read started before this write can still omit the newly created task.
+      const seq = ++requestSeq
 
       // Attempt catalog refresh; if read fails, optimistically adopt the created task so the UI does not report failure
       try {
         const proxy = runtime.connection.requireProxy()
         const tasks = await proxy.scheduleCatalog()
-        if (generation === getConnectionGeneration()) {
-          set({ scheduleTasks: tasks, scheduleError: undefined })
+        if (generation === getConnectionGeneration() && seq === requestSeq) {
+          set({ scheduleTasks: tasks, scheduleLoading: false, scheduleError: undefined })
         }
       } catch {
-        if (generation === getConnectionGeneration()) {
+        if (generation === getConnectionGeneration() && seq === requestSeq) {
           set(state => ({
+            scheduleLoading: false,
             scheduleTasks: [
               ...state.scheduleTasks,
               {
@@ -109,7 +112,10 @@ export function createScheduleActions({
         const result = await proxy.scheduleUpdate(req)
         if (generation !== getConnectionGeneration()) return null
         if ('updated' in result && result.updated && 'record' in result) {
+          // A catalog read started before this write can still carry the previous task fields.
+          ++requestSeq
           set(state => ({
+            scheduleLoading: false,
             scheduleTasks: state.scheduleTasks.map(t =>
               t.id === id && t.sessionId === sessionId
                 ? { ...t, ...result.record, status: t.status }
@@ -147,13 +153,17 @@ export function createScheduleActions({
     },
 
     async deleteScheduleTask(sessionId: string, id: string): Promise<boolean> {
+      if (get().connection.phase !== 'connected') return false
       const generation = getConnectionGeneration()
       try {
         const proxy = runtime.connection.requireProxy()
         const result = await proxy.scheduleDelete(sessionId, id)
         if (generation !== getConnectionGeneration()) return false
         if (result.deleted) {
+          // A catalog read started before this delete can still include the removed task.
+          ++requestSeq
           set(state => ({
+            scheduleLoading: false,
             scheduleTasks: state.scheduleTasks.filter(t => !(t.sessionId === sessionId && t.id === id)),
           }))
           return true
