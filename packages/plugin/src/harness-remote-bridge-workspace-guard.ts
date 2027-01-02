@@ -21,25 +21,17 @@ import { workspaceFileFailure } from './safe-error.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
 import { ordinaryUserFile, userFileReadRoot, wslWorkspacePathAlias } from './workspace-file-policy.js'
+import { workspaceScopeRoots, type WorkspaceFileScopeRoot, type WorkspaceFileScopeResult } from './workspace-file-scope.js'
 import { inspectWorkspacePath } from './workspace-path-guard.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 
 export type NativeWorkspaceResolver = (sessionId: string, signal: AbortSignal) => Promise<string | undefined>
 
-/** One authorized (host, rootDir) binding of a Session, as resolved by DSH 0.4 `workspaceFiles.scopeOf`. */
-export interface WorkspaceFileScopeRoot {
-  readonly host: { readonly kind: 'local' } | { readonly kind: 'exec-host'; readonly id: string }
-  readonly rootDir: string
-}
+export type { WorkspaceFileScopeLike, WorkspaceFileScopeRoot } from './workspace-file-scope.js'
 
-/** The authorized Session scope other Host services use to address workspace files. */
-export interface WorkspaceFileScopeLike {
-  readonly roots: readonly WorkspaceFileScopeRoot[]
-}
-
-/** DSH 0.4 `workspaceFiles` service face needed to resolve a Session's execution host. */
+/** DSH workspaceFiles service face needed to resolve a Session's execution host. */
 export interface WorkspaceFileScopeService {
-  scopeOf(sessionId: string, signal?: AbortSignal): Promise<WorkspaceFileScopeLike | undefined>
+  scopeOf(sessionId: string, signal?: AbortSignal): Promise<WorkspaceFileScopeResult | undefined>
 }
 
 interface ResolvedWorkspaceRoot {
@@ -388,7 +380,7 @@ export class WorkspaceFileGuard {
     signal.throwIfAborted()
     const workspaceFileScopes = this.options.resolveWorkspaceFileScopes?.()
     if (workspaceFileScopes !== undefined) {
-      const execRoot = await resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, clientHostId)
+      const execRoot = await resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, this.options.harnessVersion, clientHostId)
       if (execRoot !== undefined) return execRoot
     }
     if (clientHostId !== undefined) {
@@ -642,11 +634,14 @@ async function resolveExecHostScopeRoot(
   workspaceFileScopes: WorkspaceFileScopeService,
   sessionId: string,
   signal: AbortSignal,
+  harnessVersion: string | undefined,
   clientHostId?: string,
 ): Promise<ResolvedWorkspaceRoot | undefined> {
   const scope = await workspaceFileScopes.scopeOf(sessionId, signal)
-  if (scope === undefined) return undefined
-  const execRoots = scope.roots.filter((root): root is WorkspaceFileScopeRoot & { host: { kind: 'exec-host'; id: string } } =>
+  signal.throwIfAborted()
+  const roots = workspaceScopeRoots(scope, sessionId, harnessVersion)
+  if (roots === undefined) return undefined
+  const execRoots = roots.filter((root): root is WorkspaceFileScopeRoot & { host: { kind: 'exec-host'; id: string } } =>
     root.host.kind === 'exec-host')
   const chosen = clientHostId === undefined
     ? execRoots[0]

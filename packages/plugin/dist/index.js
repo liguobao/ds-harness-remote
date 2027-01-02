@@ -138646,6 +138646,18 @@ function validName(name2) {
   return Buffer.byteLength(name2, "utf8") <= 220 && name2 !== "." && name2 !== ".." && name2.toLowerCase() !== ".git" && !/[/\\\x00-\x1f\x7f<>:"|?*]/u.test(name2) && !/[. ]$/u.test(name2) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name2) && !name2.startsWith(".dsh-upload-");
 }
 
+// packages/plugin/src/workspace-file-scope.ts
+function workspaceScopeRoots(scope3, sessionId, harnessVersion) {
+  if (scope3 === void 0) return void 0;
+  if (scope3 !== null && typeof scope3 === "object") {
+    if ("roots" in scope3 && Array.isArray(scope3.roots)) return scope3.roots;
+    if (harnessSessionGeneration(harnessVersion) === "v3" && !hasWorkspaceLocation(harnessVersion) && !("roots" in scope3) && "workspaceRoot" in scope3 && scope3.sessionId === sessionId && typeof scope3.workspaceRoot === "string" && scope3.workspaceRoot.length > 0) {
+      return void 0;
+    }
+  }
+  throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
+}
+
 // packages/plugin/src/workspace-upload-authority.ts
 function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailableError = unavailable3, lookupHarnessSessionRoot) {
   return async (sessionId, signal) => {
@@ -138677,7 +138689,7 @@ function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, ac
 function workspaceUploadRootResolver(gateway, supportsHarnessSessions, codex, acp, lookupHarnessSessionRoot) {
   return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable3, lookupHarnessSessionRoot);
 }
-function resolveSessionWorkspaceTarget(gateway, supportsHarnessSessions, codex, acp, unavailableError = unavailable3, lookupHarnessSessionRoot, lookupScope) {
+function resolveSessionWorkspaceTarget(gateway, supportsHarnessSessions, codex, acp, unavailableError = unavailable3, lookupHarnessSessionRoot, lookupScope, harnessVersion) {
   const resolveLocal = resolveSessionWorkspaceRoot(
     gateway,
     supportsHarnessSessions,
@@ -138690,7 +138702,8 @@ function resolveSessionWorkspaceTarget(gateway, supportsHarnessSessions, codex, 
     signal.throwIfAborted();
     if (lookupScope !== void 0) {
       const scope3 = await lookupScope(sessionId, signal);
-      const exec3 = scope3?.roots.find((root3) => root3.host.kind === "exec-host");
+      signal.throwIfAborted();
+      const exec3 = workspaceScopeRoots(scope3, sessionId, harnessVersion?.())?.find((root3) => root3.host.kind === "exec-host");
       if (exec3 !== void 0 && exec3.host.kind === "exec-host") {
         return { root: exec3.rootDir, hostId: exec3.host.id };
       }
@@ -142974,7 +142987,7 @@ var WorkspaceFileGuard = class {
     signal.throwIfAborted();
     const workspaceFileScopes = this.options.resolveWorkspaceFileScopes?.();
     if (workspaceFileScopes !== void 0) {
-      const execRoot = await resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, clientHostId);
+      const execRoot = await resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, this.options.harnessVersion, clientHostId);
       if (execRoot !== void 0) return execRoot;
     }
     if (clientHostId !== void 0) {
@@ -143153,10 +143166,12 @@ function normalizeReadBytesRangeArgs(finalArgs, harnessVersion) {
     finalArgs.length = boundedLength;
   }
 }
-async function resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, clientHostId) {
+async function resolveExecHostScopeRoot(workspaceFileScopes, sessionId, signal, harnessVersion, clientHostId) {
   const scope3 = await workspaceFileScopes.scopeOf(sessionId, signal);
-  if (scope3 === void 0) return void 0;
-  const execRoots = scope3.roots.filter((root2) => root2.host.kind === "exec-host");
+  signal.throwIfAborted();
+  const roots = workspaceScopeRoots(scope3, sessionId, harnessVersion);
+  if (roots === void 0) return void 0;
+  const execRoots = roots.filter((root2) => root2.host.kind === "exec-host");
   const chosen = clientHostId === void 0 ? execRoots[0] : execRoots.find((root2) => root2.host.kind === "exec-host" && root2.host.id === clientHostId);
   if (clientHostId !== void 0 && chosen === void 0) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested execution host is not authorized for this session.", "outside-root");
@@ -150627,7 +150642,8 @@ var HostPluginRuntime = class {
       (sessionId, signal) => {
         const scopes = this.resolveWorkspaceFileScopes?.();
         return scopes === void 0 ? Promise.resolve(void 0) : scopes.scopeOf(sessionId, signal);
-      }
+      },
+      () => this.harnessVersion
     );
   }
   listHiveRooms() {

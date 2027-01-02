@@ -1,5 +1,6 @@
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import { parseCodexSessionId } from './codex/session-id.js'
+import { workspaceScopeRoots, type WorkspaceFileScopeResult } from './workspace-file-scope.js'
 import { RpcError } from './safe-error.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 
@@ -14,19 +15,12 @@ export type WorkspaceTargetResolver = (
   signal: AbortSignal,
 ) => Promise<string | ResolvedWorkspaceTarget | undefined>
 
-export interface WorkspaceFileScopeRootLike {
-  readonly host: { readonly kind: 'local' } | { readonly kind: 'exec-host'; readonly id: string }
-  readonly rootDir: string
-}
-
-export interface WorkspaceFileScopeLike {
-  readonly roots: readonly WorkspaceFileScopeRootLike[]
-}
+export type { WorkspaceFileScopeRoot as WorkspaceFileScopeRootLike, WorkspaceFileScopeLike } from './workspace-file-scope.js'
 
 export type WorkspaceFileScopeLookup = (
   sessionId: string,
   signal: AbortSignal,
-) => Promise<WorkspaceFileScopeLike | undefined>
+) => Promise<WorkspaceFileScopeResult | undefined>
 
 /** Resolve a session workspace root only through backend authority; never accept a Client cwd/path. */
 export function resolveSessionWorkspaceRoot(
@@ -98,6 +92,7 @@ export function resolveSessionWorkspaceTarget(
   unavailableError: () => RpcError = unavailable,
   lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
   lookupScope?: WorkspaceFileScopeLookup,
+  harnessVersion?: () => string | undefined,
 ): (sessionId: string, signal: AbortSignal) => Promise<ResolvedWorkspaceTarget | undefined> {
   const resolveLocal = resolveSessionWorkspaceRoot(
     gateway, supportsHarnessSessions, codex, acp, unavailableError, lookupHarnessSessionRoot,
@@ -106,7 +101,8 @@ export function resolveSessionWorkspaceTarget(
     signal.throwIfAborted()
     if (lookupScope !== undefined) {
       const scope = await lookupScope(sessionId, signal)
-      const exec = scope?.roots.find(root => root.host.kind === 'exec-host')
+      signal.throwIfAborted()
+      const exec = workspaceScopeRoots(scope, sessionId, harnessVersion?.())?.find(root => root.host.kind === 'exec-host')
       if (exec !== undefined && exec.host.kind === 'exec-host') {
         return { root: exec.rootDir, hostId: exec.host.id }
       }
