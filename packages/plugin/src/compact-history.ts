@@ -22,13 +22,13 @@ function preservedRound(text: string, budget: Budget): { text: string; preserved
     budget.remaining -= round.length
     return { text: round, preserved: true }
   }
-  return { text: text.slice(0, LIMIT) + MARKER, preserved: false }
+  return { text: truncatedPreview(text), preserved: false }
 }
 
 function summary(value: unknown, budget: Budget): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value) ?? ''
   if (text.length <= LIMIT) return text
-  return preservedRound(text, budget)?.text ?? text.slice(0, LIMIT) + MARKER
+  return preservedRound(text, budget)?.text ?? truncatedPreview(text)
 }
 
 function toolValue(value: unknown, budget: Budget): unknown {
@@ -141,16 +141,16 @@ function agentBridgeToolEvent(event: Record<string, unknown>): unknown {
   if (!object(event.data)) return event
   const data = { ...event.data }
   for (const key of ['input', 'output', 'error']) {
-    if (typeof data[key] === 'string') data[key] = bridgePreview(data[key])
+    if (typeof data[key] === 'string') data[key] = truncatedPreview(data[key])
   }
   if (Array.isArray(data.diffs)) {
     data.diffs = data.diffs.map(diff => object(diff) && typeof diff.unifiedDiff === 'string'
-      ? { ...diff, unifiedDiff: bridgePreview(diff.unifiedDiff) } : diff)
+      ? { ...diff, unifiedDiff: truncatedPreview(diff.unifiedDiff) } : diff)
   }
   return { ...event, data }
 }
 
-function bridgePreview(text: string): string {
+function truncatedPreview(text: string): string {
   if (text.length <= LIMIT) return text
   const end = text.codePointAt(LIMIT - 1)! > 0xffff ? LIMIT - 1 : LIMIT
   return text.slice(0, end) + MARKER

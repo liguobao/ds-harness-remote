@@ -143,6 +143,16 @@ describe('compact history recovery contract', () => {
     expect(compactHistory({ ...event, type: 'plugin:other/tool' }).data).toEqual(data)
   })
 
+  it('cuts tool output before an emoji that straddles the 512-character limit', () => {
+    const prefix = 'x'.repeat(511)
+    const text = prefix + '😀' + 'y'.repeat(600)
+    const result = compactHistory({ type: 'tool/result', seq: 41, data: { callId: 'tool-1', output: text, message: {
+      content: [{ type: 'tool-result', toolCallId: 'tool-1', content: [{ type: 'text', text }] }],
+    } } })
+    expect(result.data.output).toBe(prefix + MARKER)
+    expect(result.data.message.content[0].content[0].text).toBe(prefix + MARKER)
+  })
+
   it('preserves cursors, correlation, errors, text and lifecycle without mutating stored history', () => {
     const original = page(), snapshot = structuredClone(original)
     const result = compactHistory(original)
