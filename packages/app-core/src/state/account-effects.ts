@@ -10,6 +10,12 @@ type ShortcutList = 'favorites' | 'recent'
 export class AccountEffects {
   private tail: Promise<unknown> = Promise.resolve()
   private generation = 0
+  private confirmationOwner: object = {}
+
+  // Reconnects retain acknowledged IDs. A real account or identity change
+  // detaches even acknowledgements that arrive after local data was cleared.
+  get receiptOwner(): object { return this.confirmationOwner }
+
   private changes = 0
   private shortcutOwner: { baseUrl: string | undefined; account: string | undefined; identity: DeviceIdentity | undefined } | undefined
   private shortcutOwnerRevision = 0
@@ -121,6 +127,7 @@ export class AccountEffects {
   // Invalidation is immediate, but a queued read-only or failed account
   // operation must not erase the membership knowledge of the current account.
   resetMembership(): void {
+    this.confirmationOwner = {}
     this.members = undefined
     this.forgotten.clear()
   }

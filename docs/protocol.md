@@ -832,6 +832,15 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `permissions.respond`、`connection.ping` 与 `sync.from` 已退出 Plugin 协议，Host 必须返回
 `METHOD_NOT_FOUND`。Android 旧原型不是兼容目标。
 
+Relay 连接上，Host 可以短暂延后尚未提交发送的大型会话和插件目录响应，让首帧和历史读取先行。
+每次延后从 Host 收到请求起最多计 8 秒，计入扫描和编码耗时。另以 20 秒为估算预算，
+按队列字节数和 256 KiB/s 的假定速率为传输预留时间，并预留 850 毫秒往返时间。
+这只限制主动等待，无法抢占已开始发送的消息，也不保证端到端 RPC 时限。
+分块读取按连接、传输域和传输编号分别跟踪。调度不重放业务请求。
+已配对的 Go 单聊以 `{key}` 订阅时，首个含该会话事件的快照可优先发送，包括先省略
+`feed` 调用 `open` 的情况。蜂巢复用同一订阅流时，Host 在分块前记录本帧包含的
+数据频道，仅为对应频道的首帧跟踪分块。调度信息不随传输描述符发送，也不改变订阅权限。
+
 Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
 `harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
 `agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
@@ -1308,6 +1317,23 @@ Params：
 ```
 
 当 `endpoint === "session/list"` 时，`harness.remote.call` 可选接收外层字段 `archivedFilter?: "active" | "archived" | "all"`（无论 `Relay` 还是非 `Relay` 通道，缺省时统一按 `"all"` 处理以保持旧版及第三方客户端的「全部 / 已归档」视图兼容，支持该能力的客户端默认列表应显式传 `"active"`；已归档行在 `"archived"` / `"all"` 视图中仅保留标题投影）；该字段绝不注入上游 Typert `payload`，对其他 `endpoint` 传入 `archivedFilter` 必须 fail-closed 拒绝并返回 `INVALID_MESSAGE`。
+
+Relay 连接上，Host 可短暂延后 `session/list`、`pluginManager/listBundles` 和
+`pluginManager/listPlugins` 的大目录响应，让会话首屏和上翻历史优先发送。仅当
+`rpc.response` 编码后大于 128 KiB 且未超过安全消息上限时，才进入该队列。每条连接最多
+容纳 8 条、合计 16 MiB（含发送中的队首）。新响应加入后若会超过任一上限，Host 对该次
+目录请求返回 `rpc.error`，错误码为 `RATE_LIMITED`，`retryable: true`。升级直连后停止主动
+延后，原队列排空前仍按同一顺序和容量限制处理大目录。
+
+限流只影响该次目录读取。客户端可退避后仅重试一次被限流的只读目录请求，失败后保留当前会话。
+若 `session/fork` 或 `session/create` 已返回 `sessionId`，Client
+应保留该回执。重连后仅在 Server、账号、Host 设备 ID 和身份密钥均可核实且一致时复用。
+重试确认时只重新读取会话及所需的工作区列表，按原 ID 核对，不能因目录
+限流再次分叉、新建会话或重放已执行的权限设置。未经目录确认，不得虚构会话条目。
+权限请求结果未知时只读回核对。只有权限命令明确返回 `kind: "error"` 时（客户端将该结果
+映射为本地 `COMMAND_FAILED`，并非 Host 的 RPC 错误码），用户再次操作
+才可在确认原会话仍为空、未运行且权限尚未生效后重新申请。恢复新建会话或交接时，若目标
+已被使用、正在运行或已有草稿，须停止交接并保留原内容供用户重新选择。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前
 拒绝空路径、NUL、相对路径与根目录；创建和官方注册必须使用完全相同的路径（保留空格及

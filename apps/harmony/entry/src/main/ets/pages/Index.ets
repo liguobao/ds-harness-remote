@@ -8,6 +8,7 @@ import { TerminalPage } from '../ui/TerminalPage';
 import { TerminalSession } from '../net/TerminalSession';
 import { DshWebPage } from '../ui/DshWebPage';
 import { HostPluginBundle, HostPluginRow } from '../net/PluginInventory';
+import { RemoteGatewayError } from '../net/RemoteGateway';
 import { KeyboardAvoidMode, UIContext, display, window, promptAction } from '@kit.ArkUI';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import lazy { pdfService, pdfViewManager, PdfView } from '@kit.PDFKit';
@@ -3348,9 +3349,11 @@ struct Index {
       if (this.pluginsOpen && request === this.pluginRequest) {
         this.pluginBundles = bundles;
       }
-    } catch {
+    } catch (error) {
       if (this.pluginsOpen && request === this.pluginRequest) {
-        this.pluginsError = this.tr('无法读取主机插件，请检查连接和主机版本后重试。');
+        this.pluginsError = error instanceof RemoteGatewayError && error.code === 'RATE_LIMITED'
+          ? this.tr(errorMessage(error))
+          : this.tr('无法读取主机插件，请检查连接和主机版本后重试。');
       }
     } finally {
       if (request === this.pluginRequest) {

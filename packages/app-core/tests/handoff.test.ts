@@ -1072,6 +1072,37 @@ describe('session-actions handoff integration', () => {
       now: 1_700_000_003_000,
     })
 
+    it('keeps a throttled handoff in the picker if another client or draft has claimed the receipt', async () => {
+      await runScenarios(['nonempty', 'running', 'draft', 'during-open'].map(reason => ({
+        name: reason,
+        run: async () => {
+          const workspace = { workspaceId: reason, path: '/app', title: 'app', sessionIds: [], createdAt: '', updatedAt: '' }
+          const target = { sessionId: `claimed-${reason}`, updatedAt: 1, running: reason === 'running', blank: reason !== 'nonempty' }
+          const sendMessage = vi.fn(async () => 'sent' as const)
+          const openSession = vi.fn(async () => {
+            useAppStore.setState({ selectedSession: { ...target, running: true } })
+            return true
+          })
+          useAppStore.setState({ workspaces: [workspace], sessions: [], selectedSession: undefined, openSession, sendMessage })
+          const request = { targetBackend: 'harness', targetWorkspaceId: reason, instruction: 'Keep this', packet: basePacket(), mode: 'send' } as const
+          const scope = browseScope(useAppStore.getState())
+          const key = browseKey(scope, target.sessionId)
+          proxy.sessionCreate.mockClear().mockResolvedValueOnce({ sessionId: target.sessionId })
+          proxy.sessionList.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'RATE_LIMITED' }))
+            .mockResolvedValueOnce([target])
+          expect((await useAppStore.getState().handoffSession(request)).ok).toBe(false)
+          if (reason === 'draft') useBrowseMemory.setState({ entries: { [key]: { draft: 'Existing draft' } } })
+          expect((await useAppStore.getState().handoffSession(request)).ok).toBe(false)
+          expect(sendMessage).not.toHaveBeenCalled()
+          expect(openSession).toHaveBeenCalledTimes(reason === 'during-open' ? 1 : 0)
+          expect(useAppStore.getState().selectedSession).toBeUndefined()
+          expect(proxy.sessionCreate).toHaveBeenCalledOnce()
+          expect(useBrowseMemory.getState().entries[key]?.draft).toBe(reason === 'draft' ? 'Existing draft' : undefined)
+          expect(useBrowseMemory.getState().entries[key]?.handoff).toBeUndefined()
+        },
+      })))
+    })
+
     it('draft mode registers workspace, creates & opens session, and persists draft + handoff in browse-memory without sending', async () => {
       const registeredWorkspace: WorkspaceView = {
         workspaceId: 'w-new',

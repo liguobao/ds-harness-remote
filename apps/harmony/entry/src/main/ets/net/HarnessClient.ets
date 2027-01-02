@@ -283,7 +283,7 @@ export class HarnessAlphaClient {
     const effectiveFilter: string | undefined = this.supportsSessionListArchiveFilter
       ? (archivedFilter !== undefined && archivedFilter.length > 0 ? archivedFilter : 'active')
       : undefined;
-    const value: Object = await this.callValue('session/list', args, timeoutMs, effectiveFilter);
+    const value: Object = await this.readCatalogue('session/list', args, timeoutMs, effectiveFilter);
     const root: Record<string, Object> | undefined = asRecord(value);
     const items: Object[] | undefined = root !== undefined ? asArray(root['items']) : undefined;
     const sessions: HarnessRemoteSession[] = [];
@@ -1396,8 +1396,8 @@ export class HarnessAlphaClient {
   }
 
   async pluginInventory(): Promise<HostPluginBundle[]> {
-    const bundles = await this.callValue('pluginManager/listBundles', {});
-    const plugins = await this.callValue('pluginManager/listPlugins', {});
+    const bundles = await this.readCatalogue('pluginManager/listBundles', {});
+    const plugins = await this.readCatalogue('pluginManager/listPlugins', {});
     const settings = await this.callValue('settings/describe', {}).catch((): Object => new Object());
     return readPluginInventory(bundles, plugins, parsePluginSettings(settings));
   }
@@ -1416,6 +1416,19 @@ export class HarnessAlphaClient {
       throw new Error('INVALID_MESSAGE');
     }
     return value['application'] as string;
+  }
+
+  private async readCatalogue(endpoint: string, args: Record<string, Object>, timeoutMs?: number,
+    archivedFilter?: string): Promise<Object> {
+    try {
+      return await this.callValue(endpoint, args, timeoutMs, archivedFilter);
+    } catch (error) {
+      const failure: RemoteGatewayError = toGatewayError(error);
+      if (failure.code !== 'RATE_LIMITED') throw failure;
+      await delay(1500);
+      if (this.closed) throw failure;
+      return await this.callValue(endpoint, args, timeoutMs, archivedFilter);
+    }
   }
 
   private async callValue(endpoint: string, args: Record<string, Object>, timeoutMs?: number,

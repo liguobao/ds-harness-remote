@@ -2758,6 +2758,70 @@ describe('HarnessAlphaClient live session events and control changes', () => {
     await client.close()
   })
 
+  it('backs off only the throttled catalogue, never a mutation or a closed connection', async () => {
+    vi.useFakeTimers()
+    try {
+      const core = new ScriptedCore()
+      const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+      const limited = Object.assign(new Error('busy'), { code: 'RATE_LIMITED' })
+      const rpc = vi.spyOn(core, 'rpc').mockRejectedValue(limited)
+        .mockRejectedValueOnce(limited)
+        .mockResolvedValueOnce({ ok: true, value: { items: [] } })
+      const list = client.sessionList()
+      await vi.advanceTimersByTimeAsync(1499)
+      expect(rpc).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await list).toEqual([])
+      expect(rpc.mock.calls[0]?.[1]).toEqual(rpc.mock.calls[1]?.[1])
+      const failed = expect(client.pluginListBundles()).rejects.toBe(limited)
+      await vi.advanceTimersByTimeAsync(3000)
+      await failed
+      expect(rpc).toHaveBeenCalledTimes(4)
+      await expect(client.sessionCreate('ws')).rejects.toBe(limited)
+      const cancelled = expect(client.pluginListPlugins()).rejects.toBe(limited)
+      await client.close()
+      await vi.advanceTimersByTimeAsync(3000)
+      await cancelled
+      expect(rpc).toHaveBeenCalledTimes(6)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps plugin inventory retries when a session mutation invalidates a throttled session list', async () => {
+    vi.useFakeTimers()
+    try {
+      const core = new ScriptedCore()
+      const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+      const limited = Object.assign(new Error('busy'), { code: 'RATE_LIMITED' })
+      const rpc = vi.spyOn(core, 'rpc')
+        .mockRejectedValueOnce(limited)
+        .mockRejectedValueOnce(limited)
+        .mockRejectedValueOnce(limited)
+        .mockResolvedValueOnce({ ok: true, value: { sessionId: 'new' } })
+        .mockResolvedValueOnce({ ok: true, value: ['bundle'] })
+        .mockResolvedValueOnce({ ok: true, value: ['plugin'] })
+      const reads = Promise.allSettled([client.sessionList(), client.pluginListBundles(), client.pluginListPlugins()])
+      await vi.advanceTimersByTimeAsync(500)
+      await client.sessionCreate('ws')
+      await vi.advanceTimersByTimeAsync(999)
+      expect(rpc).toHaveBeenCalledTimes(4)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await reads).toEqual([
+        { status: 'rejected', reason: limited },
+        { status: 'fulfilled', value: ['bundle'] },
+        { status: 'fulfilled', value: ['plugin'] },
+      ])
+      expect(rpc.mock.calls.map(([, params]) => (params as { endpoint: string }).endpoint)).toEqual([
+        'session/list', 'pluginManager/listBundles', 'pluginManager/listPlugins', 'session/create',
+        'pluginManager/listBundles', 'pluginManager/listPlugins',
+      ])
+      await client.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('deduplicates concurrent sessionList calls and invalidates stale in-flight cache updates on mutations or close', async () => {
     const core = new ScriptedCore()
     let releaseFirst!: (value: unknown) => void

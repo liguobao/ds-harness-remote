@@ -2573,6 +2573,57 @@ describe('session creation single flight', () => {
     expect(proxy.sessionCreate).toHaveBeenCalledOnce()
   })
 
+  it('retries a throttled create confirmation without repeating creation or permissions', async () => {
+    const created = { ...session, sessionId: 'new', blank: true,
+      projections: { values: { permissions: { currentValue: 'workspace-write' } } } }
+    useAppStore.setState({ defaultPermissionPreset: 'workspace-write' })
+    proxy.sessionCreate.mockResolvedValueOnce({ sessionId: created.sessionId })
+    proxy.sessionList.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'RATE_LIMITED' }))
+      .mockResolvedValueOnce([session, created])
+    expect(await useAppStore.getState().createSession('workspace-a')).toBe(false)
+    expect(useAppStore.getState().selectedSession?.sessionId).toBe(session.sessionId)
+    // A concurrent catalogue update is not a substitute for confirming the permissions.
+    useAppStore.setState({
+      sessions: [session, { ...created, projections: session.projections }],
+      workspaces: [{ workspaceId: 'workspace-a', title: 'A', path: '/a', createdAt: '', updatedAt: '', sessionIds: ['s1', 'new'] }],
+    })
+    expect(await useAppStore.getState().createSession('workspace-a')).toBe(true)
+    expect(useAppStore.getState().selectedSession?.sessionId).toBe(created.sessionId)
+    expect(useAppStore.getState().selectedSession?.projections?.values?.permissions).toEqual({ currentValue: 'workspace-write' })
+    expect(proxy.sessionCreate).toHaveBeenCalledOnce()
+    expect(proxy.sessionSelectPermission.mock.calls).toEqual([['new', 'workspace-write']])
+    expect(proxy.sessionList).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries an explicitly rejected permission only on a new user action against the same blank chat', async () => {
+    const created = { ...session, sessionId: 'retry-create', blank: true }
+    const confirmed = { ...created, projections: { values: { permissions: { currentValue: 'workspace-write' } } } }
+    useAppStore.setState({ defaultPermissionPreset: 'workspace-write' })
+    proxy.sessionCreate.mockResolvedValueOnce({ sessionId: created.sessionId })
+    proxy.sessionSelectPermission.mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'COMMAND_FAILED' }))
+    proxy.sessionList.mockResolvedValueOnce([created]).mockResolvedValueOnce([confirmed])
+    expect(await useAppStore.getState().createSession('workspace-a')).toBe(false)
+    expect(proxy.sessionSelectPermission).toHaveBeenCalledOnce()
+    expect(await useAppStore.getState().createSession('workspace-a')).toBe(true)
+    expect(proxy.sessionCreate).toHaveBeenCalledOnce()
+    expect(proxy.sessionSelectPermission.mock.calls).toEqual([[created.sessionId, 'workspace-write'], [created.sessionId, 'workspace-write']])
+    expect(useAppStore.getState().selectedSession?.sessionId).toBe(created.sessionId)
+  })
+
+  it('only reads back an uncertain permission change even after another user attempt', async () => {
+    const created = { ...session, sessionId: 'uncertain', blank: true }
+    const confirmed = { ...created, projections: { values: { permissions: { currentValue: 'workspace-write' } } } }
+    useAppStore.setState({ defaultPermissionPreset: 'workspace-write' })
+    proxy.sessionCreate.mockResolvedValueOnce({ sessionId: created.sessionId })
+    proxy.sessionSelectPermission.mockRejectedValueOnce(Object.assign(new Error('lost reply'), { code: 'RPC_TIMEOUT' }))
+    proxy.sessionList.mockResolvedValueOnce([created]).mockResolvedValueOnce([confirmed])
+    expect(await useAppStore.getState().createSession('workspace-uncertain')).toBe(false)
+    expect(await useAppStore.getState().createSession('workspace-uncertain')).toBe(false)
+    expect(await useAppStore.getState().createSession('workspace-uncertain')).toBe(true)
+    expect(proxy.sessionCreate).toHaveBeenCalledOnce()
+    expect(proxy.sessionSelectPermission).toHaveBeenCalledOnce()
+  })
+
   it('locks the real creation and opening lifecycle and releases after success or failure', async () => {
     await runScenarios(['success', 'create failure', 'history failure'].map(outcome => ({
       name: outcome,

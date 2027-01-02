@@ -524,7 +524,7 @@ describe('applyChangeQuoteDraft', () => {
 })
 
 describe('sessionToolsError workspace git codes', () => {
-  it('maps workspace git codes and scopes shared error codes to changes tab only', () => {
+  it('maps workspace git and shared error codes by tool scope', () => {
     const previous = getActiveLanguage()
     applyLanguagePreference('zh-CN')
     try {
@@ -538,15 +538,16 @@ describe('sessionToolsError workspace git codes', () => {
         expect(sessionToolsError({ code })).toBe(expected)
         expect(sessionToolsError({ code }, 'changes')).toBe(expected)
       }
-      const changesOnlyCases = [
-        ['WORKSPACE_UNAVAILABLE', strings.tools.changesWorkspaceUnavailable],
-        ['RATE_LIMITED', strings.tools.changesRateLimited],
+      const scopedCases = [
+        ['WORKSPACE_UNAVAILABLE', strings.tools.changesWorkspaceUnavailable, strings.tools.failed, strings.tools.fileReadFailed],
+        ['RATE_LIMITED', strings.tools.changesRateLimited, strings.errors.RATE_LIMITED, strings.errors.RATE_LIMITED],
       ] as const
-      for (const [code, expected] of changesOnlyCases) {
-        expect(expected.length).toBeGreaterThan(0)
-        expect(sessionToolsError({ code }, 'changes')).toBe(expected)
-        expect(sessionToolsError({ code })).toBe(strings.tools.failed)
-        expect(sessionToolsError({ code }, 'general')).toBe(strings.tools.failed)
+      for (const [code, changes, general, file] of scopedCases) {
+        expect(changes.length).toBeGreaterThan(0)
+        expect(sessionToolsError({ code }, 'changes')).toBe(changes)
+        expect(sessionToolsError({ code })).toBe(general)
+        expect(sessionToolsError({ code }, 'general')).toBe(general)
+        expect(sessionToolsError({ code }, 'file')).toBe(file)
       }
     } finally {
       applyLanguagePreference(previous)

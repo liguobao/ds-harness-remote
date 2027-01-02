@@ -16,6 +16,8 @@ interface QueuedSend {
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 const DEFAULT_MAX_COUNT = 256
 const DEFAULT_MAX_CONSECUTIVE_HIGH = 8
+const CONTROL_RESERVE_BYTES = 8 * 1024
+const CONTROL_RESERVE_COUNT = 2
 
 /** Serialize encryption with transmission, bounded even when the transport stalls. */
 export class SerialSend {
@@ -29,6 +31,7 @@ export class SerialSend {
   private active = false
   private drainScheduled = false
   private consecutiveHigh = 0
+  private wakeHead?: () => void
 
   constructor(config: SerialSendOptions | (() => number) = {}) {
     const options = typeof config === 'function' ? {} : config
@@ -37,9 +40,45 @@ export class SerialSend {
     this.maxConsecutiveHigh = options.maxConsecutiveHigh ?? DEFAULT_MAX_CONSECUTIVE_HIGH
   }
 
+  private fits(bytes: number): boolean {
+    return this.bytes + bytes <= this.maxBytes() && this.count < this.maxCount
+  }
+
+  // A directory must leave room for a heartbeat and a rate-limit reply.
+  // On an empty queue let run() enforce the hard cap alone, so a full-size
+  // head or a single-slot queue never waits for a send that cannot finish.
+  private fitsHead(bytes: number): boolean {
+    return this.count === 0 || (this.bytes + bytes + CONTROL_RESERVE_BYTES <= this.maxBytes()
+      && this.count + 1 + CONTROL_RESERVE_COUNT <= this.maxCount)
+  }
+
+  // One upstream FIFO may keep its head in its own bounded budget while this
+  // queue drains. Check and admit in one turn, before a competing sender can
+  // take the newly released space. Never retry the send callback itself.
+  async runWhenAvailable(bytes: number, send: () => Promise<void>, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    if (this.wakeHead || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > this.maxBytes() || this.maxCount < 1) {
+      throw new Error('Encrypted send queue exceeds its limit')
+    }
+    if (this.fitsHead(bytes)) return this.run(bytes, send)
+    return new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        this.wakeHead = undefined
+        reject(signal.reason)
+      }
+      this.wakeHead = () => {
+        if (!this.fitsHead(bytes)) return
+        this.wakeHead = undefined
+        signal.removeEventListener('abort', cancel)
+        resolve(this.run(bytes, send))
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+    })
+  }
+
   async run(bytes: number, send: () => Promise<void>, priority: SerialSendPriority = 'normal'): Promise<void> {
     const safeBytes = Math.max(0, bytes)
-    if (this.bytes + safeBytes > this.maxBytes() || this.count >= this.maxCount) {
+    if (!this.fits(safeBytes)) {
       throw new Error('Encrypted send queue exceeds its limit')
     }
     this.bytes += safeBytes
@@ -91,13 +130,13 @@ export class SerialSend {
         if (item === undefined) break
         try {
           await item.send()
-          this.bytes -= item.bytes
-          this.count -= 1
           item.resolve()
         } catch (error) {
+          item.reject(error)
+        } finally {
           this.bytes -= item.bytes
           this.count -= 1
-          item.reject(error)
+          this.wakeHead?.()
         }
       }
     } finally {

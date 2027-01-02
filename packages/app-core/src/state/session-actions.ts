@@ -37,7 +37,7 @@ import {
   opencodeImageLimits,
   reconcileAcpCachedPrompts,
 } from '../services/cursor'
-import { forkMessage } from '../services/message-actions'
+import { forkMessage, sessionConfirmation } from '../services/message-actions'
 import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import type { AgentBackend, ChatItem, HistoryEntry, RemoteSession, SessionHistoryPage, WorkspaceView } from '../types'
@@ -131,6 +131,16 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
   let agentPresetLoadToken = 0
   let agentPresetSelectToken = 0
   let agentTeamToggleToken = 0
+
+  const confirmationScope = (generation: number) => {
+    const state = get()
+    const { config, selectedDevice } = state
+    if (!config?.baseUrl || !config.account || !selectedDevice?.deviceId || !selectedDevice.identityKey) return undefined
+    const identity = browseScope(state)
+    const owner = runtime.accountEffects.receiptOwner
+    return { runtime: owner, identity, current: () => generation === runtime.connectionGeneration
+      && runtime.accountEffects.receiptOwner === owner && browseScope(get()) === identity }
+  }
 
   const isHarnessBackend = (backend?: RemoteSession['backend']) =>
     (backend ?? 'harness') === 'harness'
@@ -240,37 +250,51 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       // Only an explicitly blank, idle conversation in this workspace is
       // reusable. Titles are not evidence that a conversation is empty.
       const state = get()
-      const scope = excludeSavedDraft ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
-      const browseEntries = excludeSavedDraft ? useBrowseMemory.getState().entries : undefined
+      const targetWorkspaceId = (workspaceId ?? workspace?.workspaceId)?.trim()
+      const proxy = backend === 'harness' && targetWorkspaceId ? runtime.connection.requireProxy() : undefined
+      const confirmation = proxy && sessionConfirmation(proxy, [
+        'create', targetWorkspaceId, defaultPermission, excludeSessionId,
+      ], confirmationScope(generation))
+      const recovering = confirmation?.pending === true
+      const scope = excludeSavedDraft || recovering ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
+      const isUnused = (item: RemoteSession) => {
+        const current = get()
+        if (item.sessionId === excludeSessionId || (item.backend ?? 'harness') !== backend
+          || item.blank !== true || item.running || current.sessionLifecycles[item.sessionId]?.running
+          || isSubagentSession(item) || current.archivedSessionIds.includes(item.sessionId)
+          || (current.messages[item.sessionId]?.length ?? 0) > 0
+          || (current.selectedSession?.sessionId === item.sessionId
+            && (current.selectedSession.blank === false || current.selectedSession.running))) return false
+        if (scope === undefined) return true
+        const entry = useBrowseMemory.getState().entries[browseKey(scope, item.sessionId)]
+        return entry?.handoff === undefined && !entry?.draft?.trim()
+          && !entry?.images?.length && !entry?.quotes?.length && !entry?.messages?.length
+      }
+      const openBlankTarget = async (target: RemoteSession, guard: boolean) => {
+        const previous = get().selectedSession
+        const opened = await openOnSameHost(target)
+        if (!opened.ok || !guard) return opened
+        const current = get()
+        const latest = current.sessions.find(item => item.sessionId === target.sessionId) ?? target
+        if (excludeSavedDraft && current.selectedSession?.sessionId !== target.sessionId) return { ok: false } as const
+        if (isUnused(latest)) return opened
+        // A live frame can claim the target while its history is opening.
+        // Only undo our own navigation, never a newer selection or reconnect.
+        if (current.selectedSession?.sessionId === target.sessionId
+          && current.connection.phase === 'connected' && generation === runtime.connectionGeneration
+          && previous?.sessionId !== target.sessionId) {
+          if (previous) await current.openSession(previous)
+          else set({ selectedSession: undefined, sessionModels: undefined, historyHasMore: false, oldestLoadedSeq: undefined })
+        }
+        return { ok: false, error: zhCN.errors.FULL_RESYNC_REQUIRED } as const
+      }
       const reusable = workspace === undefined ? undefined : state.sessions
-        .filter(item => {
-          if (!workspace.sessionIds.includes(item.sessionId)
-            || (excludeSessionId !== undefined && item.sessionId === excludeSessionId)
-            || (item.backend ?? 'harness') !== backend
-            || item.blank !== true || item.running
-            || state.sessionLifecycles[item.sessionId]?.running
-            || isSubagentSession(item)
-            || state.archivedSessionIds.includes(item.sessionId)
-            || (state.messages[item.sessionId]?.length ?? 0) > 0
-            || (state.selectedSession?.sessionId === item.sessionId
-              && (state.selectedSession.blank === false || state.selectedSession.running))) {
-            return false
-          }
-          if (excludeSavedDraft && scope !== undefined) {
-            const entry = browseEntries?.[browseKey(scope, item.sessionId)]
-            if (
-              entry?.handoff !== undefined
-              || (entry?.draft?.trim().length ?? 0) > 0
-              || (entry?.images?.length ?? 0) > 0
-              || (entry?.quotes?.length ?? 0) > 0
-              || (entry?.messages?.length ?? 0) > 0
-            ) return false
-          }
-          return true
-        })
+        .filter(item => workspace.sessionIds.includes(item.sessionId) && isUnused(item))
         .sort((a, b) => b.updatedAt - a.updatedAt)[0]
-      if (reusable !== undefined) {
-        return await openOnSameHost(reusable)
+      // A catalogue event may have exposed a blank session before the retry.
+      // Confirm the exact receipt and its permissions before opening it.
+      if (reusable !== undefined && !recovering) {
+        return await openBlankTarget(reusable, excludeSavedDraft && backend === 'harness')
       }
       const explicitPath = typeof workspace?.path === 'string' && workspace.path.trim().length > 0
         ? workspace.path
@@ -332,24 +356,39 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         }))
         return await openOnSameHost(session)
       }
-      const targetWorkspaceId = (workspaceId ?? workspace?.workspaceId)?.trim()
-      if (!targetWorkspaceId) throw new Error(zhCN.handoff.noWorkspaceAvailable)
-      const proxy = runtime.connection.requireProxy()
-      const { sessionId } = await proxy.sessionCreate(targetWorkspaceId)
+      if (!targetWorkspaceId || !proxy || !confirmation) throw new Error(zhCN.handoff.noWorkspaceAvailable)
+      const sessionId = await confirmation.submit(() => proxy.sessionCreate(targetWorkspaceId))
       if (generation !== runtime.connectionGeneration) return { ok: false }
-      if (defaultPermission !== 'default') {
-        await proxy.sessionSelectPermission(sessionId, defaultPermission)
-        if (generation !== runtime.connectionGeneration) return { ok: false }
+      const permissionMatches = (session: RemoteSession) => {
+        const permissions = session.projections?.values?.permissions
+        return defaultPermission === 'default' || (typeof permissions === 'object' && permissions !== null
+          && 'currentValue' in permissions && permissions.currentValue === defaultPermission)
       }
-      const sessions = await proxy.sessionList()
+      const occupied = () => {
+        // Retire the stale receipt. The picker keeps the original packet and
+        // instruction on failure, without overwriting anything on this target.
+        confirmation.confirmed(sessionId)
+        return { ok: false, error: zhCN.errors.FULL_RESYNC_REQUIRED } as const
+      }
+      // Re-read before changing permissions on a recovered target. The ID
+      // proves creation, not that another device has left the session unused.
+      let sessions = recovering ? await proxy.sessionList({ fresh: true }) : undefined
+      if (generation !== runtime.connectionGeneration) return { ok: false }
+      const recovered = sessions?.find(session => session.sessionId === sessionId)
+      if (sessions !== undefined && recovered === undefined) return { ok: false }
+      if (recovered && !isUnused(recovered)) return occupied()
+      if (defaultPermission !== 'default' && (!recovered || !permissionMatches(recovered))) {
+        const sent = await confirmation.selectPermission(sessionId, defaultPermission)
+        if (generation !== runtime.connectionGeneration) return { ok: false }
+        if (sent) sessions = undefined
+      }
+      sessions ??= await proxy.sessionList()
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const created = sessions.find(session => session.sessionId === sessionId)
-      if (defaultPermission !== 'default') {
-        const permissions = created?.projections?.values?.permissions
-        if (typeof permissions !== 'object' || permissions === null || !('currentValue' in permissions) || permissions.currentValue !== defaultPermission) {
-          throw new Error(zhCN.settings.defaultPermissionNotConfirmed)
-        }
-      }
+      if (created === undefined) return { ok: false }
+      if ((excludeSavedDraft || recovering) && !isUnused(created)) return occupied()
+      if (!permissionMatches(created)) throw new Error(zhCN.settings.defaultPermissionNotConfirmed)
+      confirmation.confirmed(sessionId)
       set(currentState => ({
         sessions: mergeHarnessActiveSessions(
           currentState.sessions,
@@ -363,8 +402,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             : item),
         }),
       }))
-      if (created === undefined) return { ok: false }
-      return await openOnSameHost(created)
+      return await openBlankTarget(created, recovering || excludeSavedDraft)
     } catch (error) {
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const message = friendlyError(error)
@@ -1449,9 +1487,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         return !!await get().forkSession(source.sessionId, source.backend, undefined, message.acpMessageId)
       }
       if (!isHarnessBackend(source.backend)) return false
+      const generation = runtime.connectionGeneration
       set({ busyAction: `fork:${message.id}`, error: undefined })
       try {
-        const result = await forkMessage(message, runtime.connection.requireProxy())
+        const result = await forkMessage(message, runtime.connection.requireProxy(), confirmationScope(generation))
+        if (generation !== runtime.connectionGeneration) return false
         set(state => ({
           sessions: mergeHarnessActiveSessions(state.sessions ?? [], result.sessions, state.archivedSessionIds ?? []),
           workspaces: [
@@ -1462,6 +1502,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         }))
         return await get().openSession(result.session)
       } catch (error) {
+        if (generation !== runtime.connectionGeneration) return false
         set({ busyAction: undefined, error: friendlyError(error) })
         return false
       }
@@ -1848,17 +1889,19 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           return undefined
         }
       }
-      if (!isHarnessTarget(sessionId, backend)) return undefined
+      if (!isHarnessTarget(sessionId, backend) || get().busyAction === `fork:${sessionId}`) return undefined
       const generation = runtime.connectionGeneration
       set({ busyAction: `fork:${sessionId}`, error: undefined })
       try {
         const proxy = runtime.connection.requireProxy()
-        const { sessionId: childId } = await proxy.sessionFork(sessionId)
+        const confirmation = sessionConfirmation(proxy, ['fork', sessionId], confirmationScope(generation))
+        const childId = await confirmation.submit(() => proxy.sessionFork(sessionId))
         if (generation !== runtime.connectionGeneration) return undefined
         const metadataVersion = catalogMutationVersion(runtime.connection, 'harness')
         const [sessions, workspaceList] = await Promise.all([proxy.sessionList(), proxy.workspaceList()])
         if (generation !== runtime.connectionGeneration) return undefined
         const created = sessions.find(s => s.sessionId === childId)
+        if (created) confirmation.confirmed(childId)
         set(state => {
           const metadataCurrent = metadataVersion === catalogMutationVersion(runtime.connection, 'harness')
           const archivedSet = new Set(workspaceList.archivedSessionIds ?? [])

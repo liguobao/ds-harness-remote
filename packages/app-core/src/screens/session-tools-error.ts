@@ -44,10 +44,8 @@ export function sessionToolsError(error: unknown, scope: 'general' | 'changes' |
   if (code === 'PERMISSION_DENIED') return accessDenied
   if (code === 'WORKSPACE_GIT_UNAVAILABLE') return strings.tools.changesGitUnavailable
   if (code === 'WORKSPACE_GIT_UNSAFE_REPO') return strings.tools.changesUnsafeRepo
-  if (scope === 'changes') {
-    if (code === 'WORKSPACE_UNAVAILABLE') return strings.tools.changesWorkspaceUnavailable
-    if (code === 'RATE_LIMITED') return strings.tools.changesRateLimited
-  }
+  if (scope === 'changes' && code === 'WORKSPACE_UNAVAILABLE') return strings.tools.changesWorkspaceUnavailable
+  if (code === 'RATE_LIMITED') return scope === 'changes' ? strings.tools.changesRateLimited : strings.errors.RATE_LIMITED
   if (code === 'WORKSPACE_TOO_LARGE') return strings.tools.downloadTooLarge
   if (code === 'workspace-preview/too-large' || code === 'RESPONSE_TOO_LARGE') return strings.tools.previewTooLarge
   if (code === 'workspace-preview/changed' || code === 'WORKSPACE_CHANGED') return strings.tools.previewChanged
