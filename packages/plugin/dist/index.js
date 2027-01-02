@@ -65639,9 +65639,12 @@ var page = external_exports.number().int().positive();
 var picks = external_exports.array(external_exports.tuple([page, page]).refine(([from2, to]) => from2 <= to)).min(1).max(300);
 var label = external_exports.string().trim().min(1).max(200);
 var reader = external_exports.union([external_exports.literal("mac"), external_exports.object({ provider: label, model: label, name: label }).strict()]);
+var followup = session.extend({ segmentId: lessonKey });
+var materialSearch = external_exports.object({ locale: external_exports.enum(["zh", "en"]), words: external_exports.string().trim().max(120) }).strict();
 var courseStart = session.extend({
   kind: external_exports.enum(["review", "long", "short", "paper"]),
   topic: external_exports.string().trim().min(1).max(300),
+  brief: external_exports.string().trim().min(1).max(300).optional(),
   locale: external_exports.enum(["zh", "en"]),
   textbooks: external_exports.boolean().optional(),
   // Desktop file sources ask the tutor to read a Host path. Mobile sends text or book IDs only.
@@ -65650,6 +65653,20 @@ var courseStart = session.extend({
   exams: external_exports.array(bookId).min(1).max(24).optional()
 }).strict();
 var grindRequestSchema = external_exports.union([
+  external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("lecture/resume"), payload: session }).strict(),
+  external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("lecture/followup"), payload: external_exports.union([
+    followup.extend({ act: external_exports.enum(["open", "skip"]) }).strict(),
+    followup.extend({ act: external_exports.literal("answer"), reply: external_exports.string().trim().min(1).max(120) }).strict()
+  ]) }).strict(),
+  // The preview accepts an empty topic. Only an explicit search may incur a charge.
+  external_exports.object({ method: external_exports.literal("GET"), operation: external_exports.literal("web/materials"), query: materialSearch }).strict(),
+  external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("web/materials"), payload: materialSearch.extend({
+    words: materialSearch.shape.words.min(2)
+  }).strict() }).strict(),
+  external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("web/add"), payload: external_exports.object({
+    hit: external_exports.string().max(40).regex(/^[1-9]\d*-\d+$/),
+    as: external_exports.enum(["syllabus", "exam"])
+  }).strict() }).strict(),
   external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("study/room"), payload: external_exports.object({ workspaceId: external_exports.string().min(1).max(200) }).strict() }).strict(),
   external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("course/start"), payload: courseStart }).strict(),
   external_exports.object({ method: external_exports.literal("POST"), operation: external_exports.literal("course/import"), payload: session.extend({
