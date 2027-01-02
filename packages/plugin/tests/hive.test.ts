@@ -14,14 +14,17 @@ const call = (request: unknown) => ({ endpoint: 'agentBackends/call', payload: e
 const threadListParams = { useStateDbOnly: true, archived: false, limit: 100, modelProviders: [], sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'], sortKey: 'updated_at', sortDirection: 'desc' }
 const watch = { streamId: 'watch', endpoint: 'agentBackends/watch', payload: envelope({ node: 'phone' }) }
 
-function fixture(enabled = true) {
+function fixture(enabled = true, backends = ['claude']) {
   const gateway: LocalTypertGateway = {
     invoke: vi.fn(), dispatch: vi.fn(), open: vi.fn(), failure: vi.fn(), supportsCarrier: true,
   }
   const publish = vi.fn(async (_event: string, _data: unknown) => {})
   const codex = { call: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
-  const acp = { hasStreamFor: vi.fn(() => false), call: vi.fn(), callHive: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
-  const hive = new HiveHost(codex, () => true, acp, () => ['claude'])
+  const acp = {
+    hasStreamFor: vi.fn(() => false), call: vi.fn(), callHive: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(),
+    backendVersions: vi.fn(async () => ({} as Record<string, string>)),
+  }
+  const hive = new HiveHost(codex, () => true, acp, () => backends)
   const bridge = new HarnessRemoteBridge(gateway, publish, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, enabled ? hive : undefined)
@@ -385,6 +388,7 @@ describe('DSH Go Hive', () => {
       } })
       expect(acp.openStream).not.toHaveBeenCalled()
       acp.callHive.mockResolvedValueOnce({})
+        .mockImplementation(async ({ method }) => method === 'dsh/sessionModels' ? {} : {})
       const resume = { op: 'open', backend, feed: true, target: { kind: 'resume', sessionId, cwd } }
       const opened = await send(resume)
       expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle', cwd } })
@@ -394,7 +398,7 @@ describe('DSH Go Hive', () => {
         [{ method: 'session/load', params: { backend: id, sessionId } }],
       ])
       expect(acp.openStream).toHaveBeenCalledOnce()
-      expect(acp.callHive.mock.calls.map(([r]) => r.method)).toEqual(['dsh/sessionModes'])
+      expect(acp.callHive.mock.calls.map(([r]) => r.method)).toEqual(['dsh/sessionModes', 'dsh/sessionModels'])
       acp.callHive.mockResolvedValueOnce({ accepted: true })
       expect(await send({ op: 'submit', key, input: { clientMessageId: 'next', text: 'continue' } }))
         .toMatchObject({ result: { accepted: true } })
@@ -494,7 +498,7 @@ describe('DSH Go Hive', () => {
       const backend = id === 'claude' ? id : 'acp:' + id
       acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
         currentModeId: 'default', availableModes: ['default', mode, 'autopilot', 'yolo', 'bypassPermissions', 'dont_ask', 'full-access', ...(id === 'hermes' ? [] : ['accept_edits'])].map(id => ({ id })),
-      }).mockResolvedValueOnce({ currentModeId: mode })
+      }).mockResolvedValueOnce({}).mockResolvedValueOnce({ currentModeId: mode })
       const open = await run({ op: 'open', backend, mode, feed: true, target: { kind: 'create', cwd: '/project' } })
       expect(open).toMatchObject({ ok: true, result: { capabilities: { modes: {
         current: mode, options: [{ id: 'default' }, { id: mode }, { id: 'bypassPermissions', label: 'Bypass permissions' }],
@@ -505,7 +509,7 @@ describe('DSH Go Hive', () => {
       const { key } = open.result as { key: string }
       expect(await run({ op: 'mode', key, mode: 'full-access' })).toMatchObject({ ok: false })
       expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: false })
-      expect(acp.callHive).toHaveBeenCalledTimes(3)
+      expect(acp.callHive).toHaveBeenCalledTimes(4)
       acp.callHive.mockResolvedValueOnce({ currentModeId: mode })
       expect(await run({ op: 'mode', key, mode: 'default' })).toMatchObject({ ok: false })
       expect(codex.call).not.toHaveBeenCalled()
@@ -525,7 +529,7 @@ describe('DSH Go Hive', () => {
     expect(open.result).toMatchObject({ capabilities: { syntheticBypass: false, modes: {
       current: 'default', options: [{ id: 'default' }, { id: 'bypassPermissions' }],
     } } })
-    expect(acp.callHive).toHaveBeenCalledTimes(2)
+    expect(acp.callHive).toHaveBeenCalledTimes(3)
     host.close()
   })
 
@@ -536,7 +540,7 @@ describe('DSH Go Hive', () => {
         const host = new HiveHost(codex, () => false, acp, () => [id])
         const send = (req: unknown) => host.call(envelope(req))
         const backend = id === 'claude' ? id : 'acp:' + id
-        acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+        acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
         const open = await send({ op: 'open', backend, feed: true, target: { kind: 'create', cwd: '/project' } })
         const { key } = open.result as { key: string }
         await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
@@ -571,7 +575,7 @@ describe('DSH Go Hive', () => {
         ask('d')
         ask('e')
         expect(acp.respond).toHaveBeenCalledTimes(4)
-        expect(acp.callHive).toHaveBeenCalledTimes(3)
+        expect(acp.callHive).toHaveBeenCalledTimes(4)
         host.close()
         expect(ask('closed')).toBe(false)
       },
@@ -611,7 +615,7 @@ describe('DSH Go Hive', () => {
     const host = new HiveHost(codex, () => false, acp, () => ['opencode'])
     acp.callHive.mockResolvedValueOnce({ sessionId: 's' })
       .mockResolvedValueOnce({ currentModeId: 'build', availableModes: [{ id: 'build' }, { id: 'plan' }] })
-      .mockResolvedValueOnce({ accepted: true })
+      .mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
     await host.call(envelope({ op: 'room-open', agents: ['acp:opencode'], text: 'start', cwd: '/project' }))
     const { node, room, revision } = host.settingsRooms()[0]!
     const enable = { node, room, revision, kind: 'mode' as const, seat: 'opencode', mode: 'bypassPermissions' }
@@ -632,7 +636,7 @@ describe('DSH Go Hive', () => {
     ask('restored')
     expect(host.settingsRooms()[0]!.members[0]!.mode).toBe('plan')
     expect(acp.respond).not.toHaveBeenCalled()
-    expect(acp.callHive).toHaveBeenCalledTimes(3)
+    expect(acp.callHive).toHaveBeenCalledTimes(4)
     host.close()
   })
 
@@ -931,7 +935,7 @@ describe('DSH Go Hive', () => {
   it('stops automatic approval at the first unconfirmed response without replaying it', async () => {
     const { hive, acp } = fixture()
     const send = (req: unknown) => hive.call(envelope(req))
-    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
     await send({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } })
     const key = 'claude/s'
     await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
@@ -1011,10 +1015,10 @@ describe('DSH Go Hive', () => {
     await stream.next()
     const catalog = { currentModeId: 'default', availableModes: ['default', 'plan', 'acceptEdits'].map(id => ({ id })) }
     acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce(catalog)
-      .mockResolvedValueOnce({ currentModeId: 'plan' }).mockResolvedValueOnce({ accepted: true })
+      .mockResolvedValueOnce({}).mockResolvedValueOnce({ currentModeId: 'plan' }).mockResolvedValueOnce({ accepted: true })
     const opened = await send({ op: 'room-open', agents: ['claude'], modes: { claude: 'plan' }, text: 'hello', cwd: '/project' })
     const { room } = opened.result as { room: string }
-    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes', 'session/set_mode', 'session/prompt'])
+    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes', 'dsh/sessionModels', 'session/set_mode', 'session/prompt'])
     const change = { op: 'room-seat-mode', room, seat: 'claude', mode: 'acceptEdits' }
     expect((await send(change)).ok).toBe(false)
     hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update', params: { update: { sessionUpdate: 'prompt_completed' } } } })
@@ -1022,7 +1026,7 @@ describe('DSH Go Hive', () => {
     expect((await send({ op: 'mode', key: live.live[0]!.key, mode: 'default' })).ok).toBe(false)
     expect((await send({ ...change, seat: 'unknown' })).ok).toBe(false)
     expect((await send({ ...change, mode: 'allow-always' })).ok).toBe(false)
-    expect(acp.callHive).toHaveBeenCalledTimes(4)
+    expect(acp.callHive).toHaveBeenCalledTimes(5)
     acp.callHive.mockResolvedValueOnce({ currentModeId: 'plan' })
     expect((await send(change)).ok).toBe(false)
     expect((await send({ op: 'room-say', room, text: 'wait' })).ok).toBe(false)
@@ -1100,7 +1104,7 @@ describe('DSH Go Hive', () => {
   it('shares pending handles between Go chat and Hive, and settles leftover cards when a turn ends', async () => {
     const { hive, acp } = fixture()
     const send = (req: unknown) => hive.call(envelope(req))
-    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
     const opened = await send({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } })
     const { key, feed } = opened.result as { key: string; feed: string }
     await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
@@ -1249,7 +1253,7 @@ describe('DSH Go Hive', () => {
     acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValue({ accepted: true })
     const created = await send({ op: 'room-open', agents: ['codex', 'claude'], modes: { codex: 'auto', claude: 'default' }, cwd: '/project', text: 'plan' })
     expect(created.ok).toBe(true)
-    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes'])
+    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes', 'dsh/sessionModels'])
     const { room } = created.result as { room: string }
     expect(await send({ op: 'room-add', room, title: 'review', to: 'claude' })).toMatchObject({ ok: true })
     expect(acp.callHive).toHaveBeenCalledWith({ method: 'session/prompt', params: { sessionId: 's', backend: 'claude', prompt: [{ type: 'text', text: 'review' }] } })
@@ -1359,6 +1363,164 @@ describe('DSH Go Hive', () => {
 
     controller.abort()
     await stream.return?.()
+    hive.close()
+  })
+
+  it('reports probed ACP versions in list responses', async () => {
+    const { hive, acp } = fixture(true, ['opencode'])
+    acp.backendVersions.mockResolvedValueOnce({ opencode: '2.7.0' })
+    expect(await hive.call(envelope({ op: 'list' }))).toMatchObject({
+      ok: true,
+      result: { backends: [{ id: 'codex' }, { id: 'acp:opencode', version: '2.7.0', installed: true }] },
+    })
+    acp.backendVersions.mockRejectedValueOnce(new Error('probe failed'))
+    const fallback = await hive.call(envelope({ op: 'list' }))
+    expect(fallback).toMatchObject({ ok: true, result: { backends: [{ id: 'codex' }, { id: 'acp:opencode' }] } })
+    expect(JSON.stringify(fallback)).not.toContain('"version"')
+    hive.close()
+  })
+
+  it('exposes and switches ACP models and efforts over Hive', async () => {
+    interface WireOption { id: string; label: string; group?: string; groupName?: string; efforts?: { id: string; label: string }[] }
+    interface WireCapabilities {
+      models?: { current?: string; options: WireOption[] }
+      effort?: { current: string | null; levels: { id: string; label: string }[] }
+      modes?: unknown
+      syntheticBypass?: boolean
+    }
+    interface Reply { ok: boolean; result?: unknown; error?: { code: string; message: string } }
+    const { hive, acp } = fixture(true, ['opencode'])
+    let current = 'm2'
+    let effort: string | undefined = 'low'
+    const catalog = () => ({
+      current: { provider: 'opencode', model: current, ...(effort === undefined ? {} : { reasoningEffort: effort }) },
+      routable: true,
+      failures: [],
+      groups: [{
+        id: 'opencode',
+        name: 'OpenCode',
+        models: [
+          { id: 'm1', name: 'Model One' },
+          {
+            id: 'm2',
+            name: 'Model Two',
+            ...(current === 'm2'
+              ? { reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' } }
+              : {}),
+          },
+        ],
+      }],
+    })
+    acp.callHive.mockImplementation(async (input: unknown) => {
+      const { method, params = {} } = input as { method: string; params?: Record<string, unknown> }
+      if (method === 'session/new') return { sessionId: 's' }
+      if (method === 'dsh/sessionModes') return {}
+      if (method === 'dsh/sessionModels') return catalog()
+      if (method === 'dsh/selectModel') {
+        if (params.model === 'missing') throw new Error('The selected OpenCode model is unavailable on this Host.')
+        if (params.model !== current) {
+          current = String(params.model)
+          effort = undefined
+        }
+        if (params.reasoningEffort !== undefined) effort = String(params.reasoningEffort)
+        return { selected: { provider: 'opencode', model: current, ...(effort === undefined ? {} : { reasoningEffort: effort }) } }
+      }
+      if (method === 'session/prompt') return { accepted: true }
+      return {}
+    })
+    const send = (request: unknown) => hive.call(envelope(request)) as Promise<Reply>
+    const key = 'acp:opencode/s'
+    const opened = await send({ op: 'open', backend: 'acp:opencode', lang: 'zh', feed: true, target: { kind: 'create', cwd: '/project' } })
+    expect(opened).toMatchObject({ ok: true, result: { key } })
+    const openCaps = (opened.result as { capabilities: WireCapabilities }).capabilities
+    expect(openCaps).toMatchObject({
+      models: {
+        current: 'm2',
+        options: [
+          { id: 'm1', label: 'Model One', group: 'opencode', groupName: 'OpenCode', efforts: [] },
+          {
+            id: 'm2', label: 'Model Two', group: 'opencode', groupName: 'OpenCode',
+            efforts: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }],
+          },
+        ],
+      },
+      effort: { current: 'low', levels: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
+    })
+    expect(acp.callHive).toHaveBeenCalledWith({ method: 'dsh/sessionModels', params: { sessionId: 's', backend: 'opencode' } })
+    const attached = await send({ op: 'attach', key, feed: true })
+    expect(attached).toMatchObject({ ok: true, result: { capabilities: { models: { current: 'm2' } } } })
+
+    const menu = await send({ op: 'model-menu', backend: 'acp:opencode', discover: true, refresh: true, lang: 'zh' })
+    expect(menu).toMatchObject({
+      ok: true,
+      result: {
+        models: { options: [{ id: 'm1' }, { id: 'm2' }] },
+        effort: { levels: [{ id: 'low' }, { id: 'high' }] },
+      },
+    })
+    expect(menu.result).not.toHaveProperty('models.current')
+    expect((await send({ op: 'model-menu', backend: 'acp:unknown' })).result).toEqual({})
+
+    const caps = await send({ op: 'capabilities', key })
+    expect(caps).toMatchObject({
+      ok: true,
+      result: {
+        models: { current: 'm2' },
+        effort: { current: 'low' },
+        modes: { current: 'default' },
+      },
+    })
+    expect(caps.result).not.toHaveProperty('capabilities')
+
+    const switched = await send({ op: 'model', key, model: 'm1' })
+    expect(switched).toMatchObject({
+      ok: true,
+      result: {
+        kind: 'switched',
+        models: { current: 'm1' },
+        effort: { current: null, levels: [] },
+      },
+    })
+    expect(acp.callHive).toHaveBeenCalledWith({
+      method: 'dsh/selectModel',
+      params: { sessionId: 's', backend: 'opencode', model: 'm1' },
+    })
+    expect(await send({ op: 'attach', key, feed: true })).toMatchObject({
+      ok: true,
+      result: { capabilities: { models: { current: 'm1' }, effort: { current: null, levels: [] } } },
+    })
+
+    current = 'm2'
+    effort = undefined
+    const refreshed = await send({ op: 'capabilities', key, refreshModels: true })
+    expect(refreshed).toMatchObject({ ok: true, result: { models: { current: 'm2' }, effort: { current: null } } })
+    const refreshedMenu = (await send({ op: 'model-menu', backend: 'acp:opencode' })).result as {
+      models: { options: { id: string }[] }
+      effort: { levels: { id: string }[] }
+    }
+    expect(refreshedMenu.models.options.map(option => option.id)).toEqual(['m1', 'm2'])
+    expect(refreshedMenu).toMatchObject({
+      effort: { levels: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
+    })
+
+    const changedEffort = await send({ op: 'effort', key, effort: 'high' })
+    expect(changedEffort).toMatchObject({
+      ok: true,
+      result: { effort: { current: 'high', levels: [{ id: 'low' }, { id: 'high' }] } },
+    })
+    expect(acp.callHive).toHaveBeenCalledWith({
+      method: 'dsh/selectModel',
+      params: { sessionId: 's', backend: 'opencode', model: 'm2', reasoningEffort: 'high' },
+    })
+    const beforeNull = acp.callHive.mock.calls.length
+    expect(await send({ op: 'effort', key, effort: null })).toMatchObject({ ok: true, result: {} })
+    expect(acp.callHive.mock.calls.length).toBe(beforeNull)
+
+    const failed = await send({ op: 'model', key, model: 'missing' })
+    expect(failed).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+    expect(await send({ op: 'model', key, model: 'm2', extra: true })).toMatchObject({
+      ok: false, error: { code: 'unsupported' },
+    })
     hive.close()
   })
 })

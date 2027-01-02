@@ -11,6 +11,11 @@ import type { DshSession } from './dsh.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import type { VisitingSeat } from './guest.js'
 import { bypass, confirmedCodexMode, directMode, goOptions, isOrdinaryToolPermission, type DirectMode, type ModeOption } from './modes.js'
+import {
+  readAcpModelCapabilities,
+  type HiveEffortCapability,
+  type HiveModelsCapability,
+} from './models.js'
 import { agentId, roomRequests, type Room } from './room.js'
 
 export const maxDirectSessions = 8
@@ -40,6 +45,11 @@ export const hiveRequest = z.discriminatedUnion('op', [
     z.object({ kind: z.literal('resume'), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict(),
   ]) }).strict(),
   z.object({ op: z.literal('mode'), key: hiveSessionKey, mode: directMode }).strict(),
+  z.object({ op: z.literal('capabilities'), key: hiveSessionKey, refreshModels: z.boolean().optional() }).strict(),
+  z.object({ op: z.literal('model-menu'), backend: agentId, discover: z.boolean().optional(),
+    refresh: z.boolean().optional(), lang }).strict(),
+  z.object({ op: z.literal('model'), key: hiveSessionKey, model: z.string().min(1).max(256) }).strict(),
+  z.object({ op: z.literal('effort'), key: hiveSessionKey, effort: z.string().min(1).max(128).nullable() }).strict(),
   z.object({ op: z.literal('attach'), key: hiveSessionKey, feed: z.literal(true) }).strict(),
   z.object({ op: z.literal('close'), key: hiveSessionKey }).strict(),
   z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.literal('turn').optional(),
@@ -69,10 +79,14 @@ export type RoomSeatChangeRequest = Extract<HiveRequest, { op: 'room-seat-remove
 export type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'resumeHiveThread'>>
 export type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 export type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
+  & Partial<Pick<AcpPeerBridge, 'backendVersions'>>
 export interface Agent { id: string; label: string; acp?: string }
 
 export class ModeUnavailable extends Error {}
 export class RoomLimit extends Error {}
+export class ModelChangeRefused extends Error {
+  constructor(readonly reason: 'unavailable' | 'busy' = 'unavailable') { super(reason) }
+}
 
 function modeRejectionMemberIndex(request: JsonRecord, field: string, member: number, key: unknown) {
   if (field !== 'modes') return member
@@ -177,6 +191,9 @@ export class Session {
   readonly eligible = new Set<string>()
   readonly consumed = new Map<string, string | null>()
   options: ModeOption[] = []
+  models?: HiveModelsCapability
+  effort?: HiveEffortCapability
+  modelsChecked = false
   modeChange: 'idle' | 'pending' | 'unconfirmed' = 'idle'
   native?: DshSession
   room?: Room
@@ -212,6 +229,47 @@ export class Session {
     return this.canBypass ? goOptions(this.options) : this.options
   }
 
+  capabilities() {
+    const options = this.modeOptions
+    return {
+      ...(options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {}),
+      ...(this.models?.options.length ? { models: this.models, effort: this.effort ?? { current: null, levels: [] } } : {}),
+    }
+  }
+
+  modelMenu() {
+    const options = this.modeOptions
+    if (!this.models?.options.length) return {}
+    return {
+      models: { options: this.models.options },
+      effort: { levels: this.effort?.levels ?? [] },
+      ...(options.length ? { modes: { options } } : {}),
+    }
+  }
+
+  setModels(value: unknown) {
+    const next = readAcpModelCapabilities(value)
+    this.modelsChecked = true
+    this.models = next.models
+    this.effort = next.effort
+  }
+
+  noteModelSelection(model: string | undefined, reasoningEffort?: string) {
+    if (!model || !this.models?.options.length) return false
+    const option = this.models.options.find(item => item.id === model)
+    if (!option) return false
+    const levels = option.efforts
+    const previous = JSON.stringify([this.models.current, this.effort])
+    this.models = { ...this.models, current: model }
+    this.effort = {
+      current: levels.length > 0 && reasoningEffort && levels.some(level => level.id === reasoningEffort)
+        ? reasoningEffort
+        : null,
+      levels: levels.map(level => ({ ...level })),
+    }
+    return previous !== JSON.stringify([this.models.current, this.effort])
+  }
+
   get settingsModes() {
     if (this.modeChange === 'pending') return []
     return this.modeOptions.filter(({ id }) => {
@@ -227,12 +285,11 @@ export class Session {
   }
 
   view() {
-    const options = this.modeOptions
     return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
       ...(this.title ? { title: this.title } : {}),
       instanceId: this.instanceId, status: this.busy ? 'running' : 'idle',
       activeTurn: this.busy ? { turnToken: this.turn } : null,
-      capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {} }
+      capabilities: this.capabilities() }
   }
 
   emit(type: string, body: JsonRecord = {}) {
@@ -272,6 +329,13 @@ export class Session {
     if (kind === 'current_mode_update') {
       this.nativeMode = this.options.find(option => option.id === update.currentModeId)?.id
       this.state()
+      return
+    }
+    if (kind === 'model_selection' || kind === 'current_model_update') {
+      const selected = record(update.selected)
+      const model = kind === 'model_selection' ? string(selected.model) : string(update.currentModelId)
+      const reasoningEffort = kind === 'model_selection' ? string(selected.reasoningEffort) : undefined
+      if (this.noteModelSelection(model, reasoningEffort)) this.state()
       return
     }
     if (!this.busy) return

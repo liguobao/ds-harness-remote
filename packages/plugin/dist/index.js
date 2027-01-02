@@ -104995,14 +104995,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         if (!isCodexNativeHistoryPage(value, `codex:${threadId}`)) {
           throw new Error("CodeX Remote returned an invalid paginated History.");
         }
-        const bounded = enforceCodexHistoryPageBudget(value, {
+        const bounded2 = enforceCodexHistoryPageBudget(value, {
           maxMessages: boundedPage.maxMessages,
           turnWindow: boundedPage.turnWindow
         });
         if (!this.blankThreads.has(threadId)) {
-          this.historyCache.setPage(threadId, this.sessionGeneration, boundedPage, bounded, knownUpdatedAt, readEpoch);
+          this.historyCache.setPage(threadId, this.sessionGeneration, boundedPage, bounded2, knownUpdatedAt, readEpoch);
         }
-        return bounded;
+        return bounded2;
       }
     );
     this.applyHistoryMetadata(threadId, resolved);
@@ -112529,6 +112529,36 @@ async function defaultIsFileAsync(candidate) {
 
 // packages/plugin/src/acp/backend-installer.ts
 var execFileAsync3 = promisify5(execFile4);
+var BACKEND_VERSION = /\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?/;
+var BACKEND_VERSION_ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+var BACKEND_VERSION_TIMEOUT_MS = 4e3;
+var BACKEND_VERSION_MAX_BYTES = 64 * 1024;
+function parseBackendVersion(output2) {
+  if (typeof output2 !== "string") return void 0;
+  for (const line of output2.split(/\r?\n/)) {
+    const text = line.replace(BACKEND_VERSION_ANSI, "").trim();
+    if (!text) continue;
+    const match = BACKEND_VERSION.exec(text);
+    if (match) return match[0].slice(0, 64);
+    return text.slice(0, 64);
+  }
+  return void 0;
+}
+async function probeBackendVersion(binary, run2 = execFileAsync3) {
+  try {
+    const result = await run2(binary, ["--version"], {
+      timeout: BACKEND_VERSION_TIMEOUT_MS,
+      encoding: "utf8",
+      windowsHide: true,
+      maxBuffer: BACKEND_VERSION_MAX_BYTES
+    });
+    return parseBackendVersion(result.stdout) ?? parseBackendVersion(result.stderr);
+  } catch (error62) {
+    if (typeof error62 !== "object" || error62 === null) return void 0;
+    const failure5 = error62;
+    return parseBackendVersion(failure5.stdout) ?? parseBackendVersion(failure5.stderr);
+  }
+}
 var BUILTIN_ACP_SPECS = Object.freeze({
   codex: Object.freeze({
     id: "codex",
@@ -118443,13 +118473,13 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
       time: normalizeTime(current.updatedAt) || normalizeTime(current.completedAt) || time3
     });
   }
-  const bounded = boundedText2(events, limit);
-  if (limit !== void 0 && bounded.hasEarlier) {
-    const first2 = Number(bounded.events[0]?.seq ?? events.length + 1);
+  const bounded2 = boundedText2(events, limit);
+  if (limit !== void 0 && bounded2.hasEarlier) {
+    const first2 = Number(bounded2.events[0]?.seq ?? events.length + 1);
     for (const seq of promptTurns.keys()) if (seq < first2) promptTurns.delete(seq);
   }
   return withEarlier({
-    ...bounded,
+    ...bounded2,
     promptTurns,
     terminal,
     cwd: historyOnly ? "~" : path,
@@ -118458,7 +118488,7 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
     activeTurnId: activeTurnId2,
     ...typeof thread.updatedAt === "number" && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {},
     ...historyOnly ? { historyOnly: true } : {}
-  }, limit === void 0 ? events.slice(0, events.length - bounded.events.length) : void 0, title);
+  }, limit === void 0 ? events.slice(0, events.length - bounded2.events.length) : void 0, title);
 }
 function restorePromptIds(history2, ids) {
   const turns = history2.promptTurns;
@@ -118475,9 +118505,9 @@ function restorePromptIds(history2, ids) {
   const events = history2.events.map(restore);
   const earlier = history2.earlierEvents?.map(restore);
   if (!changed) return history2;
-  const bounded = boundedText2(events);
-  if (earlier && bounded.hasEarlier) earlier.push(...events.slice(0, events.length - bounded.events.length));
-  return withEarlier({ ...history2, events: bounded.events, hasEarlier: history2.hasEarlier || bounded.hasEarlier }, earlier, history2.title);
+  const bounded2 = boundedText2(events);
+  if (earlier && bounded2.hasEarlier) earlier.push(...events.slice(0, events.length - bounded2.events.length));
+  return withEarlier({ ...history2, events: bounded2.events, hasEarlier: history2.hasEarlier || bounded2.hasEarlier }, earlier, history2.title);
 }
 function goAcpHistory(value, cwd2) {
   const page2 = record6(value);
@@ -118515,10 +118545,10 @@ function projectText(records, hasMore, codex = false, limit) {
       events.push(messageEvent(base, user, id7, text));
     }
   }
-  const bounded = boundedText2(events, limit);
+  const bounded2 = boundedText2(events, limit);
   return withEarlier(
-    { ...bounded, hasEarlier: hasMore || bounded.hasEarlier, turn, seq },
-    codex && limit === void 0 ? events.slice(0, events.length - bounded.events.length) : void 0
+    { ...bounded2, hasEarlier: hasMore || bounded2.hasEarlier, turn, seq },
+    codex && limit === void 0 ? events.slice(0, events.length - bounded2.events.length) : void 0
   );
 }
 function messageEvent(base, user, id7, text) {
@@ -118830,9 +118860,9 @@ function compactStringArray(raw, maxItems) {
       break;
     }
     if (typeof item !== "string") continue;
-    const bounded = compactString(item, LIMITS.label);
-    if (bounded.truncated) truncated = true;
-    out.push(bounded.value);
+    const bounded2 = compactString(item, LIMITS.label);
+    if (bounded2.truncated) truncated = true;
+    out.push(bounded2.value);
   }
   return out.length > 0 ? { value: out, truncated } : { truncated };
 }
@@ -118863,9 +118893,9 @@ function compactBotRound(text) {
       const value = entry2[field2];
       if (typeof value !== "string") continue;
       const limit = LABEL_FIELDS.has(field2) ? LIMITS.label : LIMITS.text;
-      const bounded = compactString(value, limit);
-      reply[field2] = bounded.value;
-      if (bounded.truncated) truncated = true;
+      const bounded2 = compactString(value, limit);
+      reply[field2] = bounded2.value;
+      if (bounded2.truncated) truncated = true;
     }
     for (const field2 of NUMBER_FIELDS) {
       if (typeof entry2[field2] === "number") reply[field2] = entry2[field2];
@@ -131904,6 +131934,11 @@ var AcpPeerBridge = class {
     const servers = external_exports.array(external_exports.object({ name: external_exports.string().min(1) }).passthrough()).parse(JSON.parse(raw));
     return this.domain.call(this.context.connectionId, input4, void 0, servers);
   }
+  async backendVersions() {
+    this.requireOpen();
+    const domain2 = this.domain;
+    return await domain2.backendVersions?.() ?? {};
+  }
   maxSecureMessageBytes() {
     return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
   }
@@ -132532,6 +132567,7 @@ var AcpRemoteGateway = class {
     });
   }
   backendInstances = /* @__PURE__ */ new Map();
+  backendVersionCache = /* @__PURE__ */ new Map();
   sessionCwds = /* @__PURE__ */ new Map();
   workspaceState = new WorkspaceBridgeState((key) => TerminalPolicy.releaseOwner(this.terminalOwners, key));
   terminalOwners = /* @__PURE__ */ new Map();
@@ -132684,6 +132720,22 @@ var AcpRemoteGateway = class {
       if (!this.pendingReconfiguration.has(id7) && this.enabledBackends().includes(id7) && inst.client.isReady()) list2.push(id7);
     }
     return list2;
+  }
+  async backendVersions() {
+    const entries = await Promise.all(this.availableBackends().map(async (id7) => {
+      const instance = this.backendInstances.get(id7);
+      if (!instance) return void 0;
+      const version3 = await this.cachedBackendVersion(id7, instance.binary);
+      return version3 === void 0 ? void 0 : [id7, version3];
+    }));
+    return Object.fromEntries(entries.filter((entry2) => entry2 !== void 0));
+  }
+  cachedBackendVersion(id7, binary) {
+    const cached2 = this.backendVersionCache.get(id7);
+    if (cached2?.binary === binary) return cached2.version;
+    const version3 = probeBackendVersion(binary).catch(() => void 0);
+    this.backendVersionCache.set(id7, { binary, version: version3 });
+    return version3;
   }
   defaultBackend() {
     const ready = this.availableBackends();
@@ -134423,7 +134475,8 @@ var AcpRemoteGateway = class {
       client: acp,
       unsubscribeInbound,
       unsubscribeUnavailable,
-      startedAt: Date.now()
+      startedAt: Date.now(),
+      binary
     });
     startupLogger.release();
   }
@@ -134678,9 +134731,9 @@ var AcpRemoteGateway = class {
     let unordered = this.unorderedFrameLists.has(list2);
     if (previous !== void 0 && now < previous.at) unordered = true;
     list2.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
-    const bounded = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
-    if (unordered) this.unorderedFrameLists.add(bounded);
-    this.recentFrames.set(sessionId, bounded);
+    const bounded2 = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
+    if (unordered) this.unorderedFrameLists.add(bounded2);
+    this.recentFrames.set(sessionId, bounded2);
     this.evictExcessBufferedSessions(now);
     const warnState = this.bufferWarnState.get(sessionId);
     if (warnState === void 0 || now - warnState.at >= ACP_BUFFER_WARN_INTERVAL_MS || now < warnState.at) {
@@ -134689,7 +134742,7 @@ var AcpRemoteGateway = class {
       this.logger.warn("Buffered ACP frame for later replay", {
         sessionId: shortSessionId(sessionId),
         method: frame.method,
-        buffered: bounded.length,
+        buffered: bounded2.length,
         ...suppressed > 0 ? { suppressed } : {}
       });
     } else {
@@ -148104,6 +148157,66 @@ var CodexSubmissions = class {
 
 // packages/plugin/src/hive/host-session.ts
 import { randomUUID as randomUUID27 } from "node:crypto";
+
+// packages/plugin/src/hive/models.ts
+function bounded(value, max) {
+  return value.trim().slice(0, max);
+}
+function readAcpModelCapabilities(value) {
+  const raw = record6(value);
+  const current = record6(raw.current);
+  const options = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const rawGroup of array2(raw.groups).map(record6)) {
+    const group = string4(rawGroup.id);
+    const groupName = string4(rawGroup.name);
+    const groupLabel = group ? bounded(group, 128) : void 0;
+    const groupNameLabel = groupName ? bounded(groupName, 128) : void 0;
+    for (const rawModel of array2(rawGroup.models).map(record6)) {
+      const rawId = string4(rawModel.id);
+      const id7 = rawId ? bounded(rawId, 256) : "";
+      if (!id7 || seen.has(id7)) continue;
+      seen.add(id7);
+      const rawName = string4(rawModel.name);
+      const efforts = [];
+      const effortSeen = /* @__PURE__ */ new Set();
+      for (const rawEffort2 of array2(record6(rawModel.reasoning).efforts).map(record6)) {
+        const rawEffortId = string4(rawEffort2.id);
+        const effortId = rawEffortId ? bounded(rawEffortId, 128) : "";
+        if (!effortId || effortSeen.has(effortId)) continue;
+        effortSeen.add(effortId);
+        const rawEffortName = string4(rawEffort2.name);
+        efforts.push({ id: effortId, label: rawEffortName ? bounded(rawEffortName, 128) || effortId : effortId });
+      }
+      options.push({
+        id: id7,
+        label: rawName ? bounded(rawName, 128) || id7 : id7,
+        ...groupLabel ? { group: groupLabel } : {},
+        ...groupNameLabel ? { groupName: groupNameLabel } : {},
+        efforts
+      });
+    }
+  }
+  if (options.length === 0) return {};
+  const rawCurrent = string4(current.model);
+  const currentId = rawCurrent ? bounded(rawCurrent, 256) : void 0;
+  const currentOption = options.find((option) => option.id === currentId);
+  const levels2 = currentOption?.efforts ?? [];
+  const rawEffort = string4(current.reasoningEffort);
+  const currentEffort = rawEffort && levels2.some((level) => level.id === rawEffort) ? bounded(rawEffort, 128) : null;
+  return {
+    models: {
+      ...currentId ? { current: currentId } : {},
+      options
+    },
+    effort: {
+      current: levels2.length > 0 ? currentEffort : null,
+      levels: levels2.map((level) => ({ ...level }))
+    }
+  };
+}
+
+// packages/plugin/src/hive/host-session.ts
 var maxDirectSessions = 8;
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
@@ -148138,6 +148251,16 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
     external_exports.object({ kind: external_exports.literal("resume"), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict()
   ]) }).strict(),
   external_exports.object({ op: external_exports.literal("mode"), key: hiveSessionKey, mode: directMode }).strict(),
+  external_exports.object({ op: external_exports.literal("capabilities"), key: hiveSessionKey, refreshModels: external_exports.boolean().optional() }).strict(),
+  external_exports.object({
+    op: external_exports.literal("model-menu"),
+    backend: agentId,
+    discover: external_exports.boolean().optional(),
+    refresh: external_exports.boolean().optional(),
+    lang
+  }).strict(),
+  external_exports.object({ op: external_exports.literal("model"), key: hiveSessionKey, model: external_exports.string().min(1).max(256) }).strict(),
+  external_exports.object({ op: external_exports.literal("effort"), key: hiveSessionKey, effort: external_exports.string().min(1).max(128).nullable() }).strict(),
   external_exports.object({ op: external_exports.literal("attach"), key: hiveSessionKey, feed: external_exports.literal(true) }).strict(),
   external_exports.object({ op: external_exports.literal("close"), key: hiveSessionKey }).strict(),
   external_exports.object({
@@ -148171,6 +148294,12 @@ var hiveSubscription = external_exports.object({
 var ModeUnavailable = class extends Error {
 };
 var RoomLimit = class extends Error {
+};
+var ModelChangeRefused = class extends Error {
+  constructor(reason = "unavailable") {
+    super(reason);
+    this.reason = reason;
+  }
 };
 function modeRejectionMemberIndex(request2, field2, member, key) {
   if (field2 !== "modes") return member;
@@ -148263,6 +148392,9 @@ var Session2 = class {
   eligible = /* @__PURE__ */ new Set();
   consumed = /* @__PURE__ */ new Map();
   options = [];
+  models;
+  effort;
+  modelsChecked = false;
   modeChange = "idle";
   native;
   room;
@@ -148285,6 +148417,41 @@ var Session2 = class {
   get modeOptions() {
     return this.canBypass ? goOptions(this.options) : this.options;
   }
+  capabilities() {
+    const options = this.modeOptions;
+    return {
+      ...options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {},
+      ...this.models?.options.length ? { models: this.models, effort: this.effort ?? { current: null, levels: [] } } : {}
+    };
+  }
+  modelMenu() {
+    const options = this.modeOptions;
+    if (!this.models?.options.length) return {};
+    return {
+      models: { options: this.models.options },
+      effort: { levels: this.effort?.levels ?? [] },
+      ...options.length ? { modes: { options } } : {}
+    };
+  }
+  setModels(value) {
+    const next = readAcpModelCapabilities(value);
+    this.modelsChecked = true;
+    this.models = next.models;
+    this.effort = next.effort;
+  }
+  noteModelSelection(model, reasoningEffort) {
+    if (!model || !this.models?.options.length) return false;
+    const option = this.models.options.find((item) => item.id === model);
+    if (!option) return false;
+    const levels2 = option.efforts;
+    const previous = JSON.stringify([this.models.current, this.effort]);
+    this.models = { ...this.models, current: model };
+    this.effort = {
+      current: levels2.length > 0 && reasoningEffort && levels2.some((level) => level.id === reasoningEffort) ? reasoningEffort : null,
+      levels: levels2.map((level) => ({ ...level }))
+    };
+    return previous !== JSON.stringify([this.models.current, this.effort]);
+  }
   get settingsModes() {
     if (this.modeChange === "pending") return [];
     return this.modeOptions.filter(({ id: id7 }) => {
@@ -148298,7 +148465,6 @@ var Session2 = class {
     return this.view();
   }
   view() {
-    const options = this.modeOptions;
     return {
       key: this.key,
       sessionId: this.sessionId,
@@ -148309,7 +148475,7 @@ var Session2 = class {
       instanceId: this.instanceId,
       status: this.busy ? "running" : "idle",
       activeTurn: this.busy ? { turnToken: this.turn } : null,
-      capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {}
+      capabilities: this.capabilities()
     };
   }
   emit(type, body = {}) {
@@ -148347,6 +148513,13 @@ var Session2 = class {
     if (kind === "current_mode_update") {
       this.nativeMode = this.options.find((option) => option.id === update.currentModeId)?.id;
       this.state();
+      return;
+    }
+    if (kind === "model_selection" || kind === "current_model_update") {
+      const selected = record6(update.selected);
+      const model = kind === "model_selection" ? string4(selected.model) : string4(update.currentModelId);
+      const reasoningEffort = kind === "model_selection" ? string4(selected.reasoningEffort) : void 0;
+      if (this.noteModelSelection(model, reasoningEffort)) this.state();
       return;
     }
     if (!this.busy) return;
@@ -148526,14 +148699,21 @@ async function hydrateSessionMetadata(ctx, session3, agent, result, thread, hist
     session3.nativeMode = confirmedCodexMode(result);
     session3.options = codexOptions;
   } else if (agent.acp) {
-    const modes = await ctx.acp.callHive({
+    const modes = await Promise.resolve(ctx.acp.callHive({
       method: "dsh/sessionModes",
       params: { backend: agent.acp, sessionId: session3.sessionId }
-    }).catch(() => void 0);
+    })).catch(() => void 0);
     if (ctx.isClosed()) throw new Error("closed");
     const catalog = acpModeCatalog(agent.acp, modes);
     session3.options = catalog.options;
     session3.nativeMode = catalog.current;
+    const models = await Promise.resolve(ctx.acp.callHive({
+      method: "dsh/sessionModels",
+      params: { backend: agent.acp, sessionId: session3.sessionId }
+    })).catch(() => void 0);
+    if (ctx.isClosed()) throw new Error("closed");
+    if (models === void 0) session3.modelsChecked = true;
+    else session3.setModels(models);
   }
   if (claim2 && (!ctx.isDirectGo() || !claim2.current() || !history2 || history2.activeTurnId || session3.cwd !== claim2.cwd || record6(thread.status).type === "active")) {
     throw new Error("busy");
@@ -148638,18 +148818,24 @@ async function openHiveSession(ctx, agent, target3, mode2, forRoom = false, clai
 
 // packages/plugin/src/hive/host-dispatch.ts
 import { randomUUID as randomUUID28 } from "node:crypto";
-function handleList(ctx, req) {
-  return Promise.resolve({
+async function handleList(ctx, req) {
+  let versions = {};
+  try {
+    versions = await ctx.acp?.backendVersions?.() ?? {};
+  } catch {
+  }
+  return {
     // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
     backends: ctx.agents().filter((a) => req.only ? req.only.includes(a.id) : !req.mode || a.id !== "dsh").map((a) => ({
       id: a.id,
       label: a.label,
       kind: a.id.startsWith("acp:") ? "acp" : "native",
       installed: true,
-      resumable: a.id === "codex" || !!a.acp
+      resumable: a.id === "codex" || !!a.acp,
+      ...a.acp && versions[a.acp] ? { version: versions[a.acp] } : {}
     })),
     live: Array.from(ctx.sessions.values(), (session3) => session3.view())
-  });
+  };
 }
 function handleFrames(ctx, req) {
   ctx.feeds.receive(req.node, req.frames);
@@ -148871,12 +149057,12 @@ async function resolveObserverOperation(ctx, req) {
 function validateLiveSession(ctx, req, session3, visitor) {
   if (!session3 && req.op === "attach") throw new NotLive();
   if (!session3) throw new Error("not-live");
-  if (session3.visitor && (req.op === "mode" || req.op === "close" || req.op === "submit" && visitor !== session3.visitor)) {
+  if (session3.visitor && (req.op === "mode" || req.op === "model" || req.op === "effort" || req.op === "close" || req.op === "submit" && visitor !== session3.visitor)) {
     throw new Error("seat-unavailable");
   }
   if (session3.room && ctx.changingRooms.has(session3.room.id) && req.op !== "cancel") throw new Error("busy");
   const backend = ctx.agent(session3.agent.id).acp;
-  if (req.op !== "mode" && (session3.modeChange === "pending" || req.op === "submit" && session3.modeChange === "unconfirmed")) {
+  if (req.op !== "mode" && req.op !== "capabilities" && (session3.modeChange === "pending" || req.op === "submit" && session3.modeChange === "unconfirmed")) {
     throw new Error("mode-unconfirmed");
   }
   return { session: session3, backend };
@@ -148885,6 +149071,87 @@ async function handleSessionMode(ctx, req, session3) {
   if (session3.room) throw new ModeUnavailable();
   await ctx.setMode(session3, req.mode);
   return { mode: session3.mode, synthetic: session3.syntheticBypass };
+}
+async function refreshSessionModels(ctx, session3) {
+  const backend = session3.agent.acp;
+  if (!backend || !ctx.acp) return;
+  try {
+    const models = await ctx.acp.callHive({
+      method: "dsh/sessionModels",
+      params: { backend, sessionId: session3.sessionId }
+    });
+    if (ctx.isClosed()) return;
+    session3.setModels(models);
+  } catch {
+    session3.modelsChecked = true;
+  }
+  if (session3.models?.options.length) ctx.modelMenus.set(backend, session3.modelMenu());
+}
+async function handleSessionCapabilities(ctx, req, session3) {
+  if (session3.agent.acp && (req.refreshModels || !session3.modelsChecked)) {
+    await refreshSessionModels(ctx, session3);
+  }
+  return session3.capabilities();
+}
+function handleModelMenu(ctx, req) {
+  if (!ctx.acp) return {};
+  let agent;
+  try {
+    agent = ctx.agent(req.backend);
+  } catch {
+    return {};
+  }
+  return agent.acp ? ctx.modelMenus.get(agent.acp) ?? {} : {};
+}
+async function changeHiveModel(ctx, session3, model, reasoningEffort) {
+  const backend = session3.agent.acp;
+  if (!backend || !ctx.acp) throw new ModelChangeRefused();
+  if (session3.busy || session3.pendingSubmit) throw new ModelChangeRefused("busy");
+  let reply;
+  try {
+    reply = await ctx.acp.callHive({
+      method: "dsh/selectModel",
+      params: {
+        sessionId: session3.sessionId,
+        backend,
+        model,
+        ...reasoningEffort === void 0 ? {} : { reasoningEffort }
+      }
+    });
+  } catch {
+    throw new ModelChangeRefused();
+  }
+  if (ctx.isClosed()) throw new ModelChangeRefused();
+  await refreshSessionModels(ctx, session3);
+  if (session3.models?.current !== model) {
+    const selected = record6(record6(reply).selected);
+    const nextModel = string4(selected.model) ?? model;
+    const nextEffort = string4(selected.reasoningEffort) ?? reasoningEffort;
+    if (session3.noteModelSelection(nextModel, nextEffort)) session3.state();
+  }
+  if (session3.models?.options.length) ctx.modelMenus.set(backend, session3.modelMenu());
+  return session3.models?.options.length ? {
+    kind: "switched",
+    models: session3.models,
+    effort: session3.effort ?? { current: null, levels: [] }
+  } : { kind: "switched" };
+}
+async function handleSessionModel(ctx, req, session3) {
+  if (!session3.agent.acp || !ctx.acp || !session3.models?.options.some((option) => option.id === req.model)) {
+    throw new ModelChangeRefused();
+  }
+  return changeHiveModel(ctx, session3, req.model);
+}
+async function handleSessionEffort(ctx, req, session3) {
+  if (req.effort === null) return {};
+  const backend = session3.agent.acp;
+  const model = session3.models?.current;
+  const levels2 = session3.models?.options.find((option) => option.id === model)?.efforts ?? [];
+  if (!backend || !ctx.acp || !model || !levels2.some((level) => level.id === req.effort)) {
+    throw new ModelChangeRefused();
+  }
+  await changeHiveModel(ctx, session3, model, req.effort);
+  return session3.effort ? { effort: session3.effort } : {};
 }
 async function handleSessionAttach(ctx, req, session3) {
   if (session3.submission?.unknown && ctx.isDirectGo()) {
@@ -149014,6 +149281,7 @@ function withSession(handler) {
 var dispatchTable = {
   list: (ctx, req) => handleList(ctx, req),
   frames: (ctx, req) => handleFrames(ctx, req),
+  "model-menu": (ctx, req) => Promise.resolve(handleModelMenu(ctx, req)),
   preview: (ctx, req) => handlePreview(ctx, req),
   sessions: (ctx, req) => handleSessions(ctx, req),
   open: (ctx, req) => handleOpen(ctx, req),
@@ -149027,6 +149295,9 @@ var dispatchTable = {
   "room-stop": (ctx, req) => handleRoomOperation(ctx, req),
   "room-say": (ctx, req) => handleRoomOperation(ctx, req),
   mode: withSession((ctx, req, session3) => handleSessionMode(ctx, req, session3)),
+  capabilities: withSession((ctx, req, session3) => handleSessionCapabilities(ctx, req, session3)),
+  model: withSession((ctx, req, session3) => handleSessionModel(ctx, req, session3)),
+  effort: withSession((ctx, req, session3) => handleSessionEffort(ctx, req, session3)),
   attach: withSession((ctx, req, session3) => handleSessionAttach(ctx, req, session3)),
   submit: withSession((ctx, req, session3, backend, extra2) => handleSessionSubmit(ctx, req, session3, backend, extra2.trackedSubmit)),
   cancel: withSession((ctx, req, session3, backend) => handleSessionCancel(ctx, req, session3, backend)),
@@ -149099,6 +149370,7 @@ var HiveHost = class {
   rooms = /* @__PURE__ */ new Map();
   sessions = /* @__PURE__ */ new Map();
   streams = /* @__PURE__ */ new Map();
+  modelMenus = /* @__PURE__ */ new Map();
   lifetime = new AbortController();
   opening = false;
   closed = false;
@@ -149611,6 +149883,7 @@ var HiveHost = class {
       sessions: this.sessions,
       streams: this.streams,
       submissions: this.submissions,
+      modelMenus: this.modelMenus,
       peerDeviceId: this.peerDeviceId,
       isClosed: () => this.closed,
       isDirectGo: () => this.directGo,
@@ -149632,8 +149905,12 @@ var HiveHost = class {
       replaceSeat: (room, req) => this.replaceSeat(room, req)
     };
   }
-  open(agent, target3, mode2, forRoom = false, claim2) {
-    return openHiveSession(this.openContext(), agent, target3, mode2, forRoom, claim2);
+  async open(agent, target3, mode2, forRoom = false, claim2) {
+    const session3 = await openHiveSession(this.openContext(), agent, target3, mode2, forRoom, claim2);
+    if (session3.agent.acp && session3.models?.options.length) {
+      this.modelMenus.set(session3.agent.acp, session3.modelMenu());
+    }
+    return session3;
   }
   async call(payload, logger2) {
     if (this.directGo) {
@@ -149671,6 +149948,10 @@ var HiveHost = class {
       if (error62 instanceof ModeUnavailable) {
         logger2?.warn("hive request rejected", { operation, field: "mode", reason: "unavailable" });
         return { ok: false, error: { code: "unsupported", message: "This agent does not offer the selected mode. Choose its default mode." } };
+      }
+      if (error62 instanceof ModelChangeRefused) {
+        logger2?.warn("hive request rejected", { operation, field: "model", reason: error62.reason });
+        return error62.reason === "busy" ? { ok: false, error: { code: "failed", message: "Stop the current reply before changing the model." } } : { ok: false, error: { code: "unsupported", message: "This agent does not offer the selected model or reasoning effort." } };
       }
       logger2?.warn("hive request failed", { operation });
       return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };

@@ -11,12 +11,37 @@ import {
   candidateBinaryPaths,
   installOrConfigureBackend,
   isBuiltinAcpBackend,
+  parseBackendVersion,
+  probeBackendVersion,
   BUILTIN_ACP_SPECS,
   isAnyCommandResolvableAsync,
   isCommandResolvableAsync,
 } from '../src/acp/backend-installer.js'
 
 const directories: string[] = []
+
+describe('ACP backend version probe', () => {
+  it('extracts a short display version from real --version output', () => {
+    expect(parseBackendVersion('opencode v2.7.0\n')).toBe('2.7.0')
+    expect(parseBackendVersion('claude-agent-acp 1.2.3-beta.1')).toBe('1.2.3-beta.1')
+    expect(parseBackendVersion('\u001b[32mtool\u001b[0m 0.9')).toBe('0.9')
+    expect(parseBackendVersion('custom build 2027')).toBe('custom build 2027')
+    expect(parseBackendVersion('')).toBeUndefined()
+    expect(parseBackendVersion(undefined)).toBeUndefined()
+  })
+
+  it('uses --version and ignores probe failures', async () => {
+    const run = vi.fn(async () => ({ stdout: 'opencode v2.7.0\n' }))
+    expect(await probeBackendVersion('opencode-cli', run)).toBe('2.7.0')
+    expect(run).toHaveBeenCalledWith('opencode-cli', ['--version'], expect.objectContaining({
+      encoding: 'utf8', windowsHide: true,
+    }))
+    const failed = vi.fn(async () => { throw new Error('denied') })
+    expect(await probeBackendVersion('opencode-cli', failed)).toBeUndefined()
+    const stderr = vi.fn(async () => { throw { stderr: 'version 3.1.0' } })
+    expect(await probeBackendVersion('opencode-cli', stderr)).toBe('3.1.0')
+  })
+})
 
 afterEach(async () => {
   vi.restoreAllMocks()

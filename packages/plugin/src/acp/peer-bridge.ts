@@ -90,6 +90,12 @@ export class AcpPeerBridge {
     return this.domain.call(this.context.connectionId, input, undefined, servers)
   }
 
+  async backendVersions(): Promise<Record<string, string>> {
+    this.requireOpen()
+    const domain = this.domain as AcpRemoteGateway & { backendVersions?: () => Promise<Record<string, string>> }
+    return (await domain.backendVersions?.()) ?? {}
+  }
+
   maxSecureMessageBytes(): number {
     return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
   }
