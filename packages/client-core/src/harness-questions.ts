@@ -54,7 +54,7 @@ export class HarnessQuestions {
   }
 
   cancel(eventId: string): boolean {
-    for (const [id, question] of this.questions) {
+    for (const [_id, question] of this.questions) {
       if (question.eventId !== eventId) continue
       this.release(question)
       question.eventId = undefined

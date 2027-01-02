@@ -29,6 +29,12 @@ export function createHostPairingPanel(React: ClientReact) {
     const completing = React.useRef<Promise<void> | undefined>(undefined)
     const completion = React.useRef(props.onComplete)
     completion.current = props.onComplete
+    const latestRef = React.useRef({
+      control: props.control,
+      t,
+      apply: (_next: HostPairingView | undefined) => {},
+      run: async (_action: 'start' | 'confirm' | 'cancel', _retry?: boolean) => {},
+    })
     const runComplete = async (): Promise<void> => {
       const pending = completing.current ?? (async () => completion.current())()
       completing.current = pending
@@ -80,19 +86,19 @@ export function createHostPairingPanel(React: ClientReact) {
         if (flight.current) return
         setBusy(true)
         try {
-          const next = await props.control<HostPairingView | undefined>('host.pairing.status')
+          const next = await latestRef.current.control<HostPairingView | undefined>('host.pairing.status')
           if (cancelled || !mounted.current || currentEpoch !== epoch.current) return
           hydratedServer.current = props.serverUrl
           if (!next || ['cancelled', 'expired', 'failed'].includes(next.state)) {
-            await run('start')
+            await latestRef.current.run('start')
             return
           }
-          apply(next)
+          latestRef.current.apply(next)
           setBusy(false)
         } catch (reason) {
           if (cancelled || !mounted.current || currentEpoch !== epoch.current) return
           setBusy(false)
-          setError(pairingFailureMessage(reason, t))
+          setError(pairingFailureMessage(reason, latestRef.current.t))
         }
       }
       void hydrate()
@@ -112,8 +118,8 @@ export function createHostPairingPanel(React: ClientReact) {
         if (!flight.current) {
           const currentEpoch = epoch.current
           try {
-            const next = await props.control<HostPairingView | undefined>('host.pairing.status')
-            if (!cancelled && mounted.current && currentEpoch === epoch.current) apply(next)
+            const next = await latestRef.current.control<HostPairingView | undefined>('host.pairing.status')
+            if (!cancelled && mounted.current && currentEpoch === epoch.current) latestRef.current.apply(next)
           } catch { /* foreground actions own errors */ }
         }
         schedulePoll()
@@ -127,7 +133,7 @@ export function createHostPairingPanel(React: ClientReact) {
     React.useEffect(() => {
       let current = true; setImage(undefined)
       if (view?.qrPayload) void QRCode.toDataURL(view.qrPayload, { width: 184, margin: 1, errorCorrectionLevel: 'L' })
-        .then(value => { if (current) setImage(value) }).catch(() => { if (current) setError(t('pairingError')) })
+        .then(value => { if (current) setImage(value) }).catch(() => { if (current) setError(latestRef.current.t('pairingError')) })
       return () => { current = false }
     }, [view?.qrPayload])
     const run = async (action: 'start' | 'confirm' | 'cancel', retry = false): Promise<void> => {
@@ -147,6 +153,7 @@ export function createHostPairingPanel(React: ClientReact) {
         if (mounted.current && currentEpoch === epoch.current) setError(pairingFailureMessage(reason, t))
       } finally { flight.current = false; if (mounted.current) setBusy(false) }
     }
+    latestRef.current = { control: props.control, t, apply, run }
     const finish = async (): Promise<void> => {
       if (flight.current) return
       flight.current = true

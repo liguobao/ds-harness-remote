@@ -10,6 +10,12 @@
   <a href="README.ja.md">日本語</a>
   &nbsp;·&nbsp;
   <strong>Português</strong>
+  &nbsp;·&nbsp;
+  <a href="README.ru.md">Русский</a>
+  &nbsp;·&nbsp;
+  <a href="README.es.md">Español</a>
+  &nbsp;·&nbsp;
+  <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
@@ -51,20 +57,20 @@ Funciona com a versão desktop do DeepSeek Harness. Instale a versão mais recen
 - Acesse arquivos do workspace, pré-visualizações somente leitura, terminais remotos e prévias autorizadas de serviços de desenvolvimento locais pela barra lateral nativa do Harness.
 - O Harness carrega as [Remote Tools](remote-tools.md) sob demanda. Seu Agent pode encontrar hosts e workspaces, criar e gerenciar sessões do Harness, ler o histórico, aguardar tarefas, pedir interrupções e transferir arquivos autorizados.
 - Abra workspaces nativos do Codex via App Server, e do Cursor, Google Antigravity, Pi, OpenCode, Claude Code, Harness Agent e outras ferramentas via ACP. Navegue pelos arquivos e use terminais remotamente.
-- Há clientes para Android, iOS, Web e DSH nativo.
+- Escolha entre os clientes para Android, iOS, HarmonyOS, Web e DSH nativo.
 - Vários clientes podem se conectar ao mesmo Host do Harness ao mesmo tempo, com chamadas RPC e streams isolados por conexão.
+- [Exemplo de autorização de RPC para plugins de terceiros](../examples/dsh-rpc-demo/README.md) — Um único botão por plugin controla o acesso às APIs de RPC, Fetch e WebServer.
 
 ## Clientes suportados
 
 | Cliente | Formato | Status | Observações |
 | --- | --- | --- | --- |
 | Plugin do DSH | Barra lateral Remote | Suportado | Controle outros dispositivos ou funcione como Host, você escolhe! |
-| Web | Página no navegador | Suportado | Abra [https://dsh.r2049.cn](https://dsh.r2049.cn); usa a interface nativa do Harness |
+| Web | Site | Suportado | Abra [https://dsh.r2049.cn](https://dsh.r2049.cn); usa a interface nativa do Harness |
 | Android | App nativo | Suportado | Baixe o APK em [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest); veja o [guia do Android](../apps/android/README.md) |
 | HarmonyOS | App nativo | Suportado | Baixe em [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) |
-| DSH Go | Um app excelente feito por ccch1mneyyy | Suportado | Veja [ccch1mneyyy/dsh-go: rode o DSH direto no celular ou controle remotamente o DSH do seu computador.](https://github.com/ccch1mneyyy/dsh-go) |
-| iOS | Beta no TestFlight | Beta | Ainda não foi lançado publicamente; veja a [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) |
-| dsh-TUI | Pacote de Host independente + CLI | Verificações principais aprovadas | Instale a versão correspondente do `ds-harness-remote-tui`; veja as [versões testadas e limitações](compatibility.md). O instalador não cria um serviço Web para ele |
+| DSH Go | Um app excelente feito por ccch1mneyyy | Suportado | Veja [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) |
+| iOS | TestFlight | Suportado | Ainda não foi lançado publicamente; veja a [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) |
 | Linux | Servidor na nuvem | Suportado | Entre no [site oficial](https://dsh.r2049.cn/) para instalar com um único comando. |
 
 Vários clientes podem se conectar ao mesmo Host ao mesmo tempo; as chamadas RPC e os streams ficam isolados por conexão.
@@ -73,35 +79,29 @@ Vários clientes podem se conectar ao mesmo Host ao mesmo tempo; as chamadas RPC
 
 ### Suporte ao DeepSeek Harness Desktop
 
-Abra **Extensions / Plugin management** no DeepSeek Harness Desktop, escolha instalar pelo npm
-e informe este pacote:
+No DeepSeek Harness Desktop, abra **Extensions / Plugin management**, selecione **npm** e digite `ds-harness-remote`. Reinicie o Desktop após a instalação.
 
-`ds-harness-remote`
+Você também pode instalar o plugin pelo inicializador oficial `dsh`.
 
-Depois, reinicie o Desktop. O launcher oficial `dsh` também instala o pacote
-com `dsh plugin --profile desktop add -w ds-harness-remote`.
+`dsh plugin --profile desktop add -w ds-harness-remote`
 
 No DSH 0.2.2+, as instalações via npm permitem verificar e aplicar atualizações em Plugin management e, se a atualização a quente falhar, tentam restaurar a versão anterior. Instalações pelo GitHub ou por link local precisam migrar para o npm antes; veja [atualizações online](installation.md#online-updates-in-dsh-plugin-management).
 
-### Instalação no Linux com um comando
+## Clientes
 
-Acesse [https://dsh.r2049.cn](https://dsh.r2049.cn/), faça login e pegue um código de autorização de instalação para instalar com um único comando.
+Este projeto mantém o DSH Remote, um aplicativo de código aberto para dispositivos móveis.
 
-### Cliente nativo para Android
+### Cliente para Android
 
 Baixe o APK mais recente em [GitHub Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) e entre com a mesma conta para ver seus Hosts.
-
-Mantenha conversas conectadas em vários workspaces ao mesmo tempo e use o **Bot mode**, baseado no [Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot).
-
-## DSH Go: o DeepSeek Harness no bolso, para rodar no celular ou controlar seu computador à distância
-
-O [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) já vem com suporte ao protocolo do ds-harness-remote. Você pode rodar o DeepSeek Harness localmente no celular ou se conectar ao seu computador remotamente.
-
-Depois de instalar o plugin ds-harness-remote no DSH Go do celular, você também pode acessar o DSH do celular pelo computador ou pela web e usar o Mobile Use sem complicação.
 
 ### Cliente para iOS
 
 - [Participe do beta](https://github.com/liguobao/ds-harness-remote/issues/20)
+
+## Clientes de terceiros
+
+- [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) — Execute o DSH diretamente no celular ou controle o DSH do seu computador à distância.
 
 ## Primeiros passos
 
@@ -128,15 +128,15 @@ Para impedir que este computador controle outros Hosts, abra a lista de Hosts em
 
 ### Android
 
-Alterne entre Hosts online, backends ACP e salas do DS-Bot em uma única gaveta. Envie prompts com texto ou imagem, veja prévias dos arquivos recebidos, confira diffs do Git em visualização nativa e abra terminais remotos no modo claro ou escuro.
+- Escolha o tema claro ou escuro. Use o menu lateral para alternar entre Hosts online e workspaces ACP de diferentes mecanismos.
+- Na Central de aplicativos, acesse o [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot) e o [SenmuuuuW/dsh-Grind](https://github.com/SenmuuuuW/dsh-Grind) e consulte sua cota de uso.
+- Envie prompts com texto e imagens, troque de modelo, ajuste o nível de raciocínio, visualize arquivos nos cartões, revise diffs do Git no visualizador nativo e use o terminal remoto.
 
 <p align="center">
   <img src="images/mobile-showcase-en.png" alt="Cliente Android mostrando a gaveta ACP com vários hosts, chat nativo com entrega de arquivos e revisão nativa de diffs do Git" width="100%">
 </p>
 
 As configurações do app têm uma opção global **Compact conversations**, desligada por padrão, que passa a valer na próxima vez que você abrir uma conversa.
-
-Quando ambos os lados oferecem suporte ao filtro, o Host omite do histórico as chamadas rotineiras de ferramentas que tiveram sucesso. Mensagens, erros, arquivos entregues e atualizações ao vivo são mantidos. Hosts com o modo compacto anterior apenas resumem os detalhes. Para carregar o histórico completo, desligue a opção e abra a conversa de novo.
 
 ## Como funciona
 
@@ -272,6 +272,10 @@ O [Intelligent UI](https://github.com/dreamfarer-space/deepseek-harness-intellig
 
 O DS Bot é um plugin para o DeepSeek Harness (dsh) que transforma o dsh em um bot. Você pode conversar e trabalhar com os bots que criar.
 
+### [AkaraChen/Agent Share](https://github.com/AkaraChen/agent-share)
+
+No seu workspace local do DSH, você pode usar agentes como Codex, DSH e Claude Code que rodam em outro computador, inclusive no de um amigo.
+
 ## Documentação
 
 A maior parte da documentação técnica está em inglês ou chinês.
@@ -289,16 +293,14 @@ A maior parte da documentação técnica está em inglês ou chinês.
 - [Changelog](CHANGELOG.md)
 - [Política de privacidade](PRIVACY.md)
 - [Guia do Android](../apps/android/README.md)
-- A base de desenvolvimento atual é `dsh-v0.2.3-alpha.4`; o escopo da validação está no [guia de compatibilidade](compatibility.md).
 
 ## Links
 
 - Link parceiro: [DSH Go](https://github.com/ccch1mneyyy/dsh-go): o DeepSeek Harness no bolso, para rodar localmente no celular ou controlar seu computador à distância. Tem integração com o Remote.
-- Link parceiro: [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI): cliente do Harness pensado para o terminal; a integração como Host do Remote usa o pacote independente `ds-harness-remote-tui`.
 - Link parceiro: [Agent Share](https://github.com/AkaraChen/agent-share) — Use o Claude Code ou o Codex de outro computador no seu espaço de trabalho local do DSH.
+- Link parceiro: [DSH Grind](https://github.com/SenmuuuuW/dsh-Grind) — Plugin do DeepSeek Harness para estudar com um tutor de IA, acompanhar explicações no quadro e fazer exercícios.
 - Link parceiro: [akazwz/hostc](https://github.com/akazwz/hostc): expõe um servidor de desenvolvimento local em uma URL HTTPS pública com um único comando. Suporta WebSockets e hot reload. É gratuito no Cloudflare Workers e não precisa de conta.
 - Link parceiro: [LINUX DO](https://linux.do/)
-- Link parceiro: [Cyber Liu Kanshan](https://kanshan.r2049.cn/)
 
 ## Star History
 

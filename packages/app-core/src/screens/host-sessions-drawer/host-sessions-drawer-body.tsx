@@ -116,6 +116,10 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     containerRef,
     toolbarRef,
     backOverlayRef,
+    onBackFromApp: drawerMode === 'bot' ? () => {
+      Keyboard.dismiss()
+      handleSwitchMode('agent')
+    } : undefined,
   })
   const {
     clearTransientOverlays,
@@ -598,12 +602,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     </>
   )
 
-  const openUsageQuotaFromDrawer = useCallback(() => {
-    if (onOpenUsageQuota === undefined) return
-    if (!inline) closeDrawer()
-    onOpenUsageQuota()
-  }, [inline, closeDrawer, onOpenUsageQuota])
-
   const listHeaderComponent = useMemo(
     () =>
       store.hostFavorites.length > 0 ? (
@@ -827,7 +825,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           }} />}
         <DrawerTopDeviceBar
           onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
-          onOpenUsageQuota={onOpenUsageQuota ? openUsageQuotaFromDrawer : undefined}
+          onOpenUsageQuota={onOpenUsageQuota}
           inline={inline}
           drawerMode={drawerMode}
           connected={store.connected}

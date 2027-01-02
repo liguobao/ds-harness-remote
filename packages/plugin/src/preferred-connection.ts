@@ -78,7 +78,7 @@ export async function connectPreferredTransport(
       if (!chosen.getStats().connected) throw new Error('Selected RTC closed')
       succeeded = true
       return chosen
-    } catch (error) {
+    } catch {
       if (fatal) throw fatal
       signal?.throwIfAborted()
       finished = true

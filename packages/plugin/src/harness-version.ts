@@ -115,7 +115,7 @@ async function readHarnessManifestVersion(manifestPath: string, packageName: str
 }
 
 /** Roots where a globally installed Harness CLI is commonly found. */
-function globalNpmRoots(context: HarnessVersionLookupContext, execPath: string, cwd: string): string[] {
+function globalNpmRoots(context: HarnessVersionLookupContext, execPath: string, _cwd: string): string[] {
   const roots: string[] = []
   const add = (value: string | undefined) => {
     if (typeof value === 'string' && value.length > 0) roots.push(value)

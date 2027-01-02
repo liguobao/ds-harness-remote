@@ -327,9 +327,16 @@ export class CodexRemoteDomain {
     return revision
   }
 
+  private goOwnerWatch = false
+
+  setGoOwnerWatch(enabled: boolean) {
+    this.goOwnerWatch = enabled
+    if (!enabled) this.drafts.clear()
+  }
+
   // Private to the authenticated Go reader. This is not a client RPC.
   async probeHiveDesktop(connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, cursor: DesktopActivity) {
-    if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.peers.get(connectionId) !== peer) return
+    if (!this.goOwnerWatch || this.peers.get(connectionId) !== peer) return
     parseCodexCall('dsh/sessionHistory', { threadId })
     const check = this.captureCallScope(connectionId)
     const result = await this.historyReader.probeDesktop(threadId, cwd, cursor, check)
@@ -359,7 +366,7 @@ export class CodexRemoteDomain {
       if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1')) {
         throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Archived threads are available for preview only.')
       }
-      const candidate = process.env.DSH_GO_OWNER_WATCH === '1' && limit === undefined &&
+      const candidate = this.goOwnerWatch && limit === undefined &&
         (!cwd || thread.cwd === cwd) ? desktopCandidate(thread) : undefined
       const activity = candidate ? await desktopActivity(
         (method, params, timeout) => this.callUpstream(method, params, timeout), assertCurrent, threadId, candidate,
@@ -371,7 +378,7 @@ export class CodexRemoteDomain {
       const result = goCodexThreadHistory(projected, threadId, cwd, limit, true)
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd, limit, true)
       if (activity) result.desktopActivity = activity
-      if (process.env.DSH_GO_OWNER_WATCH === '1' && !prepareResume && limit === undefined &&
+      if (this.goOwnerWatch && !prepareResume && limit === undefined &&
         !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true &&
         isRecord(thread.status) && thread.status.type === 'active') {
         result.draft = this.drafts.source(threadId, result.activeTurnId, assertPeer)
@@ -960,7 +967,7 @@ export class CodexRemoteDomain {
       method: rawFrame.method,
       params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params),
     }
-    if (process.env.DSH_GO_OWNER_WATCH === '1') this.drafts.accept(threadId, frame.method, frame.params)
+    if (this.goOwnerWatch) this.drafts.accept(threadId, frame.method, frame.params)
     const subscribers = [...this.peers.values()].filter(peer => peer.hasThreadSubscription(threadId))
     if (subscribers.length === 0) {
       this.frameBuffer.bufferFrame(threadId, frame, receivedAt)

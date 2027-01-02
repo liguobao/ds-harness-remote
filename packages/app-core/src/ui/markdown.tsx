@@ -5,9 +5,7 @@ import { createContext, memo, useContext, useMemo, useRef, useState } from 'reac
 import type { ReactNode } from 'react'
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
-import MarkdownIt from 'markdown-it'
 import type { Token } from 'markdown-it'
-import { installMath } from './markdown-math'
 import { MathFormula } from './math-formula'
 import { MermaidBlock } from './mermaid/mermaid-block'
 import { SEARCH_HIGHLIGHT_TOKENS, isDarkHex } from './theme'
@@ -19,7 +17,7 @@ import { SelectableText } from './selectable-text'
 import { markdownToSelectableText } from './selection-helpers'
 import { PresentedFileGroup } from './file-card'
 import { QuotePreview } from './quote-preview'
-import { DshLinkIcon, classifyDshLinkPath, type DshLinkIconKind } from './dsh-icons'
+import { DshLinkIcon, type DshLinkIconKind } from './dsh-icons'
 import {
   allocateBlockSearchHighlight,
   countInlineChildrenMatches,

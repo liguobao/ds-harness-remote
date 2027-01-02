@@ -7,7 +7,7 @@ export interface HomeActionsMenuAnchor {
   left: number
   top: number
   width: number
-  placement?: 'above' | 'below'
+  placement?: 'above' | 'above-end' | 'below'
 }
 
 export interface HomeActionsMenuLayout {
@@ -18,7 +18,7 @@ export interface HomeActionsMenuLayout {
   bottom?: number
   left?: number
   right?: number
-  transformOrigin: 'left bottom' | 'right top'
+  transformOrigin: 'left bottom' | 'right bottom' | 'right top'
 }
 
 /** Default `brandHeader` height at 1x font scale: paddingTop (16) + row (40) + paddingBottom (12). */
@@ -89,14 +89,16 @@ export function resolveHomeActionsMenuLayout(params: {
   if (isAboveAnchor) {
     const minLeft = insetsLeft
     const maxLeft = Math.max(minLeft, windowWidth - insetsRight - width)
-    const left = Math.min(maxLeft, Math.max(minLeft, anchor.left))
+    const alignEnd = anchor.placement === 'above-end'
+    const origin = alignEnd ? anchor.left + anchor.width - width : anchor.left
+    const left = Math.min(maxLeft, Math.max(minLeft, origin))
     return {
       isAboveAnchor: true,
       width,
       maxHeight: Math.max(0, anchor.top - topInset - verticalGap * 2),
       left,
       bottom: Math.max(insetsBottom, windowHeight - anchor.top + verticalGap),
-      transformOrigin: 'left bottom',
+      transformOrigin: alignEnd ? 'right bottom' : 'left bottom',
     }
   }
 

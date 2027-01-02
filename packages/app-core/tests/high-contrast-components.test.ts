@@ -15,6 +15,7 @@ vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
   return {
     ...actual,
+    useContext: <T,>(context: { _currentValue: T }) => context._currentValue,
     useRef: <T,>(initial: T) => ({ current: initial }),
     useEffect: () => undefined,
     useState: <T,>(initial: T | (() => T)) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => undefined],
