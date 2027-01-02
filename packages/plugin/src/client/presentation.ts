@@ -61,14 +61,6 @@ export function isRemoteWebDefaultBrowserName(name: string): boolean {
   return remoteWebDefaultBrowserNames.has(normalizedDeviceName(name))
 }
 
-function serverHostname(value: string): string {
-  try {
-    return new URL(value).hostname
-  } catch {
-    return value
-  }
-}
-
 export function transportLabel(value: RemoteTransportPreference, t: Translate): string {
   if (value === 'lan') return t('remoteNetworkLan')
   if (value === 'p2p') return t('remoteNetworkP2p')

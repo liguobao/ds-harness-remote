@@ -237,8 +237,7 @@ describe('CodexAppServerClient', () => {
           await vi.advanceTimersByTimeAsync(0)
           expect(fake.kill).toHaveBeenCalledWith('SIGTERM')
 
-          let closedDone = false
-          const closing = client.close().then(() => { closedDone = true })
+          const closing = client.close()
           await vi.advanceTimersByTimeAsync(2_000)
           await closing
           expect(fake.kill).toHaveBeenCalledWith('SIGKILL')

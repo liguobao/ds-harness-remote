@@ -10,6 +10,12 @@
   <a href="README.ja.md">日本語</a>
   &nbsp;·&nbsp;
   <a href="README.pt-BR.md">Português</a>
+  &nbsp;·&nbsp;
+  <a href="README.ru.md">Русский</a>
+  &nbsp;·&nbsp;
+  <a href="README.es.md">Español</a>
+  &nbsp;·&nbsp;
+  <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
@@ -42,7 +48,6 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 
 ## 主要特性
 
-- [第三方插件 RPC 授权示例](../examples/dsh-rpc-demo/README.md) — 一个插件开关统一授权 RPC、Fetch 与 WebServer 接口。
 - 从另一台设备（Web、PC、移动端）远程到本地Harness实例：DSH 优先，CodeX、Cursor、Antigravity 一样可用。
 - 已支持 DeepSeek Harness 桌面版，安装即可使用。原生界面，不另外维护一套桌面会话 UI。
 - 支持新建工作区、模型配置、对话模型切换，远端如本地一样丝滑。
@@ -52,20 +57,21 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 - 通过 Harness 原生侧栏提供工作区文件、只读预览、远程终端和已授权本机开发服务预览。
 - Remote Tool 按需注入，支持 发现主机与工作区、创建和管理 Harness 会话、读取历史、等待执行、请求中断及传输获准文件。[详情](remote-tools.md)
 - 通过ACP协议支持 Codex、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent等工具的原生工作区，远程文件浏览、终端均可使用。
-- Android、iOS、Web、原生DSH 都有对应客户端，全平台可用。
+- Android、iOS、鸿蒙、Web、原生DSH 全平台可用，按需使用。
 - 支持多个客户端可以同时连接同一个 Harness Host，RPC 与数据流按连接隔离。
+- [第三方插件 RPC 授权示例](../examples/dsh-rpc-demo/README.md) — 一个插件开关统一授权 RPC、Fetch 与 WebServer 接口。
+
 
 ## 支持的客户端
 
 | 客户端 | 形态 | 状态 | 说明 |
 | --- | --- | --- | --- |
 | DSH 插件 | Remote 侧栏 | 已支持 | 主控、被控任君差遣~ |
-| Web | 浏览器页面 | 已支持 | 打开 [https://dsh.r2049.cn](https://dsh.r2049.cn)，复用 Harness 原生界面 |
+| Web | 在线网站 | 已支持 | 打开 [https://dsh.r2049.cn](https://dsh.r2049.cn)，复用 Harness 原生界面 |
 | Android | 原生 App | 已支持 | 从 [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) 下载 APK，见 [Android 说明](../apps/android/README.md) |
 | HarmonyOS | 原生 App | 已支持 | 从 [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) 下载 |
-| DSH Go | C佬精品 | 已支持 | 详情见：[ccch1mneyyy/dsh-go: 手机上直接跑，也能遥控你电脑上的 DSH。](https://github.com/ccch1mneyyy/dsh-go)
-| iOS | TestFlight 内测 | 内测 | 未公开上架，入口见 [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) |
-| dsh-TUI | 独立 Host 组合包 + CLI | 核心真机验收通过 | 安装同版本 `ds-harness-remote-tui`，见[验证版本与边界](compatibility.md)；安装脚本不会为它自动创建 Web 服务 |
+| DSH Go | C佬精品 | 已支持 | 详情见：[ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go)
+| iOS | TestFlight | 已支持 | 未公开上架，入口见 [issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) |
 | Linux  | 云服务器  | 已支持 | [官网](https://dsh.r2049.cn/)登录后一键安装。
 
 多个客户端可以同时连接同一个 Host，RPC 与数据流按连接隔离。
@@ -76,33 +82,29 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 
 在 DeepSeek Harness Desktop 的 **扩展 / 插件管理** 中，选择从 **npm** 安装，输入包名：
 
-`ds-harness-remote`
+`ds-harness-remote` 安装后重启 Desktop。
 
-安装后重启 Desktop。也可使用它的官方 `dsh` 启动器安装：
+也可使用它的官方 `dsh` 启动器安装：
 `dsh plugin --profile desktop add -w ds-harness-remote`。
 
 DSH 0.2.2 起，npm 安装支持在插件页检查版本和一键更新；热更新失败时由 DSH 尝试恢复旧版。GitHub / 本地 link 安装需先切换到 npm，见[在线更新说明](installation.zh.md#dsh-插件页在线更新)。
 
-### Linux 一键安装
 
-见官网首页[https://dsh.r2049.cn](https://dsh.r2049.cn/)，登陆后获取一键安装授权码安装即可。
+## 客户端
 
-### 原生Android 客户端
+DSH Remote App 为当前项目维护的移动端App，同步开源。
+
+### Android 客户端
 
 从 [GitHub Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) 下载最新 APK，登录同一账号即可看到主机。
-
-支持同时使用多工作区连接对话，同时创造性加入了 「Bot 模式」（ Power by [Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot)）
-
-## DSH Go - DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。
-
-[ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go)：内置 ds-harness-remote 协议，既可以在手机本机运行 DeepSeek Harness，也可以远程连接电脑。
-
-在手机端DSH Go安装 ds-harness-remote 插件后，电脑端、Web端一样可以远程到手机上的DSH，丝滑使用Mobile Use.
-
 
 ### iOS 客户端
 
 - [内测招募](https://github.com/liguobao/ds-harness-remote/issues/20)
+
+## 第三方客户端
+
+- [ccch1mneyyy/dsh-go: 手机上直接跑，也能遥控你电脑上的 DSH。](https://github.com/ccch1mneyyy/dsh-go)。
 
 ## 快速开始
 
@@ -131,15 +133,15 @@ DSH 0.2.2 起，npm 安装支持在插件页检查版本和一键更新；热更
 
 ### Android
 
-支持浅色/深色双主题，在抽屉内快速切换在线主机、多引擎 ACP 工作区与 DS-Bot；支持文字/图片 Prompt、模型与思考深度切换、文件卡片预览、原生 Git Diff 变更审查及远程终端。
+- 支持浅色/深色双主题，在抽屉内快速切换在线主机、多引擎 ACP 工作区，
+- 应用中心支持 [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot)、[SenmuuuuW/dsh-Grind](https://github.com/SenmuuuuW/dsh-Grind)、使用额度 等应用模块；
+- 支持文字/图片 Prompt、模型与思考深度切换、文件卡片预览、原生 Git Diff 变更审查及远程终端。
 
 <p align="center">
   <img src="images/mobile-showcase-zh.png" alt="Android 客户端多主机与 ACP 抽屉、原生对话与文件交付、原生 Git Diff 审查界面" width="100%">
 </p>
 
 移动端设置提供默认关闭的全局「会话精简模式」，下次打开会话生效。
-
-双方都支持过滤时，Host 会在历史记录中隐藏成功的普通工具调用，保留对话正文、错误和文件交付，实时过程照常显示。仅支持旧版精简模式的 Host 仍只缩短工具详情。关闭设置后重新打开会话可加载完整历史。
 
 ## 工作方式
 
@@ -278,6 +280,10 @@ Android 客户端可原生渲染这些内容，并在 **插件 → Remote 适配
 
 DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件将 dsh 改造为 bot 形式。你可以与自己创建的 bot 交流、工作。
 
+### [AkaraChen/Agent Share](https://github.com/AkaraChen/agent-share)
+
+— 在本机 DSH 工作区使用另一台电脑 或者 朋友电脑上的 上的 Codex 、DSH 、Claude Code 等等Agent。
+
 ## 文档
 
 - [插件说明](../packages/plugin/README.md)
@@ -293,16 +299,14 @@ DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件�
 - [更新记录](CHANGELOG.md)
 - [隐私说明](PRIVACY.md)
 - [Android 说明](../apps/android/README.md)
-- 当前开发适配基线为 `dsh-v0.2.3-alpha.4`，验证范围见[兼容性说明](compatibility.zh.md)。
 
 ## 友情链接
 
 - 友情链接：[DSH Go](https://github.com/ccch1mneyyy/dsh-go) — 把 DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。「已适配 Remote。」
-- 友情链接：[dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)（终端优先的 Harness 客户端，Remote Host 使用独立 `ds-harness-remote-tui` 组合包）
 - 友情链接：[Agent Share](https://github.com/AkaraChen/agent-share) — 在本机 DSH 工作区使用另一台电脑上的 Claude Code 或 Codex。
+- 友情链接：[DSH Grind](https://github.com/SenmuuuuW/dsh-Grind) — DeepSeek Harness 的 AI 课堂插件，支持上传教材、看白板讲解和随堂练习。
 - 友情链接：[akazwz/hostc](https://github.com/akazwz/hostc) Localhost, anywhere. One command gives your dev server a public HTTPS URL, with WebSockets and hot reload. Free, no account, runs on Cloudflare Workers.
 - 友情链接：[LINUX DO 社区](https://linux.do/)
-- 友情链接：[赛博刘看山](https://kanshan.r2049.cn/)
 
 ## Star History
 
@@ -321,7 +325,7 @@ DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件�
 无论你的技术背景如何，任何形式的参与都同样珍贵：
 
 - **提交 Issue**：发现异常、有新功能设想，或对使用体验有更好的建议？欢迎随时发起讨论。
-- **文档与多语言**：完善使用指南、修正表述细节，或协助保持中文、英文与日文文档同步。
+- **文档与多语言**：完善使用指南、修正表述细节，或协助保持各语言版本的文档同步。
 - **测试与多端体验**：在你的实际环境中（Desktop / Web / Android）体验运行，反馈真实场景下的表现。
 - **代码与代码审查**：认领待办事项、修复缺陷、实现新特性，或是协助 Review 社区的 Pull Request。
 

@@ -69,7 +69,7 @@ export function UsageQuotaScreen({
     void refresh({ force: true })
   }, [refresh])
 
-  const sources = snapshot?.sources ?? []
+  const sources = useMemo(() => snapshot?.sources ?? [], [snapshot?.sources])
   const subscriptionSources = useMemo(
     () => sources.filter(source => source.kind === 'subscription'),
     [sources],

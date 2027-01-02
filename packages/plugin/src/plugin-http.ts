@@ -43,7 +43,7 @@ export type HttpRouteResolution =
 
 // WebServer keeps the exact route object, but drops its registering Context.
 // Capture only successful registrations. Never attribute an existing route by prefix.
-export function observeWebRoutes(ctx: Context): void {
+export async function observeWebRoutes(ctx: Context): Promise<void> {
   const server = ctx.reflect._getImpl('webServer')?.value as WebServer | undefined
   if (!server || !(server.exact instanceof Map) || typeof server.register !== 'function' || !Object.isExtensible(server)) return
   const target = server
@@ -83,22 +83,47 @@ export function observeWebRoutes(ctx: Context): void {
       else Reflect.deleteProperty(target, 'register')
     }
   }, 'Remote WebServer route ownership')
+  try { await remountGrindRoutes(ctx, server) } catch {
+    ctx.logger.warn('Grind HTTP routes could not be remounted.')
+  }
 }
 
-function loaderName(ctx: Context, fiber: Fiber): string | undefined {
+// WebServer discards the registering context. A pre-existing study route is
+// only a trigger: never trust its path or forward to an unobserved handler.
+// Grind mounts all HTTP routes in one direct ctx.inject(['webServer']) child.
+async function remountGrindRoutes(ctx: Context, server: WebServer): Promise<void> {
+  const study = server.prefixes instanceof Map && server.prefixes.get('/diagnostic-tutor/study')
+  if (!study || webOwners.has(study)) return
+  let mount: Fiber | undefined
+  for (const runtime of ctx.registry.values()) for (const fiber of runtime.fibers) {
+    if (!Object.hasOwn(fiber.inject, 'webServer') || Object.keys(fiber.inject).length !== 1
+      || fiber.ctx.reflect._getImpl('webServer')?.value !== server) continue
+    const entry = activeEntry(ctx, fiber)
+    if (entry?.options.name !== 'dsh-grind' || entry.fiber?.ctx.fiber !== fiber.parent.fiber) continue
+    if (mount) return // Ambiguous ownership: leave all plugins untouched.
+    mount = fiber
+  }
+  if (mount) await mount.restart()
+}
+
+function activeEntry(ctx: Context, fiber: Fiber) {
   // Cordis FiberState.ACTIVE (the const enum is erased in the runtime bundle).
   if (fiber.uid === null || fiber.state !== 2) return
-  const loader = ctx.get('loader') as { locate(f: Fiber): string | undefined; resolve(id: string): { options: { name: string; disabled?: boolean } } } | undefined
+  const loader = ctx.get('loader') as { locate(f: Fiber): string | undefined; resolve(id: string): { fiber?: Fiber; options: { name: string; disabled?: boolean } } } | undefined
   if (!loader) return
   const id = loader.locate(fiber)
   if (!id) return
   try {
-    const { options } = loader.resolve(id)
-    if (!options.disabled) return options.name
+    const entry = loader.resolve(id)
+    if (!entry.options.disabled) return entry
   } catch {
     // The entry disappeared during teardown. Do not hide unrelated packages.
     return
   }
+}
+
+function loaderName(ctx: Context, fiber: Fiber): string | undefined {
+  return activeEntry(ctx, fiber)?.options.name
 }
 
 function* labels(effects: ReturnType<Fiber['getEffects']>): Generator<string> {

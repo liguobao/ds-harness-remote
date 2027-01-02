@@ -9,8 +9,9 @@ import frFR from './fr-FR'
 import ruRU from './ru-RU'
 import ukUA from './uk-UA'
 import ptBR from './pt-BR'
+import viVN from './vi-VN'
 
-export type AppLanguage = 'en-US' | 'zh-CN' | 'zh-TW' | 'ja-JP' | 'es-ES' | 'de-DE' | 'fr-FR' | 'ru-RU' | 'uk-UA' | 'pt-BR'
+export type AppLanguage = 'en-US' | 'zh-CN' | 'zh-TW' | 'ja-JP' | 'es-ES' | 'de-DE' | 'fr-FR' | 'ru-RU' | 'uk-UA' | 'pt-BR' | 'vi-VN'
 export type LanguagePreference = 'system' | AppLanguage
 
 export interface RemoteHostVisibilityStrings {
@@ -34,6 +35,7 @@ export const messageCatalogs: Record<AppLanguage, Messages> = {
   'ru-RU': ruRU,
   'uk-UA': ukUA,
   'pt-BR': ptBR,
+  'vi-VN': viVN,
 }
 
 export const remoteHostVisibilityCatalogs: Record<AppLanguage, RemoteHostVisibilityStrings> = {
@@ -127,6 +129,15 @@ export const remoteHostVisibilityCatalogs: Record<AppLanguage, RemoteHostVisibil
     allHiddenManageBody: 'Abra "Gerenciar hosts remotos" abaixo para mostrá-los novamente.',
     allHiddenSectionBody: 'Mostre os hosts ocultos novamente na seção abaixo.',
   },
+  'vi-VN': {
+    hideOffline: 'Ẩn trên điện thoại này',
+    unhideOffline: 'Hiện lại',
+    hiddenSection: (count: number) => `Host ngoại tuyến đã ẩn (${count})`,
+    hiddenHint: 'Host chỉ bị ẩn trên điện thoại này và sẽ tự hiện lại khi trực tuyến. Để xóa thiết bị khỏi tài khoản, hãy dùng trang quản lý trên web.',
+    allHiddenTitle: 'Đã ẩn các Host ngoại tuyến',
+    allHiddenManageBody: 'Mở mục “Quản lý Host từ xa” bên dưới để hiện lại.',
+    allHiddenSectionBody: 'Hiện lại các Host đã ẩn trong mục bên dưới.',
+  },
 }
 
 let systemLocaleTags = [defaultSystemLocale()]
@@ -186,6 +197,7 @@ function resolveLanguage(nextPreference: LanguagePreference, localeTags: readonl
     if (language === 'ru') return 'ru-RU'
     if (language === 'uk') return 'uk-UA'
     if (language === 'pt') return 'pt-BR'
+    if (language === 'vi') return 'vi-VN'
   }
   return 'en-US'
 }

@@ -20,7 +20,7 @@ const required = process.env.DSH_REQUIRE_INTELLIGENT_UI === '1'
 let content = ''
 try {
   content = await readFile(generatedFile, 'utf8')
-} catch (err) {
+} catch {
   if (required) {
     console.error('::error::Generated intelligent-ui-renderer-code.ts does not exist!')
     process.exit(1)

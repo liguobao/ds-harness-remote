@@ -74,6 +74,18 @@ export class HiveFeeds {
     private readonly disconnected?: (host: string) => void,
   ) {}
 
+  private goOwnerWatch = false
+
+  setGoOwnerWatch(enabled: boolean) {
+    this.goOwnerWatch = enabled
+    if (!enabled) {
+      for (const link of this.links.values()) {
+        for (const reader of link.readers.values()) reader.deadline = undefined
+        link.wake?.()
+      }
+    }
+  }
+
   findRemoteAgent(host: string, agent: string) {
     const matches = Array.from(this.links.values()).flatMap(link => link.peers.lookup(host, agent) ?? [])
     return matches.length === 1 ? matches[0] : undefined
@@ -379,7 +391,7 @@ export class HiveFeeds {
           frames.push(['data', ch, entries, { head: feed.head, ...(reset ? { epoch: feed.epoch, floor } : {}) }])
           reader.first = false
           reader.waiting = entries.length > 0
-          if (process.env.DSH_GO_OWNER_WATCH === '1' && reader.waiting && !link.hiveOnly && reader.name.startsWith(this.id + '/s/codex/')) {
+          if (this.goOwnerWatch && reader.waiting && !link.hiveOnly && reader.name.startsWith(this.id + '/s/codex/')) {
             reader.deadline ??= now + 45_000
           }
           reader.sent = entries.at(-1)?.[0] ?? feed.head

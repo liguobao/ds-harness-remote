@@ -170,6 +170,20 @@ const stringLocales = {
     live_task_status_running: 'Виконується',
     live_task_status_waiting: 'Очікує',
   },
+  'values-vi': {
+    ask_agent_process_text: 'Hỏi tác tử',
+    expand_selection_action: 'Chọn dòng',
+    live_task_time_just_now: 'Vừa xong',
+    live_task_time_minutes_ago: '%1$d phút trước',
+    live_task_time_hours_ago: '%1$d giờ trước',
+    live_task_time_days_ago: '%1$d ngày trước',
+    remote_status_connected_named: 'Đã kết nối với %1$s',
+    remote_status_connected: 'Đã kết nối với Host từ xa',
+    remote_status_reconnecting: 'Đang kết nối lại với Host từ xa',
+    remote_status_connecting: 'Đang kết nối với Host từ xa',
+    live_task_status_running: 'Đang chạy',
+    live_task_status_waiting: 'Đang chờ',
+  },
 }
 
 function escapeRegExp(value) {

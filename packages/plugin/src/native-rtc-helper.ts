@@ -7,7 +7,6 @@ import type {
   RtcDataChannel,
   RtcDataChannelInit,
   RtcIceCandidateInit,
-  RtcIceServer,
   RtcPeerConnection,
   RtcPeerConnectionConfiguration,
   RtcPeerConnectionFactory,
@@ -15,7 +14,6 @@ import type {
   RtcStats,
   RtcStatsEntry,
 } from '@ds-harness-remote/webrtc'
-import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
 
 interface HelperResponse {
   id: number
