@@ -529,6 +529,29 @@ describe('DSH Go Hive', () => {
     host.close()
   })
 
+  it('accepts DSH Go historyTurns hint on open and attach', async () => {
+    const { codex, acp } = fixture()
+    const host = new HiveHost(codex, () => false, acp, () => ['opencode'])
+    acp.callHive.mockImplementation(async ({ method }) => {
+      if (method === 'session/new') return { sessionId: 's' }
+      if (method === 'dsh/sessionModes') return {}
+      return {}
+    })
+    const send = (req: unknown) => host.call(envelope(req))
+    const open = await send({
+      op: 'open',
+      backend: 'acp:opencode',
+      lang: 'zh',
+      feed: true,
+      historyTurns: 30,
+      target: { kind: 'create', cwd: '/project' },
+    })
+    expect(open).toMatchObject({ ok: true, result: { key: 'acp:opencode/s' } })
+    const attach = await send({ op: 'attach', key: 'acp:opencode/s', feed: true, historyTurns: 30 })
+    expect(attach).toMatchObject({ ok: true, result: { key: 'acp:opencode/s' } })
+    host.close()
+  })
+
   it('settles pending and future ordinary ACP tools once for the selected conversation', async () => {
     await runScenarios(['antigravity', 'agy', 'claude', 'pi', 'hermes', 'cursor', 'kimi', 'copilot', 'opencode'].map(id => ({
       name: id, run: async () => {
