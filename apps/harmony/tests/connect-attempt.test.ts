@@ -185,6 +185,23 @@ describe('AppRuntime directory backpressure and acknowledged writes', () => {
     }
   })
 
+  it('preserves the rate limit when the plugin inventory retry is also throttled', async () => {
+    vi.useFakeTimers()
+    try {
+      const app = connected()
+      const rpc = vi.fn(async () => ({ ok: false, error: { code: 'RATE_LIMITED', message: 'busy' } }))
+      app.harness = new Harness({ rpc }, 1, () => {}, [])
+      const loading = expect(app.hostPluginInventory()).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+      await vi.advanceTimersByTimeAsync(1499)
+      expect(rpc).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await loading
+      expect(rpc).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('recovers acknowledged creates and forks only for the same verified host and intent', async () => {
     await runScenarios(['create', 'fork'].flatMap(action => ['same', 'other', 'occupied', 'late'].map(mode => ({
       name: action + '-' + mode,

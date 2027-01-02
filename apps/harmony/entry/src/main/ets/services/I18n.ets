@@ -136,6 +136,7 @@ function buildEnglish(): Map<string, string> {
   map.set('主机未应用插件修改', 'The Host did not apply the plugin change');
   map.set('请在主机上重启 DeepSeek Harness', 'Restart DeepSeek Harness on the Host');
   map.set('无法读取主机插件，请检查连接和主机版本后重试。', 'Could not load Host plugins. Check the connection and Host version, then retry.');
+  map.set('请求过于频繁，请稍后再试', 'Too many requests. Please try again later.');
   map.set('插件管理', 'Plugins');
   map.set('自动化任务', 'Automation tasks');
   map.set('打开 DSH Web', 'Open DSH Web');
