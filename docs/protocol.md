@@ -839,6 +839,7 @@ Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-g
 后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
 DSH Go 的 `sessions` 操作以 Unix 毫秒返回 Codex 会话的 `updatedAt`。转换仅在 Go 兼容层执行，原生 `thread/list` 保留上游时间单位。
 Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionId>` 作为会话键。ACP 列表沿用网关的毫秒时间戳。恢复前由网关校验后端、会话及工作区，使用原生 `session/load`，失败时不新建会话。每次重新打开都有独立的 `instanceId` 和订阅地址。`attach` 在当前连接找不到会话时返回 `not-live`，客户端可以调用只读的 `preview` 或发送 `open` 并指定 `target.kind=resume`。预览和恢复都通过当前连接的 `dsh/sessionHistory` 校验访问权限并读取近期文本。预览返回 `{events,hasEarlier}`，恢复时先将历史事件写入连接内的订阅流，不重发消息、工具调用或审批。
+Go 只读跟随 Codex 正在生成的回复时，`cancel` 仍返回 `outcome: "unknown"`，可附带 `error: {code: "read-only", message}`，提示用户在发起本轮的客户端停止。只读连接不会发送中断，也不能据此推断本轮已结束。目标过期或没有活动轮次时不附带此提示。
 审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
 蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
 本机 ACP 的 `open`、`mode`、`room-open.modes` 和 `room-seat-mode` 可显式选择 `bypassPermissions`。该模式仅在当前连接的指定会话生效，允许在运行中启用或撤回。
@@ -975,6 +976,8 @@ GET 只带结构化 query，POST 只带 JSON 对象 payload。操作及字段白
 由 Loader 确认属于已启用 `dsh-grind` 的原始内存处理函数。Remote 必须在 Grind 注册路由前加载，
 未观察到注册、处理函数被替换或身份缺失均拒绝。没有 URL 转发、网页授权、网络回退或写操作重试。
 客户端随应用打包 Grind 原版面板，关闭或切换 Host 时销毁。允许选择 Host 已配置的模型、移入回收站和恢复课程、导入导出课程 JSON。永久删除、插件管理、密钥设置和按 Host 文件路径导入均不开放。
+开课可附带最多 300 字的学习要求。续讲仅传会话 ID，错题追练按片段打开、作答或跳过，仅作答携带答案。
+备考资料搜索通过 `web/materials` 预览（GET）和主动搜索（POST），仅传关键词与语言。使用 `web/add` 时只接受 Grind 的搜索结果编号及考纲或试卷类型，拒绝传入 URL、付费读取参数及工作区文件路径。
 开课材料只接受聊天文本或 Grind 资料 ID，拒绝桌面端文件来源。课程导入只接受课程 JSON，内部课节与资料内容由 Grind 继续校验。
 语音只返回 Host 已配置音色的标识和名称及可用状态，合成仅允许文本、音色、语言和优先级。禁止传入服务地址、密钥或安装命令。课堂和笔记 HTML 只交给原生保存对话框，不在 WebView 执行。音频和导出仍受单条加密消息上限约束。
 手机选择的资料经 `book/chunk` 顺序传输，单片 768 KiB（末片可短），单份上限 32 MiB。每个连接仅暂存一份，断开立即清理，空闲 60 秒清理。分片不能跨插件注册拼接，文件名拒绝路径分隔符、控制字符和单独的 `.`、`..`。只在收齐后向已验证的 Grind 处理函数提交一次 `book/add` 或 `book/photos`，不接受客户端直接调用二者。
@@ -1091,7 +1094,9 @@ Typert Host 必须只宣告与本机 Session wire 对应的一项：v0.1.2 使�
 支持 `remote.history.compact.v1` 的 Host 接受加密 RPC `remote.history.configure`，
 基础 Params 为严格的 `{ "compact": boolean }`，Result 回显所接受的参数。
 模式默认为 `false`，仅绑定当前已认证连接，断线后重置；不修改 Host 配置或会话原始记录，
-不影响其他 Client。移动端全局偏好在每次打开会话前设置，重连重新打开时再次设置。
+不影响其他 Client。移动端在打开会话前确保当前连接采用全局偏好，重连后重新设置。
+Android / iOS 共享 Client 对同一连接、相同能力下连续相同的设置共用在途请求或已确认的结果。
+设置变化按顺序发送。请求失败或回显不符时不复用该结果。
 未声明该能力的旧 Host 不发送此 RPC，也不在移动端做本地精简兜底。
 
 精简作用于 Typert `session/page|history` 与 `session/follow` snapshot、

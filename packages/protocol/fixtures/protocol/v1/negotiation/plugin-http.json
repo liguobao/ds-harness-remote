@@ -2,9 +2,75 @@
   "name": "plugin-http",
   "cases": [
     {
+      "name": "grind-resume",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "lecture/resume", "payload": { "sessionId": "s" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-followup-open",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "lecture/followup", "payload": { "sessionId": "s", "segmentId": "seg", "act": "open" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-followup-answer",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "lecture/followup", "payload": { "sessionId": "s", "segmentId": "seg", "act": "answer", "reply": "B" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-followup-skip",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "lecture/followup", "payload": { "sessionId": "s", "segmentId": "seg", "act": "skip" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-followup-missing-reply",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "lecture/followup", "payload": { "sessionId": "s", "segmentId": "seg", "act": "answer" } },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "grind-materials-preview",
+      "operation": "parseGrindRequest",
+      "input": { "method": "GET", "operation": "web/materials", "query": { "locale": "zh", "words": "" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-materials-search",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "web/materials", "payload": { "locale": "en", "words": "physics" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-materials-empty-search",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "web/materials", "payload": { "locale": "zh", "words": "" } },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "grind-materials-hit",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "web/add", "payload": { "hit": "1-0", "as": "exam" } },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "grind-materials-url",
+      "operation": "parseGrindRequest",
+      "input": { "method": "POST", "operation": "web/add", "payload": { "hit": "1-0", "as": "exam", "url": "https://example.org" } },
+      "expect": { "accepted": false }
+    },
+    {
+      "name": "grind-workspace-files",
+      "operation": "parseGrindRequest",
+      "input": { "method": "GET", "operation": "book/workspace-files", "query": { "workspaceId": "w" } },
+      "expect": { "accepted": false }
+    },
+    {
       "name": "grind-course-books",
       "operation": "parseGrindRequest",
-      "input": { "method": "POST", "operation": "course/start", "payload": { "sessionId": "s", "kind": "short", "locale": "zh", "topic": "sample", "books": [{ "id": "b0123456789", "picks": [[1, 3]] }] } },
+      "input": { "method": "POST", "operation": "course/start", "payload": { "sessionId": "s", "kind": "short", "locale": "zh", "topic": "sample", "brief": "practice daily", "books": [{ "id": "b0123456789", "picks": [[1, 3]] }] } },
       "expect": { "accepted": true }
     },
     {

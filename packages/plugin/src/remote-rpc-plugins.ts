@@ -47,7 +47,7 @@ export function storedRemoteRpcPlugins(input: unknown): RemoteRpcPlugin[] {
   const result = pluginGrants.safeParse(input)
   if (!result.success) return []
   // Older snapshots can include fixed default routes. Keep any additional
-  // permissions, but never count built-in routes against the manual limit.
+  // permissions, but never count fixed default routes against the manual limit.
   return result.data.flatMap(additionalPluginGrants)
 }
 

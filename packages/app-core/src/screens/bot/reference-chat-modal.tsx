@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useInputFocus } from '../../ui/themed-text-input'
 import { triggerSelectionHaptic } from '../../ui/haptics'
 import { CalendarDays, ImagePlus, MessageCircle, MessageSquare, Paperclip, Search, X } from 'lucide-react-native'
@@ -14,6 +14,7 @@ import { radius, spacing, type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ModalSurface } from '../chat/modal'
+import { createModalActionQueue } from '../chat/modal-action-queue'
 import { relativeTime } from '../chat/presentation'
 import { buildReferenceChatGroups, type ReferenceChatCandidate } from './at-menu'
 import { BotAvatar } from './avatar'
@@ -36,8 +37,11 @@ export function BotPlusMenuModal({
   onOpenSchedules?: () => void
 }) {
   const styles = useThemedStyles(createStyles)
+  const pickerActions = useMemo(() => createModalActionQueue(Platform.OS === 'ios'), [])
+  useEffect(() => () => pickerActions.cancel(), [pickerActions])
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={pickerActions.onDismiss} statusBarTranslucent>
       <ModalSurface onClose={onClose}>
         <View style={styles.header}>
           <Text style={styles.title}>{strings.chat.moreActions}</Text>
@@ -59,20 +63,14 @@ export function BotPlusMenuModal({
               <GroupRow
                 icon={ImagePlus}
                 label={strings.chat.addImages}
-                onPress={() => {
-                  onClose()
-                  onPickImages()
-                }}
+                onPress={() => pickerActions.run(onClose, onPickImages)}
               />
             )}
             {onPickFiles !== undefined && (
               <GroupRow
                 icon={Paperclip}
                 label={strings.bots.addFiles}
-                onPress={() => {
-                  onClose()
-                  onPickFiles()
-                }}
+                onPress={() => pickerActions.run(onClose, onPickFiles)}
               />
             )}
             {onOpenSideChat !== undefined && (

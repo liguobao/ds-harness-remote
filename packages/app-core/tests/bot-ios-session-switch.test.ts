@@ -148,6 +148,9 @@ vi.mock('react-native', () => {
 })
 
 vi.mock('lucide-react-native', () => ({
+  ImagePlus: 'ImagePlus',
+  MessageSquare: 'MessageSquare',
+  Paperclip: 'Paperclip',
   ArrowLeftRight: 'ArrowLeftRight',
   Bot: 'Bot',
   Check: 'Check',
@@ -347,6 +350,8 @@ vi.mock('../src/ui/components', () => ({
   BlurHeaderFrame: 'BlurHeaderFrame',
   Button: 'Button',
   EmptyState: 'EmptyState',
+  GroupCard: 'GroupCard',
+  GroupRow: 'GroupRow',
   IconButton: 'IconButton',
   TopBar: 'TopBar',
 }))
@@ -416,6 +421,9 @@ vi.mock('../src/screens/bot-sidebar-section', () => ({
   useBotTeamLoad: () => undefined,
 }))
 
+vi.mock('../src/ui/official-menu-icons', () => ({ OfficialMenuIcons: {} }))
+
+import { BotPlusMenuModal } from '../src/screens/bot/reference-chat-modal'
 import { BotFloatingPopover } from '../src/screens/bot/popover-menu'
 import { BotProfilePage } from '../src/screens/bot/profile-page'
 import type { BotEntry, BotState } from '../src/services/bot-catalog'
@@ -577,6 +585,61 @@ afterEach(() => {
   mockEnv.interruptNextTiming = false
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+describe('Bot plus menu attachments', () => {
+  function mountMenu() {
+    const events: string[] = []
+    const menu = reactHarness.mount(() => {
+      const [visible, setVisible] = reactHarness.useState(true)
+      return BotPlusMenuModal({
+        visible,
+        onClose: () => {
+          events.push('close')
+          setVisible(false)
+        },
+        onReferenceChat: vi.fn(),
+        onPickImages: () => events.push('images'),
+        onPickFiles: () => events.push('files'),
+      })
+    })
+    const press = (icon: string) => triggerCallback(findElement(menu.tree,
+      el => el.type === 'GroupRow' && el.props?.icon === icon)?.props?.onPress)
+    return { menu, events, press }
+  }
+
+  it.each([['ImagePlus', 'images'], ['Paperclip', 'files']] as const)(
+    'waits for iOS dismissal before opening %s once',
+    (icon, action) => {
+      vi.useFakeTimers()
+      const { menu, events, press } = mountMenu()
+      press(icon)
+      expect(asModal(menu.tree).props?.visible).toBe(false)
+      expect(events).toEqual(['close'])
+      press(icon)
+      triggerCallback(asModal(menu.tree).props?.onDismiss)
+      // Before any timer moves, so the 700ms fallback cannot stand in for the dismissal.
+      expect(events).toEqual(['close', action])
+      advanceTimers(1_000)
+      expect(events).toEqual(['close', action])
+    },
+  )
+
+  it('cancels the pending picker when the conversation unmounts', () => {
+    vi.useFakeTimers()
+    const { menu, events, press } = mountMenu()
+    press('ImagePlus')
+    reactHarness.unmount(menu)
+    advanceTimers(1_000)
+    expect(events).toEqual(['close'])
+  })
+
+  it('opens files immediately after closing on Android', () => {
+    mockEnv.platform.OS = 'android'
+    const { events, press } = mountMenu()
+    press('Paperclip')
+    expect(events).toEqual(['close', 'files'])
+  })
 })
 
 describe('iOS DS-Bot session switching modal, scrim, and opacity regression suite (#643)', () => {

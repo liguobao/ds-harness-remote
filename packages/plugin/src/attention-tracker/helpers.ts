@@ -168,7 +168,10 @@ export function botInboxItemId(kind: string, itemId: string): string {
 
 export function truncateText(value: string, maxChars: number): string {
   const normalized = value.replace(/\s+/g, ' ').trim()
-  return normalized.length <= maxChars ? normalized : normalized.slice(0, maxChars)
+  if (normalized.length <= maxChars) return normalized
+  // Never keep half of a surrogate pair at the cut.
+  const end = normalized.codePointAt(maxChars - 1)! > 0xffff ? maxChars - 1 : maxChars
+  return normalized.slice(0, end)
 }
 
 export function truncateId(value: string, maxChars: number): string {

@@ -119,6 +119,8 @@ export class CodexObservers {
 
   has(key: string) { return this.rows.has(key) }
 
+  watchingTurn(key: string) { return !!this.rows.get(key)?.active }
+
   draft(key: string) {
     const row = this.rows.get(key)
     if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return
