@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Animated, Easing, PanResponder, Platform, StyleSheet, useWindowDimensions } from 'react-native'
 import { NavigationFocusProvider } from '../ui/mention-popover'
-import { easingCurve, motionTokens, shouldCommitEdgeSwipeBack, shouldStartEdgeSwipeBack } from '../ui/motion'
+import { motionTokens, shouldCommitEdgeSwipeBack, shouldStartEdgeSwipeBack } from '../ui/motion'
 import { useTheme } from '../ui/theme-context'
-import { useReduceMotion } from '../ui/use-reduce-motion'
 
 export interface RouteLayerProps {
   zIndex: number
-  animateEnter: boolean
+  animate: boolean
   active: boolean
   exiting: boolean
   canEdgeBack: boolean
@@ -18,7 +17,7 @@ export interface RouteLayerProps {
 
 export function RouteLayer({
   zIndex,
-  animateEnter,
+  animate,
   active,
   exiting,
   canEdgeBack,
@@ -27,170 +26,109 @@ export function RouteLayer({
   children,
 }: RouteLayerProps) {
   const { colors } = useTheme()
-  const reduceMotion = useReduceMotion()
-  const { width: windowWidth } = useWindowDimensions()
-  const progress = useRef(new Animated.Value(animateEnter ? 0 : 1)).current
-  const exitProgress = useRef(new Animated.Value(0)).current
-  const swipeX = useRef(new Animated.Value(0)).current
-  const enterAnimRef = useRef<Animated.CompositeAnimation | undefined>(undefined)
-  const swipeAnimRef = useRef<Animated.CompositeAnimation | undefined>(undefined)
-  const swipingOutRef = useRef(false)
-  const unmountedRef = useRef(false)
+  const { width } = useWindowDimensions()
+  // One normalized position for push, pop and interactive back. Reversing a
+  // push retargets the native animation without adding a second displacement.
+  const position = useRef(new Animated.Value(animate ? 1 : 0)).current
+  const entering = useRef(animate)
+  const swipingOut = useRef(false)
   const onExitCompleteRef = useRef(onExitComplete)
   onExitCompleteRef.current = onExitComplete
 
-  const canEdgeSwipe = Platform.OS === 'ios' && canEdgeBack && active && !exiting
-  const gestureRef = useRef({
-    canEdgeSwipe,
-    reduceMotion,
-    windowWidth,
-    onEdgeBack,
-  })
-  gestureRef.current = {
-    canEdgeSwipe,
-    reduceMotion,
-    windowWidth,
-    onEdgeBack,
-  }
+  const interactive = active && !exiting
+  const canEdgeSwipe = Platform.OS === 'ios' && canEdgeBack && interactive
+  const gestureRef = useRef({ canEdgeSwipe, animate, width, onEdgeBack })
+  gestureRef.current = { canEdgeSwipe, animate, width, onEdgeBack }
 
-  useEffect(() => {
-    unmountedRef.current = false
-    return () => {
-      unmountedRef.current = true
-      enterAnimRef.current?.stop()
-      swipeAnimRef.current?.stop()
+  useLayoutEffect(() => {
+    swipingOut.current = false
+    if (!animate) {
+      entering.current = false
+      position.setValue(0)
+      if (exiting) onExitCompleteRef.current?.()
+      return
     }
-  }, [])
-
-  const hasEnteredRef = useRef(!animateEnter)
-
-  useEffect(() => {
-    if (!animateEnter || exiting || hasEnteredRef.current) return
-    progress.setValue(0)
-    const animation = Animated.timing(progress, {
-      toValue: 1,
-      duration: reduceMotion ? motionTokens.duration.reduced : 220,
-      easing: Easing.bezier(...easingCurve('expand')),
+    if (!exiting && !entering.current) return
+    const animation = Animated.timing(position, {
+      toValue: exiting ? 1 : 0,
+      duration: exiting ? motionTokens.route.exit : motionTokens.route.enter,
+      easing: Easing.bezier(...motionTokens.route.slide),
       useNativeDriver: true,
     })
-    enterAnimRef.current = animation
     animation.start(({ finished }) => {
-      if (finished) hasEnteredRef.current = true
+      if (!finished) return
+      entering.current = false
+      if (exiting) onExitCompleteRef.current?.()
     })
-    return () => {
-      animation.stop()
-      if (enterAnimRef.current === animation) enterAnimRef.current = undefined
-    }
-  }, [animateEnter, exiting, progress, reduceMotion])
+    return () => animation.stop()
+  }, [animate, exiting, position])
 
-  useEffect(() => {
-    if (!exiting) return
-    enterAnimRef.current?.stop()
-    swipingOutRef.current = false
-    swipeAnimRef.current?.stop()
-    exitProgress.setValue(0)
-    let cancelled = false
-    const animation = Animated.timing(exitProgress, {
-      toValue: 1,
-      duration: reduceMotion ? 0 : 220,
-      easing: Easing.bezier(...easingCurve('expand')),
-      useNativeDriver: true,
-    })
-    animation.start(() => {
-      if (!cancelled) onExitCompleteRef.current?.()
-    })
+  useLayoutEffect(() => {
+    if (!canEdgeSwipe && !exiting && !entering.current) {
+      swipingOut.current = false
+      position.setValue(0)
+    }
     return () => {
-      cancelled = true
-      animation.stop()
+      if (canEdgeSwipe && !entering.current) {
+        swipingOut.current = false
+        position.stopAnimation()
+      }
     }
-  }, [exiting, exitProgress, reduceMotion])
-
-  useEffect(() => {
-    if (!canEdgeSwipe && !exiting) {
-      swipingOutRef.current = false
-      swipeAnimRef.current?.stop()
-      swipeX.setValue(0)
-    }
-  }, [canEdgeSwipe, exiting, swipeX])
+  }, [canEdgeSwipe, exiting, position])
 
   const panResponder = useMemo(() => {
     const springBack = () => {
-      swipeAnimRef.current?.stop()
-      const anim = Animated.spring(swipeX, {
+      Animated.spring(position, {
         toValue: 0,
-        bounciness: motionTokens.spring.bounciness,
-        speed: motionTokens.spring.speed,
+        ...motionTokens.spring,
+        overshootClamping: true,
         useNativeDriver: true,
-      })
-      swipeAnimRef.current = anim
-      anim.start()
+      }).start()
     }
     return PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: (_evt, gesture) =>
-        gestureRef.current.canEdgeSwipe
-        && !swipingOutRef.current
-        && shouldStartEdgeSwipeBack(gesture.x0, gesture.dx, gesture.dy),
       onMoveShouldSetPanResponderCapture: (_evt, gesture) =>
-        gestureRef.current.canEdgeSwipe
-        && !swipingOutRef.current
+        gestureRef.current.canEdgeSwipe && !entering.current && !swipingOut.current
         && shouldStartEdgeSwipeBack(gesture.x0, gesture.dx, gesture.dy),
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        swipeAnimRef.current?.stop()
-      },
+      onPanResponderGrant: () => position.stopAnimation(),
       onPanResponderMove: (_evt, gesture) => {
-        if (!gestureRef.current.canEdgeSwipe || swipingOutRef.current) return
-        swipeX.setValue(Math.max(0, gesture.dx))
+        const current = gestureRef.current
+        if (!current.canEdgeSwipe || !current.animate || swipingOut.current || current.width <= 0) return
+        position.setValue(Math.max(0, Math.min(1, gesture.dx / current.width)))
       },
+      onPanResponderTerminationRequest: () => false,
       onPanResponderRelease: (_evt, gesture) => {
-        const { canEdgeSwipe: enabled, reduceMotion: reduced, windowWidth: width, onEdgeBack: goBack } = gestureRef.current
-        if (!enabled || swipingOutRef.current) {
-          springBack()
+        const current = gestureRef.current
+        if (!current.canEdgeSwipe || swipingOut.current) return
+        if (!shouldCommitEdgeSwipeBack(gesture.dx, gesture.vx, current.width)) {
+          if (current.animate) springBack()
           return
         }
-        if (shouldCommitEdgeSwipeBack(gesture.dx, gesture.vx, width)) {
-          swipingOutRef.current = true
-          swipeAnimRef.current?.stop()
-          if (reduced || !Number.isFinite(width) || width <= 0) {
-            goBack?.()
-            return
-          }
-          const anim = Animated.timing(swipeX, {
-            toValue: width,
-            duration: 180,
-            easing: Easing.bezier(...easingCurve('retreat')),
-            useNativeDriver: true,
-          })
-          swipeAnimRef.current = anim
-          anim.start(() => {
-            if (!unmountedRef.current && swipingOutRef.current) goBack?.()
-          })
+        if (!current.animate) {
+          current.onEdgeBack?.()
           return
         }
-        springBack()
+        swipingOut.current = true
+        Animated.timing(position, {
+          toValue: 1,
+          duration: motionTokens.route.swipeFinish,
+          easing: Easing.bezier(...motionTokens.route.settle),
+          useNativeDriver: true,
+        }).start(({ finished }) => {
+          if (finished && swipingOut.current) gestureRef.current.onEdgeBack?.()
+        })
       },
       onPanResponderTerminate: () => {
-        if (!swipingOutRef.current) springBack()
+        if (gestureRef.current.canEdgeSwipe && gestureRef.current.animate && !swipingOut.current) springBack()
       },
     })
-  }, [swipeX])
+  }, [position])
 
-  const enterTranslateX = useMemo(
-    () => progress.interpolate({ inputRange: [0, 1], outputRange: [animateEnter && !reduceMotion ? 24 : 0, 0] }),
-    [animateEnter, progress, reduceMotion],
-  )
-  const exitTranslateX = useMemo(
-    () => exitProgress.interpolate({ inputRange: [0, 1], outputRange: [0, reduceMotion ? 0 : 24] }),
-    [exitProgress, reduceMotion],
-  )
   const translateX = useMemo(
-    () => Animated.add(Animated.add(enterTranslateX, swipeX), exitTranslateX),
-    [enterTranslateX, exitTranslateX, swipeX],
+    () => position.interpolate({ inputRange: [0, 1], outputRange: [0, width], extrapolate: 'clamp' }),
+    [position, width],
   )
-
-  const interactive = active && !exiting
 
   return (
     <Animated.View

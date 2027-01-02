@@ -689,12 +689,14 @@ export function WorkspaceFileViewer({
     }
   }
 
+  const openFileRef = useRef(openFile)
+  openFileRef.current = openFile
   const autoPlayed = useRef(false)
   useEffect(() => {
     if (!savedFile || !canPlay || loading || error || autoPlayed.current) return
     autoPlayed.current = true
-    void openFile('video')
-  }, [savedFile, canPlay, loading, error, openFile])
+    void openFileRef.current('video')
+  }, [savedFile, canPlay, loading, error])
 
   const copyPath = async () => {
     setMenuOpen(false)

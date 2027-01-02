@@ -4,7 +4,7 @@ import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Toggle } from '../../ui/toggle'
 import { Minus, Plus } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
-import { object, objects, text, type BotObject } from '../../services/bot-catalog'
+import { objects, text, type BotObject } from '../../services/bot-catalog'
 import { checkedBotView } from '../../services/bot-view'
 import { Button, IconButton } from '../../ui/components'
 import { NativeMarkdown } from '../../ui/markdown'
@@ -20,7 +20,7 @@ type Reply = (action: string, values: BotObject) => void
 /** Native components and a bounded expression interpreter; HTML never executes. */
 export function BotViewCard({ pending, busy, reply, dismiss }: { pending: BotObject; busy: boolean; reply: Reply; dismiss?: () => void }) {
   const styles = useThemedStyles(createBotStyles)
-  const blueprint = useMemo(() => checkedBotView(pending), [pending.view, pending.title])
+  const blueprint = useMemo(() => checkedBotView({ title: pending.title, view: pending.view }), [pending.view, pending.title])
   return <View style={styles.card}>
     {(!!text(pending.title) || dismiss !== undefined) && (
       <View style={styles.row}>

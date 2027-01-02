@@ -18,7 +18,7 @@
   ],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/exhaustive-deps": "warn",
+    "react/exhaustive-deps": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": [
       "error",
@@ -29,7 +29,7 @@
       }
     ],
     "eslint/no-unused-vars": [
-      "warn",
+      "error",
       {
         "argsIgnorePattern": "^_",
         "varsIgnorePattern": "^_"
@@ -61,6 +61,44 @@
       "rules": {
         "react/rules-of-hooks": "off",
         "typescript/no-misused-promises": "off"
+      }
+    },
+    {
+      // Hermes compiler global declarations consumed by `hermesc -include-globals`.
+      "files": [
+        "apps/ios/scripts/hermes-runtime-globals.js"
+      ],
+      "rules": {
+        "eslint/no-unused-vars": "off"
+      }
+    },
+    {
+      // Temporary hot-zone overrides for files currently touched by open upstream PRs
+      // (#1152, #1171, #1174, #1196, #1237, #1264, #1266, #1285, #1293).
+      // Remove each path once its corresponding upstream PR merges and its warnings are cleared.
+      "files": [
+        "packages/app-core/src/screens/chat-screen.tsx",
+        "packages/app-core/src/screens/chat/messages.tsx",
+        "packages/app-core/src/screens/chat/pickers.tsx",
+        "packages/app-core/src/screens/host-sessions-drawer/host-sessions-drawer-body.tsx",
+        "packages/app-core/src/state/session-actions.ts",
+        "packages/app-core/src/state/session-runtime.ts",
+        "packages/app-core/src/state/store-state.ts",
+        "packages/plugin/src/client/settings.ts",
+        "packages/plugin/src/client/workspaces.ts",
+        "packages/plugin/src/control-runtime.ts",
+        "packages/plugin/src/index.ts",
+        "packages/plugin/src/service.ts"
+      ],
+      "rules": {
+        "react/exhaustive-deps": "warn",
+        "eslint/no-unused-vars": [
+          "warn",
+          {
+            "argsIgnorePattern": "^_",
+            "varsIgnorePattern": "^_"
+          }
+        ]
       }
     }
   ]

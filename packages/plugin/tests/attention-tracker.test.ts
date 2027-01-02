@@ -2229,4 +2229,997 @@ describe('HostAttentionTracker', () => {
 
     await tracker.close()
   })
+
+  it('keeps running subagents and provisioning team members active when the parent session is idle', async () => {
+    const manual = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: manual.stream })
+    const turnDiff = { onTurnStarting: vi.fn(), onTurnStarted: vi.fn(), onTurnEnded: vi.fn() }
+    const tracker = new HostAttentionTracker({
+      localGateway: gateway.rootGateway,
+      logger: silentLogger(),
+      turnDiff,
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+
+      manual.push({
+        type: 'baseline',
+        value: {
+          projections: {
+            'parent-1': {
+              asOfSeq: 1,
+              values: {
+                title: 'Release Coordinator',
+                status: 'running',
+                subagentCatalog: [
+                  { id: 'child-direct', mode: 'one-shot', label: 'Lint Worker' },
+                  { id: 'child-ext', mode: 'external', label: 'External Worker', running: true },
+                ],
+                agentTeam: {
+                  members: [
+                    { id: 'member-prov', name: 'builder', description: 'Build Agent', phase: 'provisioning' },
+                    { id: 'member-idle', name: 'reviewer', description: 'Review Agent', phase: 'active' },
+                  ],
+                },
+              },
+            },
+            'child-direct': {
+              asOfSeq: 1,
+              values: { status: 'running' },
+            },
+          },
+        },
+      })
+
+      await vi.waitFor(() => expect(tracker.list().items).toHaveLength(3))
+      expect(tracker.list().items.map(i => [i.sessionId, i.sessionTitle, i.status]).sort()).toEqual([
+        ['child-direct', 'Lint Worker', 'running'],
+        ['member-prov', 'Build Agent', 'running'],
+        ['parent-1', 'Release Coordinator', 'running'],
+      ])
+      expect(turnDiff.onTurnStarted).not.toHaveBeenCalled()
+
+      // Parent finishes and is acknowledged while child-direct and member-prov are still working.
+      manual.push({ type: 'projection', sessionId: 'parent-1', seq: 2, key: 'status', value: 'idle' })
+      await vi.waitFor(() => {
+        expect(tracker.list().items.find(i => i.sessionId === 'parent-1')?.status).toBe('completed_unread')
+      })
+      tracker.ackUnread(['harness:session:parent-1'])
+      expect(tracker.list().digest.runningSessions).toBe(2)
+      expect(tracker.observability().status).toBe('active')
+      expect(tracker.observability().backends.harness.status).toBe('active')
+
+      // Closing the last client $events stream must keep both control-running and roster-provisioning children.
+      tracker.onHarnessEventStreamOpened()
+      tracker.onHarnessEventStreamClosed()
+      expect(tracker.list().items.map(i => [i.sessionId, i.status]).sort()).toEqual([
+        ['child-direct', 'running'],
+        ['member-prov', 'running'],
+      ])
+
+      // Provisioning finishes into idle `active` without starting a turn: cancel without bogus completed_unread.
+      manual.push({
+        type: 'projection',
+        sessionId: 'parent-1',
+        seq: 3,
+        key: 'agentTeam',
+        value: {
+          members: [
+            { id: 'member-prov', name: 'builder', description: 'Build Agent', phase: 'active' },
+            { id: 'member-idle', name: 'reviewer', description: 'Review Agent', phase: 'active' },
+          ],
+        },
+      })
+      await vi.waitFor(() => expect(tracker.list().items.map(i => i.sessionId)).toEqual(['child-direct']))
+      expect(tracker.list().digest.runningSessions).toBe(1)
+
+      // Finishing and acking the last running child transitions confirmed Harness observability to idle.
+      manual.push({ type: 'projection', sessionId: 'child-direct', seq: 4, key: 'status', value: 'idle' })
+      await vi.waitFor(() => {
+        expect(tracker.list().items.find(i => i.sessionId === 'child-direct')?.status).toBe('completed_unread')
+      })
+      tracker.ackUnread(['harness:session:child-direct'])
+      expect(tracker.list().items).toEqual([])
+      expect(tracker.observability().backends.harness).toMatchObject({
+        observation: 'live',
+        passiveSubscription: true,
+        status: 'idle',
+      })
+      expect(tracker.observability().status).toBe('idle')
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('surfaces independent subagent and team member failures without resurrecting historical or acked failures', async () => {
+    const manual = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: manual.stream })
+    const digests: AttentionDigest[] = []
+    const tracker = new HostAttentionTracker({
+      localGateway: gateway.rootGateway,
+      onDigest: digest => { digests.push(digest) },
+      logger: silentLogger(),
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+
+      // Historical failures present in the initial baseline must not create unread alerts.
+      manual.push({
+        type: 'baseline',
+        value: {
+          projections: {
+            'parent-hist': {
+              asOfSeq: 1,
+              values: {
+                status: 'idle',
+                agentTeam: {
+                  members: [
+                    { id: 'old-member', description: 'Old Member', phase: 'failed', error: 'historical error' },
+                    { id: 'member-1', description: 'Security Auditor', phase: 'active' },
+                  ],
+                },
+              },
+            },
+            'old-child': { asOfSeq: 1, values: { turnState: 'failed' } },
+          },
+        },
+      })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+      expect(tracker.list().items).toEqual([])
+
+      // Team member fails independently while parent remains idle.
+      manual.push({
+        type: 'projection',
+        sessionId: 'parent-hist',
+        seq: 2,
+        key: 'agentTeam',
+        value: {
+          members: [
+            { id: 'old-member', description: 'Old Member', phase: 'failed', error: 'historical error' },
+            { id: 'member-1', description: 'Security Auditor', phase: 'failed', error: 'sandbox denied' },
+          ],
+        },
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toHaveLength(1))
+      expect(tracker.list().items[0]).toMatchObject({
+        sessionId: 'member-1',
+        sessionTitle: 'Security Auditor',
+        status: 'failed_unread',
+        summary: 'sandbox denied',
+      })
+      const failDigest = digests.find(d => d.urgentKind === 'turn_failed')!
+      expect(attentionDigestSchema.parse(failDigest)).toEqual(failDigest)
+      expect(JSON.stringify(failDigest)).not.toContain('sandbox denied')
+
+      // Acking member-1 must survive repeated projections carrying the same failed phase.
+      tracker.ackUnread(['harness:session:member-1'])
+      expect(tracker.list().items).toEqual([])
+      manual.push({
+        type: 'projection',
+        sessionId: 'parent-hist',
+        seq: 3,
+        key: 'agentTeam',
+        value: {
+          members: [
+            { id: 'old-member', description: 'Old Member', phase: 'failed', error: 'historical error' },
+            { id: 'member-1', description: 'Security Auditor', phase: 'failed', error: 'sandbox denied' },
+          ],
+        },
+      })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(tracker.list().items).toEqual([])
+
+      // Retrying member-1 and failing again surfaces the new failure.
+      manual.push({
+        type: 'projection',
+        sessionId: 'parent-hist',
+        seq: 4,
+        key: 'agentTeam',
+        value: { members: [{ id: 'member-1', description: 'Security Auditor', phase: 'provisioning' }] },
+      })
+      await vi.waitFor(() => expect(tracker.list().items[0]?.status).toBe('running'))
+      manual.push({
+        type: 'projection',
+        sessionId: 'parent-hist',
+        seq: 5,
+        key: 'agentTeam',
+        value: { members: [{ id: 'member-1', description: 'Security Auditor', phase: 'failed', error: 'retry failed' }] },
+      })
+      await vi.waitFor(() => expect(tracker.list().items[0]).toMatchObject({
+        sessionId: 'member-1',
+        status: 'failed_unread',
+        summary: 'retry failed',
+      }))
+      tracker.ackUnread(['harness:session:member-1'])
+
+      // A fast-failing child projection without a prior `running` frame surfaces once and does not resurrect after ack.
+      manual.push({ type: 'projection', sessionId: 'child-fast-fail', seq: 6, key: 'turnState', value: 'failed' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([
+        { sessionId: 'child-fast-fail', status: 'failed_unread' },
+      ]))
+      tracker.ackUnread(['harness:session:child-fast-fail'])
+      manual.push({ type: 'projection', sessionId: 'child-fast-fail', seq: 7, key: 'turnState', value: 'failed' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(tracker.list().items).toEqual([])
+
+      // A child started via live $events settles to failed_unread when session/control reports failed, and ignores trailing idle.
+      tracker.onHarnessEventStreamOpened()
+      tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-live', true] })
+      expect(tracker.list().items).toMatchObject([{ sessionId: 'child-live', status: 'running' }])
+      manual.push({ type: 'projection', sessionId: 'child-live', seq: 8, key: 'status', value: 'failed' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([
+        { sessionId: 'child-live', status: 'failed_unread' },
+      ]))
+      manual.push({ type: 'projection', sessionId: 'child-live', seq: 9, key: 'status', value: 'idle' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(tracker.list().items).toMatchObject([{ sessionId: 'child-live', status: 'failed_unread' }])
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('recovers completed, cleared-turnState, failed, and answered-question states across an offline control reconnect', async () => {
+    const stream1 = createManualEventStream()
+    const stream2 = createManualEventStream()
+    let opens = 0
+    const observerPeer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(async () => {
+        opens += 1
+        return opens === 1 ? stream1.stream : stream2.stream
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const rootGateway: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(),
+      failure: () => ({ code: 'internal', message: 'fail', details: {} }),
+      createPeer: () => observerPeer,
+    }
+    let now = 10_000
+    const tracker = new HostAttentionTracker({
+      localGateway: rootGateway,
+      logger: silentLogger(),
+      now: () => now,
+      observerBackoffMs: [10],
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(opens).toBe(1))
+
+      stream1.push({
+        type: 'baseline',
+        value: {
+          projections: {
+            'parent-off': {
+              asOfSeq: 1,
+              values: {
+                title: 'Offline Parent',
+                status: 'running',
+                agentTeam: {
+                  members: [{ id: 'member-off', description: 'Offline Worker', phase: 'provisioning' }],
+                },
+                userQuestions: {
+                  active: [{ callId: 'q-answered', state: 'open', questions: [{ question: 'Proceed?' }] }],
+                  settled: [],
+                },
+              },
+            },
+            'child-cleared': { asOfSeq: 1, values: { title: 'Cleared Child', turnState: 'running' } },
+            'child-fail': { asOfSeq: 1, values: { title: 'Failing Child', status: 'idle' } },
+            'old-fail': { asOfSeq: 1, values: { turnState: 'failed' } },
+          },
+        },
+      })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+      expect(tracker.list().items.map(i => [i.id, i.status]).sort()).toEqual([
+        ['harness:question:parent-off:q-answered', 'waiting_question'],
+        ['harness:session:child-cleared', 'running'],
+        ['harness:session:member-off', 'running'],
+        ['harness:session:parent-off', 'running'],
+      ])
+
+      // Simulate control stream drop while tasks finish/fail and another client answers the question.
+      stream1.end()
+      await vi.waitFor(() => expect(tracker.observability().backends.harness).toMatchObject({
+        observation: 'connecting',
+        reason: 'reconnecting',
+      }))
+      await vi.waitFor(() => expect(opens).toBe(2))
+
+      now += 20_000
+      stream2.push({
+        type: 'baseline',
+        value: {
+          projections: {
+            'parent-off': {
+              asOfSeq: 2,
+              values: {
+                title: 'Offline Parent',
+                status: 'idle',
+                agentTeam: {
+                  members: [{ id: 'member-off', description: 'Offline Worker', phase: 'failed', error: 'timed out' }],
+                },
+                userQuestions: { active: [], settled: [{ callId: 'q-answered' }] },
+              },
+            },
+            // turnState cleared on completion while session remains present in baseline
+            'child-cleared': { asOfSeq: 2, values: { title: 'Cleared Child' } },
+            'child-fail': { asOfSeq: 2, values: { title: 'Failing Child', turnState: 'failed' } },
+            'old-fail': { asOfSeq: 2, values: { turnState: 'failed' } },
+          },
+        },
+      })
+
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+      expect(tracker.list().items.map(i => [i.sessionId, i.status, i.summary]).sort()).toEqual([
+        ['child-cleared', 'completed_unread', undefined],
+        ['child-fail', 'failed_unread', undefined],
+        ['member-off', 'failed_unread', 'timed out'],
+        ['parent-off', 'completed_unread', undefined],
+      ])
+      // Answered question is gone and will not reappear for a reconnecting follower.
+      const followEvents: AttentionFollowEvent[] = []
+      const initial = tracker.follow('reconnected-client', async event => { followEvents.push(event) })
+      expect(initial.items.some(i => i.status === 'waiting_question')).toBe(false)
+      expect(initial.digest.runningSessions).toBe(0)
+      expect(initial.digest.pendingQuestions).toBe(0)
+      await vi.waitFor(() => expect(followEvents[0]?.type).toBe('snapshot'))
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('distinguishes unknown from confirmed idle when passive status subscription is missing, reconnecting, or degraded', async () => {
+    // 1. Not started -> unknown across all backends
+    const unstarted = new HostAttentionTracker({ logger: silentLogger() })
+    expect(unstarted.observability()).toMatchObject({
+      status: 'unknown',
+      backends: {
+        harness: { observation: 'unavailable', passiveSubscription: false, status: 'unknown', reason: 'not_started' },
+        'ds-bot': { observation: 'unavailable', passiveSubscription: false, status: 'unknown', reason: 'not_started' },
+        codex: { observation: 'unavailable', passiveSubscription: false, status: 'unknown', reason: 'unsupported' },
+        acp: { observation: 'unavailable', passiveSubscription: false, status: 'unknown', reason: 'unsupported' },
+      },
+    })
+    await unstarted.close()
+
+    // 2. Unsupported Harness version -> unknown even when 0 items, active while $events item exists, back to unknown when cleared
+    const legacyGateway = createRealisticGateway()
+    const legacy = new HostAttentionTracker({ localGateway: legacyGateway.rootGateway, logger: silentLogger() })
+    legacy.start('0.1.7')
+    expect(legacy.observability().status).toBe('unknown')
+    expect(legacy.observability().backends.harness).toMatchObject({
+      observation: 'unavailable',
+      passiveSubscription: false,
+      status: 'unknown',
+      reason: 'unsupported_version',
+    })
+    legacy.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['s1', true] })
+    expect(legacy.observability().status).toBe('active')
+    expect(legacy.observability().backends.harness.status).toBe('active')
+    legacy.onSessionCancelled('harness', 's1')
+    expect(legacy.observability().status).toBe('unknown')
+    expect(legacy.observability().backends.harness.status).toBe('unknown')
+    await legacy.close()
+
+    // 3. No carrier & missing observer peer -> unknown with explicit reason
+    const noCarrier = new HostAttentionTracker({
+      localGateway: { ...legacyGateway.rootGateway, supportsCarrier: false },
+      logger: silentLogger(),
+    })
+    noCarrier.start('0.2.2')
+    expect(noCarrier.observability().backends.harness).toMatchObject({ status: 'unknown', reason: 'no_carrier' })
+    await noCarrier.close()
+
+    const noPeer = new HostAttentionTracker({
+      localGateway: { ...legacyGateway.rootGateway, createPeer: () => undefined },
+      logger: silentLogger(),
+    })
+    noPeer.start('0.2.2')
+    expect(noPeer.observability().backends.harness).toMatchObject({ status: 'unknown', reason: 'no_observer_peer' })
+    await noPeer.close()
+
+    // 4. Terminal session/control error -> unknown (terminal_error)
+    const terminalGateway = createRealisticGateway()
+    const terminal = new HostAttentionTracker({ localGateway: terminalGateway.rootGateway, logger: silentLogger() })
+    terminal.start('0.2.2')
+    await vi.waitFor(() => expect(terminal.observability().backends.harness.reason).toBe('terminal_error'))
+    expect(terminal.observability().status).toBe('unknown')
+    expect(terminal.observability().backends.harness).toMatchObject({
+      observation: 'unavailable',
+      passiveSubscription: false,
+      status: 'unknown',
+      reason: 'terminal_error',
+    })
+    await terminal.close()
+
+    // 5. Live transitions: awaiting_baseline (unknown) -> baseline (idle) -> reconnecting (unknown) -> re-synced (idle) -> closed (unknown)
+    const s1 = createManualEventStream()
+    const s2 = createManualEventStream()
+    const botFeed = createManualEventStream()
+    let controlOpens = 0
+    const peer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(async (endpoint, payload) => {
+        if (endpoint === 'dsBot/call') {
+          const ep = (payload as { args?: { endpoint?: string } }).args?.endpoint
+          if (ep === 'hello') return { ok: true as const, value: { ok: true, value: { api: 1 } } }
+          if (ep === 'state') return { ok: true as const, value: { ok: true, value: { revision: 1, liveKey: 'k1', work: { bots: {}, rooms: {} } } } }
+        }
+        return { ok: true as const, value: undefined }
+      }),
+      open: vi.fn(async endpoint => {
+        if (endpoint === 'session/control') {
+          controlOpens += 1
+          return controlOpens === 1 ? s1.stream : s2.stream
+        }
+        if (endpoint === 'dsBot/feed') return botFeed.stream
+        throw Object.assign(new Error('not found'), { code: 'gateway/not-found' })
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const root: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(),
+      failure: () => ({ code: 'internal', message: 'fail', details: {} }),
+      createPeer: () => peer,
+    }
+    const liveTracker = new HostAttentionTracker({
+      localGateway: root,
+      logger: silentLogger(),
+      observerBackoffMs: [10],
+    })
+    liveTracker.start('0.2.2')
+    expect(liveTracker.observability().status).toBe('unknown')
+    expect(liveTracker.observability().backends.harness).toMatchObject({
+      observation: 'connecting',
+      passiveSubscription: true,
+      status: 'unknown',
+      reason: 'awaiting_baseline',
+    })
+
+    s1.push({ type: 'baseline', value: { projections: {} } })
+    await vi.waitFor(() => expect(liveTracker.observability().status).toBe('idle'))
+    expect(liveTracker.observability().backends.harness).toMatchObject({
+      observation: 'live',
+      passiveSubscription: true,
+      status: 'idle',
+    })
+    expect(liveTracker.observability().backends.codex.status).toBe('unknown')
+    expect(liveTracker.observability().backends.acp.status).toBe('unknown')
+
+    // Starting dsBot/feed keeps overall unknown while ds-bot sync is connecting, then confirmed idle once synced.
+    liveTracker.startBotFeed()
+    expect(liveTracker.observability().backends['ds-bot'].observation).toBe('connecting')
+    expect(liveTracker.observability().status).toBe('unknown')
+    await vi.waitFor(() => expect(liveTracker.observability().backends['ds-bot']).toMatchObject({
+      observation: 'live',
+      passiveSubscription: true,
+      status: 'idle',
+    }))
+    expect(liveTracker.observability().status).toBe('idle')
+
+    // Transient Harness control disconnect downgrades overall from idle back to unknown until reconnect baseline arrives.
+    s1.end()
+    await vi.waitFor(() => expect(liveTracker.observability().backends.harness).toMatchObject({
+      observation: 'connecting',
+      status: 'unknown',
+      reason: 'reconnecting',
+    }))
+    expect(liveTracker.observability().status).toBe('unknown')
+
+    await vi.waitFor(() => expect(controlOpens).toBe(2))
+    s2.push({ type: 'baseline', value: { projections: {} } })
+    await vi.waitFor(() => expect(liveTracker.observability().status).toBe('idle'))
+
+    await liveTracker.close()
+    expect(liveTracker.observability()).toMatchObject({
+      status: 'unknown',
+      backends: {
+        harness: { observation: 'unavailable', status: 'unknown', reason: 'closed' },
+        'ds-bot': { observation: 'unavailable', status: 'unknown', reason: 'closed' },
+      },
+    })
+  })
+
+  it('deduplicates cross-source child failures after ack and clears stale failure history when reconnect baseline drops the field', async () => {
+    const stream1 = createManualEventStream()
+    const stream2 = createManualEventStream()
+    let opens = 0
+    const peer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(async () => {
+        opens += 1
+        return opens === 1 ? stream1.stream : stream2.stream
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const root: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(),
+      failure: () => ({ code: 'internal', message: 'fail', details: {} }),
+      createPeer: () => peer,
+    }
+    const tracker = new HostAttentionTracker({
+      localGateway: root,
+      logger: silentLogger(),
+      observerBackoffMs: [10],
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(opens).toBe(1))
+      stream1.push({
+        type: 'baseline',
+        value: {
+          projections: {
+            'parent-1': { asOfSeq: 1, values: { status: 'idle' } },
+            'hist-fail': { asOfSeq: 1, values: { turnState: 'failed' } },
+          },
+        },
+      })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+      expect(tracker.list().items).toEqual([])
+
+      // Child reports status=failed -> user ACKs -> parent roster reports the same failure -> must NOT resurrect.
+      stream1.push({ type: 'projection', sessionId: 'child-1', seq: 2, key: 'status', value: 'failed' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-1', status: 'failed_unread' }]))
+      tracker.ackUnread(['harness:session:child-1'])
+      expect(tracker.list().items).toEqual([])
+
+      stream1.push({
+        type: 'projection',
+        sessionId: 'parent-1',
+        seq: 3,
+        key: 'subagentCatalog',
+        value: [{ id: 'child-1', mode: 'one-shot', label: 'Worker 1', phase: 'failed', error: 'boom' }],
+      })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(tracker.list().items).toEqual([])
+
+      // Reverse order: parent roster reports failure -> user ACKs -> child status=failed -> must NOT resurrect.
+      stream1.push({
+        type: 'projection',
+        sessionId: 'parent-1',
+        seq: 4,
+        key: 'agentTeam',
+        value: { members: [{ id: 'child-2', description: 'Worker 2', phase: 'failed', error: 'denied' }] },
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-2', status: 'failed_unread' }]))
+      tracker.ackUnread(['harness:session:child-2'])
+      stream1.push({ type: 'projection', sessionId: 'child-2', seq: 5, key: 'turnState', value: 'failed' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(tracker.list().items).toEqual([])
+
+      // Starting a new turn resets failure dedup so a new failure IS reported.
+      stream1.push({ type: 'projection', sessionId: 'child-1', seq: 6, key: 'status', value: 'running' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-1', status: 'running' }]))
+      stream1.push({
+        type: 'projection',
+        sessionId: 'parent-1',
+        seq: 7,
+        key: 'subagentCatalog',
+        value: [{ id: 'child-1', mode: 'one-shot', label: 'Worker 1', phase: 'failed', error: 'second fail' }],
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([
+        { sessionId: 'child-1', status: 'failed_unread', summary: 'second fail' },
+      ]))
+      tracker.ackUnread(['harness:session:child-1'])
+
+      // Reconnect baseline drops `turnState` from `hist-fail` -> next fast-fail MUST surface a new failed_unread.
+      stream1.end()
+      await vi.waitFor(() => expect(opens).toBe(2))
+      stream2.push({
+        type: 'baseline',
+        value: {
+          projections: {
+            'parent-1': { asOfSeq: 8, values: { status: 'idle' } },
+            'hist-fail': { asOfSeq: 8, values: { title: 'Recovered Session' } },
+          },
+        },
+      })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+      expect(tracker.list().items).toEqual([])
+
+      stream2.push({ type: 'projection', sessionId: 'hist-fail', seq: 9, key: 'turnState', value: 'failed' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([
+        { sessionId: 'hist-fail', sessionTitle: 'Recovered Session', status: 'failed_unread' },
+      ]))
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('tracks $events roster lifecycle transitions and retains running state until all overlapping roster sources release it', async () => {
+    const controlStream = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: controlStream.stream })
+    const tracker = new HostAttentionTracker({
+      localGateway: gateway.rootGateway,
+      logger: silentLogger(),
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+      controlStream.push({ type: 'baseline', value: { projections: {} } })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+
+      // $events-only roster: running -> completed finishes into completed_unread; provisioning -> active cancels cleanly.
+      tracker.onHarnessEventStreamOpened()
+      tracker.observeHarnessEventFrame({
+        type: 'emit',
+        event: 'api-session/updated',
+        args: [{
+          sessionId: 'p-ev',
+          running: false,
+          projections: {
+            values: {
+              subagentCatalog: [{ id: 'c-ev-run', mode: 'one-shot', label: 'Event Child', phase: 'running' }],
+              agentTeam: { members: [{ id: 'c-ev-prov', description: 'Event Member', phase: 'provisioning' }] },
+            },
+          },
+        }],
+      })
+      expect(tracker.list().items.map(i => [i.sessionId, i.status]).sort()).toEqual([
+        ['c-ev-prov', 'running'],
+        ['c-ev-run', 'running'],
+      ])
+
+      tracker.observeHarnessEventFrame({
+        type: 'emit',
+        event: 'api-session/updated',
+        args: [{
+          sessionId: 'p-ev',
+          running: false,
+          projections: {
+            values: {
+              subagentCatalog: [{ id: 'c-ev-run', mode: 'one-shot', label: 'Event Child', phase: 'completed' }],
+              agentTeam: { members: [{ id: 'c-ev-prov', description: 'Event Member', phase: 'active' }] },
+            },
+          },
+        }],
+      })
+      expect(tracker.list().items.map(i => [i.sessionId, i.status])).toEqual([
+        ['c-ev-run', 'completed_unread'],
+      ])
+      tracker.ackUnread(['harness:session:c-ev-run'])
+
+      // Two overlapping roster sources (subagentCatalog + agentTeam) hold the same child: releasing only one keeps it running.
+      controlStream.push({
+        type: 'projection',
+        sessionId: 'p-shared',
+        seq: 1,
+        changes: [
+          { key: 'subagentCatalog', val: [{ id: 'c-shared', mode: 'one-shot', label: 'Shared Child', phase: 'running' }] },
+          { key: 'agentTeam', val: { members: [{ id: 'c-shared', description: 'Shared Child', phase: 'provisioning' }] } },
+        ],
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'c-shared', status: 'running' }]))
+
+      // First source releases c-shared -> must remain running because agentTeam still holds provisioning.
+      controlStream.push({
+        type: 'projection',
+        sessionId: 'p-shared',
+        seq: 2,
+        key: 'subagentCatalog',
+        value: [{ id: 'c-shared', mode: 'one-shot', label: 'Shared Child', phase: 'completed' }],
+      })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(tracker.list().items).toMatchObject([{ sessionId: 'c-shared', status: 'running' }])
+
+      // Second source releases c-shared -> now cleanly cancelled.
+      controlStream.push({
+        type: 'projection',
+        sessionId: 'p-shared',
+        seq: 3,
+        key: 'agentTeam',
+        value: { members: [{ id: 'c-shared', description: 'Shared Child', phase: 'active' }] },
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toEqual([]))
+
+      // $events-only running roster item is purged when the last $events stream closes.
+      tracker.observeHarnessEventFrame({
+        type: 'emit',
+        event: 'api-session/updated',
+        args: [{
+          sessionId: 'p-ev',
+          running: false,
+          projections: {
+            values: {
+              subagentCatalog: [{ id: 'c-ev-transient', mode: 'one-shot', label: 'Transient', phase: 'running' }],
+            },
+          },
+        }],
+      })
+      expect(tracker.list().items).toMatchObject([{ sessionId: 'c-ev-transient', status: 'running' }])
+      tracker.onHarnessEventStreamClosed()
+      expect(tracker.list().items).toEqual([])
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('never marks DS-Bot live when feed disconnects before state sync fires, and keeps overall unknown on DS-Bot terminal_error', async () => {
+    const controlStream = createManualEventStream()
+    const feed1 = createManualEventStream()
+    const feed2 = createManualEventStream()
+    let feedOpens = 0
+    let stateCalls = 0
+    let failSecondFeed = false
+
+    const peer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(async (endpoint, payload) => {
+        if (endpoint === 'dsBot/call') {
+          const ep = (payload as { args?: { endpoint?: string } }).args?.endpoint
+          if (ep === 'hello') return { ok: true as const, value: { ok: true, value: { api: 1 } } }
+          if (ep === 'state') {
+            stateCalls += 1
+            return { ok: true as const, value: { ok: true, value: { revision: stateCalls, liveKey: `k${stateCalls}`, work: { bots: {}, rooms: {} } } } }
+          }
+        }
+        return { ok: true as const, value: undefined }
+      }),
+      open: vi.fn(async endpoint => {
+        if (endpoint === 'session/control') return controlStream.stream
+        if (endpoint === 'dsBot/feed') {
+          feedOpens += 1
+          if (feedOpens === 1) return feed1.stream
+          if (failSecondFeed) {
+            throw Object.assign(new Error('forbidden'), { code: 'gateway/interactions-forbidden' })
+          }
+          return feed2.stream
+        }
+        throw Object.assign(new Error('not found'), { code: 'gateway/not-found' })
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const root: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(),
+      failure: () => ({ code: 'internal', message: 'fail', details: {} }),
+      createPeer: () => peer,
+    }
+
+    // Use a long backoff so the 150ms state sync timer would have fired during reconnect if not cancelled!
+    const tracker = new HostAttentionTracker({
+      localGateway: root,
+      logger: silentLogger(),
+      observerBackoffMs: [400],
+    })
+    try {
+      tracker.start('0.2.2')
+      controlStream.push({ type: 'baseline', value: { projections: {} } })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+
+      tracker.startBotFeed()
+      await vi.waitFor(() => expect(feedOpens).toBe(1))
+
+      // Drop feed1 immediately before the 150ms state sync timer fires.
+      failSecondFeed = true
+      feed1.end()
+      await vi.waitFor(() => expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'connecting',
+        reason: 'reconnecting',
+      }))
+
+      // Wait past the 150ms timer window: stale timer must NOT dispatch state sync or flip ds-bot to live!
+      await new Promise(resolve => setTimeout(resolve, 220))
+      expect(stateCalls).toBe(0)
+      expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'connecting',
+        status: 'unknown',
+        reason: 'reconnecting',
+      })
+      expect(tracker.observability().status).toBe('unknown')
+
+      // When feed2 fails terminally after DS-Bot hello had succeeded, overall must stay unknown (never idle).
+      await vi.waitFor(() => expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'unavailable',
+        status: 'unknown',
+        reason: 'terminal_error',
+      }), { timeout: 2000 })
+      expect(tracker.observability().backends.harness.status).toBe('idle')
+      expect(tracker.observability().status).toBe('unknown')
+    } finally {
+      await tracker.close()
+    }
+
+    // Contrast: a plain Harness Host without DS-Bot installed (`hello` -> gateway/not-found -> reason: unsupported) still reports idle.
+    const plainControl = createManualEventStream()
+    const plainPeer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(async endpoint => {
+        if (endpoint === 'dsBot/call') {
+          return { ok: false as const, error: { code: 'gateway/not-found', message: 'not found', details: {} } }
+        }
+        return { ok: true as const, value: undefined }
+      }),
+      open: vi.fn(async endpoint => {
+        if (endpoint === 'session/control') return plainControl.stream
+        throw Object.assign(new Error('not found'), { code: 'gateway/not-found' })
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const plainTracker = new HostAttentionTracker({
+      localGateway: { ...root, createPeer: () => plainPeer },
+      logger: silentLogger(),
+    })
+    try {
+      plainTracker.start('0.2.2')
+      plainTracker.startBotFeed()
+      plainControl.push({ type: 'baseline', value: { projections: {} } })
+      await vi.waitFor(() => expect(plainTracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'unavailable',
+        status: 'unknown',
+        reason: 'unsupported',
+      }))
+      await vi.waitFor(() => expect(plainTracker.observability().backends.harness.status).toBe('idle'))
+      expect(plainTracker.observability().status).toBe('idle')
+    } finally {
+      await plainTracker.close()
+    }
+  })
+
+  it('preserves failure deduplication when a failed child is removed from its parent roster after ack', async () => {
+    const controlStream = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: controlStream.stream })
+    const tracker = new HostAttentionTracker({
+      localGateway: gateway.rootGateway,
+      logger: silentLogger(),
+      debounceMs: 20,
+    })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+      controlStream.push({ type: 'baseline', value: { projections: { 'parent-1': { asOfSeq: 1, values: { status: 'idle' } } } } })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+
+      // Roster reports child-1 running, then child-1 fails and is acknowledged.
+      controlStream.push({
+        type: 'projection',
+        sessionId: 'parent-1',
+        seq: 2,
+        key: 'subagentCatalog',
+        value: [{ id: 'child-1', mode: 'one-shot', label: 'Worker 1', phase: 'running' }],
+      })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-1', status: 'running' }]))
+
+      controlStream.push({ type: 'projection', sessionId: 'child-1', seq: 3, key: 'status', value: 'failed' })
+      await vi.waitFor(() => expect(tracker.list().items).toMatchObject([{ sessionId: 'child-1', status: 'failed_unread' }]))
+      tracker.ackUnread(['harness:session:child-1'])
+      expect(tracker.list().items).toEqual([])
+
+      // Parent clears its roster (invoking cancellation cleanup) and a repeated failed projection arrives: must NOT resurrect!
+      controlStream.push({ type: 'projection', sessionId: 'parent-1', seq: 4, key: 'subagentCatalog', value: [] })
+      controlStream.push({ type: 'projection', sessionId: 'child-1', seq: 5, key: 'status', value: 'failed' })
+      await new Promise(resolve => setTimeout(resolve, 25))
+      expect(tracker.list().items).toEqual([])
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('does not let a slow in-flight DS-Bot state RPC from a previous attempt block reconnect sync', async () => {
+    const controlStream = createManualEventStream()
+    const feed1 = createManualEventStream()
+    const feed2 = createManualEventStream()
+    let feedOpens = 0
+    let stateCalls = 0
+    let releaseFirstStateRpc: (() => void) | undefined
+    const firstStateDispatched = new Promise<void>(resolve => {
+      releaseFirstStateRpc = resolve
+    })
+    let finishFirstStateRpc: (() => void) | undefined
+    const firstStateGate = new Promise<void>(resolve => {
+      finishFirstStateRpc = resolve
+    })
+
+    const peer: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(async (endpoint, payload) => {
+        if (endpoint === 'dsBot/call') {
+          const ep = (payload as { args?: { endpoint?: string } }).args?.endpoint
+          if (ep === 'hello') return { ok: true as const, value: { ok: true, value: { api: 1 } } }
+          if (ep === 'state') {
+            stateCalls += 1
+            const callNum = stateCalls
+            if (callNum === 1) {
+              releaseFirstStateRpc?.()
+              // Intentionally hang across disconnect/reconnect without rejecting on signal.
+              await firstStateGate
+              return { ok: true as const, value: { ok: true, value: { revision: 1, liveKey: 'stale', work: { bots: { b1: { active: true } }, rooms: {} } } } }
+            }
+            return { ok: true as const, value: { ok: true, value: { revision: 2, liveKey: 'fresh', work: { bots: {}, rooms: {} } } } }
+          }
+        }
+        return { ok: true as const, value: undefined }
+      }),
+      open: vi.fn(async endpoint => {
+        if (endpoint === 'session/control') return controlStream.stream
+        if (endpoint === 'dsBot/feed') {
+          feedOpens += 1
+          return feedOpens === 1 ? feed1.stream : feed2.stream
+        }
+        throw Object.assign(new Error('not found'), { code: 'gateway/not-found' })
+      }),
+      failure: error => ({ code: (error as { code?: string }).code ?? 'internal', message: 'fail', details: {} }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const root: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(),
+      dispatch: vi.fn(),
+      open: vi.fn(),
+      failure: () => ({ code: 'internal', message: 'fail', details: {} }),
+      createPeer: () => peer,
+    }
+
+    const tracker = new HostAttentionTracker({
+      localGateway: root,
+      logger: silentLogger(),
+      observerBackoffMs: [10],
+    })
+    try {
+      tracker.start('0.2.2')
+      controlStream.push({ type: 'baseline', value: { projections: {} } })
+      await vi.waitFor(() => expect(tracker.observability().backends.harness.observation).toBe('live'))
+
+      tracker.startBotFeed()
+      await firstStateDispatched
+      expect(stateCalls).toBe(1)
+
+      // Drop feed1 while attempt #1's state RPC is still pending, then reconnect feed2 quickly.
+      feed1.end()
+      await vi.waitFor(() => expect(feedOpens).toBe(2))
+
+      // Attempt #2's 150ms timer must NOT be blocked by attempt #1's still-in-flight RPC!
+      await vi.waitFor(() => expect(stateCalls).toBe(2), { timeout: 1000 })
+      await vi.waitFor(() => expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'live',
+        status: 'idle',
+      }))
+      expect(tracker.observability().status).toBe('idle')
+
+      // Letting attempt #1's stale RPC resolve afterwards must NOT inject stale bot work or disrupt attempt #2.
+      finishFirstStateRpc?.()
+      await new Promise(resolve => setTimeout(resolve, 25))
+      expect(tracker.list().items).toEqual([])
+      expect(tracker.observability().backends['ds-bot']).toMatchObject({
+        observation: 'live',
+        status: 'idle',
+      })
+      expect(tracker.observability().status).toBe('idle')
+    } finally {
+      finishFirstStateRpc?.()
+      await tracker.close()
+    }
+  })
 })

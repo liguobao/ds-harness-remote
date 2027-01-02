@@ -5,7 +5,7 @@ import { applyCursorFrame, createAcpSession, createAcpWorkspace, foldAcpHistory,
 
 describe('OpenCode catalog and recovery', () => {
   it('rediscovers Host sessions and preserves an empty local session and running state during reconnect', async () => {
-    const call = vi.fn(async (method: string, params: any) => method === 'dsh/workspaceList'
+    const call = vi.fn(async (method: string, _params: any) => method === 'dsh/workspaceList'
       ? [{ path: '/host/project', title: 'OpenCode Project' }]
       : { items: [{ conversationId: 'opc-conv-1', title: 'Saved opencode conversation', updatedAt: 456 }] })
     const client = { call } as unknown as AgentAcpClient

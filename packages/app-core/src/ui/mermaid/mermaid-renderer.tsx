@@ -227,7 +227,7 @@ export function useMermaidDiagram(source: string | undefined, theme: MermaidThem
   useEffect(() => {
     // theme is part of key, so the request always matches the subscription.
     if (key !== undefined && source !== undefined) renderer.request(key, source, theme)
-  }, [key])
+  }, [key, source, theme])
   return state
 }
 

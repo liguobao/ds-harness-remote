@@ -158,6 +158,9 @@ export function PdfPreview({
     }
   }, [pages, send])
 
+  const pageRef = useRef(page)
+  pageRef.current = page
+
   useEffect(() => {
     if (pages <= 0) return
     if (!railOpen) {
@@ -166,11 +169,12 @@ export function PdfPreview({
       }
       return
     }
-    requestMissingThumbnails(page - THUMB_PREFETCH_MARGIN, page + THUMB_PREFETCH_MARGIN + 3)
+    const currentPage = pageRef.current
+    requestMissingThumbnails(currentPage - THUMB_PREFETCH_MARGIN, currentPage + THUMB_PREFETCH_MARGIN + 3)
     const timer = setTimeout(() => {
       try {
         railList.current?.scrollToIndex({
-          index: Math.max(0, Math.min(pages - 1, page - 1)),
+          index: Math.max(0, Math.min(pages - 1, currentPage - 1)),
           viewPosition: 0.4,
           animated: false,
         })
@@ -179,7 +183,7 @@ export function PdfPreview({
       }
     }, 16)
     return () => clearTimeout(timer)
-  }, [railOpen, pages, ready])
+  }, [railOpen, pages, ready, requestMissingThumbnails, send])
 
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     if (viewableItems.length === 0) return
