@@ -1078,6 +1078,8 @@ Host 的 Bot/Agent 界面模式仅为页面本地偏好，不影响 `api/bot` �
     "harness.remote.v3",
     "harness.remote.transfer.v1",
     "remote.session.list.archive-filter.v1",
+    "remote.session.list.scope.v1",
+    "remote.session.list.pagination.v1",
     "workspace.upload.v1",
     "workspace.upload.binary.v1"
   ]
@@ -1159,6 +1161,8 @@ Host 已启用且实现该后端协议，不代表 CLI 已初始化完成。ACP 
 `remote.session.events.v1` 声明 Host 的 `$events` 流具备真实转发能力（而非缺少 `@deepseek-ai/dsh-api-remotes` 时的空转兜底），会持续推送 `api-session/added|removed|status|activity|error` 事件，且 `session/control` 与 `workspace/list` 语义就绪；Client 据此可停止周期性全量 `session/list` 轮询，改为增量更新并在新建/移除未知根会话时按需同步工作区目录。
 
 `remote.session.list.archive-filter.v1` 声明 Host 已接入本地归档注册表（`workspaceRegistry.archivedSessionIds`），且 `session/list` 支持按需归档筛选与轻量裁剪：显式 `archivedFilter: "active"` 会排除 `archivedSessionIds` 中的会话及其 `origin === "subagent"` 后代（保留已归档会话分叉出的独立活跃会话）；`archivedFilter: "archived"` 仅返回已归档会话；`archivedFilter: "all"` 返回全量会话。对支持该能力的 Client，默认列表请求应显式附带 `archivedFilter: "active"`，查看已归档列表时按需附带 `"archived"`（未宣告该能力时不得发送 `archivedFilter`）。为兼顾未升级客户端与第三方客户端在所有传输路径（含 `Relay` 与 `LAN`/`P2P`/`TURN`）下的「全部 / 已归档 / 取消归档」兼容性，当省略 `archivedFilter` 时，Host 统一默认按 `"all"` 处理；所有以 `"archived"` 或 `"all"` 返回的已归档会话及其 subagent 后代均会被裁剪为仅保留标题（`title` 与 `projections.values.title`），且超过 `2,048` 行预算时严格优先保留未归档活跃根会话。
+
+`remote.session.list.scope.v1` 声明 Host 可在裁剪前按登记工作区读取会话摘要，并明确标识结果是否截断。该能力要求 `session/list` 探测通过，同时可读取归档列表及工作区登记表。Client 仅在当前连接协商了此能力与 `remote.session.list.archive-filter.v1` 后发送 `sessionListScope`。只有还协商了 `remote.session.list.pagination.v1` 才可传入 `limit` 或续页游标。
 
 ### 17.1 工作区类型能力声明（workspaceTypes）
 
@@ -1308,6 +1312,22 @@ Params：
 ```
 
 当 `endpoint === "session/list"` 时，`harness.remote.call` 可选接收外层字段 `archivedFilter?: "active" | "archived" | "all"`（无论 `Relay` 还是非 `Relay` 通道，缺省时统一按 `"all"` 处理以保持旧版及第三方客户端的「全部 / 已归档」视图兼容，支持该能力的客户端默认列表应显式传 `"active"`；已归档行在 `"archived"` / `"all"` 视图中仅保留标题投影）；该字段绝不注入上游 Typert `payload`，对其他 `endpoint` 传入 `archivedFilter` 必须 fail-closed 拒绝并返回 `INVALID_MESSAGE`。
+
+`sessionListScope` 与 `archivedFilter` 同级，省略时保持旧客户端的行为。它只适用于 `session/list`。首页使用 `{args:{}}` 或 `{args:{_request:{}}}`。续页只把上页返回的 `nextCursor` 原样放在 `payload.args._request.cursor`。Remote 消费游标后复用首页对应的空请求，工作区和页大小也不下发给 Harness。
+
+```json
+{
+  "endpoint": "session/list",
+  "payload": { "args": { "_request": {} } },
+  "archivedFilter": "active",
+  "sessionListScope": { "workspaceId": "project-A", "limit": 100 }
+}
+```
+
+- `sessionListScope` 传 `{}` 读取全局，传 `workspaceId` 读取已登记工作区。ID 来自 `workspace/follow`，长度 1 至 128，不含 NUL 和首尾空白。`limit` 可选，取 1 至 2,048 的整数，默认 2,048。
+- Host 在完整目录中按父链处理归档，再核对工作区成员和执行根目录。指定默认环境时以环境主目录为准，不接受客户端路径和成员清单。未知和不可访问的工作区均返回空列表。大目录优先返回根会话，后续页仍可读到其他成员。
+- 成功响应为 `{ok:true,value:{items,truncated,nextCursor?}}`。每页按实际投影后的 UTF-8 JSON 计入分隔符与游标，整个 value 至多 2 MiB。装不下本页但能独立成页的行留给下一页。单行超出整页预算时跳过该行并置 `truncated:true`，继续处理后面的行。只要任意一页发生跳过，最后一页仍会返回 `truncated:true`。仅以 `nextCursor` 是否存在判断能否续页。不要把跳过行的结果当作完整计数，或把单页结果覆盖全局缓存。
+- 游标为不透明字符串，最多 128 字符，与归档筛选、工作区及匹配行次序绑定，不授予访问权限。每页重新核对登记。过期、错用或无效的游标返回 `INVALID_MESSAGE`，丢弃此前部分结果并从首页重新加载。每台 Host 最多同时处理 8 次此类读取，超额返回 `RATE_LIMITED`。扫描中目录失效返回 `HARNESS_UNAVAILABLE`。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前
 拒绝空路径、NUL、相对路径与根目录；创建和官方注册必须使用完全相同的路径（保留空格及

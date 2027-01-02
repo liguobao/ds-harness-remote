@@ -739,6 +739,8 @@ export const harnessCapabilityValues = [
   'remote.compaction.async.v1',
   'remote.session.events.v1',
   'remote.session.list.archive-filter.v1',
+  'remote.session.list.scope.v1',
+  'remote.session.list.pagination.v1',
   'workspace.upload.v1',
   'workspace.upload.binary.v1',
   'harness.api.v1',
@@ -1012,6 +1014,21 @@ export interface HarnessRemoteCallParams {
   payload: unknown
   /** Optional archive filter for `session/list` when Host advertises `remote.session.list.archive-filter.v1`. */
   archivedFilter?: SessionListArchivedFilter
+  /** Requires remote.session.list.scope.v1. An empty object requests global truncation metadata. */
+  sessionListScope?: SessionListScope
+}
+
+export interface SessionListScope {
+  workspaceId?: string
+  /** Optional page size. Send the continuation separately in payload.args._request.cursor. */
+  limit?: number
+}
+
+export interface ScopedSessionList<T> {
+  items: T[]
+  /** Also true for a skipped oversized row. Only nextCursor indicates another page. */
+  truncated: boolean
+  nextCursor?: string
 }
 
 export interface HarnessRemoteStreamOpenParams {
@@ -1060,6 +1077,11 @@ export interface HarnessRemoteStreamClosedData {
 export const REMOTE_COMPACTION_CAPABILITY = 'remote.compaction.async.v1'
 export const REMOTE_SESSION_EVENTS_CAPABILITY = 'remote.session.events.v1'
 export const REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = 'remote.session.list.archive-filter.v1'
+export const REMOTE_SESSION_LIST_SCOPE_CAPABILITY = 'remote.session.list.scope.v1'
+export const REMOTE_SESSION_LIST_PAGINATION_CAPABILITY = 'remote.session.list.pagination.v1'
+export const SESSION_LIST_CURSOR_MAX_LENGTH = 128
+export const SESSION_LIST_ROW_BUDGET = 2_048
+export const SESSION_LIST_SCOPE_BYTES = 2 * 1024 * 1024
 export const sessionListArchivedFilters = ['active', 'archived', 'all'] as const
 export type SessionListArchivedFilter = typeof sessionListArchivedFilters[number]
 

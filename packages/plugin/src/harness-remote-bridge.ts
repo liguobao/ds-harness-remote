@@ -221,6 +221,12 @@ export class HarnessRemoteBridge {
 
   async call(input: unknown, binaryWorkspaceRead = false, options?: { additional?: boolean }): Promise<TypertRpcResult> {
     const rawParams = callSchema.parse(input) as HarnessRemoteCallParams
+    if (rawParams.sessionListScope !== undefined) {
+      if (rawParams.endpoint !== 'session/list') {
+        throw new RpcError('INVALID_MESSAGE', 'Session list scope requires session/list.')
+      }
+      if (!this.sessionListCache) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable.')
+    }
     if (rawParams.archivedFilter !== undefined && rawParams.endpoint !== 'session/list') {
       throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
     }
@@ -442,8 +448,9 @@ export class HarnessRemoteBridge {
     if (this.terminalCarrier !== undefined && (params.endpoint === 'terminal/write' || params.endpoint === 'terminal/resize')) {
       return { nativeResult: await this.terminalCarrier.call(params.endpoint, nativePayload, signal) }
     }
-    if (params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)) {
-      const sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)
+    if (params.endpoint === 'session/list' && this.sessionListCache !== undefined
+      && (params.sessionListScope !== undefined || isDefaultSessionListPayload(nativePayload))) {
+      const sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter, params.sessionListScope)
       return { nativeResult: sessionListLookup.result, sessionListLookup }
     }
     return {

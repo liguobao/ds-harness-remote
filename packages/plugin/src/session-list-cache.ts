@@ -1,4 +1,16 @@
-import type { SessionListArchivedFilter } from '@ds-harness-remote/protocol'
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import { posix, win32 } from 'node:path'
+import {
+  SESSION_LIST_ROW_BUDGET,
+  SESSION_LIST_CURSOR_MAX_LENGTH,
+  SESSION_LIST_SCOPE_BYTES,
+  type ScopedSessionList,
+  type SessionListArchivedFilter,
+  type SessionListScope,
+} from '@ds-harness-remote/protocol'
+import { hostPathSyntax, isAbsoluteHostPath } from './host-path.js'
+import type { TransferServices } from './session-transfer.js'
 import { RpcError } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
 
@@ -37,6 +49,7 @@ export interface HostSessionListCacheOptions {
   now?: () => number
   monotonicNow?: () => number
   readArchivedSessionIds?: ReadArchivedSessionIds
+  readWorkspaceRegistry?: () => TransferServices['workspaces']
 }
 
 export interface SessionListInvalidateOptions {
@@ -126,15 +139,7 @@ const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 const MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024
 const MAX_UNKNOWN_PROJECTION_BYTES = 4096
 
-/**
- * A session catalogue above the client row bound cannot be listed at all: every
- * client validates the shared list against a fixed maximum (2 048 rows today)
- * before it filters by workspace, so one large account blanks the whole Remote
- * surface (measured 5 431 rows, 4 701 of them subagent Sessions). Degrade only
- * when the bound is actually exceeded, and degrade by dropping the rows that no
- * client lists as roots instead of failing the listing.
- */
-const SESSION_LIST_ROW_BUDGET = 2_048
+const MAX_PENDING_SCOPED_LISTS = 8
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -178,6 +183,14 @@ function filterSessionProjections(session: unknown): unknown {
   }
 }
 
+/**
+ * A session catalogue above the client row bound cannot be listed at all: every
+ * client validates the shared list against a fixed maximum (2 048 rows today)
+ * before it filters by workspace, so one large account blanks the whole Remote
+ * surface (measured 5 431 rows, 4 701 of them subagent Sessions). Degrade only
+ * when the bound is actually exceeded, and degrade by dropping the rows that no
+ * client lists as roots instead of failing the listing.
+ */
 function trimSessionCatalogRows(
   endpoint: string | undefined,
   items: unknown[],
@@ -390,36 +403,154 @@ function sanitizeSessionListResult(result: TypertRpcResult): TypertRpcResult {
     .map(withSessionRowTitle))
 }
 
+type WorkspaceRegistry = NonNullable<TransferServices['workspaces']>
+
+// Only a current registration and an exact execution-root match can select a
+// summary. Never accept a path from the Client or read a session by guessed ID.
+function workspaceRows(items: unknown[], registry: WorkspaceRegistry, id: string): unknown[] {
+  try {
+    const workspace = registry.get(id)
+    if (!workspace || !Array.isArray(workspace.sessionIds)) return []
+    const root = workspace.defaultEnvironmentId === undefined
+      ? workspace.path
+      : registry.environments?.mainDirectory(workspace.defaultEnvironmentId)
+    if (typeof root !== 'string' || !isAbsoluteHostPath(root) || root.includes('\0')) return []
+    const members = new Set(workspace.sessionIds)
+    const syntax = hostPathSyntax(root)
+    const path = syntax === 'win32' ? win32 : posix
+    return items.filter(row => isRecord(row) && typeof row.sessionId === 'string' && members.has(row.sessionId)
+      && typeof row.cwd === 'string' && !row.cwd.includes('\0') && isAbsoluteHostPath(row.cwd)
+      && hostPathSyntax(row.cwd) === syntax && path.relative(root, row.cwd) === '')
+  } catch {
+    // A missing registration, revoked access and a stale environment are indistinguishable.
+    return []
+  }
+}
+
+interface SessionListPage extends SessionListScope {
+  emptyArgs?: boolean
+  cursor?: string
+  /** Applied after archive redaction. Budget exactly the row sent on the wire. */
+  projectRow?: (row: unknown) => unknown
+}
+
+const cursorPayload = z.strictObject({
+  args: z.strictObject({
+    _request: z.strictObject({
+      cursor: z.string().max(SESSION_LIST_CURSOR_MAX_LENGTH).regex(/^v1\.[er]\.(?:full|skip)\.[A-Za-z0-9_-]{43}\.\d{10}$/u),
+    }),
+  }),
+})
+
+function pageOrder(items: unknown[], archivedSet?: ReadonlySet<string>): unknown[] {
+  if (items.length <= SESSION_LIST_ROW_BUDGET) return items
+  // Preserve the legacy first page's root priority without losing its tail.
+  return items.slice().sort((left, right) =>
+    Number(isListableRemoteSession(right)) - Number(isListableRemoteSession(left))
+    || Number(isArchivedRow(left, archivedSet)) - Number(isArchivedRow(right, archivedSet))
+    || updatedAtOf(right) - updatedAtOf(left))
+}
+
+function boundScopedList(
+  rows: unknown[],
+  page: SessionListPage,
+  filter: SessionListArchivedFilter,
+  archived: ReadonlySet<string> | undefined,
+): ScopedSessionList<unknown> {
+  // Bind the offset to the filtered order, not to a scan's short TTL. This
+  // detects changes between pages. Every read still checks live membership.
+  const digest = createHash('sha256')
+  digest.update(JSON.stringify([filter, page.workspaceId ?? null]))
+  for (const row of rows) digest.update(JSON.stringify([isRecord(row) ? row.sessionId : null]))
+  const prefix = page.emptyArgs ? 'v1.e.' : 'v1.r.'
+  // Keep the cursor width fixed for byte accounting. An omission on any page
+  // makes even the final combined result incomplete.
+  let skipped = page.cursor?.includes('.skip.') ?? false
+  function token(offset: number): string {
+    const status = skipped ? 'skip' : 'full'
+    const index = String(offset).padStart(10, '0')
+    const checksum = digest.copy().update(status + index).digest('base64url')
+    return prefix + status + '.' + checksum + '.' + index
+  }
+  let position = 0
+  if (page.cursor !== undefined) {
+    position = Number(page.cursor.slice(-10))
+    if (position < 1 || position >= rows.length || token(position) !== page.cursor) {
+      throw new RpcError('INVALID_MESSAGE', 'Invalid or stale session list cursor. Restart at the first page.')
+    }
+  }
+
+  const limit = page.limit ?? SESSION_LIST_ROW_BUDGET
+  const finalBytes = Buffer.byteLength(JSON.stringify({ items: [], truncated: false }))
+  const moreBytes = Buffer.byteLength(JSON.stringify({ items: [], truncated: true, nextCursor: token(0) }))
+  const items: unknown[] = []
+  let rowBytes = 0
+  for (; position < rows.length && items.length < limit; position++) {
+    const row = rows[position]
+    const safe = archived && isRecord(row) && typeof row.sessionId === 'string' && archived.has(row.sessionId)
+      ? stripArchivedSessionProjections(row)
+      : row
+    const item = page.projectRow === undefined ? safe : page.projectRow(safe)
+    const bytes = Buffer.byteLength(JSON.stringify(item))
+    const overhead = position + 1 < rows.length ? moreBytes : finalBytes
+    if (bytes + overhead > SESSION_LIST_SCOPE_BYTES) {
+      // This row cannot fit even on a fresh page. Advance past it exactly once.
+      skipped = true
+      continue
+    }
+    const total = rowBytes + bytes + (items.length === 0 ? 0 : 1)
+    if (total + overhead > SESSION_LIST_SCOPE_BYTES) break
+    items.push(item)
+    rowBytes = total
+  }
+  if (position < rows.length) return { items, truncated: true, nextCursor: token(position) }
+  return { items, truncated: skipped }
+}
+
 function projectSessionListResult(
   sanitizedResult: TypertRpcResult,
-  options?: FilterSessionListOptions,
+  options: FilterSessionListOptions,
+  scope?: { request: SessionListPage; registry: WorkspaceRegistry },
 ): TypertRpcResult {
-  const archivedSet = options?.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
-  return transformSessionListResult(sanitizedResult, items => {
+  const archivedSet = options.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
+  function project(items: unknown[]): ScopedSessionList<unknown> {
+    // Resolve archived ancestors against the whole scan, even if they are no
+    // longer members of the selected workspace.
     const archivedOrSubagentIds = archivedSet !== undefined && archivedSet.size > 0
       ? collectArchivedAndSubagentIds(items, archivedSet)
       : undefined
-    const projected = trimSessionCatalogRows(
-      'session/list',
-      filterArchivedSessionRows('session/list', items, options, archivedSet, archivedOrSubagentIds),
-      archivedSet,
-    )
-    return archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
+    const filtered = filterArchivedSessionRows('session/list', items, options, archivedSet, archivedOrSubagentIds)
+    const selected = scope?.request.workspaceId === undefined
+      ? filtered
+      : workspaceRows(filtered, scope.registry, scope.request.workspaceId)
+    if (scope !== undefined) {
+      return boundScopedList(pageOrder(selected, archivedSet), scope.request, options.archivedFilter ?? 'all', archivedOrSubagentIds)
+    }
+    const projected = trimSessionCatalogRows('session/list', selected, archivedSet)
+    const rows = archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
       ? projected.map(item => isRecord(item) && typeof item.sessionId === 'string' && archivedOrSubagentIds.has(item.sessionId)
           ? stripArchivedSessionProjections(item)
           : item)
       : projected
-  })
+    return { items: rows, truncated: false }
+  }
+  if (scope === undefined) return transformSessionListResult(sanitizedResult, items => project(items).items)
+  if (!sanitizedResult.ok) return sanitizedResult
+  const items = sessionRows(sanitizedResult.value)
+  if (items === undefined) throw new RpcError('INVALID_MESSAGE', 'Invalid session list from the Host.')
+  return { ok: true, value: project(items) }
+}
+
+function sessionRows(value: unknown): unknown[] | undefined {
+  if (isRecord(value)) {
+    if (Array.isArray(value.items)) return value.items
+    if (Array.isArray(value.sessions)) return value.sessions
+  }
+  return Array.isArray(value) ? value : undefined
 }
 
 function extractSessionRows(result: TypertRpcResult): unknown[] {
-  if (!result || !result.ok) return []
-  if (isRecord(result.value)) {
-    if (Array.isArray(result.value.items)) return result.value.items
-    if (Array.isArray(result.value.sessions)) return result.value.sessions
-    return []
-  }
-  return Array.isArray(result.value) ? result.value : []
+  return result?.ok ? sessionRows(result.value) ?? [] : []
 }
 
 export function countSessionListRows(result: TypertRpcResult): number {
@@ -461,6 +592,8 @@ export class HostSessionListCache {
   private readonly now: () => number
   private readonly monotonicNow: () => number
   private readonly readArchivedSessionIds?: ReadArchivedSessionIds
+  private readonly readWorkspaceRegistry?: HostSessionListCacheOptions['readWorkspaceRegistry']
+  private pendingScopedLists = 0
   private readonly lifetime = new AbortController()
   private readonly activeScans = new Set<InFlightSessionListScan>()
   private readonly pendingWaiterScans = new Set<InFlightSessionListScan>()
@@ -485,12 +618,63 @@ export class HostSessionListCache {
     this.now = options.now ?? (() => Date.now())
     this.monotonicNow = options.monotonicNow ?? (() => performance.now())
     this.readArchivedSessionIds = options.readArchivedSessionIds
+    this.readWorkspaceRegistry = options.readWorkspaceRegistry
+  }
+
+  private workspaceRegistry(): WorkspaceRegistry | undefined {
+    try {
+      const registry = this.readWorkspaceRegistry?.()
+      return typeof registry?.get === 'function' ? registry : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  supportsScope(): boolean {
+    return this.workspaceRegistry() !== undefined
   }
 
   async get(
     payload: unknown,
     signal: AbortSignal,
     archivedFilter: SessionListArchivedFilter = 'all',
+    scope?: SessionListPage,
+  ): Promise<SessionListLookupResult> {
+    if (!scope) return this.lookup(payload, signal, archivedFilter)
+    if (!isDefaultSessionListPayload(payload)) {
+      const parsed = cursorPayload.safeParse(payload)
+      if (!parsed.success) throw new RpcError('INVALID_MESSAGE', 'Invalid session list cursor payload.')
+      const cursor = parsed.data.args._request.cursor
+      payload = cursor.startsWith('v1.e.') ? { args: {} } : { args: { _request: {} } }
+      scope = { ...scope, cursor }
+    }
+    scope = { ...scope, emptyArgs: defaultSessionListPayloadKey(payload) === 'empty' }
+    if (scope.limit !== undefined && (!Number.isInteger(scope.limit) || scope.limit < 1 || scope.limit > SESSION_LIST_ROW_BUDGET)) {
+      throw new RpcError('INVALID_MESSAGE', 'Invalid session list limit.')
+    }
+    if (!this.supportsScope() || !readArchivedSessionIdsSafe(this.readArchivedSessionIds)) {
+      throw new RpcError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable.')
+    }
+    if (this.pendingScopedLists >= MAX_PENDING_SCOPED_LISTS) {
+      throw new RpcError('RATE_LIMITED', 'Too many scoped session lists in flight.', undefined, true)
+    }
+    this.pendingScopedLists++
+    const generation = this.minValidEpoch
+    try {
+      const result = await this.lookup(payload, signal, archivedFilter, scope)
+      signal.throwIfAborted()
+      if (generation !== this.minValidEpoch) throw new RpcError('HARNESS_UNAVAILABLE', 'Session list changed during the read.', undefined, true)
+      return result
+    } finally {
+      this.pendingScopedLists--
+    }
+  }
+
+  private async lookup(
+    payload: unknown,
+    signal: AbortSignal,
+    archivedFilter: SessionListArchivedFilter,
+    scope?: SessionListPage,
   ): Promise<SessionListLookupResult> {
     signal.throwIfAborted()
     if (this.closed) {
@@ -502,7 +686,7 @@ export class HostSessionListCache {
     }
     const cached = this.readValidCache(key)
     if (cached !== undefined) {
-      const projected = this.projectOutcome(cached, archivedFilter)
+      const projected = this.projectOutcome(cached, archivedFilter, scope)
       return {
         result: projected.result,
         cache: 'hit',
@@ -518,7 +702,7 @@ export class HostSessionListCache {
         this.extendScanTimeout(existing)
         try {
           const outcome = await this.awaitScan(existing, waiter.signal)
-          const projected = this.projectOutcome(outcome, archivedFilter)
+          const projected = this.projectOutcome(outcome, archivedFilter, scope)
           return {
             result: projected.result,
             cache: 'coalesced',
@@ -532,7 +716,7 @@ export class HostSessionListCache {
           }
           const refreshed = this.readValidCache(key)
           if (refreshed !== undefined) {
-            const projected = this.projectOutcome(refreshed, archivedFilter)
+            const projected = this.projectOutcome(refreshed, archivedFilter, scope)
             return {
               result: projected.result,
               cache: 'hit',
@@ -550,7 +734,7 @@ export class HostSessionListCache {
       if (nextExisting !== undefined) {
         this.extendScanTimeout(nextExisting)
         const outcome = await this.awaitScan(nextExisting, waiter.signal)
-        const projected = this.projectOutcome(outcome, archivedFilter)
+        const projected = this.projectOutcome(outcome, archivedFilter, scope)
         return {
           result: projected.result,
           cache: 'coalesced',
@@ -561,7 +745,7 @@ export class HostSessionListCache {
       }
       const scan = this.startScan(key, payload)
       const outcome = await this.awaitScan(scan, waiter.signal)
-      const projected = this.projectOutcome(outcome, archivedFilter)
+      const projected = this.projectOutcome(outcome, archivedFilter, scope)
       return {
         result: projected.result,
         cache: 'miss',
@@ -679,8 +863,16 @@ export class HostSessionListCache {
   private projectOutcome(
     outcome: SessionListScanOutcome,
     archivedFilter: SessionListArchivedFilter,
+    scope?: SessionListPage,
   ): SessionListProjectionEntry {
     const archivedSessionIds = readArchivedSessionIdsSafe(this.readArchivedSessionIds)
+    if (scope !== undefined) {
+      // Share the scan, never a previous caller's membership or scoped response.
+      const registry = this.workspaceRegistry()
+      if (!registry || !archivedSessionIds) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable.')
+      const result = projectSessionListResult(outcome.sanitizedResult, { archivedSessionIds, archivedFilter }, { request: scope, registry })
+      return { result, returnedCount: countSessionListRows(result) }
+    }
     const projectionKey = archivedSessionIds === undefined
       ? `${archivedFilter}:undefined`
       : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join('\u0000')}`

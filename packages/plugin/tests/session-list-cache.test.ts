@@ -1,3 +1,4 @@
+import { SESSION_LIST_SCOPE_BYTES } from '@ds-harness-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -127,6 +128,194 @@ describe('filterSessionListProjections', () => {
 })
 
 describe('HostSessionListCache', () => {
+  it('scopes the full scan to live registrations before applying row and byte limits', async () => {
+    const payload = { args: { _request: {} } }
+    const signal = new AbortController().signal
+    const scope = { workspaceId: 'A' }
+    const older = ['visible', 'blank-1', 'blank-2'].map((sessionId, i) => ({
+      sessionId, blank: i !== 0, updatedAt: 1, cwd: 'D:/older',
+    }))
+    const recent = Array.from({ length: 2048 }, (_, i) => ({
+      sessionId: 'new-' + i, updatedAt: i + 2, cwd: '/new',
+    }))
+    const members = older.map(row => row.sessionId)
+    const workspace = { path: 'D:\\older\\', sessionIds: members, attachSession: vi.fn() }
+    const readers = {
+      readWorkspaceRegistry: () => ({ get: (id: string) => id === 'A' ? workspace : undefined }),
+      readArchivedSessionIds: () => [] as string[],
+    }
+    await runScenarios([
+      {
+        name: 'a single canonical scan serves global, older, archived and legacy views without stale membership',
+        run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: { items: [...recent, ...older] } }))
+          const archived: string[] = []
+          const cache = new HostSessionListCache(gateway({ dispatch }), { ...readers, readArchivedSessionIds: () => archived })
+          try {
+            const [global, scoped, legacy] = await Promise.all([
+              cache.get(payload, signal, 'active', {}),
+              cache.get(payload, signal, 'active', scope),
+              cache.get(payload, signal),
+            ])
+            expect(global.returnedCount).toBe(2048)
+            expect(global.result).toMatchObject({ value: { truncated: true } })
+            expect(legacy.result).toEqual({ ok: true, value: { items: recent.slice().reverse() } })
+            expect(scoped.result).toEqual({ ok: true, value: { items: older, truncated: false } })
+            archived.push('blank-2')
+            expect((await cache.get(payload, signal, 'active', scope)).result)
+              .toEqual({ ok: true, value: { items: older.slice(0, 2), truncated: false } })
+            expect((await cache.get(payload, signal, 'archived', scope)).result)
+              .toEqual({ ok: true, value: { items: older.slice(2), truncated: false } })
+            workspace.sessionIds = []
+            expect((await cache.get(payload, signal, 'all', scope)).returnedCount).toBe(0)
+            expect(dispatch).toHaveBeenCalledTimes(1)
+            expect(dispatch).toHaveBeenCalledWith('session/list', payload, expect.any(AbortSignal))
+          } finally {
+            workspace.sessionIds = members
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'check both root and membership after the scan, with no path fallback for a stale environment',
+        run: async () => {
+          const outsider = { ...older[0], sessionId: 'unregistered' }
+          const moved = { ...older[1], cwd: 'D:/older-sibling' }
+          const child = { ...older[2], parentSessionId: 'archived', origin: 'subagent' }
+          const raw = { sessions: [older[0], outsider, moved, child, { sessionId: 'archived' }] }
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: raw }))
+          let environment: string | undefined = 'current'
+          const cache = new HostSessionListCache(gateway({ dispatch }), {
+            readArchivedSessionIds: () => ['archived'],
+            readWorkspaceRegistry: () => ({
+              get: id => id === 'A' ? { ...workspace, defaultEnvironmentId: environment } : undefined,
+              environments: { mainDirectory: id => {
+                if (id !== 'current') throw new Error('removed')
+                return 'D:/older'
+              } },
+            }),
+          })
+          try {
+            expect((await cache.get(payload, signal, 'active', scope)).result)
+              .toEqual({ ok: true, value: { items: [older[0]], truncated: false } })
+            environment = 'removed'
+            const missing = await cache.get(payload, signal, 'active', { workspaceId: 'unknown' })
+            expect(missing.result).toEqual({ ok: true, value: { items: [], truncated: false } })
+            expect((await cache.get(payload, signal, 'active', scope)).result).toEqual(missing.result)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'exactly 2048 does not signal truncation, and a large UTF-8 value cannot escape the size limit',
+        run: async () => {
+          const dispatch = vi.fn()
+            .mockResolvedValueOnce({ ok: true, value: recent })
+            .mockResolvedValueOnce({ ok: true, value: [older[0], { ...older[1], title: '字'.repeat(700_000) }] })
+          const cache = new HostSessionListCache(gateway({ dispatch }), readers)
+          try {
+            expect((await cache.get(payload, signal, 'all', {})).result).toMatchObject({ value: { truncated: false } })
+            cache.invalidate()
+            expect((await cache.get(payload, signal, 'all', scope)).result)
+              .toEqual({ ok: true, value: { items: [older[0]], truncated: true } })
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'bound pending reads, reject superseded results and release permits for a new generation',
+        run: async () => {
+          let release!: (result: TypertRpcResult) => void
+          const dispatch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+            .mockResolvedValue({ ok: true, value: { items: [] } })
+          const cache = new HostSessionListCache(gateway({ dispatch }), readers)
+          try {
+            const reads = Array.from({ length: 8 }, () => cache.get(payload, signal, 'active', scope))
+            await expect(cache.get(payload, signal, 'active', scope)).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+            cache.invalidate({ clearWorkspaceRoots: true })
+            release({ ok: true, value: { items: older } })
+            await Promise.all(reads.map(read => expect(read).rejects.toMatchObject({ code: 'HARNESS_UNAVAILABLE' })))
+            expect((await cache.get(payload, signal, 'active', scope)).returnedCount).toBe(0)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+    ])
+  })
+
+  it('pages all matching rows past the legacy cap and rejects a changed view', async () => {
+    const signal = new AbortController().signal
+    const rows = Array.from({ length: 2051 }, (_, i) => ({ sessionId: 's' + i, updatedAt: 2051 - i, cwd: '/a' }))
+    const members = rows.slice(1).map(row => row.sessionId)
+    const dispatch = vi.fn(async (_endpoint: string, _payload: unknown) => ({ ok: true as const, value: { items: rows } }))
+    const cache = new HostSessionListCache(gateway({ dispatch }), {
+      readWorkspaceRegistry: () => ({ get: () => ({ path: '/a', sessionIds: members, attachSession: vi.fn() }) }),
+      readArchivedSessionIds: () => ['s2050'],
+    })
+    const page = async (workspaceId?: string, cursor?: string, limit = 2048) => {
+      const payload = { args: { _request: cursor ? { cursor } : {} } }
+      const { result } = await cache.get(payload, signal, 'active', { workspaceId, limit })
+      if (!result.ok) throw new Error('read failed')
+      return result.value as { items: typeof rows; nextCursor?: string; truncated: boolean }
+    }
+    try {
+      const global = await page()
+      expect(global.items).toEqual(rows.slice(0, 2048))
+      expect(await page(undefined, global.nextCursor)).toEqual({ items: rows.slice(2048, -1), truncated: false })
+      const scoped = await page('A')
+      expect(scoped.items).toEqual(rows.slice(1, 2049))
+      expect(await page('A', scoped.nextCursor, 1)).toEqual({ items: [rows[2049]], truncated: false })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+      expect(dispatch.mock.calls[0]?.[1]).toEqual({ args: { _request: {} } })
+      await expect(page('A', global.nextCursor)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(page('B', scoped.nextCursor)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(cache.get({ args: { _request: { cursor: scoped.nextCursor } } }, signal, 'all', { workspaceId: 'A' }))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      members.shift()
+      await expect(page('A', scoped.nextCursor)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    } finally {
+      await cache.close()
+    }
+  })
+
+  it('budgets final UTF-8 rows and cursor bytes, advancing over a single oversized summary', async () => {
+    const signal = new AbortController().signal
+    const giant = { sessionId: 'giant', title: '字'.repeat(700_000) }
+    const a = { sessionId: 'A', title: '字'.repeat(400_000) }
+    const b = { sessionId: 'B', title: '字'.repeat(400_000) }
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { items: [giant, a, b] } }))
+    const cache = new HostSessionListCache(gateway({ dispatch }), {
+      readWorkspaceRegistry: () => ({ get: () => undefined }), readArchivedSessionIds: () => [],
+    })
+    try {
+      const payload = { args: { _request: {} } }
+      const { result } = await cache.get(payload, signal, 'all', {})
+      if (!result.ok) throw new Error('read failed')
+      const first = result.value as { items: unknown[]; nextCursor: string; truncated: boolean }
+      expect(first.items).toEqual([a])
+      expect(first.truncated).toBe(true)
+      expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(SESSION_LIST_SCOPE_BYTES)
+      const next = await cache.get({ args: { _request: { cursor: first.nextCursor } } }, signal, 'all', {})
+      // No cursor remains, but the full traversal omitted the first row.
+      expect(next.result).toEqual({ ok: true, value: { items: [b], truncated: true } })
+      const changed = first.nextCursor.replace('.skip.', '.full.')
+      await expect(cache.get({ args: { _request: { cursor: changed } } }, signal, 'all', {}))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      const compact = await cache.get(payload, signal, 'all', {
+        projectRow: row => ({ sessionId: (row as typeof giant).sessionId }),
+      })
+      expect(compact.result).toEqual({ ok: true, value: {
+        items: [{ sessionId: 'giant' }, { sessionId: 'A' }, { sessionId: 'B' }], truncated: false,
+      } })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+    } finally {
+      await cache.close()
+    }
+  })
+
   it('detects canonical default session/list payloads and bypasses scoped, request-alias, or probe payloads', () => {
     expect(defaultSessionListPayloadKey({ args: {} })).toBe('empty')
     expect(defaultSessionListPayloadKey({ args: { _request: {} } })).toBe('_request')

@@ -1,4 +1,5 @@
 import {
+  SESSION_LIST_ROW_BUDGET,
   sessionListArchivedFilters,
   type HarnessRemoteCallParams,
 } from '@ds-harness-remote/protocol'
@@ -49,6 +50,10 @@ export const callSchema = z.object({
   endpoint: endpointSchema,
   payload: z.unknown(),
   archivedFilter: archivedFilterSchema.optional(),
+  sessionListScope: z.strictObject({
+    workspaceId: z.string().min(1).max(128).refine(id => id.trim() === id && !id.includes('\0')).optional(),
+    limit: z.number().int().min(1).max(SESSION_LIST_ROW_BUDGET).optional(),
+  }).optional(),
 }).strict()
 
 export const streamOpenSchema = z.object({

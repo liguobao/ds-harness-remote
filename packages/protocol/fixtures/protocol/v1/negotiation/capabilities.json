@@ -32,6 +32,15 @@
       }
     },
     {
+      "name": "legacy-session-list-client-keeps-archive-filter-without-scope",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["harness.remote.v3", "remote.session.list.archive-filter.v1", "remote.session.list.scope.v1", "remote.session.list.pagination.v1"],
+        "supported": ["harness.remote.v3", "remote.session.list.archive-filter.v1"]
+      },
+      "expect": { "accepted": true, "value": ["harness.remote.v3", "remote.session.list.archive-filter.v1"] }
+    },
+    {
       "name": "older-acp-client-selects-backend-without-session-tools",
       "operation": "selectCapabilities",
       "input": {

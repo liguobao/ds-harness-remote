@@ -1666,7 +1666,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      () => ({ workspaces: { get: () => undefined } }),
       undefined,
       undefined,
       undefined,
@@ -1680,6 +1680,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       await withoutReader.acceptAuthenticatedPeer(c1)
       const desc1 = await sendRpc(c1, 'harness.transport.describe', {}) as { capabilities: string[] }
       expect(desc1.capabilities).not.toContain('remote.session.list.archive-filter.v1')
+      expect(desc1.capabilities).not.toContain('remote.session.list.scope.v1')
 
       await withReader.start()
       const relayPhone = fakeChannel('conn-relay', 'client-phone', 'Relay')
@@ -1689,6 +1690,9 @@ describe('HostPluginRuntime multi-Client routing', () => {
 
       const desc2 = await sendRpc(relayPhone, 'harness.transport.describe', {}) as { capabilities: string[] }
       expect(desc2.capabilities).toContain('remote.session.list.archive-filter.v1')
+      expect(desc2.capabilities).toContain('remote.session.list.scope.v1')
+      expect(desc2.capabilities).toContain('remote.session.list.pagination.v1')
+      expect(desc1.capabilities).not.toContain('remote.session.list.pagination.v1')
 
       const [relayLegacyRes, relayExplicitActiveRes, lanLegacyRes, lanExplicitActiveRes, archivedRes] = await Promise.all([
         sendRpc(relayPhone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
@@ -1744,6 +1748,17 @@ describe('HostPluginRuntime multi-Client routing', () => {
           ],
         },
       })
+      const page = { endpoint: 'session/list', payload: { args: {} }, sessionListScope: { limit: 1 } }
+      const first = await sendRpc(relayPhone, 'harness.remote.call', page) as { value: { nextCursor: string } }
+      expect(first).toMatchObject({ ok: true, value: { items: [{ sessionId: 'active-1' }], truncated: true, nextCursor: expect.any(String) } })
+      await expect(sendRpc(relayPhone, 'harness.remote.call', {
+        ...page, payload: { args: { _request: { cursor: first.value.nextCursor } } },
+      })).resolves.toMatchObject({ ok: true, value: { items: [{ sessionId: 'arch-1' }], truncated: false } })
+      const list = { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'active' }
+      await expect(sendRpc(relayPhone, 'harness.remote.call', { ...list, sessionListScope: {} }))
+        .resolves.toMatchObject({ ok: true, value: { items: [{ sessionId: 'active-1' }], truncated: false } })
+      await expect(sendRpc(lanDesktop, 'harness.remote.call', { ...list, sessionListScope: { workspaceId: 'missing' } }))
+        .resolves.toEqual({ ok: true, value: { items: [], truncated: false } })
       expect(fullScans).toBe(1)
     } finally {
       await withoutReader.close()

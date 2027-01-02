@@ -3394,6 +3394,19 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         archivedFilter: 'active',
       })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
 
+      const scope = { endpoint: 'session/list', payload: { args: {} }, sessionListScope: {} }
+      await expect(relayBridge.call({ ...scope, endpoint: 'session/search' })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(relayBridge.call({ ...scope, payload: { args: { cursor: 'other' } } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(uncachedRelayBridge.call(scope)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+      await expect(relayBridge.call(scope)).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+      for (const _request of [{ cursor: '' }, { cursor: 'unknown' }, { cursor: 'bad', extra: 1 }]) {
+        await expect(relayBridge.call({ ...scope, payload: { args: { _request } } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      for (const sessionListScope of [{ limit: 0 }, { limit: 1.5 }, { limit: 2049 }, { cursor: 'other' }, { workspaceId: '' }, { workspaceId: 'a\0b' }, { path: '/client' }, { workspaceId: 'X'.repeat(129) }]) {
+        await expect(relayBridge.call({ ...scope, sessionListScope })).rejects.toThrow()
+      }
+      expect(dispatch).not.toHaveBeenCalled()
+
       // Omitted archivedFilter on Relay defaults to all (preserving legacy/dsh-Go All/Archived views) with title-only archived rows.
       const relayDefault = await relayBridge.call({
         endpoint: 'session/list',
