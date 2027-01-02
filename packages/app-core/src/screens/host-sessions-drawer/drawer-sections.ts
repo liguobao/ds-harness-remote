@@ -8,6 +8,24 @@ import type { SessionFilterMode, SessionGroupBy, SessionOrderBy } from '../../se
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
 import { SESSION_PAGE_SIZE, type DrawerSection } from './types'
 
+export function resolveQuickNewSessionTargetWorkspace({
+  selected,
+  backend,
+  backendWorkspaces,
+  expandedWorkspaces,
+}: {
+  selected?: RemoteSession
+  backend: AgentBackend
+  backendWorkspaces: readonly WorkspaceView[]
+  expandedWorkspaces: Readonly<Record<string, boolean>>
+}): WorkspaceView | undefined {
+  return (selected && (selected.backend ?? 'harness') === backend
+    ? backendWorkspaces.find(w => w.sessionIds.includes(selected.sessionId))
+    : undefined)
+    ?? backendWorkspaces.find(w => expandedWorkspaces[`workspace:${backend}:${w.workspaceId}`])
+    ?? backendWorkspaces[0]
+}
+
 export function formatRelativeTime(timestamp?: number | string, now: number = Date.now()): string {
   if (!timestamp) return ''
   const time = typeof timestamp === 'string' ? new Date(timestamp).getTime() : timestamp

@@ -48,6 +48,7 @@ vi.mock('lucide-react-native', () => ({
   Info: 'Info',
   Laptop: 'Laptop',
   Monitor: 'Monitor',
+  RotateCcw: 'RotateCcw',
   Server: 'Server',
 }))
 
@@ -65,7 +66,7 @@ import {
   type BlankSessionActionDeps,
   type BlankSessionStoreSnapshot,
 } from '../src/screens/chat/new-session-actions'
-import { buildDrawerSections, filterDrawerSessions } from '../src/screens/host-sessions-drawer/drawer-sections'
+import { buildDrawerSections, filterDrawerSessions, resolveQuickNewSessionTargetWorkspace } from '../src/screens/host-sessions-drawer/drawer-sections'
 import { createStyles as createDrawerStyles } from '../src/screens/host-sessions-drawer/styles'
 import { ViewConfigPopover } from '../src/screens/host-sessions-drawer/view-config-popover'
 
@@ -964,139 +965,72 @@ describe('new-session blank replacement, backend switching, delayed focus, and V
     useBrowseMemory.setState({ entries: {} })
   })
 
-  it('drives ViewConfigPopover mode visibility, offline gating, and segmented filter state transitions', async () => {
+  it('drives pure ViewConfigPopover segmented transitions, reset action, and quick-new target workspace resolution', async () => {
     const colors = buildThemeFromPalette('blue', 'light')
     const styles = createDrawerStyles(colors)
     const sActive = makeSession({ sessionId: 's-active', title: 'Active', updatedAt: 200, blank: false })
     const sArchived = makeSession({ sessionId: 's-arch', title: 'Archived', updatedAt: 100, blank: false })
-    const ws = makeWorkspace({ workspaceId: 'ws-1', sessionIds: ['s-active', 's-arch'] })
+    const ws1 = makeWorkspace({ workspaceId: 'ws-1', title: 'Repo A', sessionIds: ['s-active', 's-arch'] })
+    const ws2 = makeWorkspace({ workspaceId: 'ws-2', title: 'Repo B', sessionIds: [] })
 
     await runScenarios([
       {
-        name: 'returns null when hidden and hides agent controls in bot mode',
+        name: 'returns null when hidden and keeps ViewConfigPopover focused on view organization with accessible radios',
         run: () => {
           const motion = { interpolate: () => 0 } as never
           expect(ViewConfigPopover({
             visible: false,
-            drawerMode: 'agent',
             popoverTop: 60,
             popoverRight: 16,
+            popoverWidth: 280,
             maxHeight: 400,
             configMotion: motion,
-            connectionPhase: 'connected',
-            deviceName: 'MacBook',
-            platform: 'darwin',
-            backend: 'harness',
             groupBy: 'workspace',
             orderBy: 'updated',
             filterMode: 'hideArchived',
             colors,
             styles,
-            onOpenHarnessPicker: vi.fn(),
-            onOpenCreateWorkspace: vi.fn(),
             onSelectGroupBy: vi.fn(),
             onSelectOrderBy: vi.fn(),
             onSelectFilterMode: vi.fn(),
             onClose: vi.fn(),
           })).toBeNull()
 
-          const botTree = expandNode(ViewConfigPopover({
-            visible: true,
-            drawerMode: 'bot',
-            popoverTop: 60,
-            popoverRight: 16,
-            maxHeight: 400,
-            configMotion: motion,
-            connectionPhase: 'connected',
-            deviceName: 'MacBook',
-            platform: 'darwin',
-            backend: 'harness',
-            groupBy: 'workspace',
-            orderBy: 'updated',
-            filterMode: 'hideArchived',
-            colors,
-            styles,
-            onOpenHostSwitcher: vi.fn(),
-            onOpenDeviceInfo: vi.fn(),
-            onOpenHarnessPicker: vi.fn(),
-            onOpenCreateWorkspace: vi.fn(),
-            onSelectGroupBy: vi.fn(),
-            onSelectOrderBy: vi.fn(),
-            onSelectFilterMode: vi.fn(),
-            onClose: vi.fn(),
-          }))
-          const radios = findNodes(botTree, 'Pressable').filter(node => node.props?.accessibilityRole === 'radio')
-          expect(radios).toHaveLength(0)
-        },
-      },
-      {
-        name: 'disables Add workspace and hides Device info when offline while allowing segmented filter transitions online',
-        run: () => {
-          const motion = { interpolate: () => 0 } as never
           const onSelectGroupBy = vi.fn()
           const onSelectOrderBy = vi.fn()
           const onSelectFilterMode = vi.fn()
-          const onOpenHarnessPicker = vi.fn()
-          const onOpenCreateWorkspace = vi.fn()
+          const onResetDefaults = vi.fn()
           const onClose = vi.fn()
 
-          const offlineTree = expandNode(ViewConfigPopover({
+          const defaultTree = expandNode(ViewConfigPopover({
             visible: true,
-            drawerMode: 'agent',
             popoverTop: 60,
             popoverRight: 16,
+            popoverWidth: 280,
             maxHeight: 400,
             configMotion: motion,
-            connectionPhase: 'offline',
-            deviceName: 'MacBook',
-            platform: 'darwin',
-            backend: 'codex',
             groupBy: 'workspace',
             orderBy: 'updated',
             filterMode: 'hideArchived',
             colors,
             styles,
-            onOpenHostSwitcher: vi.fn(),
-            onOpenDeviceInfo: vi.fn(),
-            onOpenHarnessPicker,
-            onOpenCreateWorkspace,
             onSelectGroupBy,
             onSelectOrderBy,
             onSelectFilterMode,
+            onResetDefaults,
             onClose,
           }))
-          const offlineButtons = findNodes(offlineTree, 'Pressable')
-          const offlineAddWs = offlineButtons.find(node => (node.props?.accessibilityState as { disabled?: boolean } | undefined)?.disabled === true)
-          expect(offlineAddWs).toBeDefined()
+          const modalContainers = findNodes(defaultTree, 'Animated.View').filter(node => node.props?.accessibilityViewIsModal === true)
+          expect(modalContainers).toHaveLength(1)
 
-          const onlineTree = expandNode(ViewConfigPopover({
-            visible: true,
-            drawerMode: 'agent',
-            popoverTop: 60,
-            popoverRight: 16,
-            maxHeight: 400,
-            configMotion: motion,
-            connectionPhase: 'connected',
-            deviceName: 'MacBook',
-            platform: 'darwin',
-            backend: 'harness',
-            groupBy: 'workspace',
-            orderBy: 'updated',
-            filterMode: 'hideArchived',
-            colors,
-            styles,
-            onOpenHostSwitcher: vi.fn(),
-            onOpenDeviceInfo: vi.fn(),
-            onOpenHarnessPicker,
-            onOpenCreateWorkspace,
-            onSelectGroupBy,
-            onSelectOrderBy,
-            onSelectFilterMode,
-            onClose,
-          }))
-          const radios = findNodes(onlineTree, 'Pressable').filter(node => node.props?.accessibilityRole === 'radio')
-          // 3 groupBy + 2 orderBy + 3 filterMode = 8 segment buttons
+          const radios = findNodes(defaultTree, 'Pressable').filter(node => node.props?.accessibilityRole === 'radio')
+          // 3 groupBy + 2 orderBy + 3 filterMode = 8 segment buttons, each using checked state without duplicate selected.
           expect(radios).toHaveLength(8)
+          for (const radio of radios) {
+            const state = radio.props?.accessibilityState as { checked?: boolean; selected?: boolean }
+            expect(typeof state.checked).toBe('boolean')
+            expect(state.selected).toBeUndefined()
+          }
 
           // Select list mode, manual order, and archivedOnly filter via popover radios.
           ;(radios[2]!.props!.onPress as () => void)()
@@ -1107,6 +1041,32 @@ describe('new-session blank replacement, backend switching, delayed focus, and V
           expect(onSelectFilterMode).toHaveBeenCalledWith('archivedOnly')
           // Segmented toggles keep popover open for multi-adjustments.
           expect(onClose).not.toHaveBeenCalled()
+
+          // Non-default view exposes Reset action.
+          const customTree = expandNode(ViewConfigPopover({
+            visible: true,
+            popoverTop: 60,
+            popoverRight: 16,
+            popoverWidth: 280,
+            maxHeight: 400,
+            configMotion: motion,
+            groupBy: 'list',
+            orderBy: 'manual',
+            filterMode: 'archivedOnly',
+            colors,
+            styles,
+            onSelectGroupBy,
+            onSelectOrderBy,
+            onSelectFilterMode,
+            onResetDefaults,
+            onClose,
+          }))
+          const resetBtn = findNodes(customTree, 'Pressable').find(
+            node => node.props?.accessibilityRole === 'button' && node.props?.onPress === onResetDefaults,
+          )
+          expect(resetBtn).toBeDefined()
+          ;(resetBtn!.props!.onPress as () => void)()
+          expect(onResetDefaults).toHaveBeenCalledTimes(1)
 
           // Verify chosen popover options flow cleanly through drawer filtering & section building.
           const filtered = filterDrawerSessions({
@@ -1121,7 +1081,7 @@ describe('new-session blank replacement, backend switching, delayed focus, and V
           const sections = buildDrawerSections({
             groupBy: 'list',
             backend: 'harness',
-            backendWorkspaces: [ws],
+            backendWorkspaces: [ws1],
             filteredSessions: filtered,
             recentIds: [],
             expandedWorkspaces: {},
@@ -1136,6 +1096,31 @@ describe('new-session blank replacement, backend switching, delayed focus, and V
           })
           expect(sections).toHaveLength(1)
           expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['s-arch'])
+        },
+      },
+      {
+        name: 'resolveQuickNewSessionTargetWorkspace keeps bottom button preview aligned with creation priority',
+        run: () => {
+          expect(resolveQuickNewSessionTargetWorkspace({
+            selected: sActive,
+            backend: 'harness',
+            backendWorkspaces: [ws2, ws1],
+            expandedWorkspaces: { 'workspace:harness:ws-2': true },
+          })?.workspaceId).toBe('ws-1')
+
+          expect(resolveQuickNewSessionTargetWorkspace({
+            selected: undefined,
+            backend: 'harness',
+            backendWorkspaces: [ws1, ws2],
+            expandedWorkspaces: { 'workspace:harness:ws-2': true },
+          })?.workspaceId).toBe('ws-2')
+
+          expect(resolveQuickNewSessionTargetWorkspace({
+            selected: undefined,
+            backend: 'harness',
+            backendWorkspaces: [ws1, ws2],
+            expandedWorkspaces: {},
+          })?.workspaceId).toBe('ws-1')
         },
       },
     ])

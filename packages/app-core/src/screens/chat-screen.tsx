@@ -170,6 +170,7 @@ import {
   NewSessionAgentPickerModal,
   NewSessionProjectPickerModal,
   NewSessionTargetBar,
+  type NewSessionSwitchingSlot,
 } from './chat/new-session-chrome'
 import { createStyles } from './chat/styles'
 import { formatUploadedChatFiles } from './chat/submitted-files'
@@ -554,9 +555,11 @@ export function ChatScreen({
   const handleBotMore = useCallback(() => onOpenSettingsRef.current?.(), [])
 
   const [composerFocusRevision, setComposerFocusRevision] = useState(0)
-  const handleDrawerNewSession = useCallback(() => {
+  const handleDrawerNewSession = useCallback((options?: { autoFocusComposer?: boolean }) => {
     markConversationChosen()
-    setComposerFocusRevision(n => n + 1)
+    if (options?.autoFocusComposer === true) {
+      setComposerFocusRevision(n => n + 1)
+    }
     onNewSessionRef.current?.()
   }, [markConversationChosen])
   const handleDrawerSelectBot = useCallback((id: string) => {
@@ -1392,7 +1395,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const newSessionProjectPickerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
   useEffect(() => () => newSessionProjectPickerActions.cancel(), [newSessionProjectPickerActions])
   const blankSessionActionInFlightRef = useRef(false)
-  const [blankSessionSwitching, setBlankSessionSwitching] = useState(false)
+  const [blankSessionSwitchingSlot, setBlankSessionSwitchingSlot] = useState<NewSessionSwitchingSlot | undefined>(undefined)
+  const blankSessionSwitching = blankSessionSwitchingSlot !== undefined
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
@@ -2629,14 +2633,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
     onAlert: (title: string, message: string) => Alert.alert(title, message),
   }
 
-  const setBlankSwitchingSafe = (next: boolean) => {
-    if (mountedRef.current) setBlankSessionSwitching(next)
+  const setBlankSwitchingSlotSafe = (slot: NewSessionSwitchingSlot) => (next: boolean) => {
+    if (mountedRef.current) setBlankSessionSwitchingSlot(next ? slot : undefined)
   }
 
   const moveSessionToWorkspace = async (workspace: WorkspaceView) => {
     // A blank conversation carries nothing to lose: recreate it inside the
     // chosen workspace and archive or drop the old placeholder so it reads as a move.
-    await replaceOrMoveSessionWorkspace({
+    const result = await replaceOrMoveSessionWorkspace({
       workspace,
       previousId: session.sessionId,
       previousBackend: session.backend,
@@ -2646,7 +2650,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       expectedDeviceId: hostId,
       getDraft: () => draftRef.current,
       inFlightRef: blankSessionActionInFlightRef,
-      onBusyChange: setBlankSwitchingSafe,
+      onBusyChange: setBlankSwitchingSlotSafe('project'),
       alerts: {
         failedTitle: strings.chat.moveFailedTitle,
         offlineBody: strings.chat.offlineNotice,
@@ -2654,11 +2658,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
       },
       deps: blankSessionActionDeps,
     })
+    if (result === 'moved') {
+      AccessibilityInfo.announceForAccessibility(`${strings.chat.selectProject} · ${workspace.title}`)
+    }
   }
 
   const switchBlankSessionBackend = async (targetBackend: AgentBackend) => {
     setNewSessionAgentPickerOpen(false)
-    await switchBlankSessionBackendAction({
+    const result = await switchBlankSessionBackendAction({
       targetBackend,
       previousId: session.sessionId,
       previousBackend: session.backend,
@@ -2669,7 +2676,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       expectedDeviceId: hostId,
       getDraft: () => draftRef.current,
       inFlightRef: blankSessionActionInFlightRef,
-      onBusyChange: setBlankSwitchingSafe,
+      onBusyChange: setBlankSwitchingSlotSafe('agent'),
       alerts: {
         failedTitle: strings.chat.newChatFailedTitle,
         offlineBody: strings.chat.offlineNotice,
@@ -2679,6 +2686,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
       },
       deps: blankSessionActionDeps,
     })
+    if (result === 'switched') {
+      AccessibilityInfo.announceForAccessibility(`${strings.chat.selectAgent} · ${harnessDisplayName(targetBackend)}`)
+    }
   }
 
   const pickWorkspace = (workspace: WorkspaceView) => {
@@ -2965,15 +2975,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
                   onPress={() => { Keyboard.dismiss(); setMentionType(null); setTrajectory(false) }}
                 />
               )
-              : (
-                <IconButton
-                  label={strings.chat.newChat}
-                  icon={OfficialMenuIcons.newChat}
-                  dense
-                  onPress={() => void startNewSession()}
-                  disabled={missingCodexWorkspace || (sessionBlank && !hasComposerContent) || newSessionPending || busy !== undefined}
-                />
-              )}
+              : isNewSessionCanvas && !hasComposerContent
+                ? null
+                : (
+                  <IconButton
+                    label={strings.chat.newChat}
+                    icon={OfficialMenuIcons.newChat}
+                    dense
+                    onPress={() => void startNewSession()}
+                    disabled={missingCodexWorkspace || (sessionBlank && !hasComposerContent) || newSessionPending || busy !== undefined}
+                  />
+                )}
             <IconButton
               label={strings.sessions.moreActions}
               icon={MoreHorizontal}
@@ -3170,6 +3182,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               backend={sessionBackend}
               workspaceTitle={currentWorkspace?.title}
               busy={busy !== undefined || blankSessionSwitching}
+              switchingSlot={blankSessionSwitchingSlot}
               canSwitchDevice={onOpenHostSwitcher !== undefined}
               onPressDevice={onOpenHostSwitcher}
               onPressAgent={() => setNewSessionAgentPickerOpen(true)}

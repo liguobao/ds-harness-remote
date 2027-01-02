@@ -55,7 +55,6 @@ const CREATE_WORKSPACE_BUSY_ACTIONS = new Set([
 ])
 
 export interface DrawerModalsProps {
-  inline: boolean
   language: string
   connected: boolean
   busy?: string
@@ -135,7 +134,6 @@ export interface DrawerModalsProps {
 }
 
 export function DrawerModals({
-  inline,
   language,
   connected,
   busy,
@@ -428,10 +426,10 @@ export function DrawerModals({
                   Alert.alert(strings.automation.title, strings.automation.empty)
                 }
               }}
-              onSettings={inline ? undefined : () => {
+              onSettings={onOpenSettings ? () => {
                 onCloseAppMenu()
-                onOpenSettings?.()
-              }}
+                onOpenSettings()
+              } : undefined}
               onAbout={() => {
                 onCloseAppMenu()
                 onOpenAbout?.()

@@ -32,6 +32,7 @@ vi.mock('react-native', () => ({
 }))
 
 vi.mock('lucide-react-native', () => ({
+  Archive: 'Archive',
   LoaderCircle: 'LoaderCircle',
 }))
 
@@ -45,7 +46,7 @@ vi.mock('../src/ui/theme-context', () => ({
 }))
 
 vi.mock('../src/ui/official-menu-icons', () => ({
-  OfficialMenuIcons: { pinFill: 'PinFill' },
+  OfficialMenuIcons: { pinFill: 'PinFill', ellipsis: 'Ellipsis' },
 }))
 
 vi.mock('../src/screens/attention-inbox-sheet', () => ({

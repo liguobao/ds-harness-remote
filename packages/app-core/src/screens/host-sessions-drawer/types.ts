@@ -66,7 +66,7 @@ export interface HostSessionsDrawerProps {
   onOpenDeviceInfo?: () => void
   onSelect: (session: RemoteSession, bodyMatch?: { query: string; snippet: string }) => Promise<void>
   onHandoffSession?: (session: RemoteSession, workspace?: WorkspaceView) => void
-  onNewSession?: () => Promise<void> | void
+  onNewSession?: (options?: { autoFocusComposer?: boolean }) => Promise<void> | void
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
   onOpenUsageQuota?: () => void

@@ -289,7 +289,15 @@ describe('high-contrast component branches', () => {
         }
         expect(baseRow.borderWidth, `${label} sessionRow must not use shorthand borderWidth`).toBeUndefined()
         if (highContrast) {
-          for (const pillName of ['headerActionsPill', 'newSessionPill', 'floatingCircleBtn', 'floatingSearchPill'] as const) {
+          for (const pillName of [
+            'headerActionsPill',
+            'contextHostPill',
+            'contextAgentPill',
+            'contextAddWorkspaceBtn',
+            'newSessionPill',
+            'floatingCircleBtn',
+            'floatingSearchPill',
+          ] as const) {
             expect(styles[pillName].borderColor, `${label} ${pillName}.borderColor`).toBe(colors.outline)
             expect(styles[pillName].borderWidth, `${label} ${pillName}.borderWidth`).toBe(colors.outlineWidth)
           }

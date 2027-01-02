@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import { TextInput, type TextInputProps } from 'react-native'
 import { useTheme } from './theme-context'
 
-type InputFocusOptions = Pick<TextInputProps, 'onFocus' | 'onBlur' | 'cursorColor'> & { invalid?: boolean }
+type InputFocusOptions = Pick<TextInputProps, 'onFocus' | 'onBlur' | 'cursorColor'> & {
+  invalid?: boolean
+  ref?: Ref<TextInput>
+}
 
 /** Put the focus ring on the whole control when the input shares a frame with actions. */
 export function useInputFocus({ onFocus, onBlur, invalid, cursorColor }: InputFocusOptions = {}) {
@@ -12,7 +15,11 @@ export function useInputFocus({ onFocus, onBlur, invalid, cursorColor }: InputFo
   const focusColor = colors.focusRing ?? colors.primary
   const frameStyle = highContrast
     ? { borderWidth: 2, borderColor: invalid ? colors.danger : focused ? focusColor : colors.border }
-    : invalid ? { borderColor: colors.danger } : undefined
+    : invalid
+      ? { borderColor: colors.danger }
+      : focused
+        ? { borderColor: focusColor }
+        : undefined
   const inputProps: Pick<TextInputProps, 'onFocus' | 'onBlur' | 'selectionColor' | 'cursorColor'> = {
     selectionColor: colors.selectionBg,
     // Default to the theme focus color in every scheme (matching Field);

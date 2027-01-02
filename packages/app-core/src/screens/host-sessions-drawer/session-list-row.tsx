@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from 'react'
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native'
-import { LoaderCircle } from 'lucide-react-native'
+import { Archive, LoaderCircle } from 'lucide-react-native'
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
@@ -129,6 +129,7 @@ export const SessionListRow = memo(function SessionListRow({
     handoffLabel,
     status?.label,
     isPinned ? strings.sessions.pinned : undefined,
+    isArchived ? strings.sessions.filterArchivedOnlyShort : undefined,
     !status && timeStr ? timeStr : undefined,
   ].filter(Boolean).join(', ')
 
@@ -139,7 +140,7 @@ export const SessionListRow = memo(function SessionListRow({
       : status
         ? <status.Icon size={sessionIconSize} color={status.fg} strokeWidth={strokeWidth} />
         : timeStr
-          ? <Text style={styles.timeText}>{timeStr}</Text>
+          ? <Text style={styles.timeText} numberOfLines={1}>{timeStr}</Text>
           : null
 
   return (
@@ -176,12 +177,19 @@ export const SessionListRow = memo(function SessionListRow({
         dropBelow && styles.dropTargetBelow,
       ]}
     >
-      <Text style={titleStyle} numberOfLines={1}>
+      {dropAbove && <View pointerEvents="none" style={styles.dropIndicatorTop} />}
+      {dropBelow && <View pointerEvents="none" style={styles.dropIndicatorBottom} />}
+      <Text style={titleStyle} numberOfLines={1} ellipsizeMode="tail">
         {displayTitle}
       </Text>
       {handoffSourceLabel !== undefined && (
         <View style={styles.handoffBadgeSlot}>
           <HandoffOriginBadge sourceLabel={handoffSourceLabel} selected={isSelected} compact />
+        </View>
+      )}
+      {isArchived && (
+        <View style={styles.archivedIndicator} accessibilityLabel={strings.sessions.filterArchivedOnlyShort}>
+          <Archive size={13} color={colors.subtle} strokeWidth={1.8} />
         </View>
       )}
       {isPinned && (
@@ -194,6 +202,18 @@ export const SessionListRow = memo(function SessionListRow({
           {trailingMeta}
         </View>
       )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${displayTitle}, ${strings.sessions.moreActions}`}
+        hitSlop={{ top: 3, bottom: 3, left: 4, right: 4 }}
+        onPress={e => {
+          e.stopPropagation()
+          onOpenMenu(item)
+        }}
+        style={({ pressed }) => [styles.moreActionBtn, pressed && styles.pressedBg]}
+      >
+        <OfficialMenuIcons.ellipsis size={15} color={colors.muted} />
+      </Pressable>
     </Pressable>
   )
 })

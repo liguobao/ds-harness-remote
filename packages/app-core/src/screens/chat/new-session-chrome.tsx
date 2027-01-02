@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
   Bot,
   Check,
@@ -14,7 +14,8 @@ import {
 import { harnessDisplayName } from '../../lib/handoff-preview'
 import { strings } from '../../locales/i18n'
 import type { AgentBackend, WorkspaceView } from '../../types'
-import { GroupCard, GroupRow, IconButton } from '../../ui/components'
+import { Alert } from '../../ui/alert'
+import { GroupCard, IconButton } from '../../ui/components'
 import { continuousRadius } from '../../ui/platform-style'
 import { SheetModal } from '../../ui/sheet'
 import { compactType, radius, spacing } from '../../ui/theme'
@@ -41,6 +42,8 @@ function resolveHostDotColor(connectionPhase: string, colors: ThemeColors) {
   return colors.disabled
 }
 
+export type NewSessionSwitchingSlot = 'device' | 'agent' | 'project'
+
 export interface NewSessionTargetBarProps {
   deviceName?: string
   devicePlatform?: string
@@ -48,6 +51,7 @@ export interface NewSessionTargetBarProps {
   backend: AgentBackend
   workspaceTitle?: string
   busy?: boolean
+  switchingSlot?: NewSessionSwitchingSlot
   canSwitchDevice: boolean
   onPressDevice?: () => void
   onPressAgent: () => void
@@ -61,6 +65,7 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
   backend,
   workspaceTitle,
   busy = false,
+  switchingSlot,
   canSwitchDevice,
   onPressDevice,
   onPressAgent,
@@ -73,80 +78,114 @@ export const NewSessionTargetBar = memo(function NewSessionTargetBar({
   const deviceLabel = deviceName ?? strings.devices.title
   const agentLabel = harnessDisplayName(backend)
   const projectLabel = workspaceTitle ?? strings.chat.noProject
+  const deviceInteractive = canSwitchDevice && onPressDevice !== undefined
+  const deviceBusy = switchingSlot === 'device'
+  const agentBusy = switchingSlot === 'agent'
+  const projectBusy = switchingSlot === 'project'
+
+  const hostLeading = deviceBusy ? (
+    <View style={styles.segmentIconSlot}>
+      <ActivityIndicator size="small" color={colors.muted} style={styles.segmentSpinner} />
+    </View>
+  ) : (
+    <View style={styles.segmentIconSlot}>
+      <HostIcon size={14} color={colors.muted} strokeWidth={1.9} />
+      <View style={[styles.hostDot, { backgroundColor: dotColor }]} />
+    </View>
+  )
 
   return (
     <View style={styles.unifiedBar}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${strings.chat.selectDevice} · ${deviceLabel}`}
-        accessibilityState={{ disabled: !canSwitchDevice || onPressDevice === undefined }}
-        disabled={!canSwitchDevice || onPressDevice === undefined}
-        onPress={() => {
-          Keyboard.dismiss()
-          onPressDevice?.()
-        }}
-        style={({ pressed }) => [
-          styles.segmentFlex,
-          (!canSwitchDevice || onPressDevice === undefined) && styles.segmentDisabled,
-          pressed && canSwitchDevice && styles.segmentPressed,
-        ]}
-      >
-        <View style={styles.hostIconWrap}>
-          <HostIcon size={14} color={colors.muted} strokeWidth={1.9} />
-          <View style={[styles.hostDot, { backgroundColor: dotColor }]} />
+      {deviceInteractive ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${strings.chat.selectDevice} · ${deviceLabel}`}
+          accessibilityState={{ disabled: busy, busy: deviceBusy }}
+          hitSlop={{ top: 2, bottom: 2, left: 0, right: 0 }}
+          onPress={() => {
+            if (busy) return
+            Keyboard.dismiss()
+            onPressDevice()
+          }}
+          style={({ pressed }) => [
+            styles.segmentHost,
+            busy && !deviceBusy && styles.segmentDimmed,
+            pressed && !busy && styles.segmentPressed,
+          ]}
+        >
+          {hostLeading}
+          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.segmentText}>
+            {deviceLabel}
+          </Text>
+          <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
+        </Pressable>
+      ) : (
+        <View
+          accessible
+          accessibilityLabel={deviceLabel}
+          style={styles.segmentHost}
+        >
+          {hostLeading}
+          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.segmentText}>
+            {deviceLabel}
+          </Text>
         </View>
-        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.segmentText}>
-          {deviceLabel}
-        </Text>
-        <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
-      </Pressable>
-
-      <View style={styles.segmentDivider} />
+      )}
 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectAgent} · ${agentLabel}`}
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
+        accessibilityState={{ disabled: busy, busy: agentBusy }}
+        hitSlop={{ top: 2, bottom: 2, left: 0, right: 0 }}
         onPress={() => {
+          if (busy) return
           Keyboard.dismiss()
           onPressAgent()
         }}
         style={({ pressed }) => [
-          styles.segmentCompact,
-          busy && styles.segmentDisabled,
+          styles.segmentAgent,
+          busy && !agentBusy && styles.segmentDimmed,
           pressed && !busy && styles.segmentPressed,
         ]}
       >
-        <Bot size={14} color={colors.muted} strokeWidth={1.9} />
+        <View style={styles.segmentIconSlot}>
+          {agentBusy ? (
+            <ActivityIndicator size="small" color={colors.muted} style={styles.segmentSpinner} />
+          ) : (
+            <Bot size={14} color={colors.muted} strokeWidth={1.9} />
+          )}
+        </View>
         <Text numberOfLines={1} ellipsizeMode="tail" style={styles.segmentText}>
           {agentLabel}
         </Text>
         <ChevronDown size={12} color={colors.muted} strokeWidth={2} />
       </Pressable>
 
-      <View style={styles.segmentDivider} />
-
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.chat.selectProject} · ${projectLabel}`}
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
+        accessibilityState={{ disabled: busy, busy: projectBusy }}
+        hitSlop={{ top: 2, bottom: 2, left: 0, right: 0 }}
         onPress={() => {
+          if (busy) return
           Keyboard.dismiss()
           onPressProject()
         }}
         style={({ pressed }) => [
-          styles.segmentFlex,
-          busy && styles.segmentDisabled,
+          styles.segmentProject,
+          busy && !projectBusy && styles.segmentDimmed,
           pressed && !busy && styles.segmentPressed,
         ]}
       >
-        {workspaceTitle !== undefined ? (
-          <Folder size={14} color={colors.muted} strokeWidth={1.9} />
-        ) : (
-          <FolderPlus size={14} color={colors.muted} strokeWidth={1.9} />
-        )}
+        <View style={styles.segmentIconSlot}>
+          {projectBusy ? (
+            <ActivityIndicator size="small" color={colors.muted} style={styles.segmentSpinner} />
+          ) : workspaceTitle !== undefined ? (
+            <Folder size={14} color={colors.muted} strokeWidth={1.9} />
+          ) : (
+            <FolderPlus size={14} color={colors.muted} strokeWidth={1.9} />
+          )}
+        </View>
         <Text
           numberOfLines={1}
           ellipsizeMode="tail"
@@ -188,7 +227,7 @@ export const NewSessionAgentPickerModal = memo(function NewSessionAgentPickerMod
   ].filter(option => backends.includes(option.value))
 
   return (
-    <SheetModal visible={visible} onClose={onClose} onDismiss={onDismiss}>
+    <SheetModal visible={visible} onClose={onClose} onClosed={onDismiss}>
       <View style={styles.sheetHeader}>
         <Text style={styles.sheetTitle} accessibilityRole="header">{strings.chat.selectAgent}</Text>
         <IconButton label={strings.common.close} icon={X} onPress={onClose} />
@@ -200,22 +239,37 @@ export const NewSessionAgentPickerModal = memo(function NewSessionAgentPickerMod
         nestedScrollEnabled
       >
         <GroupCard>
-          {options.map((option, index) => {
-            const chosen = option.value === backend
-            const descriptionMap = strings.sessions.backendDescriptions as Record<string, string | undefined>
-            return (
-              <GroupRow
-                key={option.value}
-                first={index === 0}
-                label={option.name}
-                detail={descriptionMap[option.value] ?? strings.sessions.customAcpDescription}
-                selected={chosen}
-                chevron={false}
-                accessory={chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                onPress={() => onSelect(option.value)}
-              />
-            )
-          })}
+          <View accessibilityRole="radiogroup" accessibilityLabel={strings.chat.selectAgent} style={styles.radioList}>
+            {options.map(option => {
+              const chosen = option.value === backend
+              const descriptionMap = strings.sessions.backendDescriptions as Record<string, string | undefined>
+              const detail = descriptionMap[option.value] ?? strings.sessions.customAcpDescription
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${option.name}, ${detail}`}
+                  accessibilityState={{ checked: chosen }}
+                  onPress={() => onSelect(option.value)}
+                  style={({ pressed }) => [
+                    styles.radioRow,
+                    chosen && styles.radioRowSelected,
+                    pressed && styles.radioRowPressed,
+                  ]}
+                >
+                  <View style={styles.radioCopy}>
+                    <Text style={[styles.radioLabel, chosen && styles.radioLabelSelected]} numberOfLines={1}>
+                      {option.name}
+                    </Text>
+                    <Text style={styles.radioDetail} numberOfLines={2}>
+                      {detail}
+                    </Text>
+                  </View>
+                  {chosen && <Check size={18} color={colors.primary} strokeWidth={2.2} />}
+                </Pressable>
+              )
+            })}
+          </View>
         </GroupCard>
       </ScrollView>
     </SheetModal>
@@ -248,7 +302,7 @@ export const NewSessionProjectPickerModal = memo(function NewSessionProjectPicke
   const listMaxHeight = usePickerListMaxHeight()
 
   return (
-    <SheetModal visible={visible} onClose={onClose} onDismiss={onDismiss}>
+    <SheetModal visible={visible} onClose={onClose} onClosed={onDismiss}>
       <View style={styles.sheetHeader}>
         <Text style={styles.sheetTitle} accessibilityRole="header">{strings.chat.selectProject}</Text>
         <IconButton label={strings.common.close} icon={X} onPress={onClose} />
@@ -261,21 +315,35 @@ export const NewSessionProjectPickerModal = memo(function NewSessionProjectPicke
       >
         {workspaces.length > 0 ? (
           <GroupCard>
-            {workspaces.map((workspace, index) => {
-              const chosen = workspace.workspaceId === currentWorkspaceId
-              return (
-                <GroupRow
-                  key={workspace.workspaceId}
-                  first={index === 0}
-                  label={workspace.title}
-                  detail={workspace.path}
-                  selected={chosen}
-                  chevron={false}
-                  accessory={chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                  onPress={() => onSelect(workspace)}
-                />
-              )
-            })}
+            <View accessibilityRole="radiogroup" accessibilityLabel={strings.chat.selectProject} style={styles.radioList}>
+              {workspaces.map(workspace => {
+                const chosen = workspace.workspaceId === currentWorkspaceId
+                return (
+                  <Pressable
+                    key={workspace.workspaceId}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${workspace.title}, ${workspace.path}`}
+                    accessibilityState={{ checked: chosen }}
+                    onPress={() => onSelect(workspace)}
+                    style={({ pressed }) => [
+                      styles.radioRow,
+                      chosen && styles.radioRowSelected,
+                      pressed && styles.radioRowPressed,
+                    ]}
+                  >
+                    <View style={styles.radioCopy}>
+                      <Text style={[styles.radioLabel, chosen && styles.radioLabelSelected]} numberOfLines={1}>
+                        {workspace.title}
+                      </Text>
+                      <Text style={styles.radioDetail} numberOfLines={1} ellipsizeMode="middle">
+                        {workspace.path}
+                      </Text>
+                    </View>
+                    {chosen && <Check size={18} color={colors.primary} strokeWidth={2.2} />}
+                  </Pressable>
+                )
+              })}
+            </View>
           </GroupCard>
         ) : (
           <View style={styles.emptyCard}>
@@ -285,14 +353,30 @@ export const NewSessionProjectPickerModal = memo(function NewSessionProjectPicke
         )}
         <View style={styles.sheetFooter}>
           <GroupCard>
-            <GroupRow
-              first
-              label={strings.sessions.addWorkspace}
-              disabled={!connected}
-              chevron={false}
-              accessory={<FolderPlus size={18} color={connected ? colors.primary : colors.muted} strokeWidth={1.9} />}
-              onPress={onCreateWorkspace}
-            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={connected ? strings.sessions.addWorkspace : `${strings.sessions.addWorkspace} · ${strings.plugins.connectHostFirst}`}
+              onPress={() => {
+                if (!connected) {
+                  Alert.alert(strings.sessions.addWorkspace, strings.plugins.connectHostFirst)
+                  return
+                }
+                onCreateWorkspace()
+              }}
+              style={({ pressed }) => [
+                styles.radioRow,
+                !connected && styles.segmentDimmed,
+                pressed && styles.radioRowPressed,
+              ]}
+            >
+              <View style={styles.radioCopy}>
+                <Text style={styles.radioLabel} numberOfLines={1}>{strings.sessions.addWorkspace}</Text>
+                {!connected && (
+                  <Text style={styles.radioDetail} numberOfLines={1}>{strings.plugins.connectHostFirst}</Text>
+                )}
+              </View>
+              <FolderPlus size={18} color={connected ? colors.primary : colors.muted} strokeWidth={1.9} />
+            </Pressable>
           </GroupCard>
         </View>
       </ScrollView>
@@ -304,51 +388,73 @@ function createStyles(colors: ThemeColors) {
   const highContrast = colors.outlineWidth > 0
   const boundaryWidth = highContrast ? colors.outlineWidth : StyleSheet.hairlineWidth
   const boundaryColor = highContrast ? colors.outline : colors.separator
+  const surfaceFill = colors.surfaceMuted ?? colors.surfaceStrong
   const t = compactType
 
   return StyleSheet.create({
     unifiedBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      height: 36,
+      minHeight: 44,
+      paddingHorizontal: 4,
+      paddingVertical: 2,
+      gap: 2,
       marginBottom: 8,
       ...continuousRadius(radius.pill),
-      backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
+      backgroundColor: surfaceFill,
       borderWidth: boundaryWidth,
       borderColor: boundaryColor,
-      overflow: 'hidden',
     },
-    segmentFlex: {
-      flex: 1,
+    segmentHost: {
+      flex: 1.05,
       minWidth: 0,
-      height: '100%',
+      minHeight: 40,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 5,
-      paddingHorizontal: 10,
+      gap: 4,
+      paddingHorizontal: 8,
+      borderRadius: radius.pill,
     },
-    segmentCompact: {
+    segmentAgent: {
       flexShrink: 0,
-      maxWidth: '34%',
-      height: '100%',
+      maxWidth: '36%',
+      minHeight: 40,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 5,
-      paddingHorizontal: 10,
+      gap: 4,
+      paddingHorizontal: 8,
+      borderRadius: radius.pill,
     },
-    segmentDivider: {
-      width: boundaryWidth,
+    segmentProject: {
+      flex: 1.15,
+      minWidth: 0,
+      minHeight: 40,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      borderRadius: radius.pill,
+    },
+    segmentIconSlot: {
+      width: 16,
       height: 16,
-      backgroundColor: boundaryColor,
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
       flexShrink: 0,
+    },
+    segmentSpinner: {
+      transform: [{ scale: 0.72 }],
     },
     segmentText: {
       ...t.small,
-      fontSize: 12.5,
-      lineHeight: 16,
+      fontSize: 13,
+      lineHeight: 18,
       fontWeight: '500',
+      letterSpacing: 0,
       color: colors.ink,
       flexShrink: 1,
     },
@@ -359,16 +465,8 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.surfaceStrong,
       opacity: highContrast ? 0.94 : 0.85,
     },
-    segmentDisabled: {
-      opacity: highContrast ? 0.78 : 0.55,
-    },
-    hostIconWrap: {
-      width: 16,
-      height: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      position: 'relative',
-      flexShrink: 0,
+    segmentDimmed: {
+      opacity: highContrast ? 0.78 : 0.6,
     },
     hostDot: {
       position: 'absolute',
@@ -378,7 +476,7 @@ function createStyles(colors: ThemeColors) {
       height: 6.5,
       borderRadius: 3.25,
       borderWidth: 1.2,
-      borderColor: colors.surfaceMuted ?? colors.surfaceStrong,
+      borderColor: surfaceFill,
     },
     sheetHeader: {
       flexDirection: 'row',
@@ -390,6 +488,7 @@ function createStyles(colors: ThemeColors) {
     sheetTitle: {
       ...t.heading,
       fontSize: 18,
+      lineHeight: 24,
       fontWeight: '700',
       color: colors.ink,
     },
@@ -399,6 +498,47 @@ function createStyles(colors: ThemeColors) {
     sheetFooter: {
       marginTop: spacing.sm,
     },
+    radioList: {
+      padding: 4,
+      gap: 2,
+    },
+    radioRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      minHeight: 50,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 10,
+      borderRadius: radius.md,
+    },
+    radioRowSelected: {
+      backgroundColor: colors.primarySoft,
+    },
+    radioRowPressed: {
+      backgroundColor: colors.surfaceStrong,
+    },
+    radioCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    radioLabel: {
+      ...t.body,
+      fontSize: 15,
+      lineHeight: 21,
+      fontWeight: '500',
+      color: colors.ink,
+    },
+    radioLabelSelected: {
+      fontWeight: '600',
+    },
+    radioDetail: {
+      ...t.small,
+      fontSize: 13,
+      lineHeight: 18,
+      color: colors.muted,
+    },
     emptyCard: {
       paddingVertical: spacing.md,
       paddingHorizontal: spacing.sm,
@@ -406,10 +546,14 @@ function createStyles(colors: ThemeColors) {
     },
     emptyTitle: {
       ...t.bodyStrong,
+      fontSize: 15,
+      lineHeight: 21,
       color: colors.ink,
     },
     emptyBody: {
       ...t.small,
+      fontSize: 13,
+      lineHeight: 19,
       color: colors.muted,
     },
   })

@@ -174,6 +174,11 @@ export function getActiveLanguage(): AppLanguage {
   return activeLanguage
 }
 
+export function isCjkLanguage(language: string = activeLanguage): boolean {
+  const lower = language.toLowerCase()
+  return lower.startsWith('zh') || lower.startsWith('ja') || lower.startsWith('ko')
+}
+
 export function isLanguagePreference(value: unknown): value is LanguagePreference {
   return value === 'system' || (typeof value === 'string' && Object.hasOwn(messageCatalogs, value))
 }

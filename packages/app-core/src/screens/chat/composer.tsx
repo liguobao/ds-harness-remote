@@ -277,7 +277,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                   accessibilityState={{ disabled: composerDisabled }}
                   disabled={composerDisabled}
                   onPress={onOpenPrompts}
-                  hitSlop={6}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
                   style={({ pressed }) => [styles.composerShortcutButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
                 >
                   <Zap size={19} color={!composerDisabled ? colors.ink : colors.disabled} />
@@ -315,7 +315,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                         triggerLightHaptic()
                         onStop()
                       }}
-                      hitSlop={6}
+                      hitSlop={{ top: 6, bottom: 6, left: 4, right: 2 }}
                       style={({ pressed }) => [styles.stopButtonSmall, pressed && !stopping && styles.stopPressed]}
                     >
                       {stopping
@@ -332,7 +332,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                       accessibilityState={{ disabled: sendDisabled, busy: sending }}
                       disabled={sendDisabled}
                       onPress={onSubmit}
-                      hitSlop={6}
+                      hitSlop={{ top: 6, bottom: 6, left: 2, right: 6 }}
                       style={({ pressed }) => [styles.sendButton, pressed && !sendDisabled && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
                     >
                       {sending
@@ -348,7 +348,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               accessibilityRole="button"
               accessibilityLabel={strings.chat.expandComposer}
               onPress={onOpenExpand}
-              hitSlop={6}
+              hitSlop={8}
               style={({ pressed }) => [styles.composerExpandCorner, pressed && styles.plusPressed]}
             >
               <ExpandCornerIcon size={15} color={colors.muted} />

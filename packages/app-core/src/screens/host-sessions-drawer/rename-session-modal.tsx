@@ -1,4 +1,5 @@
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 'react-native'
+import { useRef } from 'react'
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Text, type TextInput, View } from 'react-native'
 import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings } from '../../locales/i18n'
 import type { ThemeColors } from '../../ui/theme-context'
@@ -27,8 +28,16 @@ export function RenameSessionModal({
   onCancel,
   onConfirm,
 }: RenameSessionModalProps) {
+  const inputRef = useRef<TextInput | null>(null)
   if (!target) return null
-  const disabled = renaming || !draft.trim()
+
+  const handleSubmit = () => {
+    if (renaming) return
+    if (!draft.trim()) {
+      inputRef.current?.focus()
+    }
+    onConfirm()
+  }
 
   return (
     <Modal
@@ -44,49 +53,61 @@ export function RenameSessionModal({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.renameBackdrop}
       >
-        <View style={styles.renameCard}>
-          <Text style={styles.renameModalTitle}>{strings.sessions.renameSessionTitle}</Text>
+        <View style={styles.renameCard} accessibilityViewIsModal>
+          <Text style={styles.renameModalTitle} accessibilityRole="header">
+            {strings.sessions.renameSessionTitle}
+          </Text>
           <ThemedTextInput
+            ref={inputRef}
             value={draft}
             onChangeText={onChangeDraft}
             placeholder={strings.sessions.renamePlaceholder}
             placeholderTextColor={colors.muted}
             style={styles.renameInput}
+            invalid={Boolean(error)}
             autoFocus
             selectTextOnFocus
             editable={!renaming}
+            returnKeyType="done"
+            onSubmitEditing={handleSubmit}
             accessibilityLabel={strings.sessions.renameSessionTitle}
           />
-          {error ? (
-            <Text accessibilityRole="alert" style={styles.renameErrorText}>
-              {error}
-            </Text>
-          ) : null}
+          <View style={styles.renameErrorSlot}>
+            {error ? (
+              <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.renameErrorText}>
+                {error}
+              </Text>
+            ) : null}
+          </View>
           <View style={styles.renameButtonRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.common.cancel}
+              accessibilityState={{ disabled: renaming }}
               disabled={renaming}
               onPress={onCancel}
-              style={({ pressed }) => [styles.renameCancelBtn, pressed && styles.pressedBg]}
+              style={({ pressed }) => [styles.renameCancelBtn, renaming && styles.btnDisabled, pressed && !renaming && styles.pressedBg]}
             >
               <Text style={styles.renameCancelText}>{strings.common.cancel}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.sessions.renameSession}
-              disabled={disabled}
-              onPress={onConfirm}
+              accessibilityState={{ disabled: renaming, busy: renaming }}
+              onPress={handleSubmit}
               style={({ pressed }) => [
                 styles.renameConfirmBtn,
-                disabled && styles.btnDisabled,
-                pressed && styles.pressedBg,
+                renaming && styles.btnDisabled,
+                pressed && !renaming && styles.pressedFade,
               ]}
             >
-              {renaming ? (
-                <ActivityIndicator size="small" color={colors.surface} />
-              ) : (
-                <Text style={styles.renameConfirmText}>{strings.sessions.renameSession}</Text>
+              <Text style={[styles.renameConfirmText, renaming && styles.hiddenLabel]}>
+                {strings.sessions.renameSession}
+              </Text>
+              {renaming && (
+                <View style={styles.btnSpinnerOverlay} pointerEvents="none">
+                  <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
+                </View>
               )}
             </Pressable>
           </View>
