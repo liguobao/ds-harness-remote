@@ -6,6 +6,7 @@ import { detectUpstreamAuthFailure } from './auth-diagnostics.js'
 import type { AcpAdapterBackend, CursorAcpInbound } from './cursor-process.js'
 
 const MAX_ACP_LINE_BYTES = 288 * 1024 * 1024
+const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 
 interface PendingRequest {
   resolve: (value: unknown) => void
@@ -32,12 +33,42 @@ export interface StdioJsonRpcOptions {
 export class AcpStdioJsonRpcChannel {
   private nextId = 1
   private stdoutBuffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
+  private stderrByteCount = 0
   readonly pending = new Map<string | number, PendingRequest>()
 
   constructor(private readonly options: StdioJsonRpcOptions) {}
 
+  get stderrBytes(): number {
+    return this.stderrByteCount
+  }
+
   resetBuffer(): void {
     this.stdoutBuffer = Buffer.alloc(0)
+  }
+
+  attachProcess(child: ChildProcessWithoutNullStreams): void {
+    this.resetBuffer()
+    this.stderrByteCount = 0
+    child.stdout.on('data', (chunk: Uint8Array) => {
+      if (this.options.getProcess() === child) this.consumeStdout(Buffer.from(chunk))
+    })
+    child.stderr.on('data', (chunk: Uint8Array | string) => {
+      if (this.options.getProcess() !== child) return
+      this.stderrByteCount = Math.min(MAX_STDERR_CAPTURE_BYTES, this.stderrByteCount + Buffer.byteLength(chunk))
+    })
+    child.on('error', error => {
+      if (this.options.getProcess() === child) {
+        this.options.onProtocolFailure(this.options.errorCode('BINARY_UNAVAILABLE'), error)
+      }
+    })
+  }
+
+  respond(id: string | number, result: unknown): void {
+    this.write({ jsonrpc: '2.0', id, result })
+  }
+
+  respondError(id: string | number, code: number, message: string): void {
+    this.write({ jsonrpc: '2.0', id, error: { code, message } })
   }
 
   request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
