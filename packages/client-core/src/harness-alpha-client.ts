@@ -368,6 +368,7 @@ export class HarnessAlphaClient {
   private control?: StreamHandle
   private sessionFollow?: SessionFollowHandle
   private followGeneration = 0
+  private closeEpoch = 0
   private sessionListEpoch = 0
   private sessionListSeq = 0
   private readonly latestAppliedSessionListSeqByFilter = new Map<SessionListArchivedFilter, number>()
@@ -417,6 +418,7 @@ export class HarnessAlphaClient {
   }
 
   async close(notifyRemote = true): Promise<void> {
+    this.closeEpoch += 1
     this.invalidateSessionListInFlight()
     ++this.followGeneration
     this.followCursors.clear()
@@ -1416,14 +1418,16 @@ export class HarnessAlphaClient {
     endpoint: 'session/list' | 'pluginManager/listBundles' | 'pluginManager/listPlugins',
     options?: RemoteGatewayOptions,
   ): Promise<T> {
-    const epoch = this.sessionListEpoch
+    // Closing cancels every pending retry. Session mutations invalidate only the session list.
+    const closeEpoch = this.closeEpoch
+    const listEpoch = this.sessionListEpoch
     const read = () => this.callValue<T>(endpoint, endpoint === 'session/list' ? { _request: {} } : {}, undefined, options)
     try {
       return await read()
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'RATE_LIMITED')) throw error
       await waitFor(1_500, undefined)
-      if (epoch !== this.sessionListEpoch) throw error
+      if (closeEpoch !== this.closeEpoch || (endpoint === 'session/list' && listEpoch !== this.sessionListEpoch)) throw error
       return await read()
     }
   }
