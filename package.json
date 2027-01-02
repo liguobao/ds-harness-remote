@@ -169,6 +169,7 @@
     "@deepseek-ai/dsh-session": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-settings": "0.4.1-alpha.1",
     "@types/node": "^24.9.0",
+    "js-yaml": "^4.3.2",
     "oxlint": "^1.94.0",
     "oxlint-tsgolint": "^7.0.2007",
     "tsx": "^4.19.2",

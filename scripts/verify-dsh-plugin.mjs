@@ -4,6 +4,7 @@ import { createRequire, isBuiltin } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { verifyCordisPatch } from './verify-cordis-patch.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -41,7 +42,6 @@ assert.equal(pluginRepositoryDirectory, 'packages/plugin', 'npm package must ide
 assert.deepEqual(pluginManifest.bugs, manifest.bugs, 'root and npm package issue trackers must stay unified')
 assert.equal(pluginManifest.author, manifest.author, 'root and npm package authors must stay unified')
 assert.equal(pluginManifest.license, manifest.license, 'root and npm package licenses must stay unified')
-assert.equal(manifest.dsh?.bundle?.patch, './cordis.patch.yml', 'root package must declare a DSH bundle patch')
 assert.equal(manifest.dsh?.client?.platform, 'web', 'root package must declare its browser client face')
 assert.deepEqual(pluginManifest.dsh?.client, manifest.dsh?.client, 'root and npm dsh.client metadata must stay unified')
 const canonicalDshPeerRange = manifest.peerDependencies?.['@deepseek-ai/dsh-api-gateway']
@@ -140,26 +140,8 @@ assert.deepEqual(
   'packages/plugin/dist must not contain stale or unbundled compiler outputs',
 )
 
-const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
-assert.match(patch, /^\s*- id:\s*ds-harness-remote\s*$/m, 'root patch must use the canonical Cordis instance id')
-assert.match(
-  patch,
-  new RegExp(`name:\\s*['"]?${manifest.name.replaceAll('-', '\\-')}['"]?`),
-  'root patch must load the installed GitHub root package',
-)
-assert.match(
-  patch,
-  /inject:\s*(?:-\s*webServer|\[.*?webServer.*?\])/,
-  'root patch must declare the webServer service for host control',
-)
-
-assert.doesNotMatch(patch, /ds-harness-remote-tui/, 'root patch must not insert the retired dsh-TUI Host entry')
-assert.doesNotMatch(patch, /!!js/, 'root patch must stay static while dsh-TUI integration is deferred')
-
-const npmPatch = readFileSync(join(root, 'packages/plugin/cordis.patch.yml'), 'utf8')
-assert.match(npmPatch, /inject:\s*(?:-\s*webServer|\[.*?webServer.*?\])/, 'npm patch must declare the webServer service for host control')
-assert.doesNotMatch(npmPatch, /ds-harness-remote-tui/, 'npm patch must not insert the retired dsh-TUI Host entry')
-assert.doesNotMatch(npmPatch, /!!js/, 'npm patch must stay static while dsh-TUI integration is deferred')
+verifyCordisPatch('root', manifest, readFileSync(join(root, 'cordis.patch.yml'), 'utf8'))
+verifyCordisPatch('npm', pluginManifest, readFileSync(join(root, 'packages/plugin/cordis.patch.yml'), 'utf8'))
 
 const rootHostEntry = readFileSync(join(root, 'index.js'), 'utf8')
 assert.match(rootHostEntry, /packages\/plugin\/dist\/index\.js/, 'root Host entry must forward to the committed bundle')

@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { checkRepository, readRepository, repositoryGitEnvironment, validateRepositoryContracts } from './check-repository-contracts.mjs';
+import { runScenarios } from './test-scenarios.mjs';
+import { verifyCordisPatch } from './verify-cordis-patch.mjs';
 
 const checker = fileURLToPath(new URL('./check-repository-contracts.mjs', import.meta.url));
 const hook = 'apps/ios/ios/ci_scripts/ci_post_clone.sh';
@@ -82,6 +84,26 @@ void test('baseline: validates an injected snapshot without mutating it', () => 
   const before = structuredClone(input);
   assert.deepEqual(validateRepositoryContracts(input), []);
   assert.deepEqual(input, before);
+});
+
+void test('Cordis patches bind one Host to the package shipped by each installer', async () => {
+  for (const [label, path] of [['root', '../'], ['npm', '../packages/plugin/']]) {
+    const read = file => readFileSync(new URL(path + file, import.meta.url), 'utf8');
+    verifyCordisPatch(label, JSON.parse(read('package.json')), read('cordis.patch.yml'));
+  }
+
+  const manifest = { name: 'example', dsh: { bundle: { patch: './cordis.patch.yml' } }, files: ['cordis.patch.yml'] };
+  const host = { id: 'example', name: 'example', inject: ['webServer'] };
+  const verify = (...entries) => verifyCordisPatch('npm', manifest, JSON.stringify([{ insert: entries }]));
+  const patch = JSON.stringify([{ insert: [host] }]);
+  await runScenarios([
+    { name: 'wrong patch path', run: () => assert.throws(() => verifyCordisPatch('npm', { ...manifest, dsh: { bundle: { patch: './old.yml' } } }, patch), /npm package.*declare/) },
+    { name: 'patch missing from package', run: () => assert.throws(() => verifyCordisPatch('npm', { ...manifest, files: [] }, patch), /npm package.*ship/) },
+    { name: 'stale id', run: () => assert.throws(() => verify({ ...host, id: 'old' }), /npm patch.*instance id/) },
+    { name: 'name prefix', run: () => assert.throws(() => verify({ ...host, name: 'example-old' }), /npm patch.*installed package/) },
+    { name: 'extra entry', run: () => assert.throws(() => verify(host, host), /npm patch.*one Host/) },
+    { name: 'wrong service', run: () => assert.throws(() => verify({ ...host, inject: ['webServerOld'] }), /npm patch.*webServer/) },
+  ]);
 });
 
 void test('root manifest: enforces forbidden fields, exact exports targets, and target file presence', () => {
