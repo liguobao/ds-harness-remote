@@ -79467,7 +79467,9 @@ function browserRtcFactory(options = {}) {
     create(configuration) {
       const raw = new RTCPeerConnection({
         iceServers: configuration.iceServers,
-        iceTransportPolicy: configuration.iceTransportPolicy
+        iceTransportPolicy: configuration.iceTransportPolicy,
+        // Android react-native-webrtc extension. Leave standard browser configs unchanged.
+        ...options.candidateNetworkPolicy && { candidateNetworkPolicy: options.candidateNetworkPolicy }
       });
       return {
         get connectionState() {

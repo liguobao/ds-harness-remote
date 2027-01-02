@@ -88,6 +88,7 @@ type RemoteHarnessClient = HarnessAlphaClient
 
 export interface AndroidConnectionOptions {
   fastLan?: boolean
+  localNetwork?: boolean
   /** Process-local counter only, unrelated to device or connection IDs. */
   generation?: number
   onFollowInterrupted?: (matches: (sessionId: string) => boolean) => void
@@ -203,9 +204,10 @@ export class AndroidRemoteConnection {
     let retryableClose = true
     let rediscoverGateway = false
     let lastTransport: 'lan' | 'p2p' | 'turn' | 'relay' | undefined
+    const rtcFactory = nativeRtcFactory(options.localNetwork)
     const createTransport = () => new AdaptiveTransport(websocketUrl(baseUrl), {
       role: 'client',
-      rtcFactory: nativeRtcFactory(),
+      rtcFactory,
       fastLan: options.fastLan,
       deviceId: identity.deviceId,
       accessToken,
@@ -284,7 +286,6 @@ export class AndroidRemoteConnection {
           remoteCandidates: event.diagnostics.remoteCandidates.byType }, { gateway: baseUrl })
       },
     })
-    const rtcFactory = nativeRtcFactory()
     const wantDirectUpgrade = options.liveTransportUpgrade === true
       && !options.forceRelay
       && rtcFactory !== undefined

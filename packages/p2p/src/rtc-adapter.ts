@@ -107,7 +107,7 @@ export const RTC_DATA_CHANNEL_OPTIONS = { ordered: true } as const
 export type RtcBinarySender = (channel: unknown, data: ArrayBuffer) => boolean
 
 /** Create peers using the runtime's global RTCPeerConnection. */
-export function browserRtcFactory(options: { sendBinary?: RtcBinarySender } = {}): RtcPeerConnectionFactory {
+export function browserRtcFactory(options: { sendBinary?: RtcBinarySender; candidateNetworkPolicy?: 'low_cost' } = {}): RtcPeerConnectionFactory {
   const binarySender = options.sendBinary
   return {
     create(configuration) {
@@ -116,6 +116,8 @@ export function browserRtcFactory(options: { sendBinary?: RtcBinarySender } = {}
       const raw = new RTCPeerConnection({
         iceServers: configuration.iceServers,
         iceTransportPolicy: configuration.iceTransportPolicy,
+        // Android react-native-webrtc extension. Leave standard browser configs unchanged.
+        ...(options.candidateNetworkPolicy && { candidateNetworkPolicy: options.candidateNetworkPolicy }),
       }) as any
       return {
         get connectionState(): string { return raw.connectionState as string },
