@@ -211,13 +211,13 @@ export class WorkspaceBridge {
     return this.scope.parse(value) !== undefined
   }
 
-  async call(endpoint: string, payload: unknown, signal: AbortSignal): Promise<TypertRpcResult | undefined> {
+  async call(endpoint: string, payload: unknown, signal: AbortSignal, binaryWorkspaceRead = false): Promise<TypertRpcResult | undefined> {
     const args = argsOf(payload)
     const raw = toolScope(endpoint, args)
     const session = this.scope.parse(raw)
     if (session === undefined) { if (this.scope.owns(raw)) throw this.scopeError('SESSION_INVALID', 'The CodeX session identifier is invalid.'); return undefined }
     if (endpoint === 'workspaceFiles/search') throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace search requires a native Harness session.')
-    if (endpoint.startsWith('workspaceFiles/')) return this.fileCall(endpoint, session.sessionId, args, signal)
+    if (endpoint.startsWith('workspaceFiles/')) return this.fileCall(endpoint, session.sessionId, args, signal, binaryWorkspaceRead)
     if (endpoint.startsWith('terminal/')) {
       if (!this.terminalEnabled()) throw new RpcError('TERMINAL_DISABLED', 'Remote terminal is disabled on this Host.')
       const revision = this.state.revision
@@ -250,7 +250,7 @@ export class WorkspaceBridge {
     this.ownedSubscribers.clear()
   }
 
-  private async fileCall(endpoint: string, sessionId: string, args: Record<string, unknown>, signal: AbortSignal): Promise<TypertRpcResult> {
+  private async fileCall(endpoint: string, sessionId: string, args: Record<string, unknown>, signal: AbortSignal, binaryWorkspaceRead: boolean): Promise<TypertRpcResult> {
     const root = await this.rootFor(sessionId, signal)
     const path = typeof args.path === 'string' ? args.path : '.'
     signal.throwIfAborted()
@@ -324,7 +324,7 @@ export class WorkspaceBridge {
             version,
             bytes: info.size,
             offset,
-            data: bytes.toString('base64'),
+            data: binaryWorkspaceRead ? bytes : bytes.toString('base64'),
             eof: offset + bytes.length >= info.size,
           },
         }

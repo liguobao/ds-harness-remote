@@ -288,4 +288,144 @@ describe('ACP virtual subsystems', () => {
       }
     })
   })
+
+  describe('virtual-live snapshot projection and session update boundaries', () => {
+    it('keeps session/follow snapshot projections consistent with session/projections across live metadata updates and re-follow', async () => {
+      const client = createFakeClient()
+      let onFrame!: (frame: { frame: { method: string; params: Record<string, unknown> } }) => void
+      client.openStream.mockImplementation(async (_id, handler) => {
+        onFrame = handler as typeof onFrame
+        return { close: async () => undefined }
+      })
+      const harness = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'cursor')
+      const controller1 = new AbortController()
+      const controller2 = new AbortController()
+      let iter1: AsyncIterator<unknown> | undefined
+      let iter2: AsyncIterator<unknown> | undefined
+      try {
+        const workspace = await harness.selectOrCreateWorkspace('/repo')
+        const sessionId = workspace.sessionIds[0]!
+        const stream1 = await harness.open('session/follow', { args: { request: { sessionId } } }, controller1.signal)
+        iter1 = stream1[Symbol.asyncIterator]()
+        const firstSnapshot = (await iter1.next()).value as { type: string; projections: Record<string, unknown>; assistantStream: Record<string, unknown> }
+        expect(firstSnapshot.type).toBe('snapshot')
+
+        const emit = (update: Record<string, unknown>, nativeSessionId = 'acp_1') => {
+          onFrame({ frame: { method: 'session/update', params: { sessionId: nativeSessionId, update } } })
+        }
+        emit({ sessionUpdate: 'session_info_update', title: 'Refactored Live Title' })
+        emit({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' })
+        emit({ sessionUpdate: 'usage_update', used: 2500, size: 10000 })
+        emit({ sessionUpdate: 'plan', entries: [{ content: 'Verify snapshot parity', status: 'in_progress', priority: 'high' }] })
+        emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'streaming ' } })
+        emit({ sessionUpdate: 'agent_message', content: { type: 'text', text: 'streaming delta' } })
+
+        const projectionsRes = await harness.dispatch('session/projections', { args: { request: { sessionId } } }, controller2.signal) as {
+          ok: true
+          value: { asOfSeq: number; values: Record<string, unknown> }
+        }
+        expect(projectionsRes.ok).toBe(true)
+
+        // Re-follow while an assistant stream attempt is active.
+        const stream2 = await harness.open('session/follow', { args: { request: { sessionId } } }, controller2.signal)
+        iter2 = stream2[Symbol.asyncIterator]()
+        const secondSnapshot = (await iter2.next()).value as {
+          type: string
+          projections: { asOfSeq: number; values: Record<string, unknown> }
+          assistantStream: { revision: number; activeAttempt?: { stream: Array<{ chunk: Record<string, unknown> }> } }
+        }
+
+        expect(secondSnapshot.type).toBe('snapshot')
+        expect(secondSnapshot.projections.asOfSeq).toBe(projectionsRes.value.asOfSeq)
+        expect(secondSnapshot.projections.values).toEqual({
+          ...projectionsRes.value.values,
+          sessionListMetadata: { blank: false, lastPromptAt: null },
+        })
+        expect(secondSnapshot.projections.values).toMatchObject({
+          title: 'Refactored Live Title',
+          agentPreset: 'plan',
+          todos: [{ content: 'Verify snapshot parity', status: 'in_progress', priority: 'high' }],
+          contextPressure: { used: 2500, size: 10000, ratio: 0.25 },
+        })
+        expect(secondSnapshot.assistantStream.activeAttempt).toBeDefined()
+        const textChunks = secondSnapshot.assistantStream.activeAttempt!.stream
+          .map(entry => entry.chunk)
+          .filter(chunk => chunk.type === 'text-delta')
+          .map(chunk => chunk.text)
+        expect(textChunks).toEqual(['streaming ', 'delta'])
+      } finally {
+        controller1.abort()
+        controller2.abort()
+        await iter1?.return?.()
+        await iter2?.return?.()
+        await harness.close()
+      }
+    })
+
+    it('buffers non-Pi tool terminal output, enforces the 1 MiB overflow limit, and respects tool_call_update status gating', async () => {
+      const client = createFakeClient()
+      let onFrame!: (frame: { frame: { method: string; params: Record<string, unknown> } }) => void
+      client.openStream.mockImplementation(async (_id, handler) => {
+        onFrame = handler as typeof onFrame
+        return { close: async () => undefined }
+      })
+      const harness = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'cursor')
+      const signal = new AbortController().signal
+      try {
+        const workspace = await harness.selectOrCreateWorkspace('/repo')
+        const sessionId = workspace.sessionIds[0]!
+        await harness.dispatch('session/prompt', {
+          args: { request: { sessionId, content: [{ type: 'text', text: 'run tools' }] } },
+        }, signal)
+
+        const emit = (update: Record<string, unknown>) => {
+          onFrame({ frame: { method: 'session/update', params: { sessionId: 'acp_1', update } } })
+        }
+
+        // Ignored non-active tool_call_update before tool_call start.
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'ignored-1', title: 'noop', status: 'queued' })
+
+        // Incremental terminal output buffering (terminal frame carries status only).
+        emit({ sessionUpdate: 'tool_call', toolCallId: 'term-1', title: 'run_cmd', status: 'in_progress', parameters: { cmd: 'echo hi' } })
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'term-1', status: 'in_progress', _meta: { terminal_output: { data: 'hello ' } } })
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'term-1', status: 'in_progress', _meta: { terminal_output: { data: 'world' } } })
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'term-1', status: 'completed' })
+
+        // Overflow beyond 1 MiB during streamed updates triggers bounded preview fallback on completion.
+        emit({ sessionUpdate: 'tool_call', toolCallId: 'term-big', title: 'big_cmd', status: 'in_progress' })
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'term-big', status: 'in_progress', _meta: { terminal_output: { data: 'a'.repeat(600_000) } } })
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'term-big', status: 'in_progress', _meta: { terminal_output: { data: 'b'.repeat(600_000) } } })
+        emit({ sessionUpdate: 'tool_call_update', toolCallId: 'term-big', status: 'completed' })
+
+        // rawOutput fallback when no content or terminal output is provided.
+        emit({ sessionUpdate: 'tool_call', toolCallId: 'raw-1', title: 'raw_tool', status: 'completed', rawOutput: { ok: true } })
+        emit({ sessionUpdate: 'prompt_completed', stopReason: 'end_turn' })
+
+        const history = await harness.dispatch('session/history', { args: { request: { sessionId } } }, signal) as {
+          ok: true
+          value: { records: Array<{ event: { type: string; data: Record<string, unknown> } }> }
+        }
+        expect(history.ok).toBe(true)
+        const calls = history.value.records.filter(r => r.event.type === 'tool/call').map(r => r.event.data)
+        expect(calls.map(c => c.callId)).toEqual(['term-1', 'term-big', 'raw-1'])
+        expect(calls[0]).toMatchObject({ arguments: JSON.stringify({ cmd: 'echo hi' }), status: 'running' })
+        expect(calls[2]).toMatchObject({ status: 'finished' })
+
+        const results = history.value.records
+          .filter(r => r.event.type === 'tool/result')
+          .map(r => (r.event.data.message as { content: unknown[] }).content[0])
+        expect(results).toEqual([
+          { type: 'tool-result', toolCallId: 'term-1', content: [{ type: 'text', text: 'hello world' }] },
+          {
+            type: 'tool-result',
+            toolCallId: 'term-big',
+            content: [{ type: 'text', text: '[Tool output exceeds the live preview limit; reload history to read the bounded persisted result.]' }],
+          },
+          { type: 'tool-result', toolCallId: 'raw-1', content: [{ type: 'text', text: JSON.stringify({ ok: true }) }] },
+        ])
+      } finally {
+        await harness.close()
+      }
+    })
+  })
 })

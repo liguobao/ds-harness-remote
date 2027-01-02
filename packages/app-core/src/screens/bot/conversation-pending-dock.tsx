@@ -235,7 +235,7 @@ export function BotConversationStatusStrips({
           botId={bot.id}
           sessionId={sessionId}
           tasks={objects(bot.tasks)}
-          canBackground={Boolean(state.work.canBackground?.[bot.id])}
+          canBackground={!state.archivedTasks && Boolean(state.work.canBackground?.[bot.id])}
           disabled={disabled}
           onMoveToBackground={() => void perform('bot-move-to-background', { botId: bot.id, sessionId })}
           onSelectTask={task => onSelectTask(text(task.id) || undefined)}

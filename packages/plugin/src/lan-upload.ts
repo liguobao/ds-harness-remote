@@ -5,14 +5,16 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { NoiseIkSession } from '@ds-harness-remote/crypto'
 import {
   LAN_UPLOAD_TICKET_MS, BINARY_UPLOAD_CHUNK_BYTES, SecureMessageCodec,
-  createLanUploadPrologue, createRpcError, createRpcResponse, decodeMessage, encodeMessage,
+  createLanTransferPrologue, lanDownloadRequestSchema, type LanDownloadOffer, createRpcError, createRpcResponse, decodeMessage, encodeMessage,
   isLanUploadAddress, lanUploadRequestSchema, type LanUploadOffer,
 } from '@ds-harness-remote/protocol'
 import type { HostIdentity } from './identity-store.js'
 import type { WorkspaceUploadHost } from './workspace-upload.js'
+import type { WorkspaceDownloadPeer } from './workspace-download-peer.js'
 import { RpcError, safeErrorCode } from './safe-error.js'
 
 interface Entry {
+  download?: WorkspaceDownloadPeer
   server: Server
   wss: WebSocketServer
   socket?: WebSocket
@@ -20,7 +22,7 @@ interface Entry {
   handshakeTimer?: ReturnType<typeof setTimeout>
   noise?: NoiseIkSession
   sessionId: string
-  uploadId: string
+  transferId: string
   used: boolean
   opened: boolean
   committed: boolean
@@ -36,7 +38,7 @@ export interface LanUploadOwner {
   mode: () => string | undefined
 }
 
-/** One authenticated control connection owns every listener, ticket and upload below. */
+/** One authenticated control connection owns every listener, ticket and transfer below. */
 export class LanUploadHost {
   private closed = false
   private entries = new Set<Entry>()
@@ -48,10 +50,28 @@ export class LanUploadHost {
   ) {}
 
   async open(input: unknown): Promise<LanUploadOffer> {
-    const p = lanUploadRequestSchema.parse(input)
+    return this.issueTicket(lanUploadRequestSchema.parse(input))
+  }
+
+  async openDownload(input: unknown, download: WorkspaceDownloadPeer): Promise<LanDownloadOffer> {
+    const p = lanDownloadRequestSchema.parse(input)
+    if (!download.canOpenLan(p.sessionId, p.transferId)) throw unavailable()
+    return this.issueTicket(p, download)
+  }
+
+  closeDownload(transferId: string) {
+    for (const entry of this.entries) {
+      if (entry.download && entry.transferId === transferId) void this.dispose(entry)
+    }
+  }
+
+  private issueTicket(p: {sessionId:string; address:string; uploadId:string}): Promise<LanUploadOffer>
+  private issueTicket(p: {sessionId:string; address:string; transferId:string}, download: WorkspaceDownloadPeer): Promise<LanDownloadOffer>
+  private async issueTicket(p: {sessionId:string; address:string} & ({uploadId:string} | {transferId:string}), download?: WorkspaceDownloadPeer) {
+    const transferId = 'transferId' in p ? p.transferId : p.uploadId
     if (!this.live() || !isLanUploadAddress(p.address) || !this.localAddresses().includes(p.address)
       || this.entries.size >= 2) throw unavailable()
-    if ([...this.entries].some(e => e.uploadId === p.uploadId)) throw unavailable()
+    if ([...this.entries].some(e => e.transferId === transferId)) throw unavailable()
     const server = createServer((_request, response) => { response.writeHead(404).end() })
     server.maxConnections = 4
     server.headersTimeout = 5_000
@@ -59,7 +79,7 @@ export class LanUploadHost {
     server.keepAliveTimeout = 1_000
     // Neither HTTP nor WebSocket compression is used. Only small Noise ciphertexts cross this socket.
     const wss = new WebSocketServer({ noServer: true, maxPayload: 65535, perMessageDeflate: false })
-    const entry: Entry = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used:false, opened:false, committed:false, disposed:false, queuedBytes:0, requests:0 }
+    const entry: Entry = { server, wss, sessionId: p.sessionId, transferId, download, used:false, opened:false, committed:false, disposed:false, queuedBytes:0, requests:0 }
     this.entries.add(entry)
     try {
       await new Promise<void>((resolve, reject) => {
@@ -71,9 +91,10 @@ export class LanUploadHost {
       const address = server.address()
       if (!address || typeof address === 'string') throw unavailable()
       const token = randomBytes(32).toString('base64url')
-      const path = `/ds-harness-remote/upload/${token}`
-      const offer: LanUploadOffer = { sessionId:p.sessionId, uploadId:p.uploadId, connectionId:this.owner.connectionId,
+      const path = `/ds-harness-remote/${download ? 'download' : 'upload'}/${token}`
+      const scope = { sessionId:p.sessionId, connectionId:this.owner.connectionId,
         url:`ws://${p.address}:${address.port}${path}`, expiresInMs:LAN_UPLOAD_TICKET_MS }
+      const offer = download ? { ...scope, transferId } : { ...scope, uploadId: transferId }
       entry.timer = setTimeout(() => { void this.dispose(entry) }, LAN_UPLOAD_TICKET_MS)
       entry.timer.unref()
       server.on('error', () => { void this.dispose(entry) })
@@ -99,16 +120,18 @@ export class LanUploadHost {
 
   private live() { return !this.closed && this.owner.mode() === 'LAN' }
 
-  private attach(entry: Entry, offer: LanUploadOffer, socket: WebSocket) {
+  private attach(entry: Entry, offer: LanUploadOffer | LanDownloadOffer, socket: WebSocket) {
     if (!this.live() || entry.disposed) { socket.terminate(); return }
     entry.socket = socket
     socket.on('error', () => { void this.dispose(entry) })
     socket.on('close', () => { void this.dispose(entry) })
     const identity = this.owner.identity()
     const noise = new NoiseIkSession({ role:'responder', localPrivateKey:identity.privateKey, localPublicKey:identity.publicKey,
-      remotePublicKey:this.owner.peerIdentityKey, prologue:createLanUploadPrologue(offer) })
+      remotePublicKey:this.owner.peerIdentityKey, prologue:createLanTransferPrologue(offer) })
     entry.noise = noise
     const incoming = new SecureMessageCodec(), outgoing = new SecureMessageCodec()
+    // The control channel already approved the descriptor, including its maximum chunk size.
+    if (entry.download) outgoing.enableLargeMessages()
     let tail = Promise.resolve()
     const send = async (message: ReturnType<typeof createRpcResponse> | ReturnType<typeof createRpcError>) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
@@ -140,14 +163,23 @@ export class LanUploadHost {
         const message = decodeMessage(data)
         const payload = message.payload as {method?:unknown;params?:unknown}
         const params = payload?.params as Record<string,unknown> | undefined
-        if (message.type !== 'rpc.request' || !params || params.sessionId !== entry.sessionId || params.uploadId !== entry.uploadId
-          || !['workspace.upload.open','workspace.upload.chunk.binary','workspace.upload.commit','workspace.upload.abort'].includes(String(payload.method))) throw unavailable()
+        if (message.type !== 'rpc.request' || !params || typeof payload.method !== 'string') throw unavailable()
+        if (entry.download) {
+          if (payload.method !== 'workspace.download.chunk' || params.transferId !== entry.transferId
+            || data.byteLength > 8192 || entry.requests >= 4) throw unavailable()
+        } else if (params.sessionId !== entry.sessionId || params.uploadId !== entry.transferId
+          || !['workspace.upload.open','workspace.upload.chunk.binary','workspace.upload.commit','workspace.upload.abort'].includes(payload.method)) throw unavailable()
         entry.queuedBytes += data.byteLength; entry.requests++
         touch()
         tail = tail.then(async () => {
           if (!this.live() || entry.disposed) return
           const method = payload.method as string
           try {
+            if (entry.download) {
+              const chunk = await entry.download.chunk(params)
+              await send(createRpcResponse(message.id, chunk))
+              return
+            }
             if (entry.committed || (method === 'workspace.upload.open' ? entry.opened || params.encoding !== 'binary-v1' : !entry.opened)) throw unavailable()
             // Mark before awaiting: disconnect must clean an open whose reply never arrived.
             if (method === 'workspace.upload.open') entry.opened = true
@@ -155,7 +187,7 @@ export class LanUploadHost {
             if (method === 'workspace.upload.commit') entry.committed = true
             await send(createRpcResponse(message.id, result))
           } catch (error) {
-            await send(createRpcError(message.id, safeErrorCode(error), 'The LAN upload could not be completed.')).catch(() => undefined)
+            await send(createRpcError(message.id, safeErrorCode(error), 'The LAN transfer could not be completed.')).catch(() => undefined)
             await this.dispose(entry)
           } finally { entry.queuedBytes -= data.byteLength; entry.requests-- }
         }).catch(() => { void this.dispose(entry) })
@@ -176,7 +208,7 @@ export class LanUploadHost {
     entry.server.closeAllConnections()
     entry.server.close()
     // Publication is final even if the commit acknowledgement was lost.
-    if (entry.opened && !entry.committed) await this.upload.call('workspace.upload.abort', {sessionId:entry.sessionId,uploadId:entry.uploadId}).catch(() => undefined)
+    if (!entry.download && entry.opened && !entry.committed) await this.upload.call('workspace.upload.abort', {sessionId:entry.sessionId,uploadId:entry.transferId}).catch(() => undefined)
   }
 }
-function unavailable() { return new RpcError('FEATURE_NOT_SUPPORTED', 'LAN upload is unavailable on this connection.') }
+function unavailable() { return new RpcError('FEATURE_NOT_SUPPORTED', 'LAN transfer is unavailable on this connection.') }

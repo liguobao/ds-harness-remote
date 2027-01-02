@@ -1,5 +1,5 @@
 import { NoiseIkSession } from '@ds-harness-remote/crypto'
-import { LAN_UPLOAD_CONNECT_MS, SecureMessageCodec, createLanUploadPrologue, type LanUploadOffer, type TransportStats } from '@ds-harness-remote/protocol'
+import { LAN_UPLOAD_CONNECT_MS, SecureMessageCodec, createLanTransferPrologue, type LanDownloadOffer, type LanUploadOffer, type TransportStats } from '@ds-harness-remote/protocol'
 import { SerialSend, type RemoteTransport } from '@ds-harness-remote/webrtc'
 import { nativeChaChaDecryptor, nativeChaChaEncryptor } from './native-chacha-poly'
 import type { BinarySocketSender } from './native-websocket-binary'
@@ -8,7 +8,7 @@ import type { DeviceIdentity, RemoteDevice } from '../types'
 export class LanUploadUnavailable extends Error {}
 export class LanUploadSecurityError extends Error {}
 
-/** Independent upload-only Noise session. The main connection continues owning authorization. */
+/** Independent single-transfer Noise session. The main connection continues owning authorization. */
 export class LanUploadTransport implements RemoteTransport {
   private socket?: WebSocket
   private noise?: NoiseIkSession
@@ -25,7 +25,7 @@ export class LanUploadTransport implements RemoteTransport {
   private bytesReceived = 0
 
   constructor(
-    private readonly offer: LanUploadOffer,
+    private readonly offer: LanUploadOffer | LanDownloadOffer,
     private readonly identity: DeviceIdentity,
     private readonly host: RemoteDevice,
     private readonly sender: BinarySocketSender,
@@ -34,9 +34,10 @@ export class LanUploadTransport implements RemoteTransport {
   ) {}
 
   async connect(): Promise<void> {
-    if(this.closed || this.signal.aborted) throw this.signal.reason ?? new Error('LAN upload closed')
+    if(this.closed || this.signal.aborted) throw this.signal.reason ?? new Error('LAN transfer closed')
     const noise = new NoiseIkSession({role:'initiator',localPrivateKey:this.identity.privateKey,localPublicKey:this.identity.publicKey,
-      remotePublicKey:this.host.identityKey,prologue:createLanUploadPrologue(this.offer),encryptChaChaPoly:nativeChaChaEncryptor(),decryptChaChaPoly:nativeChaChaDecryptor()})
+      remotePublicKey:this.host.identityKey,prologue:createLanTransferPrologue(this.offer),encryptChaChaPoly:nativeChaChaEncryptor(),decryptChaChaPoly:nativeChaChaDecryptor()})
+    if ('transferId' in this.offer) this.incoming.enableLargeMessages()
     this.noise = noise
     try {
       await new Promise<void>((resolve,reject) => {
@@ -45,25 +46,25 @@ export class LanUploadTransport implements RemoteTransport {
           this.settleConnect=undefined
           if(error) reject(error); else resolve()
         }
-        const timer=setTimeout(()=>this.fail(new LanUploadUnavailable('LAN upload connection timed out')),LAN_UPLOAD_CONNECT_MS)
+        const timer=setTimeout(()=>this.fail(new LanUploadUnavailable('LAN transfer connection timed out')),LAN_UPLOAD_CONNECT_MS)
         this.settleConnect=finish
         const socket=this.createSocket(this.offer.url)
         this.socket=socket
         socket.binaryType='arraybuffer'
-        const abort=()=>this.fail(this.signal.reason instanceof Error ? this.signal.reason : new Error('LAN upload aborted'))
+        const abort=()=>this.fail(this.signal.reason instanceof Error ? this.signal.reason : new Error('LAN transfer aborted'))
         this.signal.addEventListener('abort',abort,{once:true})
         this.removeAbort=()=>this.signal.removeEventListener('abort',abort)
         if(this.signal.aborted){abort();return}
         socket.onopen=()=>{
           try { if(!this.closed) socket.send(noise.writeHandshake().buffer as ArrayBuffer) }
-          catch { this.fail(new LanUploadUnavailable('LAN upload connection failed')) }
+          catch { this.fail(new LanUploadUnavailable('LAN transfer connection failed')) }
         }
-        socket.onerror=()=>this.fail(new LanUploadUnavailable('LAN upload socket failed'))
-        socket.onclose=()=>this.fail(new LanUploadUnavailable('LAN upload socket closed'))
+        socket.onerror=()=>this.fail(new LanUploadUnavailable('LAN transfer socket failed'))
+        socket.onclose=()=>this.fail(new LanUploadUnavailable('LAN transfer socket closed'))
         socket.onmessage=event=>{
           if(this.closed) return
           try {
-            if(!(event.data instanceof ArrayBuffer) || event.data.byteLength>65535) throw new Error('Invalid LAN upload frame')
+            if(!(event.data instanceof ArrayBuffer) || event.data.byteLength>65535) throw new Error('Invalid LAN transfer frame')
             const frame=new Uint8Array(event.data)
             if(!noise.complete){
               noise.readHandshake(frame)
@@ -75,7 +76,7 @@ export class LanUploadTransport implements RemoteTransport {
             if(data) for(const handler of this.messages) handler(data)
           } catch {
             // Pinning or transcript failures must never trigger a downgrade/retry.
-            this.fail(new LanUploadSecurityError('LAN upload authentication or framing failed'))
+            this.fail(new LanUploadSecurityError('LAN transfer authentication or framing failed'))
           }
         }
       })
@@ -87,20 +88,20 @@ export class LanUploadTransport implements RemoteTransport {
 
   async send(data:Uint8Array):Promise<void> {
     return this.sends.run(data.byteLength,async()=>{
-      if(this.closed || !this.ready || !this.socket || this.socket.readyState!==1 || !this.noise) throw new Error('LAN upload is closed')
+      if(this.closed || !this.ready || !this.socket || this.socket.readyState!==1 || !this.noise) throw new Error('LAN transfer is closed')
       try {
         for(const frame of this.outgoing.encode(data)) {
           const ciphertext=this.noise.encrypt(frame)
           this.sender(this.socket,ciphertext)
           this.bytesSent+=ciphertext.byteLength
         }
-      } catch(error) { this.fail(error instanceof Error ? error : new Error('LAN upload send failed'));throw error }
+      } catch(error) { this.fail(error instanceof Error ? error : new Error('LAN transfer send failed'));throw error }
     })
   }
   onMessage(cb:(data:Uint8Array)=>void){this.messages.add(cb);return()=>{this.messages.delete(cb)}}
   onClose(cb:(error?:Error)=>void){this.closes.add(cb);return()=>{this.closes.delete(cb)}}
   getStats():TransportStats { return {mode:this.ready && !this.closed?'LAN':'Disconnected',connected:this.ready && !this.closed,bytesSent:this.bytesSent,bytesReceived:this.bytesReceived} }
-  async close():Promise<void> { this.fail(new Error('LAN upload closed')) }
+  async close():Promise<void> { this.fail(new Error('LAN transfer closed')) }
   private fail(error:Error) {
     if(this.closed) return
     this.closed=true;this.ready=false

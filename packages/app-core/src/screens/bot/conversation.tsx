@@ -32,6 +32,7 @@ import { useSessionUiArtifacts } from '../chat/use-session-ui-artifacts'
 import { BotMessageActionsContext } from '../message-actions'
 import { BotConversationList, useConversationScrollController } from './conversation-list'
 import { BotConversationOverlays } from './conversation-overlays'
+import { WorkerPanel } from './worker-panel'
 import { BotConversationPendingDock, BotConversationStatusStrips } from './conversation-pending-dock'
 import { buildBotChatRows, buildBotQueueItems, hasBotEarlierParts, isBotConversationRunning, selectBotPendingState, type BotPendingState } from './conversation-rows'
 import type { BotPerform } from './editor'
@@ -504,6 +505,10 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             onJumpToView={scrollToEndAnimated}
             perform={perform}
           />
+          {client && active && <WorkerPanel
+            key={JSON.stringify([bot?.id, room?.id, room?.members, session.sessionId])}
+            bot={bot} room={room} state={state} client={client} disabled={disabled} perform={perform}
+          />}
           <BotConversationStatusStrips
             bot={bot}
             room={room}

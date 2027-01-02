@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest'
+const platform = vi.hoisted(() => ({ OS: 'android' }))
+vi.mock('react-native', () => ({ Platform: platform }))
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
-import { createNativeRtcSender } from '../src/services/native-rtc-binary'
+import { createNativeRtcSender, nativeRtcFactory } from '../src/services/native-rtc-binary'
 it('forwards ciphertext bytes to the existing peer/channel without base64 in JS', () => {
   const send = vi.fn()
   const sender = createNativeRtcSender({ isAvailable: () => true, send })!
@@ -22,4 +24,20 @@ it('propagates send failures without retry or fallback', () => {
   const sender = createNativeRtcSender({ isAvailable: () => true, send })!
   expect(() => sender({ _peerConnectionId: 1, _reactTag: 'channel-1' }, new ArrayBuffer(1))).toThrow('closed channel')
   expect(send).toHaveBeenCalledTimes(1)
+})
+
+it('limits Android ICE candidates only on confirmed local dials, independently of binary acceleration', () => {
+  const init = vi.fn()
+  vi.stubGlobal('RTCPeerConnection', class { constructor(config: unknown) { init(config) } })
+  try {
+    const config = { iceServers: [{ urls: 'stun:example.org' }], iceTransportPolicy: 'all' as const }
+    nativeRtcFactory(true)!.create(config)
+    expect(init).toHaveBeenCalledWith({ ...config, candidateNetworkPolicy: 'low_cost' })
+    expect(nativeRtcFactory(false)).toBeUndefined()
+    platform.OS = 'ios'
+    expect(nativeRtcFactory(true)).toBeUndefined()
+  } finally {
+    platform.OS = 'android'
+    vi.unstubAllGlobals()
+  }
 })

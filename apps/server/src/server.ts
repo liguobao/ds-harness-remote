@@ -113,6 +113,9 @@ export {
 export type { GatewayTimingOptions, NormalizedGatewayOptions } from './config.js'
 
 const loginSchema = z.object({ email: z.string().min(1).max(254), password: z.string().min(1).max(1024) }).strict()
+const deviceRenameSchema = z.object({
+  name: z.string().trim().min(1).refine(value => Buffer.byteLength(value) <= MAX_DEVICE_NAME_LENGTH),
+})
 const publicDir = fileURLToPath(new URL('../dist/public/', import.meta.url))
 function readAssets(): Map<string, Buffer> {
   if (!existsSync(publicDir)) return new Map()
@@ -431,8 +434,7 @@ export function createRemoteServer(config: Config) {
         if (store.get(targetId).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       }
       authorizePatch()
-      const { name } = z.object({ name: z.string().trim().min(1)
-        .refine(value => Buffer.byteLength(value) <= MAX_DEVICE_NAME_LENGTH) }).parse(await body(req))
+      const { name } = deviceRenameSchema.parse(await body(req))
       await store.rename(targetId, name, { authorize: authorizePatch })
       json(res, 200, { name }); return
     }
@@ -516,7 +518,7 @@ export function createRemoteServer(config: Config) {
         if (store.ownerOf(store.get(targetId)) !== store.account) throw new ApiError('DEVICE_NOT_FOUND', 404)
       }
       authorizeRename()
-      const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(await body(req))
+      const { name } = deviceRenameSchema.parse(await body(req))
       const updated = await store.rename(targetId, name, { authorize: authorizeRename })
       json(res, 200, descriptor(updated)); return
     }

@@ -685,7 +685,7 @@ export function GroupCard({ children, style, raised = false }: { children: React
  * or accessory and a chevron when pressable. Rows after the first draw a
  * full-width separator above the icon and label.
  */
-export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
+export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false, expanded }: {
   /** Compact navigation row with a spoken summary and persistent selection. */
   sidebar?: boolean
   icon?: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
@@ -702,6 +702,8 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
   selected?: boolean
   accessibilityLabel?: string
   disabled?: boolean
+  /** Expose the expanded state for rows that toggle an inline picker. */
+  expanded?: boolean
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -739,7 +741,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityValue={sidebar && value ? { text: value } : undefined}
-      accessibilityState={{ selected, disabled }}
+      accessibilityState={{ selected, disabled, ...(expanded === undefined ? {} : { expanded }) }}
       disabled={disabled}
       onPress={onPress}
       style={disabled ? styles.disabled : undefined}

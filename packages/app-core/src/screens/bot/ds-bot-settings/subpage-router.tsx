@@ -62,6 +62,8 @@ const SUBPAGE_RENDERERS: Record<
 > = {
   general: props => (
     <DsBotGeneralSubpage
+      perform={props.perform}
+      busy={props.busy}
       effectiveState={props.effectiveState}
       isLiveState={props.isLiveState}
       prefs={props.prefs}

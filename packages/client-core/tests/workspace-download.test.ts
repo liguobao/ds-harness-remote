@@ -179,3 +179,34 @@ it('selects direct chunks only after both capability and limit negotiation', asy
     expect(rpc).toHaveBeenCalledTimes(2)
   }
 })
+
+it('keeps open and close on control, with no chunk replay after LAN failure', async () => {
+  await runScenarios(['lan', 'failed', 'unavailable', 'legacy', 'p2p', 'small'].map(name => ({ name, run: async () => {
+    const totalBytes = name === 'small' ? 1 : mib
+    const chunk = ({ index }: { index: number }) => ({
+      transferId, index, kind: 'workspace.binary.chunk', data: new Uint8Array(Math.min(totalBytes, HARNESS_API_TRANSFER_CHUNK_BYTES)),
+    })
+    const rpc = vi.fn(async (method: string, params: { index: number }) => {
+      if (method === 'workspace.download.open') return { transferId, totalBytes }
+      if (method === 'workspace.download.chunk') return chunk(params)
+      return { closed: true }
+    })
+    const direct = { close: vi.fn(async () => {}), rpc: vi.fn(async (_method: string, params: { index: number }) => {
+      if (name === 'failed') throw new Error('LAN closed')
+      return chunk(params)
+    }) }
+    const open = vi.fn(async () => name === 'unavailable' ? undefined : direct as unknown as RemoteClientCore)
+    const core = { rpc, getStats: () => ({ mode: name === 'p2p' ? 'P2P' : 'LAN' }) } as unknown as RemoteClientCore
+    const downloads = new WorkspaceDownloads(core, [WORKSPACE_DOWNLOAD_CAPABILITY, ...(name === 'legacy' ? [] : ['workspace.download.lan.v1'])], open)
+    const result = downloads.stream(request, vi.fn())
+    if (name === 'failed') await expect(result).rejects.toThrow('LAN closed')
+    else await result
+    const used = name === 'lan' || name === 'failed'
+    expect(open).toHaveBeenCalledTimes(used || name === 'unavailable' ? 1 : 0)
+    expect(direct.close).toHaveBeenCalledTimes(used ? 1 : 0)
+    const methods = rpc.mock.calls.map(([m]) => m)
+    expect(methods[0]).toBe('workspace.download.open')
+    expect(methods.at(-1)).toBe('workspace.download.close')
+    expect(methods.includes('workspace.download.chunk')).toBe(!used)
+  } })))
+})

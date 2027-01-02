@@ -1,5 +1,5 @@
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
-import { LAN_UPLOAD_MIN_BYTES, isLanUploadAddress, validateLanUploadOffer } from '@ds-harness-remote/protocol'
+import { LAN_UPLOAD_MIN_BYTES, isLanUploadAddress, validateLanUploadOffer, validateLanDownloadOffer, type LanDownloadOffer } from '@ds-harness-remote/protocol'
 import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 import type { DeviceIdentity, RemoteDevice } from '../types'
 import { LanUploadTransport, LanUploadUnavailable } from './lan-upload-transport'
@@ -9,6 +9,7 @@ interface Rpc { rpc<T=unknown>(method:string,params:unknown,signal?:AbortSignal)
 interface DirectRpc extends Rpc { connect():Promise<void>;close():Promise<void> }
 export interface LanUploadRouteOptions {
   control: Rpc
+  uploadsEnabled?: boolean
   identity: DeviceIdentity
   host: RemoteDevice
   sender: BinarySocketSender
@@ -16,7 +17,7 @@ export interface LanUploadRouteOptions {
   mode: () => string | undefined
   details: () => Promise<AdaptiveConnectionDetails | undefined>
   connectionId: () => string
-  createClient?: (offer:ReturnType<typeof validateLanUploadOffer>,signal:AbortSignal)=>DirectRpc
+  createClient?: (offer:ReturnType<typeof validateLanUploadOffer> | LanDownloadOffer,signal:AbortSignal)=>DirectRpc
 }
 interface Route { sessionId:string; client:DirectRpc }
 
@@ -34,7 +35,7 @@ export class LanUploadRoutes {
     const p=record(params)
     const id=typeof p?.uploadId==='string' ? p.uploadId : undefined
     const sessionId=typeof p?.sessionId==='string' ? p.sessionId : undefined
-    if (!method.startsWith('workspace.upload.') || !id || !sessionId) return this.options.control.rpc<T>(method,params,signal)
+    if (this.options.uploadsEnabled === false || !method.startsWith('workspace.upload.') || !id || !sessionId) return this.options.control.rpc<T>(method,params,signal)
     const route=this.routes.get(id)
     if(route && route.sessionId!==sessionId) throw new Error('LAN upload scope mismatch')
     if(this.failed.has(id) && method!=='workspace.upload.abort') throw new Error('LAN upload failed; retry with a new upload ID')
@@ -72,7 +73,7 @@ export class LanUploadRoutes {
   }
 
   private assertCurrent(signal?:AbortSignal) {
-    if(signal?.aborted) throw signal.reason ?? new Error('Upload cancelled')
+    if(signal?.aborted) throw signal.reason ?? new Error('Transfer cancelled')
     if(this.lifetime.signal.aborted || !this.options.current()) throw new Error('Remote connection replaced')
   }
 
@@ -80,6 +81,33 @@ export class LanUploadRoutes {
     const id=params.uploadId as string
     if(params.encoding!=='binary-v1' || typeof params.totalBytes!=='number' || params.totalBytes<LAN_UPLOAD_MIN_BYTES
       || this.options.mode()!=='LAN' || this.routes.size+this.preparing.size>=2) return undefined
+    return this.connectData(params.sessionId as string, { uploadId: id }, signal)
+  }
+
+  async openDownload(sessionId: string, transferId: string, signal: AbortSignal): Promise<Pick<RemoteClientCore, 'rpc' | 'close'> | undefined> {
+    this.assertCurrent(signal)
+    if (this.options.mode() !== 'LAN' || this.preparing.has(transferId) || this.routes.size + this.preparing.size >= 2) return undefined
+    const client = await this.connectData(sessionId, { transferId }, signal)
+    if (!client) return undefined
+    const check = () => {
+      this.assertCurrent(signal)
+      if (this.options.mode() !== 'LAN') throw new Error('LAN download path changed')
+    }
+    return {
+      close: () => client.close(),
+      rpc: async <T>(method: string, params: unknown, abort?: AbortSignal) => {
+        check()
+        if (method !== 'workspace.download.chunk' || record(params)?.transferId !== transferId) throw new Error('LAN download scope mismatch')
+        const value = await client.rpc<T>(method, params, abort)
+        check()
+        return value
+      },
+    }
+  }
+
+  private async connectData(sessionId: string, scope: { uploadId: string } | { transferId: string }, signal?: AbortSignal) {
+    const download = 'transferId' in scope
+    const id = download ? scope.transferId : scope.uploadId
     this.preparing.add(id)
     let client:DirectRpc | undefined
     const combined=AbortSignal.any([this.lifetime.signal,...(signal?[signal]:[])])
@@ -90,7 +118,8 @@ export class LanUploadRoutes {
       if(!address || !isLanUploadAddress(address) || details?.webRtc?.mode!=='LAN' || this.options.mode()!=='LAN') return undefined
       let input:unknown
       try {
-        input=await this.options.control.rpc('workspace.upload.lan.open',{sessionId:params.sessionId,uploadId:id,address},combined)
+        input=await this.options.control.rpc(download ? 'workspace.download.lan.open' : 'workspace.upload.lan.open',
+          { sessionId, ...scope, address }, combined)
       } catch(error) {
         this.assertCurrent(signal)
         // Negotiation creates only an expiring ticket, never a file; no mutation is replayed.
@@ -99,7 +128,10 @@ export class LanUploadRoutes {
       }
       this.assertCurrent(signal)
       if(this.options.mode()!=='LAN') return undefined
-      const offer=validateLanUploadOffer(input,{connectionId:this.options.connectionId(),sessionId:params.sessionId as string,uploadId:id,address})
+      const owner = { connectionId: this.options.connectionId(), sessionId, address }
+      const offer = download
+        ? validateLanDownloadOffer(input, { ...owner, transferId: id })
+        : validateLanUploadOffer(input, { ...owner, uploadId: id })
       client=this.options.createClient?.(offer,combined) ?? new RemoteClientCore(
         new LanUploadTransport(offer,this.options.identity,this.options.host,this.options.sender,combined),35_000)
       try { await client.connect() }

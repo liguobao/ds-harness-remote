@@ -9,6 +9,13 @@ import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 /** Local plugin web routes forwardable over the authenticated channel (POST only). */
 export const PLUGIN_ROUTE_ALLOWLIST = ['api/bot', 'api/session/uploadFileBinary', 'plugin/git-worktree/worktree'] as const
 
+const WORKER_OPERATIONS = [
+  'worker-page', 'worker-inspect', 'worker-start', 'worker-send', 'worker-stop', 'set-all-work-mode',
+] as const
+
+// These operations rely on the upstream remote caller context or require the new RPC service.
+const RPC_ONLY = new Set<string>([...WORKER_OPERATIONS, 'file-text', 'markdown-image'])
+
 /**
  * DS-Bot v0.4.6 team channel endpoints + legacy compat; computer-only and dsh-update-install stay local.
  * Upstream endpoints kept as-is even where 0.4.5+ retires them: `bot-move-to-background`,
@@ -53,6 +60,7 @@ export const BOT_REMOTE_OPERATIONS = [
   'stop-room-work', 'task-cancel', 'task-note', 'team-workspace', 'thinking',
   'update-bot', 'update-check', 'update-install', 'update-room', 'usage',
   'usage-summary', 'view-reply',
+  ...WORKER_OPERATIONS,
   // Legacy compat: pre-DS-Bot Hosts.
   'btw', 'btw-cancel', 'room-continue', 'bot-new-part', 'bot-open-part',
   // Legacy compat: DS-Bot <0.4.6 Hosts (0.4.6 replaced it with provider-detail/provider-save).
@@ -116,8 +124,22 @@ const COMPUTER_APPEARANCE_KEYS = new Set([
   'css', 'mode', 'uiFont', 'codeFont', 'fontSize', 'lineHeight', 'material',
 ])
 const REMOTE_STATE_OMIT_KEYS = new Set([
+  'announcements', 'sideAppOpens', 'corruptSessions', 'cloudAuth', 'resolvedViews', 'resolvedViewsRev',
   'userQuestions', 'sessionQueues', 'api', 'telemetryPrompt', 'releaseNotes',
 ])
+
+const STATE_RESPONSES = new Set([
+  'state', 'delete-bot', 'private-release', 'set-main', 'remove-agent', 'section-order',
+  'section-delete', 'delete-room', 'goal-draft', 'goal-control', 'task-note', 'task-cancel',
+  // DS-Bot 0.5.0 returns partial state (bot / prefs / Worker briefs) from these
+  // mutations and Worker RPCs. Keep them here so a future full-state snapshot
+  // receives the same remote redaction as `state`.
+  'update-bot', 'set-prefs', 'set-all-work-mode',
+  'worker-page', 'worker-inspect', 'worker-start', 'worker-send', 'worker-stop',
+])
+const LOCAL_PHONE_FIELDS = [
+  'pairing', 'customServer', 'ssh', 'probe', 'tailscale', 'listening', 'diagnostic', 'dshAuth',
+]
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -133,7 +155,13 @@ export function sanitizeBotRequestBody(
       throw new RpcError('INVALID_MESSAGE', 'The approval choice is invalid for the remote channel.')
     }
   }
-  if (body.endpoint === 'image' && typeof payload?.parent === 'string' && payload.parent.trim() !== '') {
+  if (body.endpoint === 'computer-app-answer' && payload?.answer !== 'once' && payload?.answer !== 'deny') {
+    throw new RpcError('INVALID_MESSAGE', 'The app decision is invalid for the remote channel.')
+  }
+  if (body.endpoint === 'schedule-create' && payload?.mode === 'script') {
+    throw new RpcError('INVALID_MESSAGE', 'Script schedules are managed on the computer.')
+  }
+  if (body.endpoint === 'image' && payload?.parent != null && (typeof payload.parent !== 'string' || payload.parent.trim() !== '')) {
     throw new RpcError('INVALID_MESSAGE', 'Session logs are read on the computer.')
   }
   if (body.endpoint === 'set-prefs' && payload !== undefined) {
@@ -157,14 +185,26 @@ export function sanitizeBotRequestBody(
   return body
 }
 
-function sanitizeBotPayloadValue(endpoint: string, value: Record<string, unknown>): Record<string, unknown> {
+function sanitizeBotPayloadValue(endpoint: string, value: Record<string, unknown>, native: boolean): Record<string, unknown> {
+  if (endpoint === 'hello' && Array.isArray(value.capabilities)) {
+    const capabilities = value.capabilities.filter(key => key !== 'remote-worker-routes')
+    if (native && capabilities.includes('rpc')) capabilities.push('remote-worker-routes')
+    return { ...value, capabilities }
+  }
+  if (endpoint === 'update-check') return { ...value, rollbackSupported: false }
+  if (['schedules', 'schedule-create', 'schedule-delete', 'schedule-pause'].includes(endpoint)) {
+    const view = { ...value }
+    delete view.canEnable
+    delete view.error
+    return view
+  }
   if (endpoint === 'folders') {
     if (!Object.hasOwn(value, 'data')) return value
     const nextValue = { ...value }
     delete nextValue.data
     return nextValue
   }
-  if (endpoint !== 'state') return value
+  if (!STATE_RESPONSES.has(endpoint)) return value
   let nextValue: Record<string, unknown> | undefined
   const ensureCopy = () => {
     nextValue ??= { ...value }
@@ -173,10 +213,12 @@ function sanitizeBotPayloadValue(endpoint: string, value: Record<string, unknown
   for (const key of REMOTE_STATE_OMIT_KEYS) {
     if (Object.hasOwn(value, key)) delete ensureCopy()[key]
   }
-  if (isPlainRecord(value.phone) && Object.hasOwn(value.phone, 'pairing')) {
-    const nextPhone = { ...value.phone }
-    delete nextPhone.pairing
-    ensureCopy().phone = nextPhone
+  if (isPlainRecord(value.phone)) {
+    const phone = { ...value.phone }
+    if (Object.hasOwn(phone, 'diagnostic')) delete phone.error
+    for (const key of LOCAL_PHONE_FIELDS) delete phone[key]
+    if (typeof phone.errorCode !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(phone.errorCode)) delete phone.errorCode
+    ensureCopy().phone = phone
   }
   if (isPlainRecord(value.work) && Array.isArray(value.work.approvals)
     && value.work.approvals.some(entry => isPlainRecord(entry) && Object.hasOwn(entry, 'alwaysAllow'))) {
@@ -193,14 +235,22 @@ function sanitizeBotPayloadValue(endpoint: string, value: Record<string, unknown
   return nextValue ?? value
 }
 
-export function sanitizeBotResponseJson(endpoint: string, json: unknown): unknown {
+export function sanitizeBotResponseJson(endpoint: string, json: unknown, native = true): unknown {
   if (!isPlainRecord(json)) return json
   if (typeof json.ok === 'boolean') {
+    // Local failures may contain desktop-only recovery details, even for a normal refusal.
+    if (!native && !json.ok) {
+      const code = isPlainRecord(json.error) ? json.error.code : undefined
+      return { ok: false, error: {
+        code: typeof code === 'string' && /^bot\/[a-z-]{1,64}$/.test(code) ? code : 'bot/error',
+        details: {},
+      } }
+    }
     if (json.ok !== true || !isPlainRecord(json.value)) return json
-    const nextValue = sanitizeBotPayloadValue(endpoint, json.value)
+    const nextValue = sanitizeBotPayloadValue(endpoint, json.value, native)
     return nextValue === json.value ? json : { ...json, value: nextValue }
   }
-  return sanitizeBotPayloadValue(endpoint, json)
+  return sanitizeBotPayloadValue(endpoint, json, native)
 }
 
 /**
@@ -329,6 +379,13 @@ export class PluginRouteBridge {
       }
     }
     if (result === undefined && (fallbackToHttp || !canTryLocalDsBot)) {
+      if (params.route === 'api/bot') {
+        const { endpoint, payload } = params.body
+        if (RPC_ONLY.has(endpoint) || (payload && ['update-bot', 'create-bot', 'set-prefs'].includes(endpoint)
+          && ['workMode', 'workerModel', 'workerConfig', 'workerChange', 'defaultWorkMode'].some(key => Object.hasOwn(payload, key)))) {
+          throw new RpcError('FEATURE_NOT_SUPPORTED', 'This operation requires DS Bot RPC.')
+        }
+      }
       try {
         const body = params.route === 'plugin/git-worktree/worktree'
           ? (({ workspaceId: _workspaceId, ...upstream }) => ({ ...upstream, repoPath: worktreeRoot }))(
@@ -346,11 +403,14 @@ export class PluginRouteBridge {
     if (result === undefined) {
       throw new RpcError('INTERNAL_ERROR', 'The plugin route call produced no result.')
     }
-    const sanitizedJson = worktreeRoot !== undefined && result.status === 200
-      ? await validateWorktreeResult(worktreeRoot, result.json, signal)
-      : params.route === 'api/bot' && result.status === 200
-        ? sanitizeBotResponseJson(params.body.endpoint, result.json)
-        : result.json
+    let sanitizedJson = result.json
+    if (worktreeRoot !== undefined && result.status === 200) {
+      sanitizedJson = await validateWorktreeResult(worktreeRoot, result.json, signal)
+    } else if (params.route === 'api/bot') {
+      sanitizedJson = result.status === 200
+        ? sanitizeBotResponseJson(params.body.endpoint, result.json, canTryLocalDsBot && !fallbackToHttp)
+        : result.status === 404 ? 'not found' : null
+    }
     const output: PluginRouteCallResult = { status: result.status, json: sanitizedJson }
     if (serializedBytes(output) > MAX_SECURE_MESSAGE_BYTES) {
       throw new RpcError('RESPONSE_TOO_LARGE', 'The plugin route response exceeds the bounded remote limit.')

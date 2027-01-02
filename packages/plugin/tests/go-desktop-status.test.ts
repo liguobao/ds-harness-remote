@@ -35,7 +35,14 @@ it('keeps a stock Go desktop reader running across commentary and closes it once
     expect(first).toMatchObject({ status: 'running', activeTurn: null,
       events: [{ type: 'turn.start' }, { type: 'assistant.message' }, { type: 'session.status', status: 'running' }] })
     expect(JSON.stringify(first)).not.toContain('private-')
-    expect(await host.call(wrap({ key, op: 'cancel' }))).toMatchObject({ result: { outcome: 'unknown' } })
+    const cancel = await host.call(wrap({ key, op: 'cancel' }))
+    expect(cancel).toMatchObject({ result: {
+      outcome: 'unknown',
+      error: { code: 'read-only', message: expect.stringContaining('Stop it where it was started') },
+    } })
+    expect(JSON.stringify(cancel)).not.toContain('private-')
+    expect(await host.call(wrap({ key, op: 'cancel', target: { instanceId: 'stale', turnToken: 1 } })))
+      .toEqual({ ok: true, result: { outcome: 'unknown' } })
     expect(await host.call(wrap({ key, op: 'submit', input: { clientMessageId: 'once', text: 'hello' } })))
       .toMatchObject({ result: { accepted: false, reason: 'busy' } })
     const pending = reader.next()
@@ -50,6 +57,7 @@ it('keeps a stock Go desktop reader running across commentary and closes it once
     expect((await last).value).toMatchObject({ op: 'events', activeTurn: null,
       events: [{ type: 'assistant.message', blocks: [{ text: 'part-2' }] }, { type: 'turn.end', reason: { kind: 'completed' } }] })
     expect(peer.call).not.toHaveBeenCalled()
+    expect(await host.call(wrap({ key, op: 'cancel' }))).toEqual({ ok: true, result: { outcome: 'unknown' } })
     expect(peer.openStream).not.toHaveBeenCalled()
     expect(peer.respond).not.toHaveBeenCalled()
   } finally {

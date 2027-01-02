@@ -3011,11 +3011,14 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
     const dispatch = vi.fn(async () => callOutcome)
     const open = vi.fn(async () => (async function* () {
       yield { event: 'hello', data: { revision: 1, api: 1, boot: 'b1', seq: 0 } }
+      yield { event: 'live', data: { phone: { ssh: {} }, cloudAuth: {}, work: { workers: {} } } }
     })())
     const publish = vi.fn(async () => undefined)
     const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), publish)
 
-    await expect(bridge.call({ endpoint: 'dsBot/call', payload: callPayload })).resolves.toEqual(callOutcome)
+    await expect(bridge.call({ endpoint: 'dsBot/call', payload: callPayload })).resolves.toEqual({
+      ok: true, value: { ok: true, value: { api: 1, capabilities: ['rpc', 'remote-worker-routes'] } },
+    })
     expect(dispatch).toHaveBeenCalledTimes(1)
     expect(dispatch).toHaveBeenCalledWith('dsBot/call', callPayload, expect.any(AbortSignal))
     await expect(bridge.openStream({ streamId: 'dsbot-call-stream', endpoint: 'dsBot/call', payload: callPayload }))
@@ -3034,6 +3037,10 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
       streamId: 'dsbot-feed-1',
       hasValue: true,
       value: { event: 'hello', data: { revision: 1, api: 1, boot: 'b1', seq: 0 } },
+    })
+    expect(publish).toHaveBeenCalledWith('harness.remote.frame', {
+      streamId: 'dsbot-feed-1', hasValue: true,
+      value: { event: 'live', data: { phone: {}, work: { workers: {} } } },
     })
     await expect(bridge.call({ endpoint: 'dsBot/feed', payload: feedPayload }))
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
@@ -3054,7 +3061,7 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
       .toEqual({ accepted: true, transferId: callTransferId, index: 0 })
     await expect(bridge.commitTransfer({ transferId: callTransferId })).resolves.toEqual({
       kind: 'inline',
-      response: callOutcome,
+      response: { ok: true, value: { ok: true, value: { api: 1, capabilities: ['rpc', 'remote-worker-routes'] } } },
     })
 
     const feedTransferId = '00000000-0000-4000-8000-0000000000d2'
@@ -3806,6 +3813,32 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     })))
   })
 
+  it('streams Codex windows without changing legacy encoding and rechecks thread authority', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'codex-download-'))
+    try {
+      const sessionId = 'codex:one', path = 'data.bin'
+      const data = Buffer.alloc(2 * 1024 * 1024 + 1, 255)
+      data[1024 * 1024] = 42
+      await writeFile(join(root, path), data)
+      let authorized = true
+      const dispatch = vi.fn()
+      const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.2.2', undefined,
+        new CodexWorkspaceBridge(async id => authorized && id === 'one' ? root : undefined, () => false))
+      expect(bridge.supportsCodexDownload()).toBe(true)
+      const args = { workspaceFileScopeId: sessionId, path, range: { offset: 0, length: 1 } }
+      await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload: { args } }))
+        .resolves.toMatchObject({ ok: true, value: { data: '/w==' } })
+      const peer = bridge.workspaceDownloads
+      const chunkBytes = 2 * 1024 * 1024
+      const { transferId } = await peer.open({ sessionId, path, window: 4, chunkBytes })
+      const first = await peer.chunk({ transferId, index: 0 })
+      expect(Buffer.from(first.data).equals(data.subarray(0, chunkBytes))).toBe(true)
+      authorized = false
+      await expect(peer.chunk({ transferId, index: 1 })).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_UNAVAILABLE' })
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   it('enforces complete read limits for CodeX workspace reads and inline transfer responses', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-codex-read-limit-'))
     try {
@@ -4143,5 +4176,98 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     const closed = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
     await expect(closed.call({ endpoint: 'usageMonitor/getSettings', payload: { args: {} } }))
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+  })
+
+  it('rejects unverified execution host claims and workspace symlink escapes before gateway dispatch', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'dsh-guard-contract-'))
+    const workspaceDir = join(baseDir, 'workspace')
+    const outsideFile = join(baseDir, 'outside.txt')
+    const escapeLink = join(workspaceDir, 'escape.txt')
+    try {
+      await mkdir(workspaceDir, { recursive: true })
+      await writeFile(outsideFile, 'secret', 'utf8')
+      await symlink(outsideFile, escapeLink, 'file')
+
+      const dispatch = vi.fn(async () => ({ ok: true as const, value: { text: 'unexpected' } }))
+      const bridge = new HarnessRemoteBridge(
+        gateway({ dispatch }),
+        vi.fn(async () => undefined),
+        undefined,
+        '0.4.0',
+        undefined,
+        undefined,
+        async () => workspaceDir,
+      )
+
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-1', location: { hostId: 'unverified-exec-host', path: 'readme.md' } } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-1', path: 'escape.txt' } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'symlink' } })
+
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await rm(baseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces restricted write validation for dsBot/call upgrades and protected settings namespaces', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+
+    await expect(bridge.call({
+      endpoint: 'dsBot/call',
+      payload: { args: { endpoint: 'dsh-update-install', payload: null } },
+    })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+    await expect(bridge.call({
+      endpoint: 'dsBot/call',
+      payload: { args: { endpoint: 'unknown-remote-op', payload: null } },
+    })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+    for (const ns of ['ds-harness-remote', 'dsh-remote', 'ds-remote']) {
+      await expect(bridge.call({
+        endpoint: 'settings/update',
+        payload: { args: { ns, patch: { enabled: false } } },
+      })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    }
+
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('aborts workspace guard resolution after await when the bridge closes before dispatch', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'dsh-guard-abort-'))
+    const targetFile = join(baseDir, 'note.txt')
+    try {
+      await writeFile(targetFile, 'ok', 'utf8')
+      let resolveRoot!: (dir: string) => void
+      const rootReady = new Promise<string>(resolve => { resolveRoot = resolve })
+      const dispatch = vi.fn(async () => ({ ok: true as const, value: { text: 'ok' } }))
+      const bridge = new HarnessRemoteBridge(
+        gateway({ dispatch }),
+        vi.fn(async () => undefined),
+        undefined,
+        '0.4.0',
+        undefined,
+        undefined,
+        async () => rootReady,
+      )
+
+      const pendingCall = bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's-abort', path: 'note.txt' } },
+      })
+      await bridge.closeAll('peer-disconnected')
+      resolveRoot(baseDir)
+
+      await expect(pendingCall).rejects.toBeDefined()
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await rm(baseDir, { recursive: true, force: true })
+    }
   })
 })

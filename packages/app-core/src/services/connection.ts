@@ -10,6 +10,7 @@ import {
   DSH_WEB_SERVICE_CAPABILITY,
   DSH_WEB_LAN_CAPABILITY,
   DSH_WEB_LAN_IPV6_CAPABILITY,
+  LAN_DOWNLOAD_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
   PUSH_WAKE_CAPABILITY,
   RELAY_RESUME_CAPABILITY,
@@ -17,6 +18,7 @@ import {
   WEBRTC_RESUME_CAPABILITY,
   classifyControlClose,
   dshWebLanGrantSchema,
+  historyConfigureSchema,
   sameLinkIpv6PairSchema,
 } from '@ds-harness-remote/protocol'
 import { LanUploadRoutes } from './lan-upload'
@@ -28,6 +30,7 @@ import {
   HarnessAlphaClient,
   RemoteClientCore,
   RemoteClientError,
+  RemoteGatewayError,
   RemoteTypertGateway,
   WorkspaceDownloads,
   createAttentionRpcTransport,
@@ -88,6 +91,7 @@ type RemoteHarnessClient = HarnessAlphaClient
 
 export interface AndroidConnectionOptions {
   fastLan?: boolean
+  localNetwork?: boolean
   /** Process-local counter only, unrelated to device or connection IDs. */
   generation?: number
   onFollowInterrupted?: (matches: (sessionId: string) => boolean) => void
@@ -107,8 +111,11 @@ export interface AndroidConnectionOptions {
 }
 
 export class AndroidRemoteConnection {
-  private compactHistorySupported = false
-  private filterHistoryToolsSupported = false
+  private history?: {
+    core: RemoteClientCore
+    filterTools: boolean
+    last?: { compact: boolean; ready: Promise<void> }
+  }
   private memberRelayUpload = false
   private maxUploadBytes?: number
   private binaryUploads = false
@@ -118,7 +125,7 @@ export class AndroidRemoteConnection {
   private sameLinkIpv6PairProbe = false
   private dshWeb = false
   private dshWebService = false
-  private lanUploads?: LanUploadRoutes
+  private lanTransfers?: LanUploadRoutes
   private sessionEventsSupported = false
   private workspaceGitSupported = false
   private workspaceGitTurnsSupported = false
@@ -158,9 +165,29 @@ export class AndroidRemoteConnection {
   private healthSuccesses = 0
 
   async configureHistory(compact: boolean): Promise<void> {
-    if (this.core !== undefined && this.compactHistorySupported) {
-      await this.core.rpc('remote.history.configure', compact && this.filterHistoryToolsSupported
-        ? { compact, filterTools: true } : { compact })
+    const history = this.history
+    if (!history) return
+    const previous = history.last
+    if (previous?.compact === compact) return previous.ready
+
+    const apply = async () => {
+      if (this.history !== history) throw new RemoteClientError('CLIENT_CLOSED', 'History configuration was superseded.')
+      const filterTools = compact && history.filterTools
+      const result = await history.core.rpc('remote.history.configure', filterTools ? { compact, filterTools } : { compact })
+      if (this.history !== history) throw new RemoteClientError('CLIENT_CLOSED', 'History configuration was superseded.')
+      const mode = historyConfigureSchema.safeParse(result)
+      if (!mode.success || mode.data.compact !== compact || ('filterTools' in mode.data) !== filterTools) {
+        throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host did not confirm the requested history mode.')
+      }
+    }
+    // Only consecutive requests can share an acknowledgement. A → B → A must restore A even if B fails.
+    const ready = previous ? previous.ready.then(apply, apply) : apply()
+    history.last = { compact, ready }
+    try {
+      await ready
+    } catch (error) {
+      if (history.last?.ready === ready) history.last = undefined
+      throw error
     }
   }
 
@@ -203,9 +230,10 @@ export class AndroidRemoteConnection {
     let retryableClose = true
     let rediscoverGateway = false
     let lastTransport: 'lan' | 'p2p' | 'turn' | 'relay' | undefined
+    const rtcFactory = nativeRtcFactory(options.localNetwork)
     const createTransport = () => new AdaptiveTransport(websocketUrl(baseUrl), {
       role: 'client',
-      rtcFactory: nativeRtcFactory(),
+      rtcFactory,
       fastLan: options.fastLan,
       deviceId: identity.deviceId,
       accessToken,
@@ -284,7 +312,6 @@ export class AndroidRemoteConnection {
           remoteCandidates: event.diagnostics.remoteCandidates.byType }, { gateway: baseUrl })
       },
     })
-    const rtcFactory = nativeRtcFactory()
     const wantDirectUpgrade = options.liveTransportUpgrade === true
       && !options.forceRelay
       && rtcFactory !== undefined
@@ -316,11 +343,12 @@ export class AndroidRemoteConnection {
         void this.upgrader?.close()
         this.upgrader = undefined
         this.secureChannel = undefined
-        void this.lanUploads?.close()
-        this.lanUploads = undefined
+        void this.lanTransfers?.close()
+        this.lanTransfers = undefined
         void this.closeMux?.(false)
         this.closeMux = undefined
         this.core = undefined
+        this.history = undefined
         this.proxy = undefined
         this.codex = undefined
         this.sessionEventsSupported = false
@@ -424,23 +452,25 @@ export class AndroidRemoteConnection {
         if (frame.payload.type === 'stream/closed') return
         this.muxHandler?.(frame)
       }
-      this.compactHistorySupported = features.capabilities.includes('remote.history.compact.v1')
-      this.filterHistoryToolsSupported = features.capabilities.includes('remote.history.filter-tools.v1')
       this.memberRelayUpload = features.capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
       this.maxUploadBytes = features.maxUploadBytes
       this.binaryUploads = features.capabilities.includes('workspace.upload.v1') && features.capabilities.includes('workspace.upload.binary.v1')
-      const sender = this.binaryUploads && features.capabilities.includes(LAN_UPLOAD_CAPABILITY) ? nativeWebSocketSender() : undefined
+      const lanUpload = this.binaryUploads && features.capabilities.includes(LAN_UPLOAD_CAPABILITY)
+      const lanDownload = features.capabilities.includes(LAN_DOWNLOAD_CAPABILITY)
+      const sender = lanUpload || lanDownload ? nativeWebSocketSender() : undefined
       const carrier = this.transport
-      if(sender && carrier) this.lanUploads = new LanUploadRoutes({
+      const routes = sender && carrier ? new LanUploadRoutes({
+        uploadsEnabled: lanUpload,
         control: core, identity, host, sender,
         current: () => this.core === core && this.transport === carrier,
         mode: () => this.getStats()?.mode ?? carrier.getStats().mode,
         details: () => this.getNetworkDetails(),
         connectionId: () => carrier.connectionInfo().connectionId,
-      })
+      }) : undefined
+      this.lanTransfers = routes
       this.applyBackendFeatures(core, features)
       if (features.remoteGateway) {
-        this.sessionTools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core, features.capabilities))
+        this.sessionTools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core, features.capabilities, routes?.openDownload.bind(routes)))
         const alpha = new HarnessAlphaClient(
           core,
           {
@@ -541,6 +571,9 @@ export class AndroidRemoteConnection {
   }
 
   private applyBackendFeatures(core: RemoteClientCore, features: RemoteHostFeatures): void {
+    const filterTools = features.capabilities.includes('remote.history.filter-tools.v1')
+    if (!features.capabilities.includes('remote.history.compact.v1')) this.history = undefined
+    else if (this.history?.core !== core || this.history.filterTools !== filterTools) this.history = { core, filterTools }
     this.sessionEventsSupported = features.sessionEvents
     this.workspaceGitSupported = features.capabilities.includes(WORKSPACE_GIT_CAPABILITY)
     this.workspaceGitTurnsSupported = features.capabilities.includes(WORKSPACE_GIT_TURN_CAPABILITY)
@@ -725,7 +758,7 @@ export class AndroidRemoteConnection {
 
   async rpc<T = unknown>(method: string, params: unknown, signal?: AbortSignal): Promise<T> {
     if (this.core === undefined) throw new Error(strings.runtime.connectHostFirst)
-    return this.lanUploads ? this.lanUploads.rpc<T>(method, params, signal) : this.core.rpc<T>(method, params, signal)
+    return this.lanTransfers ? this.lanTransfers.rpc<T>(method, params, signal) : this.core.rpc<T>(method, params, signal)
   }
 
   /** Optional CodeX business client; available only when the Host advertises both domain capabilities. */
@@ -1005,6 +1038,7 @@ export class AndroidRemoteConnection {
     this.closeMux = undefined
     const core = this.core
     this.core = undefined
+    this.history = undefined
     this.sameLinkIpv6Endpoints = []
     this.sameLinkIpv6PairProbe = false
     this.lanWebIpv6 = false
@@ -1016,9 +1050,9 @@ export class AndroidRemoteConnection {
     this.upgrader = undefined
     this.secureChannel = undefined
     await upgrader?.close()
-    const lanUploads = this.lanUploads
-    this.lanUploads = undefined
-    await lanUploads?.close()
+    const lanTransfers = this.lanTransfers
+    this.lanTransfers = undefined
+    await lanTransfers?.close()
     // Closing the whole transport makes a remote stream-close redundant.
     // Only remove the local subscription here so a half-open RTC path cannot
     // add another RPC timeout before recovery begins.
