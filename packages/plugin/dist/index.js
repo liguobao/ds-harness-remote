@@ -118069,7 +118069,9 @@ var LABEL_FIELDS = /* @__PURE__ */ new Set(["botId", "name", "kind", "via", "cod
 var NUMBER_FIELDS = ["time", "duration", "count", "limit"];
 var object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 function compactString(value, limit) {
-  return value.length > limit ? { value: value.slice(0, limit), truncated: true } : { value, truncated: false };
+  if (value.length <= limit) return { value, truncated: false };
+  const end = value.codePointAt(limit - 1) > 65535 ? limit - 1 : limit;
+  return { value: value.slice(0, end), truncated: true };
 }
 function compactPresented(raw) {
   if (!Array.isArray(raw)) return { truncated: false };
