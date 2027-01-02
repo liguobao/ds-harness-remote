@@ -178,6 +178,7 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
                 onPress={row.onPress}
                 style={({ pressed }) => [
                   styles.plusMenuOption,
+                  index > 0 && styles.plusMenuOptionDivider,
                   pressed && styles.plusMenuOptionPressed,
                   row.disabled && styles.plusMenuOptionDisabled,
                 ]}
@@ -185,7 +186,7 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
                 <View style={styles.plusMenuOptionIcon}>
                   <Icon size={19} color={colors.ink} strokeWidth={1.8} />
                 </View>
-                <View style={[styles.plusMenuOptionBody, index > 0 && styles.plusMenuOptionDivider]}>
+                <View style={styles.plusMenuOptionBody}>
                   <Text style={styles.plusMenuOptionText}>{row.label}</Text>
                   <View style={styles.plusMenuOptionValue}>
                     {row.loading
@@ -211,6 +212,7 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
               onPress={() => onToggleAgentTeam(!agentTeamEnabled)}
               style={({ pressed }) => [
                 styles.plusMenuOption,
+                menuRows.length > 0 && styles.plusMenuOptionDivider,
                 pressed && styles.plusMenuOptionPressed,
                 agentTeamToggling && styles.plusMenuOptionDisabled,
               ]}
@@ -218,7 +220,7 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
               <View style={styles.plusMenuOptionIcon}>
                 <Users size={19} color={colors.ink} strokeWidth={1.8} />
               </View>
-              <View style={[styles.plusMenuOptionBody, menuRows.length > 0 && styles.plusMenuOptionDivider]}>
+              <View style={styles.plusMenuOptionBody}>
                 <Text style={styles.plusMenuOptionText}>{strings.chat.agentTeam}</Text>
                 <View style={styles.plusMenuOptionValue}>
                   {agentTeamToggling && <ActivityIndicator size="small" color={colors.muted} />}

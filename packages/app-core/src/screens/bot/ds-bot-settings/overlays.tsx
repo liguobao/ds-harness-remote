@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Modal, ScrollView, Text, View } from 'react-native'
 import { Bot, Check, X } from 'lucide-react-native'
 import { strings as s } from '../../../locales/i18n'
@@ -11,7 +12,7 @@ import {
 import { GroupCard, GroupRow, IconButton } from '../../../ui/components'
 import { useTheme } from '../../../ui/theme-context'
 import { useThemedStyles } from '../../../ui/use-themed-styles'
-import { ModalSurface } from '../../chat/modal'
+import { ModalSurface, usePickerListMaxHeight } from '../../chat/modal'
 import { PluginsModal } from '../../plugins-modal'
 import { engineOfModel } from '../agent-badge'
 import { createDsBotSettingsSharedStyles } from '../ds-bot-settings-styles'
@@ -47,6 +48,29 @@ export interface DsBotSettingsOverlaysProps {
   onClosePluginsModal: () => void
 }
 
+function SettingsPickerModal({ title, onClose, children }: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const styles = useThemedStyles(createDsBotSettingsSharedStyles)
+  const listMaxHeight = usePickerListMaxHeight()
+
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
+      <ModalSurface onClose={onClose}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <Text style={[styles.sheetTitle, { flexShrink: 1 }]}>{title}</Text>
+          <IconButton label={s.common.close} icon={X} onPress={onClose} />
+        </View>
+        <ScrollView style={{ maxHeight: Math.min(380, listMaxHeight), flexShrink: 1 }}>
+          <GroupCard>{children}</GroupCard>
+        </ScrollView>
+      </ModalSurface>
+    </Modal>
+  )
+}
+
 function MainBotPickerModal({
   effectiveState,
   mainBot,
@@ -59,49 +83,38 @@ function MainBotPickerModal({
   perform: BotPerformFn
 }) {
   const { colors } = useTheme()
-  const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
 
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <ModalSurface onClose={onClose}>
-        <View style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={sharedStyles.sheetTitle}>{s.dsBotSettings.chooseMainBot}</Text>
-            <IconButton label={s.common.close} icon={X} onPress={onClose} />
-          </View>
-          <GroupCard>
-            {effectiveState.bots
-              .filter(b => !b.private)
-              .map((bot, idx) => {
-                const on = bot.id === mainBot?.id
-                return (
-                  <GroupRow
-                    key={bot.id}
-                    first={idx === 0}
-                    icon={Bot}
-                    label={bot.name}
-                    detail={bot.role || undefined}
-                    selected={on}
-                    chevron={false}
-                    accessory={on ? <Check size={18} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                    onPress={() => {
-                      onClose()
-                      if (bot.id !== mainBot?.id) {
-                        void perform('set-main', {
-                          id: bot.id,
-                          main: true,
-                          primary: true,
-                          ...(mainBot?.id ? { replace: mainBot.id } : {}),
-                        })
-                      }
-                    }}
-                  />
-                )
-              })}
-          </GroupCard>
-        </View>
-      </ModalSurface>
-    </Modal>
+    <SettingsPickerModal title={s.dsBotSettings.chooseMainBot} onClose={onClose}>
+      {effectiveState.bots
+        .filter(b => !b.private)
+        .map((bot, idx) => {
+          const on = bot.id === mainBot?.id
+          return (
+            <GroupRow
+              key={bot.id}
+              first={idx === 0}
+              icon={Bot}
+              label={bot.name}
+              detail={bot.role || undefined}
+              selected={on}
+              chevron={false}
+              accessory={on ? <Check size={18} color={colors.primary} strokeWidth={2.2} /> : undefined}
+              onPress={() => {
+                onClose()
+                if (bot.id !== mainBot?.id) {
+                  void perform('set-main', {
+                    id: bot.id,
+                    main: true,
+                    primary: true,
+                    ...(mainBot?.id ? { replace: mainBot.id } : {}),
+                  })
+                }
+              }}
+            />
+          )
+        })}
+    </SettingsPickerModal>
   )
 }
 
@@ -117,54 +130,41 @@ function DefaultModelPickerModal({
   onSetPref: (patch: BotObject) => Promise<void>
 }) {
   const { colors } = useTheme()
-  const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
 
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <ModalSurface onClose={onClose}>
-        <View style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={sharedStyles.sheetTitle}>{s.bots.defaultModel}</Text>
-            <IconButton label={s.common.close} icon={X} onPress={onClose} />
-          </View>
-          <ScrollView style={{ maxHeight: 380 }}>
-            <GroupCard>
-              {effectiveState.models.length === 0 ? (
-                <GroupRow
-                  first
-                  label={defaultBotModel || 'deepseek/deepseek-chat'}
-                  selected
-                  chevron={false}
-                  accessory={<Check size={18} color={colors.primary} />}
-                  onPress={onClose}
-                />
-              ) : (
-                effectiveState.models.map((m, idx) => {
-                  const ref = text(m.ref)
-                  const label = text(m.name) || text(m.label) || ref
-                  const on = defaultBotModel === ref
-                  return (
-                    <GroupRow
-                      key={ref}
-                      first={idx === 0}
-                      label={label}
-                      detail={ref}
-                      selected={on}
-                      chevron={false}
-                      accessory={on ? <Check size={18} color={colors.primary} /> : undefined}
-                      onPress={() => {
-                        onClose()
-                        void onSetPref({ defaultBotModel: ref })
-                      }}
-                    />
-                  )
-                })
-              )}
-            </GroupCard>
-          </ScrollView>
-        </View>
-      </ModalSurface>
-    </Modal>
+    <SettingsPickerModal title={s.bots.defaultModel} onClose={onClose}>
+      {effectiveState.models.length === 0 ? (
+        <GroupRow
+          first
+          label={defaultBotModel || 'deepseek/deepseek-chat'}
+          selected
+          chevron={false}
+          accessory={<Check size={18} color={colors.primary} />}
+          onPress={onClose}
+        />
+      ) : (
+        effectiveState.models.map((m, idx) => {
+          const ref = text(m.ref)
+          const label = text(m.name) || text(m.label) || ref
+          const on = defaultBotModel === ref
+          return (
+            <GroupRow
+              key={ref}
+              first={idx === 0}
+              label={label}
+              detail={ref}
+              selected={on}
+              chevron={false}
+              accessory={on ? <Check size={18} color={colors.primary} /> : undefined}
+              onPress={() => {
+                onClose()
+                void onSetPref({ defaultBotModel: ref })
+              }}
+            />
+          )
+        })
+      )}
+    </SettingsPickerModal>
   )
 }
 
@@ -180,55 +180,42 @@ function ApprovalModelPickerModal({
   onSetPref: (patch: BotObject) => Promise<void>
 }) {
   const { colors } = useTheme()
-  const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
 
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <ModalSurface onClose={onClose}>
-        <View style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={sharedStyles.sheetTitle}>{s.dsBotSettings.approvalModel}</Text>
-            <IconButton label={s.common.close} icon={X} onPress={onClose} />
-          </View>
-          <ScrollView style={{ maxHeight: 380 }}>
-            <GroupCard>
-              <GroupRow
-                first
-                label={s.dsBotSettings.defaultValue}
-                selected={approvalModelRef === ''}
-                chevron={false}
-                accessory={approvalModelRef === '' ? <Check size={18} color={colors.primary} /> : undefined}
-                onPress={() => {
-                  onClose()
-                  void onSetPref({ approvalModel: null })
-                }}
-              />
-              {effectiveState.models
-                .filter(m => engineOfModel(text(m.ref)) === undefined)
-                .map(m => {
-                  const ref = text(m.ref)
-                  const label = text(m.name) || text(m.label) || ref
-                  const on = approvalModelRef === ref
-                  return (
-                    <GroupRow
-                      key={ref}
-                      label={label}
-                      detail={ref}
-                      selected={on}
-                      chevron={false}
-                      accessory={on ? <Check size={18} color={colors.primary} /> : undefined}
-                      onPress={() => {
-                        onClose()
-                        void onSetPref({ approvalModel: ref })
-                      }}
-                    />
-                  )
-                })}
-            </GroupCard>
-          </ScrollView>
-        </View>
-      </ModalSurface>
-    </Modal>
+    <SettingsPickerModal title={s.dsBotSettings.approvalModel} onClose={onClose}>
+      <GroupRow
+        first
+        label={s.dsBotSettings.defaultValue}
+        selected={approvalModelRef === ''}
+        chevron={false}
+        accessory={approvalModelRef === '' ? <Check size={18} color={colors.primary} /> : undefined}
+        onPress={() => {
+          onClose()
+          void onSetPref({ approvalModel: null })
+        }}
+      />
+      {effectiveState.models
+        .filter(m => engineOfModel(text(m.ref)) === undefined)
+        .map(m => {
+          const ref = text(m.ref)
+          const label = text(m.name) || text(m.label) || ref
+          const on = approvalModelRef === ref
+          return (
+            <GroupRow
+              key={ref}
+              label={label}
+              detail={ref}
+              selected={on}
+              chevron={false}
+              accessory={on ? <Check size={18} color={colors.primary} /> : undefined}
+              onPress={() => {
+                onClose()
+                void onSetPref({ approvalModel: ref })
+              }}
+            />
+          )
+        })}
+    </SettingsPickerModal>
   )
 }
 

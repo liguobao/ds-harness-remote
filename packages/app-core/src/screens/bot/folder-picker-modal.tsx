@@ -89,7 +89,7 @@ function FolderBrowseStep({
   onPickCurrent: () => void
 }) {
   return (
-    <View style={{ gap: 10, maxHeight: 420 }}>
+    <View style={{ gap: 10, maxHeight: 420, flexShrink: 1, minHeight: 0 }}>
       <Text style={styles.rowSub} numberOfLines={1}>{browsePath}</Text>
       <ScrollView style={{ maxHeight: 280 }}>
         {browseParent ? (
@@ -209,7 +209,7 @@ export function BotFolderPickerModal({
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <ModalSurface onClose={onClose}>
-        <View style={{ gap: 14 }}>
+        <View style={{ gap: 14, flexShrink: 1, minHeight: 0 }}>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>{teamMode ? s.bots.teamWorkspace : s.bots.workingFolder}</Text>
             <Pressable onPress={onClose} hitSlop={8}>

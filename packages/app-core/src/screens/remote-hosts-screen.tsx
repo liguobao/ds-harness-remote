@@ -216,7 +216,10 @@ function createStyles(colors: ThemeColors) {
     flex: { flex: 1, backgroundColor: colors.background },
     contentColumn: { width: '100%', alignSelf: 'center' },
     singleHostNote: { ...type.caption, color: colors.muted, marginTop: spacing.xs, paddingHorizontal: spacing.md },
-    rowSeparator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.md + 28 + spacing.sm },
+    rowSeparator: {
+      height: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      backgroundColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+    },
     hostRow: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.xs },
     hostMain: {
       flex: 1,
