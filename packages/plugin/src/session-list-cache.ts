@@ -384,6 +384,62 @@ export function filterSessionListProjections(
   })
 }
 
+// Opt-in directory view. Keep the search corpus and model/queue/child data
+// verbatim. Clients fetch usage, editor and plugin details on session open.
+const DIRECTORY_PROJECTIONS = new Set([
+  'title', 'sessionListMetadata', 'turnOutline', 'inbox', 'agentTeam',
+  'subagentCatalog', 'subagentTiming', 'subagent', 'modelSelection', 'model',
+  'agentPreset', 'remoteStatusKnown', 'status', 'codexStatus', 'activeTurnId',
+  'turnState', 'conversationContinuation', 'permissions', 'userQuestions',
+])
+
+function directoryTitle(record: Record<string, unknown>): string | undefined {
+  return nonEmptyTitle(record.title)
+    ?? nonEmptyTitle(record.sessionTitle)
+    ?? nonEmptyTitle(record.conversationTitle)
+    ?? nonEmptyTitle(record.label)
+    ?? nonEmptyTitle(record.name)
+}
+
+// Match the title sources in app-core/screens/session-title before dropping
+// the surrounding detail objects. Only inspect the sanitized, filtered row.
+function compactDirectoryTitle(row: Record<string, unknown>, values: Record<string, unknown>): string | undefined {
+  const metadata = values.sessionListMetadata
+  const title = (isRecord(metadata) ? nonEmptyTitle(metadata.title) : undefined) ?? directoryTitle(values)
+  if (title !== undefined) return title
+  for (const [key, candidate] of Object.entries(values)) {
+    if (/title/i.test(key) && typeof candidate === 'string' && candidate.trim()) return candidate
+  }
+  for (const key of ['summary', 'metadata', 'session', 'data', 'view', 'subagent', 'descriptor']) {
+    const nested = values[key]
+    const nestedTitle = isRecord(nested) ? directoryTitle(nested) : undefined
+    if (nestedTitle !== undefined) return nestedTitle
+  }
+  return nonEmptyTitle(row.name) ?? nonEmptyTitle(row.label) ?? nonEmptyTitle(row.title)
+}
+
+/** Project a sanitized, archive-filtered row before measuring its final wire size. */
+export function compactSessionListRow(row: unknown): unknown {
+  if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
+  const values = Object.fromEntries(
+    Object.entries(row.projections.values).filter(([key]) => DIRECTORY_PROJECTIONS.has(key)),
+  )
+  // Some clients read only the projection title, others use the row title.
+  if (!nonEmptyTitle(values.title)) {
+    const title = compactDirectoryTitle(row, row.projections.values)
+    if (title !== undefined) values.title = title
+  }
+  // A text summary may encode a handoff preview. Leave it as a summary
+  // for the client's preview parser instead of exposing it as a raw title.
+  if (typeof row.projections.values.summary === 'string') values.summary = row.projections.values.summary
+  return { ...row, projections: { ...row.projections, values } }
+}
+
+/** The standard list keeps its original envelope and row budget. */
+export function compactSessionList(result: TypertRpcResult): TypertRpcResult {
+  return transformSessionListResult(result, rows => rows.map(compactSessionListRow))
+}
+
 function sanitizeSessionListResult(result: TypertRpcResult): TypertRpcResult {
   return transformSessionListResult(result, items => items
     .map(filterSessionProjections)

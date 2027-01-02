@@ -742,6 +742,7 @@ export const harnessCapabilityValues = [
   'remote.compaction.async.v1',
   'remote.session.events.v1',
   'remote.session.list.archive-filter.v1',
+  'remote.session.list.compact.v1',
   'workspace.upload.v1',
   'workspace.upload.binary.v1',
   'harness.api.v1',
@@ -1016,6 +1017,8 @@ export interface HarnessRemoteCallParams {
   payload: unknown
   /** Optional archive filter for `session/list` when Host advertises `remote.session.list.archive-filter.v1`. */
   archivedFilter?: SessionListArchivedFilter
+  /** Opt in to the directory projection on Relay after negotiating remote.session.list.compact.v1. */
+  compactSessionList?: true
 }
 
 export interface HarnessRemoteStreamOpenParams {
@@ -1064,6 +1067,7 @@ export interface HarnessRemoteStreamClosedData {
 export const REMOTE_COMPACTION_CAPABILITY = 'remote.compaction.async.v1'
 export const REMOTE_SESSION_EVENTS_CAPABILITY = 'remote.session.events.v1'
 export const REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = 'remote.session.list.archive-filter.v1'
+export const REMOTE_SESSION_LIST_COMPACT_CAPABILITY = 'remote.session.list.compact.v1'
 export const sessionListArchivedFilters = ['active', 'archived', 'all'] as const
 export type SessionListArchivedFilter = typeof sessionListArchivedFilters[number]
 

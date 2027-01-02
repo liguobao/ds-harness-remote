@@ -221,6 +221,9 @@ export class HarnessRemoteBridge {
 
   async call(input: unknown, binaryWorkspaceRead = false, options?: { additional?: boolean }): Promise<TypertRpcResult> {
     const rawParams = callSchema.parse(input) as HarnessRemoteCallParams
+    if (rawParams.compactSessionList && (rawParams.endpoint !== 'session/list' || !isDefaultSessionListPayload(rawParams.payload))) {
+      throw new RpcError('INVALID_MESSAGE', 'compactSessionList requires a default session/list request.')
+    }
     if (rawParams.archivedFilter !== undefined && rawParams.endpoint !== 'session/list') {
       throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
     }
@@ -398,6 +401,7 @@ export class HarnessRemoteBridge {
         startedAt,
         signal,
         binaryWorkspaceRead,
+        compactSessionListEnabled: params.compactSessionList === true && this.supportsCompactSessionList(),
         compactHistoryEnabled: this.compactHistoryEnabled,
         filterHistoryTools: this.filterHistoryTools,
         messageFiles: this.messageFiles,
@@ -504,6 +508,10 @@ export class HarnessRemoteBridge {
       response,
       this.workspaceGuard.completeWorkspaceResponseGuard(request, response),
     )
+  }
+
+  supportsCompactSessionList(): boolean {
+    return this.workspaceReadTransport?.mode?.() === 'Relay'
   }
 
   supportsCodexDownload(): boolean {

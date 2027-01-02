@@ -1078,6 +1078,7 @@ Host 的 Bot/Agent 界面模式仅为页面本地偏好，不影响 `api/bot` �
     "harness.remote.v3",
     "harness.remote.transfer.v1",
     "remote.session.list.archive-filter.v1",
+    "remote.session.list.compact.v1",
     "workspace.upload.v1",
     "workspace.upload.binary.v1"
   ]
@@ -1308,6 +1309,12 @@ Params：
 ```
 
 当 `endpoint === "session/list"` 时，`harness.remote.call` 可选接收外层字段 `archivedFilter?: "active" | "archived" | "all"`（无论 `Relay` 还是非 `Relay` 通道，缺省时统一按 `"all"` 处理以保持旧版及第三方客户端的「全部 / 已归档」视图兼容，支持该能力的客户端默认列表应显式传 `"active"`；已归档行在 `"archived"` / `"all"` 视图中仅保留标题投影）；该字段绝不注入上游 Typert `payload`，对其他 `endpoint` 传入 `archivedFilter` 必须 fail-closed 拒绝并返回 `INVALID_MESSAGE`。
+
+Host 仅在 Relay 上有 Remote Gateway 时通过 `harness.transport.describe` 声明 `remote.session.list.compact.v1`。客户端看到此能力后可在 `harness.remote.call` 外层加 `compactSessionList: true`，只允许 `session/list` 的 `payload: { args: {} }` 或 `{ args: { _request: {} } }`，其他请求返回 `INVALID_MESSAGE`。该字段不进入 Typert，独立于归档能力。未请求或响应时已切离 Relay，按原样返回。
+
+精简视图沿用原有筛选、行数预算、顺序、目录字段与冷会话标记，仅裁剪 `projections.values`。保留标题（缺失时从行或元数据补齐）、`sessionListMetadata`、完整的 `turnOutline` 和 `inbox`、`agentTeam`、`subagentCatalog`、`subagentTiming`、`subagent`、`modelSelection`、`model`、`agentPreset`、`remoteStatusKnown`、`status`、`codexStatus`、`activeTurnId`、`turnState`、`conversationContinuation`、`permissions` 和 `userQuestions`。需要用量或其他投影的客户端应打开会话后读取详情，或省略精简参数。
+
+标题回填也检查 `summary`、`metadata`、`session`、`data`、`view`、`subagent` 和 `descriptor` 中的标题别名。文本类型的 `summary` 保留在原字段，供客户端解析交接预览。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前
 拒绝空路径、NUL、相对路径与根目录；创建和官方注册必须使用完全相同的路径（保留空格及

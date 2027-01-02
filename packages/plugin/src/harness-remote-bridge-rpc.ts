@@ -25,6 +25,7 @@ import { BOT_REMOTE_OPERATION_SET, sanitizeBotRequestBody, sanitizeBotResponseJs
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
 import { RpcError } from './rpc-router.js'
 import {
+  compactSessionList,
   countSessionListRows,
   filterSessionListProjections,
   readArchivedSessionIdsSafe,
@@ -49,6 +50,7 @@ export const callSchema = z.object({
   endpoint: endpointSchema,
   payload: z.unknown(),
   archivedFilter: archivedFilterSchema.optional(),
+  compactSessionList: z.literal(true).optional(),
 }).strict()
 
 export const streamOpenSchema = z.object({
@@ -958,6 +960,7 @@ export interface PostProcessGatewayResultContext {
   readonly startedAt: number
   readonly signal: AbortSignal
   readonly binaryWorkspaceRead: boolean
+  readonly compactSessionListEnabled: boolean
   readonly compactHistoryEnabled: boolean
   readonly filterHistoryTools: boolean
   readonly messageFiles: MessageFileAttachments
@@ -1057,6 +1060,7 @@ function applySessionListPostProcessing(
       returnedCount: ctx.sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
       ok: filteredResult.ok,
     })
+    if (ctx.compactSessionListEnabled) return compactSessionList(filteredResult)
   }
   return filteredResult
 }

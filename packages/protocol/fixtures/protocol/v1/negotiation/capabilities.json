@@ -41,13 +41,22 @@
       "name": "legacy-harness-client-selects-carrier-without-archive-filter",
       "operation": "selectCapabilities",
       "input": {
-        "offered": ["harness.remote.v3", "remote.session.list.archive-filter.v1"],
+        "offered": ["harness.remote.v3", "remote.session.list.archive-filter.v1", "remote.session.list.compact.v1"],
         "supported": ["harness.remote.v3"]
       },
       "expect": {
         "accepted": true,
         "value": ["harness.remote.v3"]
       }
+    },
+    {
+      "name": "compact-directory-does-not-imply-archive-support",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["harness.remote.v3", "remote.session.list.compact.v1"],
+        "supported": ["harness.remote.v3", "remote.session.list.archive-filter.v1", "remote.session.list.compact.v1"]
+      },
+      "expect": { "accepted": true, "value": ["harness.remote.v3", "remote.session.list.compact.v1"] }
     },
     {
       "name": "older-acp-client-selects-backend-without-session-tools",
