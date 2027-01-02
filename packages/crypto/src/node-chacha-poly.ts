@@ -41,10 +41,33 @@ export type NodeChaChaDecryptor = (
   ciphertext: Uint8Array,
 ) => Uint8Array
 
+export type NodeChaChaDirectEncryptor = (
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  plaintext: Uint8Array,
+  out: Uint8Array,
+) => void
+
+export type NodeChaChaDirectDecryptor = (
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  ciphertext: Uint8Array,
+  out: Uint8Array,
+) => void
+
 export interface NodeChaChaCiphers {
   encrypt: NodeChaChaEncryptor
   decrypt: NodeChaChaDecryptor
 }
+
+export interface NodeChaChaDirectCiphers {
+  encryptInto: NodeChaChaDirectEncryptor
+  decryptInto: NodeChaChaDirectDecryptor
+}
+
+interface NodeChaChaCipherBundle extends NodeChaChaCiphers, NodeChaChaDirectCiphers {}
 
 const CHACHA_POLY_TAG_BYTES = 16
 const MAX_NOISE_NONCE = 0xffff_ffff_ffff_ffffn
@@ -89,13 +112,18 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
   return diff === 0
 }
 
-export function encodeNoiseNonce(nonce: bigint): Uint8Array {
+function writeNoiseNonce(nonce: bigint, target: Uint8Array, view: DataView): Uint8Array {
   if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
     throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`)
   }
+  view.setUint32(0, 0)
+  view.setBigUint64(4, nonce, true)
+  return target
+}
+
+export function encodeNoiseNonce(nonce: bigint): Uint8Array {
   const iv = new Uint8Array(12)
-  new DataView(iv.buffer).setBigUint64(4, nonce, true)
-  return iv
+  return writeNoiseNonce(nonce, iv, new DataView(iv.buffer))
 }
 
 function isNodeCryptoLike(value: unknown): value is NodeCryptoLike {
@@ -114,14 +142,21 @@ function loadDefaultNodeCrypto(): unknown {
   return proc.getBuiltinModule('node:crypto')
 }
 
-function encryptWithNodeCrypto(
+function encryptIntoWithNodeCrypto(
   nodeCrypto: NodeCryptoLike,
+  iv: Uint8Array,
+  ivView: DataView,
   key: Uint8Array,
   nonce: bigint,
   ad: Uint8Array,
   plaintext: Uint8Array,
-): Uint8Array {
-  const iv = encodeNoiseNonce(nonce)
+  out: Uint8Array,
+): void {
+  const expectedLength = plaintext.byteLength + CHACHA_POLY_TAG_BYTES
+  if (out.byteLength < expectedLength) {
+    throw new RangeError(`ChaCha20-Poly1305 output buffer too small: ${out.byteLength} < ${expectedLength}`)
+  }
+  writeNoiseNonce(nonce, iv, ivView)
   const cipher = nodeCrypto.createCipheriv('chacha20-poly1305', key, iv, {
     authTagLength: CHACHA_POLY_TAG_BYTES,
   })
@@ -134,27 +169,37 @@ function encryptWithNodeCrypto(
   if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
     throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`)
   }
-  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength)
-  out.set(part1, 0)
+  const bodyLength = part1.byteLength + part2.byteLength
+  if (bodyLength !== plaintext.byteLength) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 ciphertext length: ${bodyLength}`)
+  }
+  if (part1.byteLength > 0) {
+    out.set(part1, 0)
+  }
   if (part2.byteLength > 0) {
     out.set(part2, part1.byteLength)
   }
-  out.set(tag, part1.byteLength + part2.byteLength)
-  return out
+  out.set(tag, bodyLength)
 }
 
-function decryptWithNodeCrypto(
+function decryptIntoWithNodeCrypto(
   nodeCrypto: NodeCryptoLike,
+  iv: Uint8Array,
+  ivView: DataView,
   key: Uint8Array,
   nonce: bigint,
   ad: Uint8Array,
   ciphertext: Uint8Array,
-): Uint8Array {
+  out: Uint8Array,
+): void {
   if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
     throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`)
   }
-  const iv = encodeNoiseNonce(nonce)
   const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES
+  if (out.byteLength < tagOffset) {
+    throw new RangeError(`ChaCha20-Poly1305 output buffer too small: ${out.byteLength} < ${tagOffset}`)
+  }
+  writeNoiseNonce(nonce, iv, ivView)
   const body = ciphertext.subarray(0, tagOffset)
   const tag = ciphertext.subarray(tagOffset)
   const decipher = nodeCrypto.createDecipheriv('chacha20-poly1305', key, iv, {
@@ -166,17 +211,20 @@ function decryptWithNodeCrypto(
   decipher.setAuthTag(tag)
   const part1 = decipher.update(body)
   const part2 = decipher.final()
-  const out = new Uint8Array(part1.byteLength + part2.byteLength)
-  out.set(part1, 0)
+  if (part1.byteLength + part2.byteLength !== tagOffset) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 plaintext length: ${part1.byteLength + part2.byteLength}`)
+  }
+  if (part1.byteLength > 0) {
+    out.set(part1, 0)
+  }
   if (part2.byteLength > 0) {
     out.set(part2, part1.byteLength)
   }
-  return out
 }
 
-export function createNodeChaChaCiphers(
+function createNodeChaChaCipherBundle(
   loader: () => unknown = loadDefaultNodeCrypto,
-): NodeChaChaCiphers | undefined {
+): NodeChaChaCipherBundle | undefined {
   let rawModule: unknown
   try {
     rawModule = loader()
@@ -185,11 +233,28 @@ export function createNodeChaChaCiphers(
   }
   if (!isNodeCryptoLike(rawModule)) return undefined
   const nodeCrypto = rawModule
+  const reusableIv = new Uint8Array(12)
+  const reusableIvView = new DataView(reusableIv.buffer)
 
-  const encrypt: NodeChaChaEncryptor = (key, nonce, ad, plaintext) =>
-    encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext)
-  const decrypt: NodeChaChaDecryptor = (key, nonce, ad, ciphertext) =>
-    decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext)
+  const encryptInto: NodeChaChaDirectEncryptor = (key, nonce, ad, plaintext, out) => {
+    encryptIntoWithNodeCrypto(nodeCrypto, reusableIv, reusableIvView, key, nonce, ad, plaintext, out)
+  }
+  const decryptInto: NodeChaChaDirectDecryptor = (key, nonce, ad, ciphertext, out) => {
+    decryptIntoWithNodeCrypto(nodeCrypto, reusableIv, reusableIvView, key, nonce, ad, ciphertext, out)
+  }
+  const encrypt: NodeChaChaEncryptor = (key, nonce, ad, plaintext) => {
+    const out = new Uint8Array(plaintext.byteLength + CHACHA_POLY_TAG_BYTES)
+    encryptInto(key, nonce, ad, plaintext, out)
+    return out
+  }
+  const decrypt: NodeChaChaDecryptor = (key, nonce, ad, ciphertext) => {
+    if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+      throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`)
+    }
+    const out = new Uint8Array(ciphertext.byteLength - CHACHA_POLY_TAG_BYTES)
+    decryptInto(key, nonce, ad, ciphertext, out)
+    return out
+  }
 
   // Verify encrypt output, valid decrypt output, and fail-closed AEAD tag rejection.
   try {
@@ -220,24 +285,44 @@ export function createNodeChaChaCiphers(
     return undefined
   }
 
-  return { encrypt, decrypt }
+  return { encrypt, decrypt, encryptInto, decryptInto }
+}
+
+export function createNodeChaChaCiphers(
+  loader: () => unknown = loadDefaultNodeCrypto,
+): NodeChaChaCiphers | undefined {
+  const bundle = createNodeChaChaCipherBundle(loader)
+  if (!bundle) return undefined
+  return { encrypt: bundle.encrypt, decrypt: bundle.decrypt }
+}
+
+export function createNodeChaChaDirectCiphers(
+  loader: () => unknown = loadDefaultNodeCrypto,
+): NodeChaChaDirectCiphers | undefined {
+  const bundle = createNodeChaChaCipherBundle(loader)
+  if (!bundle) return undefined
+  return { encryptInto: bundle.encryptInto, decryptInto: bundle.decryptInto }
 }
 
 let initialized = false
-let cachedCiphers: NodeChaChaCiphers | undefined
+let cachedBundle: NodeChaChaCipherBundle | undefined
 
-function getDefaultNodeChaChaCiphers(): NodeChaChaCiphers | undefined {
+function getDefaultNodeChaChaBundle(): NodeChaChaCipherBundle | undefined {
   if (!initialized) {
     initialized = true
-    cachedCiphers = createNodeChaChaCiphers()
+    cachedBundle = createNodeChaChaCipherBundle()
   }
-  return cachedCiphers
+  return cachedBundle
 }
 
 export function defaultNodeChaChaEncryptor(): NodeChaChaEncryptor | undefined {
-  return getDefaultNodeChaChaCiphers()?.encrypt
+  return getDefaultNodeChaChaBundle()?.encrypt
 }
 
 export function defaultNodeChaChaDecryptor(): NodeChaChaDecryptor | undefined {
-  return getDefaultNodeChaChaCiphers()?.decrypt
+  return getDefaultNodeChaChaBundle()?.decrypt
+}
+
+export function defaultNodeChaChaDirectCiphers(): NodeChaChaDirectCiphers | undefined {
+  return getDefaultNodeChaChaBundle()
 }

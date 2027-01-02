@@ -10,7 +10,9 @@ import {
 import {
   NODE_CHACHA_VECTOR,
   createNodeChaChaCiphers,
+  createNodeChaChaDirectCiphers,
   defaultNodeChaChaDecryptor,
+  defaultNodeChaChaDirectCiphers,
   defaultNodeChaChaEncryptor,
   encodeNoiseNonce,
   type NodeCryptoLike,
@@ -732,5 +734,211 @@ describe('Node.js OpenSSL ChaCha20-Poly1305 default helper', () => {
     expect(initiator.decrypt(responder.encrypt(payload))).toEqual(payload)
     expect(customEncrypt).toHaveBeenCalled()
     expect(customDecrypt).toHaveBeenCalled()
+  })
+})
+
+describe('Node.js OpenSSL ChaCha20-Poly1305 direct-out and nonce reuse', () => {
+  it('matches pure-JS chachaPoly across payload sizes and boundary nonces without cross-frame IV contamination', () => {
+    const direct = createNodeChaChaDirectCiphers()
+    expect(direct).toBeDefined()
+
+    const cached1 = defaultNodeChaChaDirectCiphers()
+    const cached2 = defaultNodeChaChaDirectCiphers()
+    expect(cached1).toBeDefined()
+    expect(cached1).toBe(cached2)
+
+    const key = new Uint8Array(32)
+    for (let i = 0; i < key.length; i += 1) key[i] = (i * 13 + 7) & 0xff
+    const ad = new TextEncoder().encode('direct-out-aad')
+
+    const payloadSizes = [0, 1, 4096, 49152, 65519]
+    const boundaryNonces = [0n, 1n, (1n << 53n) + 1n, MAX_UINT64]
+
+    for (const nonce of boundaryNonces) {
+      for (const size of payloadSizes) {
+        const plaintext = new Uint8Array(size)
+        for (let i = 0; i < size; i += 1) {
+          plaintext[i] = (i * 29 + size + Number(nonce & 0xffn)) & 0xff
+        }
+
+        // Write into a non-zero subarray slice of a larger backing buffer.
+        const ctBacking = new Uint8Array(size + 16 + 19).fill(0xcc)
+        const ctOut = ctBacking.subarray(7, 7 + size + 16)
+        direct!.encryptInto(key, nonce, ad, plaintext, ctOut)
+
+        const expectedCt = pureJsEncrypt(key, nonce, ad, plaintext)
+        expect(ctOut).toEqual(expectedCt)
+        // Guard bytes around the target slice remain untouched.
+        expect(ctBacking.subarray(0, 7)).toEqual(new Uint8Array(7).fill(0xcc))
+        expect(ctBacking.subarray(7 + size + 16)).toEqual(new Uint8Array(12).fill(0xcc))
+
+        const ptBacking = new Uint8Array(size + 15).fill(0xdd)
+        const ptOut = ptBacking.subarray(5, 5 + size)
+        direct!.decryptInto(key, nonce, ad, ctOut, ptOut)
+        expect(ptOut).toEqual(plaintext)
+        expect(ptBacking.subarray(0, 5)).toEqual(new Uint8Array(5).fill(0xdd))
+        expect(ptBacking.subarray(5 + size)).toEqual(new Uint8Array(10).fill(0xdd))
+      }
+    }
+
+    // Encrypt a sequence of distinct frames back-to-back with the same reused IV buffer
+    // and verify every frame decrypts independently in reverse order.
+    const frames: Array<{ nonce: bigint; plaintext: Uint8Array; ciphertext: Uint8Array }> = []
+    for (let i = 0; i < 16; i += 1) {
+      const nonce = BigInt(i) * 1_000_003n
+      const plaintext = new Uint8Array(64 + i * 17)
+      for (let j = 0; j < plaintext.length; j += 1) plaintext[j] = (i * 41 + j) & 0xff
+      const ciphertext = new Uint8Array(plaintext.byteLength + 16)
+      direct!.encryptInto(key, nonce, ad, plaintext, ciphertext)
+      expect(ciphertext).toEqual(pureJsEncrypt(key, nonce, ad, plaintext))
+      frames.push({ nonce, plaintext, ciphertext })
+    }
+
+    for (const frame of frames.reverse()) {
+      const decrypted = new Uint8Array(frame.plaintext.byteLength)
+      direct!.decryptInto(key, frame.nonce, ad, frame.ciphertext, decrypted)
+      expect(decrypted).toEqual(frame.plaintext)
+    }
+  })
+
+  it('interoperates byte-for-byte in NoiseIkSession between default direct-out and pure-JS chachaPoly across 0 B to 65519 B frames', () => {
+    const host = generateKeyPair()
+    const client = generateKeyPair()
+    const prologue = createNoisePrologue('conn-direct-out-sizes', 'host-1', 'client-1')
+
+    const pureJsOptions = {
+      encryptChaChaPoly: () => undefined,
+      decryptChaChaPoly: () => undefined,
+    }
+
+    const initiator = new NoiseIkSession({
+      role: 'initiator',
+      localPrivateKey: client.privateKey,
+      localPublicKey: client.publicKey,
+      remotePublicKey: host.publicKey,
+      prologue,
+    })
+    const responder = new NoiseIkSession({
+      role: 'responder',
+      localPrivateKey: host.privateKey,
+      localPublicKey: host.publicKey,
+      remotePublicKey: client.publicKey,
+      prologue,
+      ...pureJsOptions,
+    })
+
+    responder.readHandshake(initiator.writeHandshake())
+    initiator.readHandshake(responder.writeHandshake())
+
+    for (const size of [0, 1, 4096, 49152, 65519]) {
+      const msg = new Uint8Array(size)
+      for (let i = 0; i < size; i += 1) msg[i] = (i * 37 + size) & 0xff
+
+      const fromInitiator = initiator.encrypt(msg)
+      expect(fromInitiator.byteLength).toBe(size + 16)
+      expect(responder.decrypt(fromInitiator)).toEqual(msg)
+
+      const fromResponder = responder.encrypt(msg)
+      expect(fromResponder.byteLength).toBe(size + 16)
+      expect(initiator.decrypt(fromResponder)).toEqual(msg)
+    }
+  })
+
+  it('never writes unauthenticated plaintext to out on tampered tags, invalid lengths, or bad bounds, and keeps NoiseIkSession receivingCounter unchanged', () => {
+    const direct = createNodeChaChaDirectCiphers()!
+    const key = new Uint8Array(32).fill(0x33)
+    const ad = new TextEncoder().encode('zero-leak-aad')
+    const plaintext = new TextEncoder().encode('sensitive-plaintext-must-not-leak-on-auth-failure')
+
+    const ciphertext = new Uint8Array(plaintext.byteLength + 16)
+    direct.encryptInto(key, 99n, ad, plaintext, ciphertext)
+
+    // Tampered tag leaves sentinel-filled output buffer completely untouched.
+    const tamperedTag = Uint8Array.from(ciphertext)
+    tamperedTag[tamperedTag.byteLength - 1]! ^= 0x01
+    const outForTamperedTag = new Uint8Array(plaintext.byteLength).fill(0xa5)
+    expect(() => direct.decryptInto(key, 99n, ad, tamperedTag, outForTamperedTag)).toThrow()
+    expect(outForTamperedTag).toEqual(new Uint8Array(plaintext.byteLength).fill(0xa5))
+
+    // Tampered body leaves sentinel-filled output buffer completely untouched.
+    const tamperedBody = Uint8Array.from(ciphertext)
+    tamperedBody[0]! ^= 0x80
+    const outForTamperedBody = new Uint8Array(plaintext.byteLength).fill(0xa5)
+    expect(() => direct.decryptInto(key, 99n, ad, tamperedBody, outForTamperedBody)).toThrow()
+    expect(outForTamperedBody).toEqual(new Uint8Array(plaintext.byteLength).fill(0xa5))
+
+    // Undersized out buffer and out-of-range nonces throw RangeError without mutating out.
+    const undersizedEncryptOut = new Uint8Array(plaintext.byteLength + 15).fill(0x5a)
+    expect(() => direct.encryptInto(key, 0n, ad, plaintext, undersizedEncryptOut)).toThrow(RangeError)
+    expect(undersizedEncryptOut).toEqual(new Uint8Array(plaintext.byteLength + 15).fill(0x5a))
+
+    const undersizedDecryptOut = new Uint8Array(plaintext.byteLength - 1).fill(0x5a)
+    expect(() => direct.decryptInto(key, 99n, ad, ciphertext, undersizedDecryptOut)).toThrow(RangeError)
+    expect(undersizedDecryptOut).toEqual(new Uint8Array(plaintext.byteLength - 1).fill(0x5a))
+
+    const outBadNonce = new Uint8Array(plaintext.byteLength + 16).fill(0x5a)
+    expect(() => direct.encryptInto(key, -1n, ad, plaintext, outBadNonce)).toThrow(RangeError)
+    expect(() => direct.encryptInto(key, 1n << 64n, ad, plaintext, outBadNonce)).toThrow(RangeError)
+    expect(outBadNonce).toEqual(new Uint8Array(plaintext.byteLength + 16).fill(0x5a))
+
+    // Provider returning mismatched decrypted length after final() does not write to out.
+    const realCrypto = getRealNodeCrypto()
+    let corruptNextLength = false
+    const lengthMismatchProvider: NodeCryptoLike = {
+      createCipheriv: (...args) => realCrypto.createCipheriv(...args),
+      createDecipheriv(alg, k, iv, opts) {
+        const inner = realCrypto.createDecipheriv(alg, k, iv, opts)
+        return {
+          setAAD: (buf) => inner.setAAD(buf),
+          setAuthTag: (tag) => inner.setAuthTag(tag),
+          update: (data) => {
+            const res = inner.update(data)
+            return corruptNextLength ? res.subarray(0, Math.max(0, res.byteLength - 1)) : res
+          },
+          final: () => inner.final(),
+        }
+      },
+    }
+    const directWithMismatch = createNodeChaChaDirectCiphers(() => lengthMismatchProvider)!
+    expect(directWithMismatch).toBeDefined()
+    corruptNextLength = true
+    const outForLengthMismatch = new Uint8Array(plaintext.byteLength).fill(0xa5)
+    expect(() => directWithMismatch.decryptInto(key, 99n, ad, ciphertext, outForLengthMismatch)).toThrow(
+      /Unexpected ChaCha20-Poly1305 plaintext length/,
+    )
+    expect(outForLengthMismatch).toEqual(new Uint8Array(plaintext.byteLength).fill(0xa5))
+
+    // NoiseIkSession receivingCounter() stays unchanged on tampered and truncated frames.
+    const host = generateKeyPair()
+    const client = generateKeyPair()
+    const prologue = createNoisePrologue('conn-direct-out-counter', 'host-1', 'client-1')
+    const initiator = new NoiseIkSession({
+      role: 'initiator',
+      localPrivateKey: client.privateKey,
+      localPublicKey: client.publicKey,
+      remotePublicKey: host.publicKey,
+      prologue,
+    })
+    const responder = new NoiseIkSession({
+      role: 'responder',
+      localPrivateKey: host.privateKey,
+      localPublicKey: host.publicKey,
+      remotePublicKey: client.publicKey,
+      prologue,
+    })
+    responder.readHandshake(initiator.writeHandshake())
+    initiator.readHandshake(responder.writeHandshake())
+
+    const validFrame = initiator.encrypt(plaintext)
+    const badTagFrame = Uint8Array.from(validFrame)
+    badTagFrame[badTagFrame.byteLength - 1]! ^= 0x01
+    expect(() => responder.decrypt(badTagFrame)).toThrow()
+    expect(responder.receivingCounter()).toBe(0n)
+
+    expect(() => responder.decrypt(new Uint8Array(8))).toThrow()
+    expect(responder.receivingCounter()).toBe(0n)
+
+    expect(responder.decrypt(validFrame)).toEqual(plaintext)
+    expect(responder.receivingCounter()).toBe(1n)
   })
 })

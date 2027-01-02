@@ -1468,6 +1468,26 @@ describe('HostAttentionTracker', () => {
     }
   })
 
+  it('truncates titles and summaries without splitting an emoji', () => {
+    const tracker = new HostAttentionTracker({ onDigest: () => undefined, now: () => 0 })
+    const title = 'A'.repeat(MAX_ATTENTION_TITLE_CHARS - 1)
+    const summary = 'B'.repeat(MAX_ATTENTION_SUMMARY_CHARS - 1)
+    tracker.onInteractionPending({
+      id: 'codex:approval:emoji',
+      backend: 'codex',
+      mode: 'agent',
+      sessionId: 'codex:thr-1',
+      sessionTitle: `${title}😀 and more`,
+      workspaceLabel: `${title}😀 and more`,
+      status: 'waiting_approval',
+      summary: `${summary}😀 and more`,
+    })
+    const item = tracker.list().items[0]!
+    expect(item.sessionTitle).toBe(title)
+    expect(item.workspaceLabel).toBe(title)
+    expect(item.summary).toBe(summary)
+  })
+
   it('wires Noise attention.* RPCs, attention.follow.event streaming, disconnect cleanup, and capability advertisement', async () => {
     const tracker = new HostAttentionTracker({ debounceMs: 50 })
     const sentA: AttentionFollowEvent[] = []

@@ -18,6 +18,7 @@ class FakeCore {
     this.rpcCalls.push({ method, params })
     if (method === 'harness.transport.describe') return { capabilities: testState.capabilities,
       ...(testState.workspaceTypes === undefined ? {} : { workspaceTypes: testState.workspaceTypes }) }
+    if (method === 'remote.history.configure') return params
     if (method === 'harness.remote.stream.open') return {}
     if (method === 'harness.remote.stream.close') return {}
     if (method === 'harness.remote.call') {
@@ -138,6 +139,91 @@ afterEach(async () => {
   await Promise.all(testState.cores.map(core => core.close()))
   vi.useRealTimers()
 })
+
+  it('reuses acknowledged history settings only while the negotiated mode stays the same', async () => {
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    const core = testState.cores[0]!
+    const modes = () => core.rpcCalls.filter(call => call.method === 'remote.history.configure').map(call => call.params)
+    await connection.configureHistory(true)
+    expect(modes()).toEqual([])
+    testState.capabilities.push('remote.history.compact.v1')
+    await connection.refreshBackends()
+    await connection.configureHistory(true)
+    await connection.refreshBackends()
+    await connection.configureHistory(true)
+    testState.capabilities.push('remote.history.filter-tools.v1')
+    await connection.refreshBackends()
+    await connection.configureHistory(true)
+    await connection.configureHistory(false)
+    await connection.configureHistory(false)
+    expect(modes()).toEqual([{ compact: true }, { compact: true, filterTools: true }, { compact: false }])
+    testState.capabilities = ['harness.remote.v1']
+    await connection.refreshBackends()
+    await connection.configureHistory(true)
+    expect(modes()).toHaveLength(3)
+    testState.capabilities.push('remote.history.compact.v1')
+    await connection.refreshBackends()
+    await connection.configureHistory(false)
+    expect(modes().slice(3)).toEqual([{ compact: false }])
+  })
+
+  it('shares pending history requests but orders mode changes even when returning to the first mode', async () => {
+    testState.capabilities.push('remote.history.compact.v1')
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    const rpc = vi.spyOn(testState.cores[0]!, 'rpc')
+    await connection.configureHistory(false)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    rpc.mockImplementationOnce(async (_, params) => { await gate; return params })
+    const changed = connection.configureHistory(true)
+    const shared = connection.configureHistory(true)
+    const restored = connection.configureHistory(false)
+    await Promise.resolve()
+    expect(rpc).toHaveBeenCalledTimes(2)
+    release()
+    await Promise.all([changed, shared, restored])
+    await connection.configureHistory(false)
+    expect(rpc.mock.calls.map(([, params]) => params)).toEqual([{ compact: false }, { compact: true }, { compact: false }])
+    rpc.mockRejectedValueOnce(new Error('lost acknowledgement'))
+    const retry = Promise.allSettled([connection.configureHistory(true), connection.configureHistory(false)])
+    expect((await retry).map(result => result.status)).toEqual(['rejected', 'fulfilled'])
+    expect(rpc.mock.calls.slice(3).map(([, params]) => params)).toEqual([{ compact: true }, { compact: false }])
+  })
+
+  it('does not reuse failures or mismatched history acknowledgements', async () => {
+    testState.capabilities.push('remote.history.compact.v1', 'remote.history.filter-tools.v1')
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    const rpc = vi.spyOn(testState.cores[0]!, 'rpc')
+    rpc.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ compact: true })
+    const attempts = await Promise.allSettled([connection.configureHistory(true), connection.configureHistory(true)])
+    expect(attempts.map(attempt => attempt.status)).toEqual(['rejected', 'rejected'])
+    await expect(connection.configureHistory(true)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    await connection.configureHistory(true)
+    await connection.configureHistory(true)
+    expect(rpc).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not carry queued history settings or late replies into a replacement connection', async () => {
+    testState.capabilities.push('remote.history.compact.v1')
+    const connection = new AndroidRemoteConnection()
+    const connect = () => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    await connect()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const oldRpc = vi.spyOn(testState.cores[0]!, 'rpc').mockImplementationOnce(async (_, params) => { await gate; return params })
+    const pending = Promise.allSettled([connection.configureHistory(true), connection.configureHistory(false)])
+    await connect()
+    const newRpc = vi.spyOn(testState.cores[1]!, 'rpc')
+    await connection.configureHistory(false)
+    release()
+    expect((await pending).map(attempt => attempt.status)).toEqual(['rejected', 'rejected'])
+    await connection.configureHistory(false)
+    expect(oldRpc.mock.calls.filter(([method]) => method === 'remote.history.configure')).toHaveLength(1)
+    expect(newRpc).toHaveBeenCalledTimes(1)
+  })
 
   it('keeps agents-only connections usable without opening a Harness session mux', async () => {
     const connection = new AndroidRemoteConnection()
