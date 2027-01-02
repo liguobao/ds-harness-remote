@@ -27,7 +27,6 @@ export function parseBackendVersion(output: unknown): string | undefined {
     if (!text) continue
     const match = BACKEND_VERSION.exec(text)
     if (match) return match[0].slice(0, 64)
-    return text.slice(0, 64)
   }
   return undefined
 }
