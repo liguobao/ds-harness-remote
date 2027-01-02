@@ -86,6 +86,9 @@ const callSchema = z.object({
   endpoint: endpointSchema,
   payload: z.unknown(),
   archivedFilter: archivedFilterSchema.optional(),
+  sessionListScope: z.strictObject({
+    workspaceId: z.string().min(1).max(128).refine(id => id.trim() === id && !id.includes('\0')).optional(),
+  }).optional(),
 }).strict()
 const streamOpenSchema = z.object({
   streamId: z.string().min(1).max(128),
@@ -517,6 +520,12 @@ export class HarnessRemoteBridge {
 
   async call(input: unknown, binaryWorkspaceRead = false, options?: { additional?: boolean }): Promise<TypertRpcResult> {
     let params = callSchema.parse(input) as HarnessRemoteCallParams
+    if (params.sessionListScope !== undefined) {
+      if (params.endpoint !== 'session/list' || !isDefaultSessionListPayload(params.payload)) {
+        throw new RpcError('INVALID_MESSAGE', 'Session list scope requires a default session/list payload.')
+      }
+      if (!this.sessionListCache) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable.')
+    }
     if (params.archivedFilter !== undefined && params.endpoint !== 'session/list') {
       throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
     }
@@ -720,7 +729,7 @@ export class HarnessRemoteBridge {
         : this.terminalCarrier !== undefined && (params.endpoint === 'terminal/write' || params.endpoint === 'terminal/resize')
           ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal)
           : params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)
-            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result
+            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter, params.sessionListScope)).result
             : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal, workspaceHostId)
       if (promptSessionId !== undefined && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')

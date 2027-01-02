@@ -66246,6 +66246,9 @@ var pluginHttpCallSchema = external_exports.object({
 var REMOTE_COMPACTION_CAPABILITY = "remote.compaction.async.v1";
 var REMOTE_SESSION_EVENTS_CAPABILITY = "remote.session.events.v1";
 var REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = "remote.session.list.archive-filter.v1";
+var REMOTE_SESSION_LIST_SCOPE_CAPABILITY = "remote.session.list.scope.v1";
+var SESSION_LIST_ROW_BUDGET = 2048;
+var SESSION_LIST_SCOPE_BYTES = 2 * 1024 * 1024;
 var sessionListArchivedFilters = ["active", "archived", "all"];
 var rpcMethodSchema = external_exports.enum(rpcMethods);
 var messageTypeSchema = external_exports.enum(messageTypes);
@@ -142081,7 +142084,7 @@ var NotLive = class extends Error {
 import { randomUUID as randomUUID26 } from "node:crypto";
 import { homedir as homedir12 } from "node:os";
 import { lstat as lstat9, realpath as realpath13, stat as stat16 } from "node:fs/promises";
-import { dirname as dirname13, isAbsolute as isAbsolute15, join as join24, parse as parse5, posix as posix7, relative as relative8, resolve as resolve11, sep as sep4, win32 as win328 } from "node:path";
+import { dirname as dirname13, isAbsolute as isAbsolute15, join as join24, parse as parse5, posix as posix8, relative as relative8, resolve as resolve11, sep as sep4, win32 as win329 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath12, readdir as readdir8, stat as stat15 } from "node:fs/promises";
@@ -142194,6 +142197,7 @@ var MessageFileAttachments = class {
 };
 
 // packages/plugin/src/session-list-cache.ts
+import { posix as posix7, win32 as win328 } from "node:path";
 var DEFAULT_SESSION_LIST_CACHE_TTL_MS = 3e4;
 var DEFAULT_SESSION_LIST_SCAN_TIMEOUT_MS = 6e4;
 function readArchivedSessionIdsSafe(reader2) {
@@ -142248,7 +142252,7 @@ var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
 var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
 var MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024;
 var MAX_UNKNOWN_PROJECTION_BYTES = 4096;
-var SESSION_LIST_ROW_BUDGET = 2048;
+var MAX_PENDING_SCOPED_LISTS = 8;
 function isRecord31(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -142439,26 +142443,55 @@ function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
 function sanitizeSessionListResult(result) {
   return transformSessionListResult(result, (items) => items.map(filterSessionProjections).map(withSessionRowTitle));
 }
-function projectSessionListResult(sanitizedResult, options) {
-  const archivedSet = options?.archivedSessionIds === void 0 ? void 0 : normalizeArchivedSet(options.archivedSessionIds);
-  return transformSessionListResult(sanitizedResult, (items) => {
-    const archivedOrSubagentIds = archivedSet !== void 0 && archivedSet.size > 0 ? collectArchivedAndSubagentIds(items, archivedSet) : void 0;
-    const projected = trimSessionCatalogRows(
-      "session/list",
-      filterArchivedSessionRows("session/list", items, options, archivedSet, archivedOrSubagentIds),
-      archivedSet
-    );
-    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
-  });
-}
-function extractSessionRows(result) {
-  if (!result || !result.ok) return [];
-  if (isRecord31(result.value)) {
-    if (Array.isArray(result.value.items)) return result.value.items;
-    if (Array.isArray(result.value.sessions)) return result.value.sessions;
+function workspaceRows(items, registry2, id7) {
+  try {
+    const workspace2 = registry2.get(id7);
+    if (!workspace2 || !Array.isArray(workspace2.sessionIds)) return [];
+    const root2 = workspace2.defaultEnvironmentId === void 0 ? workspace2.path : registry2.environments?.mainDirectory(workspace2.defaultEnvironmentId);
+    if (typeof root2 !== "string" || !isAbsoluteHostPath(root2) || root2.includes("\0")) return [];
+    const members2 = new Set(workspace2.sessionIds);
+    const syntax = hostPathSyntax(root2);
+    const path = syntax === "win32" ? win328 : posix7;
+    return items.filter((row) => isRecord31(row) && typeof row.sessionId === "string" && members2.has(row.sessionId) && typeof row.cwd === "string" && !row.cwd.includes("\0") && isAbsoluteHostPath(row.cwd) && hostPathSyntax(row.cwd) === syntax && path.relative(root2, row.cwd) === "");
+  } catch {
     return [];
   }
-  return Array.isArray(result.value) ? result.value : [];
+}
+function boundScopedList(items, matched) {
+  let bytes = Buffer.byteLength('{"items":[],"truncated":false}');
+  let count = 0;
+  for (const item of items) {
+    bytes += Buffer.byteLength(JSON.stringify(item)) + (count === 0 ? 0 : 1);
+    if (bytes > SESSION_LIST_SCOPE_BYTES) break;
+    count++;
+  }
+  return { items: items.slice(0, count), truncated: count < matched };
+}
+function projectSessionListResult(sanitizedResult, options, scope3) {
+  const archivedSet = options.archivedSessionIds === void 0 ? void 0 : normalizeArchivedSet(options.archivedSessionIds);
+  function project2(items2) {
+    const archivedOrSubagentIds = archivedSet !== void 0 && archivedSet.size > 0 ? collectArchivedAndSubagentIds(items2, archivedSet) : void 0;
+    const filtered = filterArchivedSessionRows("session/list", items2, options, archivedSet, archivedOrSubagentIds);
+    const selected = scope3?.request.workspaceId === void 0 ? filtered : workspaceRows(filtered, scope3.registry, scope3.request.workspaceId);
+    const projected = trimSessionCatalogRows("session/list", selected, archivedSet);
+    const rows = archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord31(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
+    return scope3 === void 0 ? { items: rows, truncated: false } : boundScopedList(rows, selected.length);
+  }
+  if (scope3 === void 0) return transformSessionListResult(sanitizedResult, (items2) => project2(items2).items);
+  if (!sanitizedResult.ok) return sanitizedResult;
+  const items = sessionRows(sanitizedResult.value);
+  if (items === void 0) throw new RpcError("INVALID_MESSAGE", "Invalid session list from the Host.");
+  return { ok: true, value: project2(items) };
+}
+function sessionRows(value) {
+  if (isRecord31(value)) {
+    if (Array.isArray(value.items)) return value.items;
+    if (Array.isArray(value.sessions)) return value.sessions;
+  }
+  return Array.isArray(value) ? value : void 0;
+}
+function extractSessionRows(result) {
+  return result?.ok ? sessionRows(result.value) ?? [] : [];
 }
 function countSessionListRows(result) {
   return extractSessionRows(result).length;
@@ -142486,12 +142519,15 @@ var HostSessionListCache = class {
     this.now = options.now ?? (() => Date.now());
     this.monotonicNow = options.monotonicNow ?? (() => performance.now());
     this.readArchivedSessionIds = options.readArchivedSessionIds;
+    this.readWorkspaceRegistry = options.readWorkspaceRegistry;
   }
   ttlMs;
   scanTimeoutMs;
   now;
   monotonicNow;
   readArchivedSessionIds;
+  readWorkspaceRegistry;
+  pendingScopedLists = 0;
   lifetime = new AbortController();
   activeScans = /* @__PURE__ */ new Set();
   pendingWaiterScans = /* @__PURE__ */ new Set();
@@ -142506,7 +142542,37 @@ var HostSessionListCache = class {
   inFlight = /* @__PURE__ */ new Map();
   knownWorkspaceRoots = /* @__PURE__ */ new Map();
   removedSessionEpochs = /* @__PURE__ */ new Map();
-  async get(payload, signal, archivedFilter = "all") {
+  workspaceRegistry() {
+    try {
+      const registry2 = this.readWorkspaceRegistry?.();
+      return typeof registry2?.get === "function" ? registry2 : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  supportsScope() {
+    return this.workspaceRegistry() !== void 0;
+  }
+  async get(payload, signal, archivedFilter = "all", scope3) {
+    if (!scope3) return this.lookup(payload, signal, archivedFilter);
+    if (!this.supportsScope() || !readArchivedSessionIdsSafe(this.readArchivedSessionIds)) {
+      throw new RpcError("FEATURE_NOT_SUPPORTED", "Scoped session lists are unavailable.");
+    }
+    if (this.pendingScopedLists >= MAX_PENDING_SCOPED_LISTS) {
+      throw new RpcError("RATE_LIMITED", "Too many scoped session lists in flight.", void 0, true);
+    }
+    this.pendingScopedLists++;
+    const generation = this.minValidEpoch;
+    try {
+      const result = await this.lookup(payload, signal, archivedFilter, scope3);
+      signal.throwIfAborted();
+      if (generation !== this.minValidEpoch) throw new RpcError("HARNESS_UNAVAILABLE", "Session list changed during the read.", void 0, true);
+      return result;
+    } finally {
+      this.pendingScopedLists--;
+    }
+  }
+  async lookup(payload, signal, archivedFilter, scope3) {
     signal.throwIfAborted();
     if (this.closed) {
       throw new DOMException("The session list cache is closed.", "AbortError");
@@ -142517,7 +142583,7 @@ var HostSessionListCache = class {
     }
     const cached2 = this.readValidCache(key);
     if (cached2 !== void 0) {
-      const projected = this.projectOutcome(cached2, archivedFilter);
+      const projected = this.projectOutcome(cached2, archivedFilter, scope3);
       return {
         result: projected.result,
         cache: "hit",
@@ -142533,7 +142599,7 @@ var HostSessionListCache = class {
         this.extendScanTimeout(existing);
         try {
           const outcome2 = await this.awaitScan(existing, waiter.signal);
-          const projected2 = this.projectOutcome(outcome2, archivedFilter);
+          const projected2 = this.projectOutcome(outcome2, archivedFilter, scope3);
           return {
             result: projected2.result,
             cache: "coalesced",
@@ -142547,7 +142613,7 @@ var HostSessionListCache = class {
           }
           const refreshed = this.readValidCache(key);
           if (refreshed !== void 0) {
-            const projected2 = this.projectOutcome(refreshed, archivedFilter);
+            const projected2 = this.projectOutcome(refreshed, archivedFilter, scope3);
             return {
               result: projected2.result,
               cache: "hit",
@@ -142565,7 +142631,7 @@ var HostSessionListCache = class {
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
         const outcome2 = await this.awaitScan(nextExisting, waiter.signal);
-        const projected2 = this.projectOutcome(outcome2, archivedFilter);
+        const projected2 = this.projectOutcome(outcome2, archivedFilter, scope3);
         return {
           result: projected2.result,
           cache: "coalesced",
@@ -142576,7 +142642,7 @@ var HostSessionListCache = class {
       }
       const scan = this.startScan(key, payload);
       const outcome = await this.awaitScan(scan, waiter.signal);
-      const projected = this.projectOutcome(outcome, archivedFilter);
+      const projected = this.projectOutcome(outcome, archivedFilter, scope3);
       return {
         result: projected.result,
         cache: "miss",
@@ -142684,8 +142750,14 @@ var HostSessionListCache = class {
     this.scanGateway = void 0;
     await peer?.dispose?.().catch(() => void 0);
   }
-  projectOutcome(outcome, archivedFilter) {
+  projectOutcome(outcome, archivedFilter, scope3) {
     const archivedSessionIds = readArchivedSessionIdsSafe(this.readArchivedSessionIds);
+    if (scope3 !== void 0) {
+      const registry2 = this.workspaceRegistry();
+      if (!registry2 || !archivedSessionIds) throw new RpcError("FEATURE_NOT_SUPPORTED", "Scoped session lists are unavailable.");
+      const result2 = projectSessionListResult(outcome.sanitizedResult, { archivedSessionIds, archivedFilter }, { request: scope3, registry: registry2 });
+      return { result: result2, returnedCount: countSessionListRows(result2) };
+    }
     const projectionKey = archivedSessionIds === void 0 ? `${archivedFilter}:undefined` : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join("\0")}`;
     const hit = outcome.projections.get(projectionKey);
     if (hit !== void 0) return hit;
@@ -143003,7 +143075,10 @@ var cardActionSchema = external_exports.object({ args: external_exports.object({
 var callSchema2 = external_exports.object({
   endpoint: endpointSchema,
   payload: external_exports.unknown(),
-  archivedFilter: archivedFilterSchema.optional()
+  archivedFilter: archivedFilterSchema.optional(),
+  sessionListScope: external_exports.strictObject({
+    workspaceId: external_exports.string().min(1).max(128).refine((id7) => id7.trim() === id7 && !id7.includes("\0")).optional()
+  }).optional()
 }).strict();
 var streamOpenSchema3 = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
@@ -143352,6 +143427,12 @@ var HarnessRemoteBridge = class {
   }
   async call(input4, binaryWorkspaceRead = false, options) {
     let params = callSchema2.parse(input4);
+    if (params.sessionListScope !== void 0) {
+      if (params.endpoint !== "session/list" || !isDefaultSessionListPayload(params.payload)) {
+        throw new RpcError("INVALID_MESSAGE", "Session list scope requires a default session/list payload.");
+      }
+      if (!this.sessionListCache) throw new RpcError("FEATURE_NOT_SUPPORTED", "Scoped session lists are unavailable.");
+    }
     if (params.archivedFilter !== void 0 && params.endpoint !== "session/list") {
       throw new RpcError("INVALID_MESSAGE", "archivedFilter is only supported for session/list.");
     }
@@ -143535,7 +143616,7 @@ var HarnessRemoteBridge = class {
       }
       const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? "all" : void 0;
       let sessionListLookup;
-      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal, workspaceHostId);
+      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter, params.sessionListScope)).result : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal, workspaceHostId);
       if (promptSessionId !== void 0 && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
@@ -144510,7 +144591,7 @@ var HarnessRemoteBridge = class {
   }
 };
 function hostPathApi(syntax) {
-  return syntax === "posix" ? posix7 : win328;
+  return syntax === "posix" ? posix8 : win329;
 }
 function stripHostTrailingSeparators(path, syntax) {
   const root2 = hostPathApi(syntax).parse(path).root;
@@ -149488,7 +149569,10 @@ var HostPluginRuntime = class {
     this.remoteRpcAllowlist = new RemoteRpcPolicy(config2.remoteRpcAllowlist, config2.remoteRpcPluginGrants, rpcCatalog, config2.dsBotEnabled, config2.agentShareEnabled);
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
     this.readArchivedSessionIds = () => readArchivedSessionIdsSafe(readArchivedSessionIds) ?? readArchivedSessionIdsSafe(() => transferServices?.().workspaces?.archivedSessionIds);
-    this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway, { readArchivedSessionIds: this.readArchivedSessionIds }) : void 0;
+    this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway, {
+      readArchivedSessionIds: this.readArchivedSessionIds,
+      readWorkspaceRegistry: () => transferServices?.().workspaces
+    }) : void 0;
     const lookupHarnessSessionRoot = this.sessionListCache === void 0 ? void 0 : (sessionId, signal) => this.sessionListCache.resolveWorkspaceRoot(sessionId, signal);
     this.turnDiffGitHost = new WorkspaceGitHost(this.workspaceTargetResolver(
       localGateway,
@@ -150323,6 +150407,7 @@ var HostPluginRuntime = class {
     if (!result.ok && result.error.code === "gateway/arguments-invalid") {
       if (Array.isArray(this.readArchivedSessionIds())) {
         capabilities.push(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY);
+        if (this.sessionListCache?.supportsScope()) capabilities.push(REMOTE_SESSION_LIST_SCOPE_CAPABILITY);
       }
       if (isLiveSessionEventsHarnessVersion(this.harnessVersion) && await this.probeLiveSessionEvents(gateway)) {
         capabilities.push(REMOTE_SESSION_EVENTS_CAPABILITY);

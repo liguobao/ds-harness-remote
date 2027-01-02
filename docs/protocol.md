@@ -1075,6 +1075,7 @@ Host 的 Bot/Agent 界面模式仅为页面本地偏好，不影响 `api/bot` �
     "harness.remote.v3",
     "harness.remote.transfer.v1",
     "remote.session.list.archive-filter.v1",
+    "remote.session.list.scope.v1",
     "workspace.upload.v1",
     "workspace.upload.binary.v1"
   ]
@@ -1154,6 +1155,8 @@ Host 已启用且实现该后端协议，不代表 CLI 已初始化完成。ACP 
 `remote.session.events.v1` 声明 Host 的 `$events` 流具备真实转发能力（而非缺少 `@deepseek-ai/dsh-api-remotes` 时的空转兜底），会持续推送 `api-session/added|removed|status|activity|error` 事件，且 `session/control` 与 `workspace/list` 语义就绪；Client 据此可停止周期性全量 `session/list` 轮询，改为增量更新并在新建/移除未知根会话时按需同步工作区目录。
 
 `remote.session.list.archive-filter.v1` 声明 Host 已接入本地归档注册表（`workspaceRegistry.archivedSessionIds`），且 `session/list` 支持按需归档筛选与轻量裁剪：显式 `archivedFilter: "active"` 会排除 `archivedSessionIds` 中的会话及其 `origin === "subagent"` 后代（保留已归档会话分叉出的独立活跃会话）；`archivedFilter: "archived"` 仅返回已归档会话；`archivedFilter: "all"` 返回全量会话。对支持该能力的 Client，默认列表请求应显式附带 `archivedFilter: "active"`，查看已归档列表时按需附带 `"archived"`（未宣告该能力时不得发送 `archivedFilter`）。为兼顾未升级客户端与第三方客户端在所有传输路径（含 `Relay` 与 `LAN`/`P2P`/`TURN`）下的「全部 / 已归档 / 取消归档」兼容性，当省略 `archivedFilter` 时，Host 统一默认按 `"all"` 处理；所有以 `"archived"` 或 `"all"` 返回的已归档会话及其 subagent 后代均会被裁剪为仅保留标题（`title` 与 `projections.values.title`），且超过 `2,048` 行预算时严格优先保留未归档活跃根会话。
+
+`remote.session.list.scope.v1` 声明 Host 可在裁剪前按登记工作区读取会话摘要，并明确标识结果是否截断。该能力要求 `session/list` 探测通过，同时可读取归档列表及工作区登记表。Client 仅在当前连接协商了此能力与 `remote.session.list.archive-filter.v1` 后发送 `sessionListScope`。
 
 ### 17.1 工作区类型能力声明（workspaceTypes）
 
@@ -1303,6 +1306,22 @@ Params：
 ```
 
 当 `endpoint === "session/list"` 时，`harness.remote.call` 可选接收外层字段 `archivedFilter?: "active" | "archived" | "all"`（无论 `Relay` 还是非 `Relay` 通道，缺省时统一按 `"all"` 处理以保持旧版及第三方客户端的「全部 / 已归档」视图兼容，支持该能力的客户端默认列表应显式传 `"active"`；已归档行在 `"archived"` / `"all"` 视图中仅保留标题投影）；该字段绝不注入上游 Typert `payload`，对其他 `endpoint` 传入 `archivedFilter` 必须 fail-closed 拒绝并返回 `INVALID_MESSAGE`。
+
+可选的 `sessionListScope` 与 `archivedFilter` 同级，仅接受 `session/list` 的 `{args:{}}` 或 `{args:{_request:{}}}`。其他端点、参数形状或附加字段均返回 `INVALID_MESSAGE`。两项扩展都不进入 Typert 请求。
+
+```json
+{
+  "endpoint": "session/list",
+  "payload": { "args": { "_request": {} } },
+  "archivedFilter": "active",
+  "sessionListScope": { "workspaceId": "project-A" }
+}
+```
+
+- 省略 `sessionListScope` 沿用原响应。传 `{}` 请求全局摘要和截断标志；传 `{workspaceId}` 仅选择当前 Host 上该工作区的会话。ID 来自 `workspace/follow`，长度 1 至 128，不含 NUL 和首尾空白。
+- Host 复用同一未裁剪的会话扫描，按完整父链处理归档后，在当前登记表中核对成员 ID 和执行根目录。指定了默认环境时，以环境的主目录为准。不会读取会话正文，也不接受 Client 提交的目录或成员清单。未知或不可访问的工作区均返回空列表。缺少登记或归档能力时返回 `FEATURE_NOT_SUPPORTED`。
+- 成功响应为 `{ok:true,value:{items,truncated}}`。按原有顺序规则保留至多 2,048 行，`value` 的 UTF-8 JSON 至多 2 MiB。仅当选中范围内有行因上述预算被省略时 `truncated` 为真，包括超限时省去的子会话。计数应再扣除客户端隐藏的空白等条目。
+- 全局截断后可按需查选定工作区。工作区本身仍可能截断，此时不可把结果当作完整计数或覆盖全局目录。本版没有游标。单 Host 最多同时处理 8 次此类读取，超额返回 `RATE_LIMITED`。扫描期间目录失效返回 `HARNESS_UNAVAILABLE`，客户端应仅在原连接仍有效时退避重读。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前
 拒绝空路径、NUL、相对路径与根目录；创建和官方注册必须使用完全相同的路径（保留空格及

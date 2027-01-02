@@ -1012,6 +1012,17 @@ export interface HarnessRemoteCallParams {
   payload: unknown
   /** Optional archive filter for `session/list` when Host advertises `remote.session.list.archive-filter.v1`. */
   archivedFilter?: SessionListArchivedFilter
+  /** Requires remote.session.list.scope.v1. An empty object requests global truncation metadata. */
+  sessionListScope?: SessionListScope
+}
+
+export interface SessionListScope {
+  workspaceId?: string
+}
+
+export interface ScopedSessionList<T> {
+  items: T[]
+  truncated: boolean
 }
 
 export interface HarnessRemoteStreamOpenParams {
@@ -1060,6 +1071,9 @@ export interface HarnessRemoteStreamClosedData {
 export const REMOTE_COMPACTION_CAPABILITY = 'remote.compaction.async.v1'
 export const REMOTE_SESSION_EVENTS_CAPABILITY = 'remote.session.events.v1'
 export const REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = 'remote.session.list.archive-filter.v1'
+export const REMOTE_SESSION_LIST_SCOPE_CAPABILITY = 'remote.session.list.scope.v1'
+export const SESSION_LIST_ROW_BUDGET = 2_048
+export const SESSION_LIST_SCOPE_BYTES = 2 * 1024 * 1024
 export const sessionListArchivedFilters = ['active', 'archived', 'all'] as const
 export type SessionListArchivedFilter = typeof sessionListArchivedFilters[number]
 

@@ -12,6 +12,11 @@ import {
   compactPageBoundary,
   REMOTE_COMPACTION_CAPABILITY,
   REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY,
+  REMOTE_SESSION_LIST_SCOPE_CAPABILITY,
+  SESSION_LIST_ROW_BUDGET,
+  SESSION_LIST_SCOPE_BYTES,
+  type SessionListScope,
+  type ScopedSessionList,
   type SessionListArchivedFilter,
   type RemoteCompactionState,
   type RemoteCompactionStatusResult,
@@ -449,6 +454,36 @@ export class HarnessAlphaClient {
 
   supportsSessionListArchiveFilter(): boolean {
     return this.host.capabilities?.includes(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY) === true
+  }
+
+  supportsSessionListScope(): boolean {
+    return this.supportsSessionListArchiveFilter()
+      && this.host.capabilities?.includes(REMOTE_SESSION_LIST_SCOPE_CAPABILITY) === true
+  }
+
+  /** A partial view must never populate the global list or its short-lived reuse cache. */
+  async scopedSessionList(
+    scope: SessionListScope = {},
+    archivedFilter: SessionListArchivedFilter = 'active',
+  ): Promise<ScopedSessionList<HarnessRemoteSession>> {
+    if (!this.supportsSessionListScope()) {
+      throw new RemoteGatewayError('FEATURE_NOT_SUPPORTED', 'Scoped session lists are unavailable on this Host.')
+    }
+    const result = await this.callValue<unknown>('session/list', { _request: {} }, undefined, {
+      archivedFilter,
+      sessionListScope: scope,
+      maxResponseBytes: SESSION_LIST_SCOPE_BYTES + 128, // Include the carrier envelope on transfer fallback.
+    })
+    if (!isRecord(result) || !Array.isArray(result.items) || result.items.length > SESSION_LIST_ROW_BUDGET
+      || typeof result.truncated !== 'boolean') {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid scoped session list.')
+    }
+    const items = result.items.map(row => {
+      const session = normalizeSession(row)
+      if (session === undefined) throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid scoped session row.')
+      return session
+    })
+    return { items, truncated: result.truncated }
   }
 
   async sessionList(options?: { archivedFilter?: SessionListArchivedFilter }): Promise<HarnessRemoteSession[]> {

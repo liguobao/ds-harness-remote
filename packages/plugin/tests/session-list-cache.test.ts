@@ -127,6 +127,124 @@ describe('filterSessionListProjections', () => {
 })
 
 describe('HostSessionListCache', () => {
+  it('scopes the full scan to live registrations before applying row and byte limits', async () => {
+    const payload = { args: { _request: {} } }
+    const signal = new AbortController().signal
+    const scope = { workspaceId: 'A' }
+    const older = ['visible', 'blank-1', 'blank-2'].map((sessionId, i) => ({
+      sessionId, blank: i !== 0, updatedAt: 1, cwd: 'D:/older',
+    }))
+    const recent = Array.from({ length: 2048 }, (_, i) => ({
+      sessionId: 'new-' + i, updatedAt: i + 2, cwd: '/new',
+    }))
+    const members = older.map(row => row.sessionId)
+    const workspace = { path: 'D:\\older\\', sessionIds: members, attachSession: vi.fn() }
+    const readers = {
+      readWorkspaceRegistry: () => ({ get: (id: string) => id === 'A' ? workspace : undefined }),
+      readArchivedSessionIds: () => [] as string[],
+    }
+    await runScenarios([
+      {
+        name: 'a single canonical scan serves global, older, archived and legacy views without stale membership',
+        run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: { items: [...recent, ...older] } }))
+          const archived: string[] = []
+          const cache = new HostSessionListCache(gateway({ dispatch }), { ...readers, readArchivedSessionIds: () => archived })
+          try {
+            const [global, scoped, legacy] = await Promise.all([
+              cache.get(payload, signal, 'active', {}),
+              cache.get(payload, signal, 'active', scope),
+              cache.get(payload, signal),
+            ])
+            expect(global.returnedCount).toBe(2048)
+            expect(global.result).toMatchObject({ value: { truncated: true } })
+            expect(legacy.result).toEqual({ ok: true, value: { items: recent.slice().reverse() } })
+            expect(scoped.result).toEqual({ ok: true, value: { items: older, truncated: false } })
+            archived.push('blank-2')
+            expect((await cache.get(payload, signal, 'active', scope)).result)
+              .toEqual({ ok: true, value: { items: older.slice(0, 2), truncated: false } })
+            expect((await cache.get(payload, signal, 'archived', scope)).result)
+              .toEqual({ ok: true, value: { items: older.slice(2), truncated: false } })
+            workspace.sessionIds = []
+            expect((await cache.get(payload, signal, 'all', scope)).returnedCount).toBe(0)
+            expect(dispatch).toHaveBeenCalledTimes(1)
+            expect(dispatch).toHaveBeenCalledWith('session/list', payload, expect.any(AbortSignal))
+          } finally {
+            workspace.sessionIds = members
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'check both root and membership after the scan, with no path fallback for a stale environment',
+        run: async () => {
+          const outsider = { ...older[0], sessionId: 'unregistered' }
+          const moved = { ...older[1], cwd: 'D:/older-sibling' }
+          const child = { ...older[2], parentSessionId: 'archived', origin: 'subagent' }
+          const raw = { sessions: [older[0], outsider, moved, child, { sessionId: 'archived' }] }
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: raw }))
+          let environment: string | undefined = 'current'
+          const cache = new HostSessionListCache(gateway({ dispatch }), {
+            readArchivedSessionIds: () => ['archived'],
+            readWorkspaceRegistry: () => ({
+              get: id => id === 'A' ? { ...workspace, defaultEnvironmentId: environment } : undefined,
+              environments: { mainDirectory: id => {
+                if (id !== 'current') throw new Error('removed')
+                return 'D:/older'
+              } },
+            }),
+          })
+          try {
+            expect((await cache.get(payload, signal, 'active', scope)).result)
+              .toEqual({ ok: true, value: { items: [older[0]], truncated: false } })
+            environment = 'removed'
+            const missing = await cache.get(payload, signal, 'active', { workspaceId: 'unknown' })
+            expect(missing.result).toEqual({ ok: true, value: { items: [], truncated: false } })
+            expect((await cache.get(payload, signal, 'active', scope)).result).toEqual(missing.result)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'exactly 2048 does not signal truncation, and a large UTF-8 value cannot escape the size limit',
+        run: async () => {
+          const dispatch = vi.fn()
+            .mockResolvedValueOnce({ ok: true, value: recent })
+            .mockResolvedValueOnce({ ok: true, value: [older[0], { ...older[1], title: '字'.repeat(700_000) }] })
+          const cache = new HostSessionListCache(gateway({ dispatch }), readers)
+          try {
+            expect((await cache.get(payload, signal, 'all', {})).result).toMatchObject({ value: { truncated: false } })
+            cache.invalidate()
+            expect((await cache.get(payload, signal, 'all', scope)).result)
+              .toEqual({ ok: true, value: { items: [older[0]], truncated: true } })
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'bound pending reads, reject superseded results and release permits for a new generation',
+        run: async () => {
+          let release!: (result: TypertRpcResult) => void
+          const dispatch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+            .mockResolvedValue({ ok: true, value: { items: [] } })
+          const cache = new HostSessionListCache(gateway({ dispatch }), readers)
+          try {
+            const reads = Array.from({ length: 8 }, () => cache.get(payload, signal, 'active', scope))
+            await expect(cache.get(payload, signal, 'active', scope)).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+            cache.invalidate({ clearWorkspaceRoots: true })
+            release({ ok: true, value: { items: older } })
+            await Promise.all(reads.map(read => expect(read).rejects.toMatchObject({ code: 'HARNESS_UNAVAILABLE' })))
+            expect((await cache.get(payload, signal, 'active', scope)).returnedCount).toBe(0)
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+    ])
+  })
+
   it('detects canonical default session/list payloads and bypasses scoped, request-alias, or probe payloads', () => {
     expect(defaultSessionListPayloadKey({ args: {} })).toBe('empty')
     expect(defaultSessionListPayloadKey({ args: { _request: {} } })).toBe('_request')

@@ -3062,6 +3062,32 @@ describe('HarnessAlphaClient live session events and control changes', () => {
     }
   })
 
+  it('negotiates scoped reads separately, validates truncation and never replaces the global list with a workspace', async () => {
+    const rpc = vi.fn(async (_method: string, params: { sessionListScope?: { workspaceId?: string } }) => {
+      const id = params.sessionListScope?.workspaceId ?? 'global'
+      const items = [{ sessionId: id, updatedAt: 2, running: false, blank: false }]
+      const value = id === 'bad' ? { items } : { items, truncated: id === 'global' }
+      return { ok: true, value }
+    })
+    const core = { rpc } as unknown as RemoteClientCore
+    const legacy = new HarnessAlphaClient(core, { capabilities: ['harness.remote.v3'] })
+    await expect(legacy.scopedSessionList()).rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+    expect(rpc).not.toHaveBeenCalled()
+    const client = new HarnessAlphaClient(core, {
+      capabilities: ['harness.remote.v3', 'remote.session.list.archive-filter.v1', 'remote.session.list.scope.v1'],
+    })
+    await expect(client.scopedSessionList()).resolves.toMatchObject({ truncated: true })
+    await expect(client.scopedSessionList({ workspaceId: 'older' })).resolves.toMatchObject({
+      items: [{ sessionId: 'older' }], truncated: false,
+    })
+    expect(rpc.mock.calls[1]?.[1]).toEqual({
+      endpoint: 'session/list', payload: { args: { _request: {} } }, archivedFilter: 'active', sessionListScope: { workspaceId: 'older' },
+    })
+    await expect(client.scopedSessionList({ workspaceId: 'bad' })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    await expect(client.sessionList()).resolves.toMatchObject([{ sessionId: 'global' }])
+    expect(rpc).toHaveBeenCalledTimes(4)
+  })
+
   it('gates sessionList archivedFilter on remote.session.list.archive-filter.v1 and isolates concurrent active/archived requests', async () => {
     await runScenarios([
       {

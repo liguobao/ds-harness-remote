@@ -13,6 +13,7 @@ import {
   parseRemoteWorkspaceTypes,
   parseWorkspaceUploadRelayMaxBytes,
   type SessionListArchivedFilter,
+  type SessionListScope,
   type EventPayload,
   type HarnessRemoteFrameData,
   type HarnessRemoteStreamClosedData,
@@ -78,6 +79,7 @@ export interface RemoteGatewayOptions extends RemoteRpcOptions {
   maxResponseBytes?: number
   chunkTimeoutMs?: number
   archivedFilter?: SessionListArchivedFilter
+  sessionListScope?: SessionListScope
 }
 
 export interface RemoteHostFeatures {
@@ -299,9 +301,12 @@ export class RemoteTypertGateway {
     const directOptions = defaultDirectTimeoutMs !== undefined && options?.timeoutMs === undefined
       ? { ...options, timeoutMs: defaultDirectTimeoutMs }
       : options
-    const request = options?.archivedFilter === undefined
-      ? { endpoint, payload }
-      : { endpoint, payload, archivedFilter: options.archivedFilter }
+    const request = {
+      endpoint,
+      payload,
+      ...(options?.archivedFilter === undefined ? {} : { archivedFilter: options.archivedFilter }),
+      ...(options?.sessionListScope === undefined ? {} : { sessionListScope: options.sessionListScope }),
+    }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown
     const activeSignal = signal ?? new AbortController().signal
