@@ -1080,8 +1080,6 @@ function settings(value: Record<string, unknown>) {
   } as never
 }
 
-type ControlHandler = (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<unknown>
-
 function connection(onHandle?: () => void) {
   return {
     rpc: {

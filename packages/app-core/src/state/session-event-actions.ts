@@ -1,7 +1,6 @@
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import { parseCodexTokenUsage, reduceCodexTimelineFrame } from '@ds-harness-remote/client-core'
 import { friendlyError } from '../lib/errors'
-import { strings as zhCN } from '../locales/i18n'
 import {
   codexItemsToChat,
   codexPermissionPresetFromResponse,

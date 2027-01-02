@@ -1,7 +1,7 @@
 import { createManualStream } from './manual-stream.js'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { legacyDesktopTarget } from '../src/harness-carrier-compat.js'
@@ -293,7 +293,7 @@ describe('HarnessRemoteBridge', () => {
   it('reduces the 0.2.2 attachment reference for older Hosts only', async () => {
     const attachment = { attachmentId: 'a1', mediaType: 'image/png', bytes: 8, width: 4, height: 2, name: 'a.png' }
     const run = async (harnessVersion: string | undefined) => {
-      const dispatch = vi.fn(async (_method: string, payload: unknown) => ({ ok: true as const, value: { attachment, data: '' } }))
+      const dispatch = vi.fn(async (_method: string, _payload: unknown) => ({ ok: true as const, value: { attachment, data: '' } }))
       const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, harnessVersion)
       await expect(bridge.call({
         endpoint: 'session/attachment',

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { workspaceUploadRootResolver } from '../src/workspace-upload-authority.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 
