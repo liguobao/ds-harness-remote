@@ -91,11 +91,11 @@ export const createStyles = (colors: ThemeColors) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      minHeight: 54,
+      minHeight: 48,
       paddingLeft: spacing.lg,
       paddingRight: spacing.md,
-      paddingTop: spacing.xs,
-      paddingBottom: spacing.xs,
+      paddingTop: spacing.xxs,
+      paddingBottom: spacing.xxs,
     },
     topDeviceBarInline: {
       paddingLeft: spacing.md,
@@ -105,7 +105,7 @@ export const createStyles = (colors: ThemeColors) => {
     brandTitleSlot: {
       flex: 1,
       minWidth: 0,
-      minHeight: 44,
+      minHeight: 40,
       justifyContent: 'center',
     },
     brandTitle: {
@@ -129,7 +129,7 @@ export const createStyles = (colors: ThemeColors) => {
     headerActionsPill: {
       flexDirection: 'row',
       alignItems: 'center',
-      minHeight: 44,
+      minHeight: 40,
       paddingHorizontal: 2,
       gap: 2,
       ...continuousRadius(radius.pill),
@@ -139,39 +139,39 @@ export const createStyles = (colors: ThemeColors) => {
       ...floatingShadow(colors),
     },
     headerActionsPillInline: {
-      minHeight: 44,
+      minHeight: 40,
       paddingHorizontal: 2,
     },
     headerActionBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
       position: 'relative',
     },
     headerActionBtnInline: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
     },
     filterActiveDot: {
       position: 'absolute',
-      top: 8,
-      right: 8,
+      top: 7,
+      right: 7,
       width: 6,
       height: 6,
       borderRadius: 3,
       backgroundColor: colors.primary,
     },
 
-    // L2 轻量上下文条：主机+状态 · 智能体平台 · 添加工作区（零底边框，以近邻间距分层）
+    // L2 轻量上下文条：主机+状态 · 智能体平台 · 添加工作区（紧凑高度，零底边框）
     contextBar: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
       paddingHorizontal: spacing.md,
-      paddingBottom: spacing.sm,
+      paddingBottom: 6,
     },
     contextBarInline: {
       paddingHorizontal: spacing.sm,
@@ -179,7 +179,7 @@ export const createStyles = (colors: ThemeColors) => {
     contextHostPill: {
       flex: 1,
       minWidth: 0,
-      minHeight: 44,
+      minHeight: 38,
       flexDirection: 'row',
       alignItems: 'center',
       ...continuousRadius(radius.pill),
@@ -188,8 +188,8 @@ export const createStyles = (colors: ThemeColors) => {
       borderColor: boundaryColor,
     },
     contextHostIconBtn: {
-      width: 38,
-      minHeight: 44,
+      width: 36,
+      minHeight: 38,
       alignItems: 'center',
       justifyContent: 'center',
       paddingLeft: 4,
@@ -200,7 +200,7 @@ export const createStyles = (colors: ThemeColors) => {
     contextHostSwitchBtn: {
       flex: 1,
       minWidth: 0,
-      minHeight: 44,
+      minHeight: 38,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
@@ -252,7 +252,7 @@ export const createStyles = (colors: ThemeColors) => {
     contextAgentPill: {
       flexShrink: 0,
       maxWidth: 126,
-      minHeight: 44,
+      minHeight: 38,
       paddingHorizontal: 10,
       flexDirection: 'row',
       alignItems: 'center',
@@ -271,9 +271,9 @@ export const createStyles = (colors: ThemeColors) => {
       flexShrink: 1,
     },
     contextAddWorkspaceBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -306,63 +306,53 @@ export const createStyles = (colors: ThemeColors) => {
       paddingBottom: 96,
     },
 
-    // 扁平化工作区标题行：非对称上下间距（上 20pt / 下 4pt），恢复可见 + 按钮
+    // 扁平化工作区标题行：左侧仅保留文件夹图标+名称，右侧仅保留折叠箭头，长按进入工作区菜单
     workspaceRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      minHeight: 44,
-      paddingLeft: spacing.md,
-      paddingRight: spacing.xs,
-      marginTop: 20,
-      paddingBottom: 4,
+      justifyContent: 'space-between',
+      minHeight: 38,
+      paddingHorizontal: spacing.md,
+      marginTop: 2,
+      paddingBottom: 0,
     },
     workspaceRowFirst: {
-      marginTop: spacing.xxs,
+      marginTop: 0,
     },
-    workspaceToggleBtn: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: 44,
+    workspaceRowAfterExpanded: {
+      marginTop: 10,
+    },
+    workspaceRowLeft: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 6,
-      paddingRight: spacing.xs,
-      borderRadius: radius.md,
+      gap: spacing.xs,
+      flex: 1,
+      minWidth: 0,
     },
     workspaceRowTitle: {
       ...type.small,
       fontSize: 14,
       lineHeight: 20,
-      fontWeight: '600',
+      fontWeight: '500',
       color: colors.muted,
       ...nameWidth,
     },
-    workspaceCountText: {
-      ...type.caption,
-      fontSize: 12,
-      lineHeight: 16,
-      fontWeight: '500',
-      color: colors.subtle,
-      flexShrink: 0,
-      ...tabularNumsStyle,
-    },
-    workspaceAddBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+    workspaceRowRight: {
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
+      paddingLeft: spacing.xs,
       flexShrink: 0,
     },
 
-    // 扁平化会话列表行：overflow hidden + 显式数值四边宽度（兼容高对比度契约）
+    // 扁平化会话列表行：紧凑 42dp 行高，左侧仅标题（与工作区标题左对齐），右侧仅时间/状态，长按唤起操作菜单
     sessionRow: {
       flexDirection: 'row',
       alignItems: 'center',
       paddingLeft: spacing.md,
       paddingRight: spacing.xs,
-      paddingVertical: 10,
-      minHeight: 46,
+      paddingVertical: 8,
+      minHeight: 42,
       marginHorizontal: spacing.xs,
       ...continuousRadius(radius.lg),
       backgroundColor: 'transparent',
@@ -375,7 +365,7 @@ export const createStyles = (colors: ThemeColors) => {
       position: 'relative',
     },
     sessionRowIndented: {
-      paddingLeft: spacing.lg + spacing.xs,
+      paddingLeft: spacing.lg + 7,
     },
     sessionRowSelected: {
       backgroundColor: colors.primarySoft,
@@ -417,7 +407,7 @@ export const createStyles = (colors: ThemeColors) => {
     sessionText: {
       ...type.body,
       fontSize: 15,
-      lineHeight: 22,
+      lineHeight: 20,
       fontWeight: '400',
       letterSpacing: 0,
       color: colors.ink,
@@ -438,7 +428,6 @@ export const createStyles = (colors: ThemeColors) => {
       alignItems: 'flex-end',
       justifyContent: 'center',
       flexShrink: 0,
-      marginRight: 2,
     },
     timeText: {
       ...type.caption,
@@ -447,14 +436,6 @@ export const createStyles = (colors: ThemeColors) => {
       color: colors.muted,
       textAlign: 'right',
       ...tabularNumsStyle,
-    },
-    moreActionBtn: {
-      width: 36,
-      height: 40,
-      borderRadius: radius.pill,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
     },
     unreadDot: {
       width: 8,
@@ -465,8 +446,8 @@ export const createStyles = (colors: ThemeColors) => {
     showMoreRow: {
       paddingLeft: spacing.lg + spacing.sm,
       paddingRight: spacing.md,
-      paddingVertical: 10,
-      minHeight: 44,
+      paddingVertical: 6,
+      minHeight: 38,
       marginHorizontal: spacing.xs,
       justifyContent: 'center',
       ...continuousRadius(radius.lg),

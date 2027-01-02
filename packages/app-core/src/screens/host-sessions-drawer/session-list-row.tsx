@@ -169,7 +169,7 @@ export const SessionListRow = memo(function SessionListRow({
       style={({ pressed }) => [
         styles.sessionRow,
         indented && styles.sessionRowIndented,
-        depth > 0 && { paddingLeft: (indented ? spacing.lg + spacing.xs : spacing.md) + nestedSessionIndent(depth) },
+        depth > 0 && { paddingLeft: (indented ? spacing.lg + 7 : spacing.md) + nestedSessionIndent(depth) },
         isSelected && styles.sessionRowSelected,
         pressed && styles.pressedBg,
         isDragging && styles.sessionRowDragging,
@@ -202,18 +202,6 @@ export const SessionListRow = memo(function SessionListRow({
           {trailingMeta}
         </View>
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${displayTitle}, ${strings.sessions.moreActions}`}
-        hitSlop={{ top: 3, bottom: 3, left: 4, right: 4 }}
-        onPress={e => {
-          e.stopPropagation()
-          onOpenMenu(item)
-        }}
-        style={({ pressed }) => [styles.moreActionBtn, pressed && styles.pressedBg]}
-      >
-        <OfficialMenuIcons.ellipsis size={15} color={colors.muted} />
-      </Pressable>
     </Pressable>
   )
 })

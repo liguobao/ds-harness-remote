@@ -651,6 +651,16 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   )
 
   const firstSectionId = sections[0]?.id
+  const afterExpandedSectionIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (let i = 1; i < sections.length; i += 1) {
+      const prev = sections[i - 1]
+      if (prev && prev.expanded && prev.data.length > 0) {
+        ids.add(sections[i]!.id)
+      }
+    }
+    return ids
+  }, [sections])
   const renderSectionHeader = useCallback(
     ({ section }: { section: DrawerSection }) => {
       if (prefs.groupBy === 'list' || !section.title) return null
@@ -665,6 +675,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           expanded={section.expanded}
           hasItems={section.expanded && section.data.length > 0}
           isFirst={section.id === firstSectionId}
+          afterExpanded={afterExpandedSectionIds.has(section.id)}
           depth={section.depth ?? 0}
           workspace={matchedWorkspace}
           language={store.language}
@@ -676,7 +687,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       )
     },
-    [firstSectionId, prefs.groupBy, store.backendWorkspaceById, store.language, styles, colors, handleToggleWorkspace, handleWorkspaceLongPress, handleWorkspaceCreateSession],
+    [firstSectionId, afterExpandedSectionIds, prefs.groupBy, store.backendWorkspaceById, store.language, styles, colors, handleToggleWorkspace, handleWorkspaceLongPress, handleWorkspaceCreateSession],
   )
 
   const renderSectionFooter = useCallback(

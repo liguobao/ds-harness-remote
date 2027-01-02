@@ -117,7 +117,7 @@ export function useDrawerDragReorder({
     const section = ctx.sections.find(s => s.id === sectionId)
     if (!section) return
     const dy = pageY - touchStartY.current
-    const rowHeight = 46
+    const rowHeight = 42
     const deltaSlots = Math.round(dy / rowHeight)
     const pinnedCount = section.data.filter(s => isSessionRowPinned(s, ctx.pinnedSet, ctx.archivedSet)).length
     const minSlot = activeDrag.isPinned ? 0 : pinnedCount
