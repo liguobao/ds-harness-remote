@@ -978,6 +978,25 @@ it('streams a converted XLSX above the secure frame size and saves only the orig
   expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.close')).toHaveLength(2)
 }, 15000)
 
+it('uses negotiated binary downloads for Codex and never reopens a failed stream as Base64', async () => {
+  const source = { absolutePath: '/workspace/file.zip', version: VERSION, bytes: 3 }
+  const transferId = '018f4321-1234-7123-8123-123456789abc'
+  const rpc = vi.fn(async (method: string, args: { endpoint?: string }) => {
+    if (method === 'harness.remote.call' && args.endpoint === 'workspaceFiles/stat') return { ok: true, value: source }
+    if (method === 'workspace.download.open') return { transferId, totalBytes: 3, window: 4, chunkBytes: 2097152 }
+    if (method === 'workspace.download.chunk') throw new Error('read interrupted')
+    if (method === 'workspace.download.close') return { closed: true }
+    throw new Error('unexpected fallback')
+  })
+  const core = { rpc, getStats: () => ({ mode: 'LAN' }) } as unknown as RemoteClientCore
+  const tools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core,
+    ['workspace.download.binary.v1', 'workspace.download.codex.v1', 'workspace.download.window.4.v1', 'workspace.download.chunk.2m.v1']))
+  await expect(loadWorkspaceDownload(tools, 'codex:thread', 'file.zip', vi.fn())).rejects.toThrow('read interrupted')
+  expect(rpc.mock.calls.map(([method]) => method)).toEqual([
+    'harness.remote.call', 'workspace.download.open', 'workspace.download.chunk', 'workspace.download.close',
+  ])
+})
+
 it('reads Codex workspace images through scoped Base64 chunks even on a binary-capable Host', async () => {
   const data = png(40, 30)
   const source = stat({ bytes: data.length })

@@ -50,8 +50,17 @@ export function buildHarnessRoutes(deps: NormalizedRpcRouterDeps): RouteEntries 
       }
       return bridge.workspaceDownloads.open(params)
     }],
+    ['workspace.download.lan.open', params => {
+      const bridge = requireRemoteGateway(deps)
+      if (!bridge.supportsBinaryWorkspaceRead()) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace downloads are unavailable.')
+      return requireFeature(deps.lanUpload, 'LAN download is unavailable.').openDownload(params, bridge.workspaceDownloads)
+    }],
     ['workspace.download.chunk', params => requireRemoteGateway(deps).workspaceDownloads.chunk(params)],
-    ['workspace.download.close', params => requireRemoteGateway(deps).workspaceDownloads.close(params)],
+    ['workspace.download.close', params => {
+      const result = requireRemoteGateway(deps).workspaceDownloads.close(params)
+      deps.lanUpload?.closeDownload((params as { transferId: string }).transferId)
+      return result
+    }],
     ['harness.remote.compaction.submit', params => {
       const route = requireCompaction(deps)
       return route.operations.submit(compactionSubmitSchema.parse(params), route.owner)

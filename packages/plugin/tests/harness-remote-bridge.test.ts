@@ -3806,6 +3806,32 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     })))
   })
 
+  it('streams Codex windows without changing legacy encoding and rechecks thread authority', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'codex-download-'))
+    try {
+      const sessionId = 'codex:one', path = 'data.bin'
+      const data = Buffer.alloc(2 * 1024 * 1024 + 1, 255)
+      data[1024 * 1024] = 42
+      await writeFile(join(root, path), data)
+      let authorized = true
+      const dispatch = vi.fn()
+      const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.2.2', undefined,
+        new CodexWorkspaceBridge(async id => authorized && id === 'one' ? root : undefined, () => false))
+      expect(bridge.supportsCodexDownload()).toBe(true)
+      const args = { workspaceFileScopeId: sessionId, path, range: { offset: 0, length: 1 } }
+      await expect(bridge.call({ endpoint: 'workspaceFiles/readBytes', payload: { args } }))
+        .resolves.toMatchObject({ ok: true, value: { data: '/w==' } })
+      const peer = bridge.workspaceDownloads
+      const chunkBytes = 2 * 1024 * 1024
+      const { transferId } = await peer.open({ sessionId, path, window: 4, chunkBytes })
+      const first = await peer.chunk({ transferId, index: 0 })
+      expect(Buffer.from(first.data).equals(data.subarray(0, chunkBytes))).toBe(true)
+      authorized = false
+      await expect(peer.chunk({ transferId, index: 1 })).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_UNAVAILABLE' })
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   it('enforces complete read limits for CodeX workspace reads and inline transfer responses', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-codex-read-limit-'))
     try {

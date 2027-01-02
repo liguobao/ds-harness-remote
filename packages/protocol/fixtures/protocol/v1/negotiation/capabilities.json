@@ -2,6 +2,24 @@
   "name": "capability-negotiation",
   "cases": [
     {
+      "name": "binary-download-without-lan-ticket",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["workspace.download.binary.v1", "workspace.download.lan.v1"],
+        "supported": ["workspace.download.binary.v1"]
+      },
+      "expect": { "accepted": true, "value": ["workspace.download.binary.v1"] }
+    },
+    {
+      "name": "legacy-binary-host-omits-codex-download",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["workspace.download.binary.v1", "workspace.download.codex.v1"],
+        "supported": ["workspace.download.binary.v1"]
+      },
+      "expect": { "accepted": true, "value": ["workspace.download.binary.v1"] }
+    },
+    {
       "name": "older-codex-host-omits-native-command-extension",
       "operation": "selectCapabilities",
       "input": {

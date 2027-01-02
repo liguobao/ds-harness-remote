@@ -1,8 +1,8 @@
 import {
-  HARNESS_API_TRANSFER_CHUNK_BYTES, MEMBER_RELAY_UPLOAD_CAPABILITY,
+  HARNESS_API_TRANSFER_CHUNK_BYTES, MEMBER_RELAY_UPLOAD_CAPABILITY, LAN_DOWNLOAD_CAPABILITY, LAN_DOWNLOAD_MIN_BYTES,
   WORKSPACE_DOWNLOAD_4M_CAPABILITY, WORKSPACE_DOWNLOAD_4M_BYTES,
   WORKSPACE_DOWNLOAD_2M_CAPABILITY, WORKSPACE_DOWNLOAD_2M_BYTES,
-  WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
+  CODEX_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES,
   WORKSPACE_DOWNLOAD_WINDOW, WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   workspaceDownloadDescriptorSchema, workspaceUploadMaxBytes, parseWorkspaceUploadRelayMaxBytes,
@@ -24,8 +24,12 @@ function invalid() {
   return new RemoteGatewayError('INVALID_MESSAGE', 'Invalid workspace download response.')
 }
 
-/** One encrypted peer connection. Never replay an open or switch to another carrier on failure. */
+type DownloadChannel = Pick<RemoteClientCore, 'rpc' | 'close'>
+type OpenLanDownload = (sessionId: string, transferId: string, signal: AbortSignal) => Promise<DownloadChannel | undefined>
+
+/** Never replay an open or switch carriers after requesting a chunk. */
 export class WorkspaceDownloads {
+  private readonly openLan?: OpenLanDownload
   readonly binary: boolean
   readonly office: boolean
   private readonly windowed: boolean
@@ -34,14 +38,21 @@ export class WorkspaceDownloads {
   private readonly chunkBytes?: number
   private readonly direct2m: boolean
   private readonly direct4m: boolean
+  readonly codexBinary: boolean
 
-  constructor(private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'> & { readonly largeMessagesNegotiated?: boolean }, capabilities: readonly string[]) {
+  constructor(
+    private readonly client: Pick<RemoteClientCore, 'rpc' | 'getStats'> & { readonly largeMessagesNegotiated?: boolean },
+    capabilities: readonly string[],
+    openLan?: OpenLanDownload,
+  ) {
+    if (capabilities.includes(LAN_DOWNLOAD_CAPABILITY)) this.openLan = openLan
     this.direct4m = capabilities.includes(WORKSPACE_DOWNLOAD_4M_CAPABILITY)
     this.direct2m = capabilities.includes(WORKSPACE_DOWNLOAD_2M_CAPABILITY)
     this.windowed = capabilities.includes(WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY)
     this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY)
     this.maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(capabilities)
     this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY)
+    this.codexBinary = this.binary && capabilities.includes(CODEX_DOWNLOAD_CAPABILITY)
     this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY)
     if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY)) this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES
   }
@@ -85,6 +96,7 @@ export class WorkspaceDownloads {
     const id = workspaceDownloadDescriptorSchema.shape.transferId.safeParse(opened?.transferId)
     if (!id.success) throw invalid()
     const transferId = id.data
+    let lan: DownloadChannel | undefined
     const controller = new AbortController()
     const cancel = () => controller.abort()
     signal?.addEventListener('abort', cancel, { once: true })
@@ -95,7 +107,13 @@ export class WorkspaceDownloads {
       if (parsed.data.window !== window || chunkBytes !== requestedBytes || Boolean(office) !== Boolean(render) || (office && !totalBytes)) throw invalid()
       const step = chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES
       check(totalBytes)
-      const fetchChunk = (index: number) => this.client.rpc<Record<string, unknown>>(
+      if (!render && this.openLan && totalBytes >= LAN_DOWNLOAD_MIN_BYTES && this.client.getStats().mode === 'LAN') {
+        lan = await this.openLan(sessionId, transferId, controller.signal)
+        check(totalBytes)
+      }
+      // Pin the entire stream. Never retry an unconfirmed chunk on another carrier.
+      const channel = lan ?? this.client
+      const fetchChunk = (index: number) => channel.rpc<Record<string, unknown>>(
         'workspace.download.chunk', { transferId, index }, controller.signal,
       ).then(chunk => ({ chunk }), (error: unknown) => ({ error }))
       const pending: ReturnType<typeof fetchChunk>[] = []
@@ -119,6 +137,7 @@ export class WorkspaceDownloads {
     } finally {
       signal?.removeEventListener('abort', cancel)
       cancel()
+      await lan?.close().catch(() => undefined)
       await this.client.rpc('workspace.download.close', { transferId }, undefined, { timeoutMs: 5000 }).catch(() => undefined)
     }
   }

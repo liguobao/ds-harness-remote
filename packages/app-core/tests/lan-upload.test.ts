@@ -90,3 +90,23 @@ it('stops a fast upload after a route change and rejects cross-session access',a
  expect(f.control.rpc.mock.calls.map(([m])=>m)).toEqual(['workspace.upload.lan.open'])
  expect(f.fast.rpc).toHaveBeenCalledTimes(1);await f.routes.close()
 })
+
+it('pins LAN downloads to one descriptor and stops when the parent leaves LAN', async () => {
+  const f = fixture()
+  const { uploadId, ...rest } = offer
+  const ticket = { ...rest, transferId: uploadId, url: offer.url.replace('/upload/', '/download/') }
+  const control = vi.fn(async () => ticket)
+  const routes = new LanUploadRoutes({ ...f.options, uploadsEnabled: false, control: { rpc: control } as any })
+  const direct = await routes.openDownload(params.sessionId, id, new AbortController().signal)
+  expect(control).toHaveBeenCalledWith('workspace.download.lan.open',
+    { sessionId: params.sessionId, transferId: id, address: '192.168.31.61' }, expect.any(AbortSignal))
+  await expect(direct!.rpc('workspace.download.chunk', { transferId: 'other', index: 0 })).rejects.toThrow()
+  await expect(direct!.rpc('workspace.upload.open', params)).rejects.toThrow()
+  await direct!.rpc('workspace.download.chunk', { transferId: id, index: 0 })
+  f.setMode('P2P')
+  await expect(direct!.rpc('workspace.download.chunk', { transferId: id, index: 1 })).rejects.toThrow()
+  expect(f.fast.rpc).toHaveBeenCalledTimes(1)
+  expect(control).toHaveBeenCalledTimes(1)
+  await direct!.close()
+  await routes.close()
+})

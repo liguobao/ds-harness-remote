@@ -1,3 +1,4 @@
+import { Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import { browserRtcFactory, type RtcBinarySender, type RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
 
@@ -22,10 +23,13 @@ export function createNativeRtcSender(native: NativeRtc | undefined): RtcBinaryS
 
 let checked = false
 let sender: RtcBinarySender | undefined
-export function nativeRtcFactory(): RtcPeerConnectionFactory | undefined {
+export function nativeRtcFactory(localNetwork = false): RtcPeerConnectionFactory | undefined {
   if (!checked) {
     checked = true
     sender = createNativeRtcSender(requireOptionalNativeModule<NativeRtc>('RemoteWebRtcBinary') ?? undefined)
   }
-  return sender ? browserRtcFactory({ sendBinary: sender }) : undefined
+  // Apply per dial. Never cache the network choice with the binary sender.
+  const lowCost = localNetwork && Platform.OS === 'android'
+  if (!sender && (!lowCost || typeof RTCPeerConnection === 'undefined')) return undefined
+  return browserRtcFactory({ sendBinary: sender, candidateNetworkPolicy: lowCost ? 'low_cost' : undefined })
 }

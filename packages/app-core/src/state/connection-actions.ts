@@ -178,6 +178,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess, ef
               return session.api.turnCredentials(connectionId, gateway)
             },
             fastLan,
+            localNetwork,
             preferredTransports: [...preferredTransports],
             forceRelay,
             onFollowInterrupted: matches => {

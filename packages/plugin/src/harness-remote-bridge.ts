@@ -235,7 +235,7 @@ export class HarnessRemoteBridge {
     let params = prepared.params
     const reservation = params.endpoint.startsWith('terminal/') ? this.terminal.check(params.endpoint, params.payload) : undefined
 
-    const codexResult = await this.tryCodexCall(params, reservation)
+    const codexResult = await this.tryCodexCall(params, reservation, binaryWorkspaceRead)
     if (codexResult !== undefined) {
       return reservation === undefined ? codexResult : this.terminal.result(params.endpoint, params.payload, codexResult, reservation)
     }
@@ -307,10 +307,11 @@ export class HarnessRemoteBridge {
   private async tryCodexCall(
     params: HarnessRemoteCallParams,
     reservation: ReturnType<TerminalPolicy['check']> | undefined,
+    binaryWorkspaceRead: boolean,
   ): Promise<TypertRpcResult | undefined> {
     if (this.codexWorkspace === undefined) return undefined
     try {
-      const codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(60_000))
+      const codexResult = await this.codexWorkspace.call(params.endpoint, params.payload, AbortSignal.timeout(60_000), binaryWorkspaceRead)
       if (codexResult !== undefined) this.workspaceGuard.completeWorkspaceResponseGuard(params, codexResult)?.()
       return codexResult
     } catch (error) {
@@ -511,6 +512,10 @@ export class HarnessRemoteBridge {
 
   supportsCompactSessionList(): boolean {
     return this.workspaceReadTransport?.mode?.() === 'Relay'
+  }
+
+  supportsCodexDownload(): boolean {
+    return this.codexWorkspace !== undefined && this.supportsBinaryWorkspaceRead()
   }
 
   supportsBinaryWorkspaceRead(): boolean {
