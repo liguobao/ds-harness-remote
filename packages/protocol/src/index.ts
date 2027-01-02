@@ -1,6 +1,7 @@
 import type { ImageFragment } from './image-frame.js'
 export { imageFrameReceiver, imageFragmentSchema, MAX_IMAGE_FRAME_LENGTH, MAX_IMAGE_FRAME_PARTS, type ImageFragment } from './image-frame.js'
 export { acpContentBlocks, acpReplyImages, codexImagePath, codexToolImageSources } from './reply-images.js'
+export { LAN_DOWNLOAD_CAPABILITY, LAN_DOWNLOAD_MIN_BYTES, lanDownloadRequestSchema, lanDownloadOfferSchema, validateLanDownloadOffer, createLanTransferPrologue, type LanDownloadOffer } from './lan-upload.js'
 export { LAN_UPLOAD_CAPABILITY, LAN_UPLOAD_MIN_BYTES, LAN_UPLOAD_TICKET_MS, LAN_UPLOAD_CONNECT_MS, lanUploadScopeSchema, lanUploadRequestSchema, lanUploadOfferSchema, isLanUploadAddress, validateLanUploadOffer, createLanUploadPrologue, type LanUploadOffer } from './lan-upload.js'
 import { TRANSPORT_UPGRADE_METHODS } from './transport-upgrade.js'
 export {
@@ -314,6 +315,7 @@ export const rpcMethods = [
   'harness.remote.transfer.read',
   'workspace.read.binary.open',
   'workspace.read.binary.chunk',
+  'workspace.download.lan.open',
   'workspace.download.open',
   'workspace.download.chunk',
   'workspace.download.close',
@@ -675,6 +677,7 @@ export const controlCapabilities = [
  * the capability matching its Session generation (harness.remote.v1 XOR
  * harness.remote.v3); advertising both is a protocol violation.
  */
+export const CODEX_DOWNLOAD_CAPABILITY = 'workspace.download.codex.v1' as const
 export const WORKSPACE_DOWNLOAD_CAPABILITY = 'workspace.download.binary.v1' as const
 export const WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = 'workspace.download.office.v1' as const
 export const WORKSPACE_DOWNLOAD_WINDOW_CAPABILITY = 'workspace.download.window.4.v1' as const
@@ -748,6 +751,7 @@ export const harnessCapabilityValues = [
   'harness.remote.transfer.v1',
   'harness.remote.stream.transfer.v1',
   WORKSPACE_DOWNLOAD_CAPABILITY,
+  CODEX_DOWNLOAD_CAPABILITY,
   WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
   WORKSPACE_DOWNLOAD_2M_CAPABILITY,

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
-  WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS,
+  LAN_DOWNLOAD_MIN_BYTES, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS,
   workspaceDownloadOpenSchema, workspaceOfficeMetadataSchema,
 } from '@ds-harness-remote/protocol'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
@@ -104,6 +104,13 @@ export class WorkspaceDownloadPeer {
     if (!sameFile(download.file, chunk) || chunk.offset !== offset || chunk.data.byteLength !== length
       || chunk.eof !== (offset + length === download.file.bytes)) throw changedFile()
     return chunk.data
+  }
+
+  canOpenLan(sessionId: string, transferId: string): boolean {
+    this.prune()
+    const download = this.active.get(transferId)
+    return !!download && !download.pdf && download.args.workspaceFileScopeId === sessionId
+      && download.file.bytes >= LAN_DOWNLOAD_MIN_BYTES && !download.index && !download.pending
   }
 
   async chunk(input: unknown) {

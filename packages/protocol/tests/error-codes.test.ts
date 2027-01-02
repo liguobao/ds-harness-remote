@@ -265,6 +265,7 @@ describe('capability constants', () => {
       'harness.remote.transfer.v1',
       'harness.remote.stream.transfer.v1',
       'workspace.download.binary.v1',
+      'workspace.download.codex.v1',
       'workspace.download.office.v1',
       'workspace.download.chunk.1m.v1',
       'workspace.download.chunk.2m.v1',
