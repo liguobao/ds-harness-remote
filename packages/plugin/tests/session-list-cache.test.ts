@@ -299,7 +299,11 @@ describe('HostSessionListCache', () => {
       expect(first.truncated).toBe(true)
       expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(SESSION_LIST_SCOPE_BYTES)
       const next = await cache.get({ args: { _request: { cursor: first.nextCursor } } }, signal, 'all', {})
-      expect(next.result).toEqual({ ok: true, value: { items: [b], truncated: false } })
+      // No cursor remains, but the full traversal omitted the first row.
+      expect(next.result).toEqual({ ok: true, value: { items: [b], truncated: true } })
+      const changed = first.nextCursor.replace('.skip.', '.full.')
+      await expect(cache.get({ args: { _request: { cursor: changed } } }, signal, 'all', {}))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       const compact = await cache.get(payload, signal, 'all', {
         projectRow: row => ({ sessionId: (row as typeof giant).sessionId }),
       })

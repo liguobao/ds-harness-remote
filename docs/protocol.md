@@ -1326,7 +1326,7 @@ Params：
 
 - `sessionListScope` 传 `{}` 读取全局，传 `workspaceId` 读取已登记工作区。ID 来自 `workspace/follow`，长度 1 至 128，不含 NUL 和首尾空白。`limit` 可选，取 1 至 2,048 的整数，默认 2,048。
 - Host 在完整目录中按父链处理归档，再核对工作区成员和执行根目录。指定默认环境时以环境主目录为准，不接受客户端路径和成员清单。未知和不可访问的工作区均返回空列表。大目录优先返回根会话，后续页仍可读到其他成员。
-- 成功响应为 `{ok:true,value:{items,truncated,nextCursor?}}`。每页按实际投影后的 UTF-8 JSON 计入分隔符与游标，整个 value 至多 2 MiB。装不下本页但能独立成页的行留给下一页。单行超出整页预算时跳过该行并置 `truncated:true`，继续处理后面的行。仅以 `nextCursor` 是否存在判断能否续页。不要把跳过行的结果当作完整计数，或把单页结果覆盖全局缓存。
+- 成功响应为 `{ok:true,value:{items,truncated,nextCursor?}}`。每页按实际投影后的 UTF-8 JSON 计入分隔符与游标，整个 value 至多 2 MiB。装不下本页但能独立成页的行留给下一页。单行超出整页预算时跳过该行并置 `truncated:true`，继续处理后面的行。只要任意一页发生跳过，最后一页仍会返回 `truncated:true`。仅以 `nextCursor` 是否存在判断能否续页。不要把跳过行的结果当作完整计数，或把单页结果覆盖全局缓存。
 - 游标为不透明字符串，最多 128 字符，与归档筛选、工作区及匹配行次序绑定，不授予访问权限。每页重新核对登记。过期、错用或无效的游标返回 `INVALID_MESSAGE`，丢弃此前部分结果并从首页重新加载。每台 Host 最多同时处理 8 次此类读取，超额返回 `RATE_LIMITED`。扫描中目录失效返回 `HARNESS_UNAVAILABLE`。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前

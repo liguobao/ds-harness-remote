@@ -437,7 +437,7 @@ interface SessionListPage extends SessionListScope {
 const cursorPayload = z.strictObject({
   args: z.strictObject({
     _request: z.strictObject({
-      cursor: z.string().max(SESSION_LIST_CURSOR_MAX_LENGTH).regex(/^v1\.[er]\.[A-Za-z0-9_-]{43}\.\d{10}$/u),
+      cursor: z.string().max(SESSION_LIST_CURSOR_MAX_LENGTH).regex(/^v1\.[er]\.(?:full|skip)\.[A-Za-z0-9_-]{43}\.\d{10}$/u),
     }),
   }),
 })
@@ -462,11 +462,19 @@ function boundScopedList(
   const digest = createHash('sha256')
   digest.update(JSON.stringify([filter, page.workspaceId ?? null]))
   for (const row of rows) digest.update(JSON.stringify([isRecord(row) ? row.sessionId : null]))
-  const prefix = (page.emptyArgs ? 'v1.e.' : 'v1.r.') + digest.digest('base64url') + '.'
-  const token = (position: number) => prefix + String(position).padStart(10, '0')
+  const prefix = page.emptyArgs ? 'v1.e.' : 'v1.r.'
+  // Keep the cursor width fixed for byte accounting. An omission on any page
+  // makes even the final combined result incomplete.
+  let skipped = page.cursor?.includes('.skip.') ?? false
+  function token(offset: number): string {
+    const status = skipped ? 'skip' : 'full'
+    const index = String(offset).padStart(10, '0')
+    const checksum = digest.copy().update(status + index).digest('base64url')
+    return prefix + status + '.' + checksum + '.' + index
+  }
   let position = 0
   if (page.cursor !== undefined) {
-    position = Number(page.cursor.slice(prefix.length))
+    position = Number(page.cursor.slice(-10))
     if (position < 1 || position >= rows.length || token(position) !== page.cursor) {
       throw new RpcError('INVALID_MESSAGE', 'Invalid or stale session list cursor. Restart at the first page.')
     }
@@ -476,7 +484,6 @@ function boundScopedList(
   const finalBytes = Buffer.byteLength(JSON.stringify({ items: [], truncated: false }))
   const moreBytes = Buffer.byteLength(JSON.stringify({ items: [], truncated: true, nextCursor: token(0) }))
   const items: unknown[] = []
-  let skipped = false
   let rowBytes = 0
   for (; position < rows.length && items.length < limit; position++) {
     const row = rows[position]
