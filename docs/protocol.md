@@ -1091,7 +1091,9 @@ Typert Host 必须只宣告与本机 Session wire 对应的一项：v0.1.2 使�
 支持 `remote.history.compact.v1` 的 Host 接受加密 RPC `remote.history.configure`，
 基础 Params 为严格的 `{ "compact": boolean }`，Result 回显所接受的参数。
 模式默认为 `false`，仅绑定当前已认证连接，断线后重置；不修改 Host 配置或会话原始记录，
-不影响其他 Client。移动端全局偏好在每次打开会话前设置，重连重新打开时再次设置。
+不影响其他 Client。移动端在打开会话前确保当前连接采用全局偏好，重连后重新设置。
+Android / iOS 共享 Client 对同一连接、相同能力下连续相同的设置共用在途请求或已确认的结果。
+设置变化按顺序发送。请求失败或回显不符时不复用该结果。
 未声明该能力的旧 Host 不发送此 RPC，也不在移动端做本地精简兜底。
 
 精简作用于 Typert `session/page|history` 与 `session/follow` snapshot、
