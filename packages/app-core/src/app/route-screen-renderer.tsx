@@ -12,16 +12,11 @@ import { UsageQuotaScreen } from '../screens/usage-quota/usage-quota-screen'
 import { browsePreference, saveHostMode } from '../services/browse-memory'
 import { openMembershipPlan } from '../services/membership'
 import type { RemoteDevice } from '../types'
-import { SettingsLayoutContext } from '../ui/components'
 import type { useDeepLinksAndShare } from './use-deep-links-and-share'
 import type { useNavigationStack } from './use-navigation-stack'
 import type { useSessionRouting } from './use-session-routing'
 
 const noop = () => {}
-
-function settingsPage(content: ReactNode) {
-  return <SettingsLayoutContext.Provider value="page">{content}</SettingsLayoutContext.Provider>
-}
 
 export interface RenderRouteScreenParams {
   entry: AppRoute
@@ -161,7 +156,7 @@ export function renderRouteScreen({
         />
       )
     case 'settings':
-      return settingsPage(
+      return (
         <SettingsScreen
           active={active}
           page={entry.page ?? 'root'}
@@ -178,7 +173,7 @@ export function renderRouteScreen({
     case 'usage-quota':
       return <UsageQuotaScreen active={active} onBack={nav.pop} />
     case 'appearance':
-      return settingsPage(
+      return (
         <ChatAppearanceScreen
           active={active}
           onBack={nav.pop}
@@ -186,8 +181,8 @@ export function renderRouteScreen({
         />
       )
     case 'diagnostics':
-      return settingsPage(<DiagnosticsScreen onBack={nav.pop} />)
+      return <DiagnosticsScreen onBack={nav.pop} />
     case 'about':
-      return settingsPage(<AboutScreen onBack={nav.pop} />)
+      return <AboutScreen onBack={nav.pop} />
   }
 }

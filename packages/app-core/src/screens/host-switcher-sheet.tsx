@@ -32,7 +32,7 @@ export interface HostSwitcherSheetProps {
  * Bottom half-sheet that only lists remote Hosts. The dismiss target and the
  * sheet are siblings so Android's responder negotiation cannot swallow taps
  * on rows or the close button. Every row is a `GroupRow`, so the icon column,
- * the label start, the inset separators and the right edge match the cards
+ * the label start, the full-width separators and the right edge match the cards
  * used elsewhere, and the trailing status text lands on one baseline.
  */
 export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHosts, onConnected, initialConnectingDevice, initialConnectingManual = false }: HostSwitcherSheetProps) {

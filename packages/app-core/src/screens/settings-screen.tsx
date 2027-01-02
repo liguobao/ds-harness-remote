@@ -19,7 +19,7 @@ import {
   type TransportPreference,
 } from '../types'
 import { Alert } from '../ui/alert'
-import { BlurHeaderFrame, Screen, SettingsLayoutContext, TopBar } from '../ui/components'
+import { BlurHeaderFrame, Screen, SettingsDetailContext, TopBar } from '../ui/components'
 import { useResponsiveLayout } from '../ui/responsive'
 import type { ActivityDockMode, ChatBubbleStyle, ChatCodeTheme, HighContrastPreference } from '../ui/theme'
 import type { ThemeColors } from '../ui/theme-context'
@@ -473,14 +473,14 @@ export function SettingsScreen({
           </BlurHeaderFrame>
         </View>
         <View style={styles.settingsDetail}>
-          <SettingsLayoutContext.Provider value="pane">
+          <SettingsDetailContext.Provider value>
             {renderPage(activeDetailPage, {
               embedded: true,
               onBackPage: canDetailBack ? onBack : undefined,
               onPushPage: pushPage,
               activePage: active,
             })}
-          </SettingsLayoutContext.Provider>
+          </SettingsDetailContext.Provider>
         </View>
       </View>
     )

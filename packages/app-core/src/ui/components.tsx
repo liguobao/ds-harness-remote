@@ -626,8 +626,8 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   )
 }
 
-/** Settings pages use full-width dividers. Only the split detail pane uses compact rows. */
-export const SettingsLayoutContext = createContext<'page' | 'pane' | null>(null)
+/** Apply the split detail pane layout to nested settings controls. */
+export const SettingsDetailContext = createContext(false)
 
 export function SectionTitle({ children, action, density }: {
   children: ReactNode
@@ -635,7 +635,7 @@ export function SectionTitle({ children, action, density }: {
   density?: 'compact' | 'short'
 }) {
   const styles = useThemedStyles(createStyles)
-  const inSettingsDetail = useContext(SettingsLayoutContext) === 'pane'
+  const inSettingsDetail = useContext(SettingsDetailContext)
   return (
     <View style={[
       styles.sectionTitleRow,
@@ -682,8 +682,8 @@ export function GroupCard({ children, style, raised = false }: { children: React
 
 /**
  * One row of a `GroupCard`: leading line icon, label, optional trailing value
- * or accessory and a chevron when pressable. Rows after the first draw an
- * inset separator aligned with the label by default.
+ * or accessory and a chevron when pressable. Rows after the first draw a
+ * full-width separator above the icon and label.
  */
 export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, accessory, onPress, first = false, danger = false, chevron, selected = false, sidebar = false, accessibilityLabel, disabled = false }: {
   /** Compact navigation row with a spoken summary and persistent selection. */
@@ -705,9 +705,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const settingsLayout = useContext(SettingsLayoutContext)
-  const fullWidthDivider = settingsLayout !== null
-  const inSettingsDetail = settingsLayout === 'pane'
+  const inSettingsDetail = useContext(SettingsDetailContext)
   const compact = inSettingsDetail || sidebar
   const highlighted = sidebar && selected
   const iconColor = danger ? colors.danger : highlighted ? colors.primary : colors.ink
@@ -716,7 +714,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
     <View style={[
       styles.groupRow,
       compact && styles.compactRow,
-      !first && fullWidthDivider && styles.groupRowDivider,
+      !first && styles.groupRowDivider,
       sidebar && styles.sidebarRow,
       highlighted && styles.sidebarRowSelected,
       pressed && styles.groupRowPressed,
@@ -724,7 +722,7 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
       {Icon !== undefined
         ? <View style={styles.groupRowIcon}><Icon size={21} color={iconColor} strokeWidth={highlighted ? 2.2 : 1.8} /></View>
         : iconSpace && <View style={styles.groupRowIcon} />}
-      <View style={[styles.groupRowBody, compact && styles.compactRow, !first && !fullWidthDivider && styles.groupRowDivider]}>
+      <View style={[styles.groupRowBody, compact && styles.compactRow]}>
         <View style={styles.groupRowCopy}>
           <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }, highlighted && styles.sidebarLabelSelected]} numberOfLines={sidebar ? undefined : inSettingsDetail ? 2 : 1}>{label}</Text>
           {detail !== undefined && <Text style={styles.groupRowDetail} numberOfLines={3}>{detail}</Text>}
