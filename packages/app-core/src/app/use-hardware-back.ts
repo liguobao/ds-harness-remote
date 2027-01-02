@@ -4,6 +4,7 @@ import { resolveTopLevelHardwareBack, type AppRoute } from '../lib/navigation'
 import { useAttentionStore } from '../state/attention-store'
 
 export interface UseHardwareBackParams {
+  transitioning: boolean
   signingOut: boolean
   attentionInboxOpen: boolean
   hostSwitcherOpen: boolean
@@ -17,6 +18,7 @@ export interface UseHardwareBackParams {
 }
 
 export function useHardwareBack({
+  transitioning,
   signingOut,
   attentionInboxOpen,
   hostSwitcherOpen,
@@ -29,6 +31,7 @@ export function useHardwareBack({
   pop,
 }: UseHardwareBackParams) {
   const backStateRef = useRef({
+    transitioning,
     signingOut,
     attentionInboxOpen,
     hostSwitcherOpen,
@@ -37,6 +40,7 @@ export function useHardwareBack({
     routesLength,
   })
   backStateRef.current = {
+    transitioning,
     signingOut,
     attentionInboxOpen,
     hostSwitcherOpen,
@@ -60,6 +64,7 @@ export function useHardwareBack({
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backStateRef.current.transitioning) return true
       const outcome = resolveTopLevelHardwareBack(backStateRef.current)
       switch (outcome.action) {
         case 'consume':

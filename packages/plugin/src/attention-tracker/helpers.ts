@@ -31,6 +31,38 @@ export interface AttentionInteractionInfo extends AttentionSessionInfo {
   detachedExpiresAt?: number
 }
 
+export type AttentionObservationState = 'live' | 'connecting' | 'unavailable'
+
+export type AttentionObservationReason =
+  | 'not_started'
+  | 'unsupported_version'
+  | 'no_carrier'
+  | 'no_observer_peer'
+  | 'unsupported'
+  | 'awaiting_baseline'
+  | 'reconnecting'
+  | 'terminal_error'
+  | 'closed'
+
+export type AttentionBackendStatus = 'active' | 'idle' | 'unknown'
+
+export interface AttentionObserverSnapshot {
+  observation: AttentionObservationState
+  passiveSubscription: boolean
+  reason?: AttentionObservationReason
+  syncedAt?: number
+}
+
+export interface AttentionBackendObservability extends AttentionObserverSnapshot {
+  backend: AttentionBackend
+  status: AttentionBackendStatus
+}
+
+export interface HostAttentionObservability {
+  status: AttentionBackendStatus
+  backends: Record<AttentionBackend, AttentionBackendObservability>
+}
+
 /** Insert or refresh a key in an insertion-ordered Map while bounding its size. */
 export function setBoundedLru<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
   map.delete(key)

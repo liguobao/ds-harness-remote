@@ -34,7 +34,9 @@ export function createHiveRoomList(React: ClientReact) {
         setPending(false)
       }
     }
-    React.useEffect(() => { void load() }, [])
+    const loadRef = React.useRef(load)
+    loadRef.current = load
+    React.useEffect(() => { void loadRef.current() }, [])
 
     const hostLabel = (agent: HiveMember) => {
       const externalName = agent.hostName === 'Remote' ? undefined : agent.hostName

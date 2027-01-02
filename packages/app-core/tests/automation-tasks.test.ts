@@ -299,7 +299,7 @@ describe('Automation task RPCs', () => {
 
     // Title-only update: change is omitted
     proxy.scheduleUpdate.mockClear()
-    proxy.scheduleUpdate.mockImplementationOnce(async (req: any) => ({
+    proxy.scheduleUpdate.mockImplementationOnce(async (_req: any) => ({
       id: 'task-1',
       updated: true,
       record: { ...updatedRecord, title: 'Title Only' },

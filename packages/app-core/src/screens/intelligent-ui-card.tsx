@@ -70,7 +70,12 @@ export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArti
   const { colors, scheme, highContrast } = useTheme()
   const frameColor = highContrast ? colors.outline : colors.border
   const frameWidth = highContrast ? 1 : StyleSheet.hairlineWidth
-  const token = useMemo(() => Crypto.randomUUID(), [artifact.hostId, artifact.sessionId, artifact.uiId])
+  const token = useMemo(() => {
+    void artifact.hostId
+    void artifact.sessionId
+    void artifact.uiId
+    return Crypto.randomUUID()
+  }, [artifact.hostId, artifact.sessionId, artifact.uiId])
   const html = useMemo(() => documentFor(token), [token])
   const source = useMemo(() => ({ html }), [html])
   const ref = useRef<WebView>(null)
@@ -90,9 +95,10 @@ export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArti
   }
   useEffect(() => {
     mounted.current = true
+    const actionGuard = actions.current
     const unsubscribe = useAppStore.subscribe(() => {
       if (!scopeIsActive()) {
-        const revoked = actions.current.invalidate()
+        const revoked = actionGuard.invalidate()
         if (revoked && ready.current) {
           reply(revoked.id, false, 'Session changed or disconnected; delivery unconfirmed. Inspect the session before retrying')
         }
@@ -101,7 +107,7 @@ export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArti
     return () => {
       mounted.current = false
       ready.current = false
-      actions.current.invalidate()
+      actionGuard.invalidate()
       unsubscribe()
     }
   }, [])

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { CirclePlus } from 'lucide-react-native'
@@ -102,15 +102,25 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
     })
   }, [
     ready,
-    colors.background,
-    colors.ink,
-    colors.primarySoft,
-    colors.primary,
-    colors.onPrimary,
-    colors.white,
+    colors,
     scheme,
     highContrast,
   ])
+
+  const create = useCallback(async () => {
+    if (creating.current) return
+    creating.current = true
+    setBusy(true); setPending(true); setError(undefined)
+    try {
+      const tools = requireSessionTools(sessionId)
+      const env = await tools.terminalEnvironment(sessionId)
+      const result = await tools.createTerminal(sessionId, createNativeRpcId(), Math.min(dimensions.current.cols, env.maxCols), Math.min(dimensions.current.rows, env.maxRows))
+      // Drop the previous terminal's state so the overlay reports the new
+      // attachment instead of showing a stale writable terminal.
+      if (mounted.current) { setItems(old => [...old, result]); setInfo(undefined); setActive(result.id) }
+    } catch (e) { if (mounted.current) setError(sessionToolsError(e)) }
+    finally { creating.current = false; if (mounted.current) { setPending(false); setBusy(false) } }
+  }, [sessionId])
 
   const render = (data: string, reset: boolean) => new Promise<void>((resolve, reject) => {
     const id = ++ackId.current
@@ -134,7 +144,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
       .catch(e => { if (!cancelled) setError(sessionToolsError(e)) })
       .finally(() => { if (!cancelled) setBusy(false) })
     return () => { cancelled = true }
-  }, [sessionId, revision])
+  }, [sessionId, revision, create])
 
   useEffect(() => {
     if (!ready || active === undefined) return
@@ -181,20 +191,6 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
       if (!mounted.current || attachment.current !== current) return
       setWritable(false); setError(t.tools.disconnected); send({ type: 'enabled', value: false })
     })
-  }
-  const create = async () => {
-    if (creating.current) return
-    creating.current = true
-    setBusy(true); setPending(true); setError(undefined)
-    try {
-      const tools = requireSessionTools(sessionId)
-      const env = await tools.terminalEnvironment(sessionId)
-      const result = await tools.createTerminal(sessionId, createNativeRpcId(), Math.min(dimensions.current.cols, env.maxCols), Math.min(dimensions.current.rows, env.maxRows))
-      // Drop the previous terminal's state so the overlay reports the new
-      // attachment instead of showing a stale writable terminal.
-      if (mounted.current) { setItems(old => [...old, result]); setInfo(undefined); setActive(result.id) }
-    } catch (e) { if (mounted.current) setError(sessionToolsError(e)) }
-    finally { creating.current = false; if (mounted.current) { setPending(false); setBusy(false) } }
   }
   const close = () => {
     const id = active

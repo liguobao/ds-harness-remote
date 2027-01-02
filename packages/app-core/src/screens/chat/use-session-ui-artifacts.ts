@@ -92,7 +92,12 @@ export function useSessionUiArtifacts({
     visibleUiIdsCache.current = EMPTY_UI_IDS
   }
 
-  const project = useMemo(() => createUiArtifactProjector(), [hostId, sessionId, backend])
+  const project = useMemo(() => {
+    void hostId
+    void sessionId
+    void backend
+    return createUiArtifactProjector()
+  }, [hostId, sessionId, backend])
   const rawArtifacts = useMemo(() => {
     if (hostId === undefined || sessionId === undefined
       || (backend !== undefined && backend !== 'harness')) return []

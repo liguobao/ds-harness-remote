@@ -676,9 +676,13 @@ export class Store {
       // Legacy consumed tokens have no recovery record. Reject them without
       // invalidating credentials that may already be in use by this device.
       if (!record.recovery) throw new ApiError('AUTH_INVALID', 401)
+      // A tighter lifetime cap can expire the successor first. Its stored
+      // deadline remains authoritative even after the successor is pruned.
+      const refreshExpires = record.recovery.refreshExpires ?? record.expires
+      if (refreshExpires <= Date.now()) throw new ApiError('TOKEN_EXPIRED', 401)
       const pair = successor(token, record.recovery.nonce, deviceId)
       const next = this.state.tokens[hash(pair.refreshToken)]
-      if (!next || next.kind !== 'refresh' || next.deviceId !== deviceId || next.expires !== (record.recovery.refreshExpires ?? record.expires) || grantStart(next) !== grantStart(record)) {
+      if (!next || next.kind !== 'refresh' || next.deviceId !== deviceId || next.expires !== refreshExpires || grantStart(next) !== grantStart(record)) {
         throw new ApiError('INTERNAL_ERROR', 503)
       }
       if (next.used) throw new ApiError('AUTH_INVALID', 401)
