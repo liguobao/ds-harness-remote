@@ -18,6 +18,7 @@ const viVN = {
     workerVerify: "Cần kiểm tra",
     workerInput: "Cần phản hồi",
     workerStopped: "Đã dừng",
+    workerUnapplied: "Chưa áp dụng",
     skippedBots: "Chưa chuyển",
     directMode: "Thực hiện trực tiếp",
     routerMode: "Giao cho Worker",

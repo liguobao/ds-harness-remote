@@ -53,6 +53,14 @@ describe('DS Bot Router and Worker compatibility', () => {
     expect(c.rows).toEqual([first, second, third])
   })
 
+  it('keeps a refreshed row when a late older page returns its stale copy', () => {
+    const refreshed = { ...worker, revision: 6, status: 'reported' }
+    const stale = { ...worker, revision: 3, status: 'running', hasOlder: true }
+    const page = appendWorkerPage([refreshed], [stale])
+    expect(page.rows).toEqual([refreshed])
+    expect(page.cursor).toBe(stale)
+  })
+
   it('scopes rows and follow-ups to the originating room, member and revision', () => {
     const room = { ...worker, roomId: 'room' }
     const rows = [room, worker, { ...room, roomId: 'other' }, { ...room, revision: undefined }]

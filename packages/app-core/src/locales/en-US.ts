@@ -18,6 +18,7 @@ const enUS = {
     workerVerify: "Check required",
     workerInput: "Input needed",
     workerStopped: "Stopped",
+    workerUnapplied: "Not applied",
     skippedBots: "Not switched",
     directMode: "Run directly",
     routerMode: "Delegate to Workers",

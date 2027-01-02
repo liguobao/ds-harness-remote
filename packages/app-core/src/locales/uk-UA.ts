@@ -29,6 +29,7 @@ const ukUA = {
     workerVerify: "Потрібна перевірка",
     workerInput: "Потрібна відповідь",
     workerStopped: "Зупинено",
+    workerUnapplied: "Не застосовано",
     skippedBots: "Не перемкнуто",
     directMode: "Виконувати напряму",
     routerMode: "Передавати Worker",

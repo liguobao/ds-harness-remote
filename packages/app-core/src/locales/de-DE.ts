@@ -18,6 +18,7 @@ const deDE = {
     workerVerify: "Prüfung nötig",
     workerInput: "Eingabe nötig",
     workerStopped: "Gestoppt",
+    workerUnapplied: "Nicht übernommen",
     skippedBots: "Nicht umgestellt",
     directMode: "Direkt ausführen",
     routerMode: "An Worker delegieren",

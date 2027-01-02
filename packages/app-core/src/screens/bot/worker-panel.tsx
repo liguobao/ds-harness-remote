@@ -1,18 +1,43 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
-import { ChevronLeft, Layers, X } from 'lucide-react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+  Bot as BotIcon,
+  Check,
+  ChevronLeft,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleHelp,
+  CirclePlay,
+  CircleStop,
+  CircleX,
+  Clock,
+  History,
+  Layers,
+  MessageCircleQuestion,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Send,
+  Settings2,
+  Square,
+  Wrench,
+  X,
+} from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, objects, text, type BotEntry, type BotObject, type BotRemoteClient, type BotRoom, type BotState } from '../../services/bot-catalog'
 import { appendWorkerPage, type WorkerHistoryPage, workerRows, workerTarget, workerOrder, type Worker, type WorkerOwner } from '../../services/bot-workers'
 import { useBotTeamStore } from '../../state/bot-store'
-import { Button, IconButton } from '../../ui/components'
+import { GroupCard, GroupRow, IconButton } from '../../ui/components'
 import { SheetModal } from '../../ui/sheet'
+import { spacing, type } from '../../ui/theme'
+import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { ThemedTextInput } from '../../ui/themed-text-input'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { useResponsiveLayout } from '../../ui/responsive'
 import { createBotStyles } from './styles'
 import type { BotPerform } from './editor'
-import { WorkerSettings } from './worker-settings'
+import { modeLabel, WorkerSettings } from './worker-settings'
 
 function workerStatus(row: Worker, state: BotState) {
   if (state.approvals.some(entry => entry.workerId === row.id)) return s.bots.relayEvents.approval
@@ -30,7 +55,36 @@ function workerStatus(row: Worker, state: BotState) {
     case 'completed': return s.chat.completed
     case 'blocked':
     case 'needs_input': return object(row.report).askRouter === true ? s.bots.delegationWaiting : s.bots.workerInput
-    default: return row.status
+    default: return s.common.unknown
+  }
+}
+
+function statusIcon(row: Worker, state: BotState) {
+  if (state.approvals.some(entry => entry.workerId === row.id)) return MessageCircleQuestion
+  switch (row.status) {
+    case 'running': return CirclePlay
+    case 'starting':
+    case 'queued': return Clock
+    case 'stopping':
+    case 'stopped': return CircleStop
+    case 'failed': return CircleX
+    case 'partial': return CircleDashed
+    case 'needs_verification': return CircleAlert
+    case 'reported':
+    case 'completed': return CircleCheck
+    case 'blocked':
+    case 'needs_input': return MessageCircleQuestion
+    default: return CircleHelp
+  }
+}
+
+function historyRole(role: string) {
+  switch (role) {
+    case 'request': return { Icon: MessageSquare, label: s.trajectory.user }
+    case 'tool': return { Icon: Wrench, label: s.trajectory.tool }
+    case 'answer': return { Icon: BotIcon, label: s.trajectory.assistant }
+    case 'unapplied': return { Icon: CircleAlert, label: s.bots.workerUnapplied }
+    default: return { Icon: History, label: s.common.unknown }
   }
 }
 
@@ -48,6 +102,8 @@ export function WorkerPanel(props: WorkerProps) {
   const [open, setOpen] = useState(false)
   const scope = useBotTeamStore(store => store.scope)
   const styles = useThemedStyles(createBotStyles)
+  const localStyles = useThemedStyles(createWorkerStyles)
+  const { colors } = useTheme()
   const owner: WorkerOwner | undefined = room ? { roomId: room.id } : bot ? { botId: bot.id } : undefined
   if (!owner || !state.workerRoutes) return null
   const rows = workerRows(owner, (room ?? bot)?.workers, room?.members)
@@ -57,13 +113,16 @@ export function WorkerPanel(props: WorkerProps) {
     || (['blocked', 'needs_input'].includes(row.status) && object(row.report).askRouter !== true))
   const label = waiting ? 'Worker · ' + workerStatus(waiting, state)
     : active.length ? 'Worker · ' + active.length + ' · ' + workerStatus(active[0]!, state)
-    : rows.length ? 'Worker · ' + rows.length : s.bots.workMode + ' · ' + (bot?.workMode === 'router' ? 'Router' : 'Direct')
+    : rows.length ? 'Worker · ' + rows.length
+    : s.bots.workMode + ' · ' + modeLabel(bot?.workMode === 'router' ? 'router' : 'direct')
   return <>
-    <Pressable accessibilityRole="button" style={[styles.row, { paddingHorizontal: 16, paddingVertical: 8 }]}
-      onPress={() => setOpen(true)}>
-      <Layers size={16} color={styles.muted.color} />
-      <Text style={[styles.body, styles.grow]} numberOfLines={1}>{label}</Text>
-    </Pressable>
+    <View style={localStyles.entryRow}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={() => setOpen(true)}
+        style={({ pressed }) => [styles.pill, localStyles.entryPill, pressed && styles.pillPressed]}>
+        <Layers size={13} color={colors.muted} />
+        <Text style={[styles.pillText, localStyles.entryText]} numberOfLines={1}>{label}</Text>
+      </Pressable>
+    </View>
     <SheetModal visible={open} onClose={() => setOpen(false)} avoidKeyboard>
       {open && <WorkerBody key={scope} {...props} owner={owner} rows={rows} close={() => setOpen(false)} />}
     </SheetModal>
@@ -74,6 +133,8 @@ function WorkerBody({ bot, room, state, disabled, client, perform, owner, rows, 
   owner: WorkerOwner; rows: Worker[]; close: () => void
 }) {
   const styles = useThemedStyles(createBotStyles)
+  const localStyles = useThemedStyles(createWorkerStyles)
+  const { colors } = useTheme()
   const { sheetMaxHeight } = useResponsiveLayout()
   const actionError = useBotTeamStore(store => store.actionError)
   const [history, setHistory] = useState<WorkerHistoryPage>()
@@ -133,7 +194,8 @@ function WorkerBody({ bot, room, state, disabled, client, perform, owner, rows, 
       }, control.signal)
       if (control.signal.aborted) return
       if (!Array.isArray(page)) throw new Error(s.bots.invalid)
-      setHistory(appendWorkerPage(all, workerRows(owner, page, room?.members)))
+      const pageRows = workerRows(owner, page, room?.members)
+      setHistory(previous => appendWorkerPage(previous?.rows ?? [], pageRows))
     } catch (reason) {
       if (!control.signal.aborted) setError(reason instanceof Error ? reason.message : s.bots.unavailable)
     } finally {
@@ -147,68 +209,215 @@ function WorkerBody({ bot, room, state, disabled, client, perform, owner, rows, 
     const result = await perform(endpoint, payload)
     if (result.ok) back()
   }
+  const resource = room ?? bot
+  const title = worker ? text(worker.title) || worker.id
+    : creating ? s.bots.newWorker
+    : settings ? s.bots.workMode
+    : 'Worker'
+  const subtitle = worker
+    ? [workerStatus(worker, state), text(worker.model)].filter(Boolean).join(' · ')
+    : text(resource?.name)
+  const canStop = !!worker && ['starting', 'queued', 'running', 'blocked', 'needs_input'].includes(worker.status)
+  const canCompose = creating || (!!worker && worker.status !== 'stopping' && router?.workMode === 'router')
+  const canSend = !disabled && draft.trim().length > 0
   return <View style={[styles.field, { maxHeight: sheetMaxHeight * 0.85 }]}>
-    <View style={styles.row}>
-      {!!detail && <IconButton icon={ChevronLeft} label={s.common.back} onPress={back} />}
-      <Text style={[styles.body, styles.grow]} numberOfLines={1}>
-        {text(worker?.title) || (creating ? s.bots.newWorker : settings ? s.bots.workMode : 'Worker · ' + (room ?? bot)?.name)}
-      </Text>
-      <IconButton icon={X} label={s.common.close} onPress={close} />
+    <View style={localStyles.header}>
+      {!!detail && <IconButton dense icon={ChevronLeft} label={s.common.back} onPress={back} />}
+      <View style={localStyles.headerText}>
+        <Text style={styles.title} numberOfLines={1}>{title}</Text>
+        {!worker && !!subtitle && <Text style={styles.muted} numberOfLines={1}>{subtitle}</Text>}
+      </View>
+      {!detail && bot && !room && !bot.engine && (
+        <IconButton dense icon={Settings2} label={s.bots.workMode} disabled={disabled} onPress={() => setSettings(true)} />
+      )}
+      {!detail && bot?.workMode === 'router' && !room && (
+        <IconButton dense icon={Plus} label={s.bots.newWorker} disabled={disabled} onPress={() => setCreating(true)} />
+      )}
+      <IconButton dense icon={X} label={s.common.close} onPress={close} />
     </View>
+    {!!worker && <View style={localStyles.detailBar}>
+      <Text style={[styles.muted, localStyles.detailStatus]} numberOfLines={2}>{subtitle}</Text>
+      <IconButton dense icon={RefreshCw} label={s.bots.refresh} onPress={() => setRefresh(value => value + 1)} />
+      {canStop && (
+        <IconButton dense icon={Square} label={s.bots.stop} tint={colors.danger} disabled={disabled}
+          onPress={() => void perform('worker-stop', { ...workerTarget(worker), revision: worker.revision })} />
+      )}
+    </View>}
     {!!(error || actionError) && <Text style={styles.error}>{error || actionError}</Text>}
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.field}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={detail ? styles.sheetContent : localStyles.list}>
       {!detail && <>
-        {bot && !room && !bot.engine && <Button label={s.bots.workMode} variant="secondary" onPress={() => setSettings(true)} />}
-        {bot?.workMode === 'router' && !room && <Button label={s.bots.newWorker} disabled={disabled} onPress={() => setCreating(true)} />}
-        {all.map(row => <Pressable accessibilityRole="button" key={row.id} style={styles.card} onPress={() => setSelected(row)}>
-          <Text style={styles.body} numberOfLines={2}>{text(row.title) || row.id}</Text>
-          <Text style={styles.muted} numberOfLines={2}>{workerStatus(row, state)} · {text(row.model)}</Text>
-        </Pressable>)}
-        {cursor && <Button label={s.bots.olderWorkers} loading={loading} disabled={loading} variant="secondary" onPress={() => void more(cursor)} />}
+        {all.length === 0
+          ? <Text style={[styles.muted, localStyles.emptyText]}>{s.bots.none}</Text>
+          : <GroupCard>
+            {all.map((row, index) => (
+              <GroupRow key={row.id} first={index === 0} icon={statusIcon(row, state)}
+                label={text(row.title) || row.id}
+                detail={[workerStatus(row, state), text(row.model)].filter(Boolean).join(' · ')}
+                onPress={() => setSelected(row)} />
+            ))}
+          </GroupCard>}
+        {cursor && (
+          <View style={styles.earlierTop}>
+            <Pressable accessibilityRole="button" accessibilityLabel={s.bots.olderWorkers} disabled={loading}
+              hitSlop={10} onPress={() => void more(cursor)}
+              style={({ pressed }) => [styles.earlierPill, localStyles.morePill, pressed && styles.pillPressed]}>
+              {loading
+                ? <ActivityIndicator size="small" color={colors.muted} />
+                : <Text style={styles.earlierPillText}>{s.bots.olderWorkers}</Text>}
+            </Pressable>
+          </View>
+        )}
       </>}
       {settings && bot && <WorkerSettings state={state} bot={bot} disabled={disabled} perform={perform} />}
-      {worker && <WorkerHistory worker={worker} client={client} state={state} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)} />}
-      {worker && ['starting', 'queued', 'running', 'blocked', 'needs_input'].includes(worker.status) &&
-        <Button label={s.bots.stop} variant="danger" disabled={disabled} onPress={() => void perform('worker-stop', {
-          ...workerTarget(worker), revision: worker.revision,
-        })} />}
+      {worker && <WorkerHistory key={worker.id + ':' + (worker.roomId ?? '')} worker={worker} client={client} refresh={refresh} />}
     </ScrollView>
-    {(creating || (worker && worker.status !== 'stopping' && router?.workMode === 'router')) && <>
-      <ThemedTextInput style={styles.input} multiline value={draft} onChangeText={setDraft}
+    {canCompose && <View style={localStyles.composer}>
+      <ThemedTextInput style={[styles.input, localStyles.composerInput]} multiline value={draft} onChangeText={setDraft}
         editable={!disabled} placeholder={creating ? s.bots.workerGoal : s.bots.instructions} />
-      <Button label={creating ? s.bots.create : s.bots.send} disabled={disabled || !draft.trim()} onPress={() => void send()} />
-    </>}
+      <IconButton icon={creating ? Check : Send} label={creating ? s.bots.create : s.bots.send}
+        filled={canSend} disabled={!canSend} onPress={() => void send()} />
+    </View>}
   </View>
 }
 
-function WorkerHistory({ worker, client, state, refresh, onRefresh }: {
-  worker: Worker; client: BotRemoteClient; state: BotState; refresh: number; onRefresh: () => void
+function WorkerHistory({ worker, client, refresh }: {
+  worker: Worker; client: BotRemoteClient; refresh: number
 }) {
   const styles = useThemedStyles(createBotStyles)
+  const localStyles = useThemedStyles(createWorkerStyles)
+  const { colors } = useTheme()
   const [lines, setLines] = useState<BotObject[]>([])
   const [error, setError] = useState('')
+  const [ready, setReady] = useState(false)
   const { id, botId, roomId, revision, status, updatedAt } = worker
   useEffect(() => {
     const control = new AbortController()
     setError('')
     void client.call('worker-inspect', { botId, workerId: id, ...(roomId ? { roomId } : {}) }, control.signal)
       .then(result => {
-        if (!control.signal.aborted) setLines(objects(result))
+        if (!control.signal.aborted) {
+          setLines(objects(result))
+          setError('')
+          setReady(true)
+        }
       }).catch(reason => {
-        if (!control.signal.aborted) setError(reason instanceof Error ? reason.message : s.bots.unavailable)
+        if (!control.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : s.bots.unavailable)
+          setReady(true)
+        }
       })
     return () => control.abort()
   }, [client, id, botId, roomId, revision, status, updatedAt, refresh])
   const report = object(worker.report)
+  const parts = [report.summary, report.gap, report.artifacts, report.verification].map(text).filter(Boolean)
+  const selectionColor = colors.outlineWidth > 0 ? colors.selectionBg : undefined
   return <>
-    <Text style={styles.muted}>{workerStatus(worker, state)} · {text(worker.model)}</Text>
-    {[report.summary, report.gap, report.artifacts, report.verification].map((part, i) =>
-      text(part) ? <Text key={i} selectable style={styles.body}>{text(part)}</Text> : null)}
-    <Button variant="secondary" label={s.bots.refresh} onPress={onRefresh} />
+    {parts.length > 0 && <GroupCard style={localStyles.report}>
+      {parts.map((part, index) => (
+        <Text key={index} selectable selectionColor={selectionColor} style={styles.body}>{part}</Text>
+      ))}
+    </GroupCard>}
     {!!error && <Text style={styles.error}>{error}</Text>}
-    {lines.map((line, i) => <View key={i} style={styles.card}>
-      <Text style={styles.muted}>{text(line.role)}</Text>
-      <Text selectable style={styles.body}>{text(line.text) || text(line.note)}</Text>
-    </View>)}
+    {!ready
+      ? <View style={localStyles.empty}><ActivityIndicator size="small" color={colors.muted} /></View>
+      : lines.length === 0
+        ? (error ? null : <Text style={[styles.muted, localStyles.emptyText]}>{s.bots.none}</Text>)
+        : <GroupCard>
+          {lines.map((line, index) => {
+            const { Icon, label } = historyRole(text(line.role))
+            return <View key={index} style={[localStyles.historyLine, index > 0 && localStyles.historyDivider]}>
+              <View style={localStyles.historyRole}>
+                <Icon size={13} color={colors.muted} />
+                <Text style={localStyles.historyLabel}>{label}</Text>
+              </View>
+              <Text selectable selectionColor={selectionColor} style={styles.body}>{text(line.text) || text(line.note)}</Text>
+            </View>
+          })}
+        </GroupCard>}
   </>
 }
+
+const createWorkerStyles = (colors: ThemeColors) => StyleSheet.create({
+  entryRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 14,
+    paddingBottom: 4,
+  },
+  entryPill: {
+    maxWidth: '100%',
+  },
+  entryText: {
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  headerText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  detailBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  detailStatus: {
+    flex: 1,
+    minWidth: 0,
+  },
+  list: {
+    gap: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
+  morePill: {
+    minWidth: 96,
+  },
+  empty: {
+    alignItems: 'center',
+    paddingVertical: spacing.lg,
+  },
+  emptyText: {
+    textAlign: 'center',
+    paddingVertical: spacing.lg,
+  },
+  report: {
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  historyLine: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  historyDivider: {
+    borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+  },
+  historyRole: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+  },
+  historyLabel: {
+    ...type.caption,
+    color: colors.muted,
+    fontWeight: '600',
+  },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+  },
+  composerInput: {
+    flex: 1,
+    minHeight: 48,
+    maxHeight: 120,
+    textAlignVertical: 'top',
+  },
+})

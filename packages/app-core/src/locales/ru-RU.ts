@@ -26,6 +26,7 @@ const ruRU = {
     workerVerify: "Нужна проверка",
     workerInput: "Нужен ответ",
     workerStopped: "Остановлено",
+    workerUnapplied: "Не применено",
     skippedBots: "Не переключены",
     directMode: "Выполнять напрямую",
     routerMode: "Передавать Worker",

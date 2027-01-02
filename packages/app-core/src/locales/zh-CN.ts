@@ -16,6 +16,7 @@ const zhCN = {
     workerVerify: "待核验",
     workerInput: "需要补充信息",
     workerStopped: "已停止",
+    workerUnapplied: "未生效",
     skippedBots: "未切换",
     directMode: "直接执行",
     routerMode: "委派给 Worker",

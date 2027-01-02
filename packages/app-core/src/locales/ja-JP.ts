@@ -18,6 +18,7 @@ const jaJP = {
     workerVerify: "要確認",
     workerInput: "入力が必要",
     workerStopped: "停止済み",
+    workerUnapplied: "未反映",
     skippedBots: "未変更",
     directMode: "直接実行",
     routerMode: "Worker に委任",

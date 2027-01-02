@@ -131,6 +131,11 @@ const REMOTE_STATE_OMIT_KEYS = new Set([
 const STATE_RESPONSES = new Set([
   'state', 'delete-bot', 'private-release', 'set-main', 'remove-agent', 'section-order',
   'section-delete', 'delete-room', 'goal-draft', 'goal-control', 'task-note', 'task-cancel',
+  // DS-Bot 0.5.0 returns partial state (bot / prefs / Worker briefs) from these
+  // mutations and Worker RPCs. Keep them here so a future full-state snapshot
+  // receives the same remote redaction as `state`.
+  'update-bot', 'set-prefs', 'set-all-work-mode',
+  'worker-page', 'worker-inspect', 'worker-start', 'worker-send', 'worker-stop',
 ])
 const LOCAL_PHONE_FIELDS = [
   'pairing', 'customServer', 'ssh', 'probe', 'tailscale', 'listening', 'diagnostic', 'dshAuth',

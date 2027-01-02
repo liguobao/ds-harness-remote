@@ -18,6 +18,7 @@ const esES = {
     workerVerify: "Requiere revisión",
     workerInput: "Se necesita información",
     workerStopped: "Detenido",
+    workerUnapplied: "Sin aplicar",
     skippedBots: "Sin cambiar",
     directMode: "Ejecutar directamente",
     routerMode: "Delegar en Workers",

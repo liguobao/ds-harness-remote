@@ -18,6 +18,7 @@ const ptBR = {
     workerVerify: "Verificação necessária",
     workerInput: "Requer resposta",
     workerStopped: "Interrompido",
+    workerUnapplied: "Não aplicado",
     skippedBots: "Não alterados",
     directMode: "Executar diretamente",
     routerMode: "Delegar aos Workers",

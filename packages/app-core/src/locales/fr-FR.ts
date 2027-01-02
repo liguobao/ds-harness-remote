@@ -18,6 +18,7 @@ const frFR = {
     workerVerify: "À vérifier",
     workerInput: "Réponse requise",
     workerStopped: "Arrêté",
+    workerUnapplied: "Non appliqué",
     skippedBots: "Non modifiés",
     directMode: "Exécution directe",
     routerMode: "Déléguer aux Workers",

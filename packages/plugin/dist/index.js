@@ -87515,7 +87515,18 @@ var STATE_RESPONSES = /* @__PURE__ */ new Set([
   "goal-draft",
   "goal-control",
   "task-note",
-  "task-cancel"
+  "task-cancel",
+  // DS-Bot 0.5.0 returns partial state (bot / prefs / Worker briefs) from these
+  // mutations and Worker RPCs. Keep them here so a future full-state snapshot
+  // receives the same remote redaction as `state`.
+  "update-bot",
+  "set-prefs",
+  "set-all-work-mode",
+  "worker-page",
+  "worker-inspect",
+  "worker-start",
+  "worker-send",
+  "worker-stop"
 ]);
 var LOCAL_PHONE_FIELDS = [
   "pairing",

@@ -16,6 +16,7 @@ const zhTW = {
     workerVerify: "待核實",
     workerInput: "需要補充資訊",
     workerStopped: "已停止",
+    workerUnapplied: "未生效",
     skippedBots: "未切換",
     directMode: "直接執行",
     routerMode: "委派給 Worker",

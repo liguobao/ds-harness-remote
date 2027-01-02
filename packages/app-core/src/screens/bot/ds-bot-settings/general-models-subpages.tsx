@@ -146,9 +146,9 @@ export function DsBotGeneralSubpage({
       </GroupCard>
 
       {isLiveState && effectiveState.workerRoutes && (
-        <GroupCard style={{ padding: 15, gap: 10 }}>
+        <><SectionTitle>{s.bots.workMode}</SectionTitle>
           <WorkerSettings state={effectiveState} perform={perform} disabled={busy || !!effectiveState.readOnly} />
-        </GroupCard>
+        </>
       )}
       {!effectiveState.archivedTasks && <GroupCard style={{ padding: 15, gap: 10 }}>
         <View>

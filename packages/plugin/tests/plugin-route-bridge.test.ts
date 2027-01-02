@@ -190,7 +190,7 @@ describe('PluginRouteBridge', () => {
       phone, cloudAuth: {}, resolvedViews: {}, sideAppOpens: [], corruptSessions: {}, announcements: [],
     } } }))
     const bridge = new PluginRouteBridge(dispatcher(), undefined, undefined, local)
-    for (const endpoint of ['delete-room', 'goal-control', 'state']) {
+    for (const endpoint of ['delete-room', 'goal-control', 'state', 'update-bot', 'set-prefs', ...workerOperations]) {
       expect((await bridge.call({ route: 'api/bot', body: { endpoint } })).json)
         .toEqual({ ok: true, value: { phone: {} } })
     }
