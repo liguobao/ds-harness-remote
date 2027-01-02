@@ -277,7 +277,9 @@ describe('stock Go conversation follow', () => {
     })
     expect(await send(submit)).toMatchObject({ ok: false, error: { code: 'failed' } })
     expect(sent).not.toHaveBeenCalled()
-    expect(await send({ op: 'cancel', key: submit.key })).toMatchObject({ result: { outcome: 'unknown' } })
+    expect(await send({ op: 'cancel', key: submit.key })).toMatchObject({
+      result: { outcome: 'unknown', error: { code: 'read-only' } },
+    })
     expect(mock.call.mock.calls.some(([call]) => (call as { method: string }).method === 'turn/interrupt')).toBe(false)
     const reader = host.pairedWatch(wrap({ key: submit.key }), new AbortController().signal)[Symbol.asyncIterator]()
     const page = (await reader.next()).value as { events: { type: string; id?: string }[] }

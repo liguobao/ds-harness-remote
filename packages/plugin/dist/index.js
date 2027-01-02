@@ -147386,6 +147386,9 @@ var CodexObservers = class {
   has(key) {
     return this.rows.has(key);
   }
+  watchingTurn(key) {
+    return !!this.rows.get(key)?.active;
+  }
   draft(key) {
     const row = this.rows.get(key);
     if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return;
@@ -148448,6 +148451,12 @@ async function handleRoomOperation(ctx, req) {
       return {};
   }
 }
+function readOnlyCancellation() {
+  return {
+    outcome: "unknown",
+    error: { code: "read-only", message: "This connection is read-only for this turn. Stop it where it was started." }
+  };
+}
 async function resolveObserverOperation(ctx, req) {
   const observers = ctx.getObservers();
   if (req.op === "attach") {
@@ -148459,7 +148468,10 @@ async function resolveObserverOperation(ctx, req) {
     observers.drop(req.key);
     return { handled: true, result: {} };
   }
-  if (req.op === "cancel") return { handled: true, result: { outcome: "unknown" } };
+  if (req.op === "cancel") {
+    const result = !req.target && observers.watchingTurn(req.key) ? readOnlyCancellation() : { outcome: "unknown" };
+    return { handled: true, result };
+  }
   if (req.op === "mode") throw new ModeUnavailable();
   if (req.op === "submit") {
     const claim2 = observers.claim(req.key);
@@ -148586,7 +148598,8 @@ async function handleSessionCancel(ctx, req, session3, backend) {
     return { outcome: "unknown" };
   }
   if (session3.native) return { outcome: await session3.native.cancel() ? "requested" : "unknown" };
-  if (session3.observing || !session3.turnId) return { outcome: "unknown" };
+  if (!session3.turnId) return { outcome: "unknown" };
+  if (session3.observing) return readOnlyCancellation();
   if (backend) await ctx.acp.call({ method: "session/cancel", params: { sessionId: session3.sessionId } });
   else await ctx.peer.call({ method: "turn/interrupt", params: { threadId: session3.sessionId, turnId: session3.turnId } });
   return { outcome: "requested" };
