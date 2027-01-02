@@ -44,9 +44,10 @@ const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
 function compactString(value: string, limit: number): { value: string; truncated: boolean } {
-  return value.length > limit
-    ? { value: value.slice(0, limit), truncated: true }
-    : { value, truncated: false }
+  if (value.length <= limit) return { value, truncated: false }
+  // Never keep half of a surrogate pair at the cut.
+  const end = value.codePointAt(limit - 1)! > 0xffff ? limit - 1 : limit
+  return { value: value.slice(0, end), truncated: true }
 }
 
 function compactPresented(raw: unknown): { value?: Record<string, unknown>[]; truncated: boolean } {

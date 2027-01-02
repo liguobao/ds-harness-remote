@@ -30,6 +30,15 @@ describe('compact group round projection', () => {
         },
       },
       {
+        name: 'a reply cut at an emoji drops the whole character',
+        run: () => {
+          const prefix = 'x'.repeat(LIMITS.text - 1)
+          const result = parsed(compactBotRound(round([reply(prefix + '😀' + 'y'.repeat(100))])))
+          expect(result.replies[0]!.text).toBe(prefix)
+          expect(result.truncated).toBe(true)
+        },
+      },
+      {
         name: 'three typical replies stay whole and ordered without a truncation flag',
         run: () => {
           const value = compactBotRound(round([
