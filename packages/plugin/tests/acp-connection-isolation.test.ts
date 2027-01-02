@@ -237,7 +237,6 @@ describe('ACP connection isolation', () => {
   })
 
   it('stops retrying a backend once its own budget is spent', async () => {
-    const cwd = await realpath(process.cwd())
     const cursor = fakeAcp(method => method === 'session/new' ? { sessionId: 'cursor-5' } : {})
     const opencodeAdapters: FakeAcp[] = []
     const config = { enabled: true, backends: [
@@ -298,7 +297,6 @@ describe('ACP connection isolation', () => {
   })
 
   it('starts each backend only once when a retry and a start overlap', async () => {
-    const cwd = await realpath(process.cwd())
     const cursor = fakeAcp(method => method === 'session/new' ? { sessionId: 'cursor-7' } : {})
     const created: FakeAcp[] = []
     const config = { enabled: true, backends: [
@@ -331,7 +329,6 @@ describe('ACP connection isolation', () => {
   })
 
   it('retries only the backend that failed', async () => {
-    const cwd = await realpath(process.cwd())
     const cursor = fakeAcp(method => method === 'session/new' ? { sessionId: 'cursor-3' } : {})
     const opencodeAdapters: FakeAcp[] = []
     const config = { enabled: true, backends: [

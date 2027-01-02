@@ -21,7 +21,7 @@ import {
 import { AntigravityAcpClient } from './adapters/antigravity-process.js'
 import { ClaudeAcpClient } from './adapters/claude-process.js'
 import { CopilotAcpClient } from './adapters/copilot-process.js'
-import type { CursorAcpInbound, CursorAcpLike } from './adapters/cursor-process.js'
+import type { CursorAcpLike } from './adapters/cursor-process.js'
 import { HermesAcpClient } from './adapters/hermes-process.js'
 import { IsolatedAcpClient } from './adapters/isolated-process.js'
 import { KimiAcpClient } from './adapters/kimi-process.js'

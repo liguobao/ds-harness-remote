@@ -2193,6 +2193,8 @@ If a code was sent, recover the original submission without changing it.`,
     acpUnavailable: "ACP unavailable",
     hiveTitle: "Hive mode support",
     hiveHint: "Connect DSH Go Hive agents to local DSH, Codex and ACP. Reopen Hive after enabling. Turning this off disbands local rooms. Submitted tasks may continue.",
+    goOwnerWatch: "DSH Go chat history and read-only updates",
+    goOwnerWatchHint: "Restore Codex direct chat text and follow updates. Some Go versions may hide the room list. Reconnect DSH Go after changing this setting.",
     hiveList: "Current Hive rooms",
     hiveMembers: "Members ({count})",
     hiveRemote: "Remote member",
@@ -2713,6 +2715,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
     hiveTitle: "\u8702\u7A9D\u6A21\u5F0F",
     hiveHint: "\u5F00\u542F\u540E\u8BF7\u5728 DSH Go \u91CD\u65B0\u8FDB\u5165\u8702\u7A9D\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
+    goOwnerWatch: "DSH Go \u5355\u804A\u5386\u53F2\u4E0E\u53EA\u8BFB\u8DDF\u968F",
+    goOwnerWatchHint: "\u6062\u590D Codex \u5355\u804A\u6587\u5B57\u5386\u53F2\u5E76\u53EA\u8BFB\u8DDF\u968F\u66F4\u65B0\u3002\u5F00\u542F\u540E\u90E8\u5206 Go \u7248\u672C\u53EF\u80FD\u4E0D\u663E\u793A\u7FA4\u804A\u5217\u8868\u3002\u5207\u6362\u540E\u8BF7\u91CD\u65B0\u8FDE\u63A5 DSH Go\u3002",
     hiveList: "\u5F53\u524D\u8702\u7A9D\u5217\u8868",
     hiveMembers: "{count} \u4F4D\u6210\u5458",
     hiveRemote: "\u8FDC\u7AEF\u6210\u5458",
@@ -3233,6 +3237,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
     hiveTitle: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0430 Hive",
     hiveHint: "\u0410\u0433\u0435\u043D\u0442\u044B DSH Go Hive \u043C\u043E\u0433\u0443\u0442 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 DSH, Codex \u0438 ACP. \u041F\u043E\u0441\u043B\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u043D\u043E\u0432\u043E \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Hive. \u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0440\u0430\u0441\u043F\u0443\u0441\u0442\u0438\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0433\u0440\u0443\u043F\u043F\u044B. \u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
+    goOwnerWatch: "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043B\u0438\u0447\u043D\u044B\u0445 \u0447\u0430\u0442\u043E\u0432 DSH Go \u0438 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F",
+    goOwnerWatchHint: "\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0435\u0442 \u0442\u0435\u043A\u0441\u0442 \u043B\u0438\u0447\u043D\u044B\u0445 \u0447\u0430\u0442\u043E\u0432 Codex \u0438 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F. \u0412 \u043D\u0435\u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u0432\u0435\u0440\u0441\u0438\u044F\u0445 Go \u0441\u043F\u0438\u0441\u043E\u043A \u0433\u0440\u0443\u043F\u043F \u043C\u043E\u0436\u0435\u0442 \u0438\u0441\u0447\u0435\u0437\u043D\u0443\u0442\u044C. \u041F\u043E\u0441\u043B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 DSH Go.",
     hiveList: "\u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u0433\u0440\u0443\u043F\u043F\u044B Hive",
     hiveMembers: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 ({count})",
     hiveRemote: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A",
@@ -3753,6 +3759,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
     hiveTitle: "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u043A\u0430 \u0440\u0435\u0436\u0438\u043C\u0443 Hive",
     hiveHint: "\u0410\u0433\u0435\u043D\u0442\u0438 DSH Go Hive \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 DSH, Codex \u0456 ACP. \u041F\u0456\u0441\u043B\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Hive. \u0412\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0440\u043E\u0437\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u0433\u0440\u0443\u043F\u0438. \u041D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
+    goOwnerWatch: "\u0406\u0441\u0442\u043E\u0440\u0456\u044F \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u0438\u0445 \u0447\u0430\u0442\u0456\u0432 DSH Go \u0439 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043B\u0438\u0448\u0435 \u0434\u043B\u044F \u0447\u0438\u0442\u0430\u043D\u043D\u044F",
+    goOwnerWatchHint: "\u0412\u0456\u0434\u043D\u043E\u0432\u043B\u044E\u0454 \u0442\u0435\u043A\u0441\u0442 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u0438\u0445 \u0447\u0430\u0442\u0456\u0432 Codex \u0456 \u043F\u043E\u043A\u0430\u0437\u0443\u0454 \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F. \u0423 \u0434\u0435\u044F\u043A\u0438\u0445 \u0432\u0435\u0440\u0441\u0456\u044F\u0445 Go \u0441\u043F\u0438\u0441\u043E\u043A \u0433\u0440\u0443\u043F \u043C\u043E\u0436\u0435 \u0437\u043D\u0438\u043A\u043D\u0443\u0442\u0438. \u041F\u0456\u0441\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0456\u0442\u044C DSH Go \u0437\u043D\u043E\u0432\u0443.",
     hiveList: "\u041F\u043E\u0442\u043E\u0447\u043D\u0456 \u0433\u0440\u0443\u043F\u0438 Hive",
     hiveMembers: "\u0423\u0447\u0430\u0441\u043D\u0438\u043A\u0438 ({count})",
     hiveRemote: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0439 \u0443\u0447\u0430\u0441\u043D\u0438\u043A",
@@ -4349,42 +4357,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
-  // packages/plugin/src/client/account-verification.ts
-  init_page_globals();
-  function useAccountVerification(React, scope) {
-    let [pending, setPending] = React.useState(void 0), [code, setCode] = React.useState(""), clear = () => {
-      setPending(void 0), setCode("");
-    };
-    return React.useEffect(clear, [scope]), {
-      pending: pending !== void 0,
-      ready: pending === void 0 || code.trim().length > 0,
-      verification: pending === void 0 ? void 0 : { ...pending, code },
-      code,
-      setCode,
-      clear,
-      handle(error) {
-        let failure = error;
-        return failure?.code === "TWO_FACTOR_EXPIRED" && clear(), failure?.code !== "TWO_FACTOR_REQUIRED" || typeof failure.details?.challenge != "string" || typeof failure.details.serverUrl != "string" ? !1 : (setPending({ challenge: failure.details.challenge, serverUrl: failure.details.serverUrl }), setCode(""), !0);
-      },
-      fields(t, busy, ...passwordFields) {
-        return pending === void 0 ? React.createElement(React.Fragment, null, ...passwordFields) : React.createElement(
-          React.Fragment,
-          null,
-          React.createElement("input", {
-            value: code,
-            disabled: busy,
-            autoComplete: "one-time-code",
-            maxLength: 64,
-            placeholder: t("twoFactorCode"),
-            "aria-label": t("twoFactorCode"),
-            onChange: (event) => setCode(event.target.value)
-          }),
-          React.createElement("button", { type: "button", disabled: busy, onClick: clear }, t("twoFactorRestart"))
-        );
-      }
-    };
-  }
-
   // packages/plugin/src/client/control-result.ts
   init_page_globals();
   var ControlRouteUnavailableError = class extends Error2 {
@@ -4592,86 +4564,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
-  // packages/plugin/src/client/progress.ts
-  init_page_globals();
-  function createRemoteProgressView(React) {
-    function RemoteProgressView(props) {
-      let progress = props.progress;
-      if (progress === void 0) return null;
-      let percent = Math.max(0, Math.min(100, Math.round(progress.percent))), activeTransports = new Set(progress.activeTransports ?? []), detail = progress.transports !== void 0 && activeTransports.size > 0 ? React.createElement(
-        "span",
-        { className: "dshRemoteProgressRoute" },
-        props.t(progress.routeVerb === "using" ? "remoteProgressUsingPrefix" : "remoteProgressTryingPrefix"),
-        progress.transports.map((transport, index) => React.createElement(
-          React.Fragment,
-          { key: `${transport}:${index}` },
-          index === 0 ? null : React.createElement("span", { className: "dshRemoteProgressRouteArrow", "aria-hidden": !0 }, " -> "),
-          React.createElement("span", {
-            className: activeTransports.has(transport) ? "isActive" : void 0
-          }, transportDiagnosticLabel(transport))
-        ))
-      ) : props.t(progress.detail);
-      return React.createElement(
-        "div",
-        {
-          className: "dshRemoteProgress",
-          role: "status",
-          "aria-live": "polite"
-        },
-        React.createElement(
-          "div",
-          { className: "dshRemoteProgressHeader" },
-          React.createElement("strong", null, props.t(progress.label)),
-          React.createElement(
-            "span",
-            { className: "dshRemoteProgressStatus" },
-            React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
-            `${percent}%`
-          )
-        ),
-        React.createElement("p", null, detail),
-        React.createElement("div", {
-          className: "dshRemoteProgressBar",
-          role: "progressbar",
-          "aria-valuemin": 0,
-          "aria-valuemax": 100,
-          "aria-valuenow": percent,
-          "aria-label": props.t(progress.label)
-        }, React.createElement("span", { style: { transform: `scaleX(${percent / 100})` } }))
-      );
-    }
-    return RemoteProgressView;
-  }
-  async function runConnectHostProgress(preferredTransports, targetDeviceId, control, connectedStep, setProgress, progressRun, action, readyProgress) {
-    let runId = progressRun.current + 1;
-    progressRun.current = runId;
-    let polling = !0, pollTimer, connectedAt, apply = (next) => {
-      progressRun.current === runId && setProgress(next);
-    }, poll = async () => {
-      try {
-        let status = await control("status");
-        if (!polling || progressRun.current !== runId) return;
-        (status.connectionProgress?.phase === "connected" || status.connectedTargetDeviceId === targetDeviceId) && connectedAt === void 0 && (connectedAt = Date.now());
-        let next = observedConnectionProgress(status, targetDeviceId, preferredTransports, connectedStep, connectedAt);
-        next !== void 0 && apply(next);
-      } catch {
-      } finally {
-        polling && progressRun.current === runId && (pollTimer = page.setTimeout(() => {
-          poll();
-        }, 300));
-      }
-    };
-    apply({ label: "remoteProgressCheckingHost", detail: "remoteProgressCheckingHostDetail", percent: 12 });
-    let pending = action();
-    poll();
-    try {
-      let result = await pending;
-      return polling = !1, pollTimer !== void 0 && page.clearTimeout(pollTimer), apply(readyProgress?.(result) ?? { label: "remoteProgressReady", detail: "remoteProgressReadyDetail", percent: 100 }), await new Promise((resolve) => page.setTimeout(resolve, 520)), result;
-    } finally {
-      polling = !1, pollTimer !== void 0 && page.clearTimeout(pollTimer), progressRun.current === runId && setProgress(void 0);
-    }
-  }
-
   // packages/plugin/src/client/settings.ts
   init_page_globals();
 
@@ -4700,9 +4592,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } finally {
           setPending(!1);
         }
-      };
-      React.useEffect(() => {
-        load();
+      }, loadRef = React.useRef(load);
+      loadRef.current = load, React.useEffect(() => {
+        loadRef.current();
       }, []);
       let hostLabel = (agent) => {
         let externalName = agent.hostName === "Remote" ? void 0 : agent.hostName, name = agent.external ? externalName || agent.hostId : hostName, title = agent.external && externalName ? `${externalName} \xB7 ${agent.hostId}` : name;
@@ -4806,6 +4698,42 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           ))
         )) : h("p", { role: "status" }, t(pending ? "hiveLoading" : "hiveEmpty"))
       );
+    };
+  }
+
+  // packages/plugin/src/client/account-verification.ts
+  init_page_globals();
+  function useAccountVerification(React, scope) {
+    let [pending, setPending] = React.useState(void 0), [code, setCode] = React.useState(""), clear = () => {
+      setPending(void 0), setCode("");
+    };
+    return React.useEffect(clear, [scope]), {
+      pending: pending !== void 0,
+      ready: pending === void 0 || code.trim().length > 0,
+      verification: pending === void 0 ? void 0 : { ...pending, code },
+      code,
+      setCode,
+      clear,
+      handle(error) {
+        let failure = error;
+        return failure?.code === "TWO_FACTOR_EXPIRED" && clear(), failure?.code !== "TWO_FACTOR_REQUIRED" || typeof failure.details?.challenge != "string" || typeof failure.details.serverUrl != "string" ? !1 : (setPending({ challenge: failure.details.challenge, serverUrl: failure.details.serverUrl }), setCode(""), !0);
+      },
+      fields(t, busy, ...passwordFields) {
+        return pending === void 0 ? React.createElement(React.Fragment, null, ...passwordFields) : React.createElement(
+          React.Fragment,
+          null,
+          React.createElement("input", {
+            value: code,
+            disabled: busy,
+            autoComplete: "one-time-code",
+            maxLength: 64,
+            placeholder: t("twoFactorCode"),
+            "aria-label": t("twoFactorCode"),
+            onChange: (event) => setCode(event.target.value)
+          }),
+          React.createElement("button", { type: "button", disabled: busy, onClick: clear }, t("twoFactorRestart"))
+        );
+      }
     };
   }
 
@@ -4948,7 +4876,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return function(props) {
       let { t } = props, [view, setView] = React.useState(void 0), [image, setImage] = React.useState(void 0), [now, setNow] = React.useState(Date.now()), [code, setCode] = React.useState(""), [busy, setBusy] = React.useState(!props.disabled && !!props.serverUrl), [locked, setLocked] = React.useState(!1), [error, setError] = React.useState(void 0), mounted = React.useRef(!1), flight = React.useRef(!1), epoch = React.useRef(0), hydratedServer = React.useRef(void 0), prevServerUrl = React.useRef(props.serverUrl), attempts = React.useRef(/* @__PURE__ */ new Set()), completed = React.useRef(void 0), completing = React.useRef(void 0), completion = React.useRef(props.onComplete);
       completion.current = props.onComplete;
-      let runComplete = async () => {
+      let latestRef = React.useRef({
+        control: props.control,
+        t,
+        apply: (_next) => {
+        },
+        run: async (_action, _retry) => {
+        }
+      }), runComplete = async () => {
         let pending = completing.current ?? (async () => completion.current())();
         completing.current = pending;
         try {
@@ -4979,16 +4914,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           if (!flight.current) {
             setBusy(!0);
             try {
-              let next = await props.control("host.pairing.status");
+              let next = await latestRef.current.control("host.pairing.status");
               if (cancelled || !mounted.current || currentEpoch !== epoch.current) return;
               if (hydratedServer.current = props.serverUrl, !next || ["cancelled", "expired", "failed"].includes(next.state)) {
-                await run("start");
+                await latestRef.current.run("start");
                 return;
               }
-              apply(next), setBusy(!1);
+              latestRef.current.apply(next), setBusy(!1);
             } catch (reason) {
               if (cancelled || !mounted.current || currentEpoch !== epoch.current) return;
-              setBusy(!1), setError(pairingFailureMessage(reason, t));
+              setBusy(!1), setError(pairingFailureMessage(reason, latestRef.current.t));
             }
           }
         })(), () => {
@@ -5007,8 +4942,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             if (!flight.current) {
               let currentEpoch = epoch.current;
               try {
-                let next = await props.control("host.pairing.status");
-                !cancelled && mounted.current && currentEpoch === epoch.current && apply(next);
+                let next = await latestRef.current.control("host.pairing.status");
+                !cancelled && mounted.current && currentEpoch === epoch.current && latestRef.current.apply(next);
               } catch {
               }
             }
@@ -5023,7 +4958,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return setImage(void 0), view?.qrPayload && import_qrcode.default.toDataURL(view.qrPayload, { width: 184, margin: 1, errorCorrectionLevel: "L" }).then((value) => {
           current && setImage(value);
         }).catch(() => {
-          current && setError(t("pairingError"));
+          current && setError(latestRef.current.t("pairingError"));
         }), () => {
           current = !1;
         };
@@ -5045,7 +4980,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } finally {
           flight.current = !1, mounted.current && setBusy(!1);
         }
-      }, finish = async () => {
+      };
+      latestRef.current = { control: props.control, t, apply, run };
+      let finish = async () => {
         if (flight.current) return;
         flight.current = !0;
         let currentEpoch = ++epoch.current;
@@ -6642,11 +6579,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           disabled: sidebarEntryBusy || !writable,
           onClick: () => void setSidebarEntryStyle(choice.value)
         }, t(choice.label))))
-      ), saveHive = async (enabled) => {
+      ), saveHive = async (key, enabled) => {
         if (!(busy || hiveBusy || !writable)) {
           setHiveBusy(!0), setError(void 0), setNotice(void 0);
           try {
-            applyView(await props.control("settings.development.set", { hiveEnabled: enabled }));
+            applyView(await props.control("settings.development.set", { [key]: enabled }));
           } catch (reason) {
             reportError(reason);
           } finally {
@@ -6672,9 +6609,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             checked: hiveEnabled,
             disabled: busy || hiveBusy || !writable,
             "aria-label": t("hiveTitle"),
-            onChange: (event) => void saveHive(event.target.checked)
+            onChange: (event) => void saveHive("hiveEnabled", event.target.checked)
           })
         ),
+        hiveOpen && hiveEnabled ? React.createElement(
+          "div",
+          { className: "dshRemoteAgentList dshRemoteSwitchCard" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAuthorizationSetting" },
+            React.createElement(
+              "div",
+              null,
+              React.createElement("strong", null, t("goOwnerWatch")),
+              React.createElement("p", null, t("goOwnerWatchHint"))
+            ),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              className: "dshRemoteSwitch",
+              checked: settingsView?.config.hive?.goOwnerWatch === !0,
+              disabled: busy || hiveBusy || !writable,
+              "aria-label": t("goOwnerWatch"),
+              onChange: (event) => void saveHive("goOwnerWatch", event.target.checked)
+            })
+          )
+        ) : null,
         hiveOpen ? hiveEnabled ? React.createElement(HiveRoomList, {
           key: savedServerUrl,
           control: props.control,
@@ -8926,6 +8886,86 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       await sleep(intervalMs), waited += intervalMs;
     }
     return "unknown";
+  }
+
+  // packages/plugin/src/client/progress.ts
+  init_page_globals();
+  function createRemoteProgressView(React) {
+    function RemoteProgressView(props) {
+      let progress = props.progress;
+      if (progress === void 0) return null;
+      let percent = Math.max(0, Math.min(100, Math.round(progress.percent))), activeTransports = new Set(progress.activeTransports ?? []), detail = progress.transports !== void 0 && activeTransports.size > 0 ? React.createElement(
+        "span",
+        { className: "dshRemoteProgressRoute" },
+        props.t(progress.routeVerb === "using" ? "remoteProgressUsingPrefix" : "remoteProgressTryingPrefix"),
+        progress.transports.map((transport, index) => React.createElement(
+          React.Fragment,
+          { key: `${transport}:${index}` },
+          index === 0 ? null : React.createElement("span", { className: "dshRemoteProgressRouteArrow", "aria-hidden": !0 }, " -> "),
+          React.createElement("span", {
+            className: activeTransports.has(transport) ? "isActive" : void 0
+          }, transportDiagnosticLabel(transport))
+        ))
+      ) : props.t(progress.detail);
+      return React.createElement(
+        "div",
+        {
+          className: "dshRemoteProgress",
+          role: "status",
+          "aria-live": "polite"
+        },
+        React.createElement(
+          "div",
+          { className: "dshRemoteProgressHeader" },
+          React.createElement("strong", null, props.t(progress.label)),
+          React.createElement(
+            "span",
+            { className: "dshRemoteProgressStatus" },
+            React.createElement("span", { className: "dshRemoteLoginSpinner", "aria-hidden": !0 }),
+            `${percent}%`
+          )
+        ),
+        React.createElement("p", null, detail),
+        React.createElement("div", {
+          className: "dshRemoteProgressBar",
+          role: "progressbar",
+          "aria-valuemin": 0,
+          "aria-valuemax": 100,
+          "aria-valuenow": percent,
+          "aria-label": props.t(progress.label)
+        }, React.createElement("span", { style: { transform: `scaleX(${percent / 100})` } }))
+      );
+    }
+    return RemoteProgressView;
+  }
+  async function runConnectHostProgress(preferredTransports, targetDeviceId, control, connectedStep, setProgress, progressRun, action, readyProgress) {
+    let runId = progressRun.current + 1;
+    progressRun.current = runId;
+    let polling = !0, pollTimer, connectedAt, apply = (next) => {
+      progressRun.current === runId && setProgress(next);
+    }, poll = async () => {
+      try {
+        let status = await control("status");
+        if (!polling || progressRun.current !== runId) return;
+        (status.connectionProgress?.phase === "connected" || status.connectedTargetDeviceId === targetDeviceId) && connectedAt === void 0 && (connectedAt = Date.now());
+        let next = observedConnectionProgress(status, targetDeviceId, preferredTransports, connectedStep, connectedAt);
+        next !== void 0 && apply(next);
+      } catch {
+      } finally {
+        polling && progressRun.current === runId && (pollTimer = page.setTimeout(() => {
+          poll();
+        }, 300));
+      }
+    };
+    apply({ label: "remoteProgressCheckingHost", detail: "remoteProgressCheckingHostDetail", percent: 12 });
+    let pending = action();
+    poll();
+    try {
+      let result = await pending;
+      return polling = !1, pollTimer !== void 0 && page.clearTimeout(pollTimer), apply(readyProgress?.(result) ?? { label: "remoteProgressReady", detail: "remoteProgressReadyDetail", percent: 100 }), await new Promise((resolve) => page.setTimeout(resolve, 520)), result;
+    } finally {
+      polling = !1, pollTimer !== void 0 && page.clearTimeout(pollTimer), progressRun.current === runId && setProgress(void 0);
+    }
   }
 
   // packages/plugin/src/client/workspaces.ts
@@ -11380,167 +11420,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
         }, label);
       }
-      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
+      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
         "connection",
         "slots",
         "locale",
         "workspaces",
         "sessions"
       ];
-      function RemoteModeAction(props) {
-        let { t } = props, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), hostVerification = useAccountVerification(React, status?.serverUrl), [busy, setBusy] = React.useState(!1), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), [error, setError] = React.useState(void 0), [supported, setSupported] = React.useState(!0), refresh = async () => {
-          let [nextStatus, nextDevices] = await Promise.all([
-            props.control("status"),
-            props.control("devices").catch(() => [])
-          ]);
-          setStatus(nextStatus), setDevices(nextDevices);
-        }, refreshStatus = async () => {
-          setStatus(await props.control("status"));
-        };
-        React.useEffect(() => {
-          refresh().catch((reason) => {
-            setError(messageOf(reason, t)), setSupported(!1);
-          });
-        }, []), React.useEffect(() => {
-          if (open)
-            return props.statusFeed.subscribe(setStatus);
-        }, [open]);
-        let switchMode = async (mode, targetDeviceId) => {
-          setBusy(!0), setError(void 0);
-          try {
-            let action = () => props.control("mode.set", { mode, ...targetDeviceId === void 0 ? {} : { targetDeviceId } });
-            setStatus(mode === "remote" && targetDeviceId !== void 0 ? await runConnectHostProgress(
-              status?.preferredTransports,
-              targetDeviceId,
-              props.control,
-              { label: "remoteProgressSwitchingWorkspace", detail: "remoteProgressSwitchingWorkspaceDetail" },
-              setProgress,
-              progressRun,
-              action,
-              connectedProgress
-            ) : await action()), page.location.reload();
-          } catch (reason) {
-            setError(messageOf(reason, t)), setBusy(!1);
-          }
-        }, loginHost = async () => {
-          if (!(hostVerification.pending ? !hostVerification.ready : email.trim() === "" || password === "")) {
-            setBusy(!0), setError(void 0);
-            try {
-              await props.control("host.account.login", { email: email.trim(), password, verification: hostVerification.verification }), hostVerification.clear(), await refreshStatus();
-            } catch (reason) {
-              hostVerification.handle(reason) || setError(messageOf(reason, t));
-            } finally {
-              setPassword(""), setBusy(!1);
-            }
-          }
-        }, registerHostWithCode = async () => {
-          if (hostRegistrationCode.trim() !== "") {
-            setBusy(!0), setError(void 0);
-            try {
-              await props.control("host.registration-code.submit", { code: hostRegistrationCode.trim() }), setHostRegistrationCode(""), await refreshStatus();
-            } catch (reason) {
-              setError(messageOf(reason, t));
-            } finally {
-              setBusy(!1);
-            }
-          }
-        }, label = status?.mode === "remote" ? t("remoteTarget", { name: status.target?.name ?? t("host") }) : t("local");
-        return supported ? React.createElement(
-          React.Fragment,
-          null,
-          React.createElement("button", {
-            type: "button",
-            className: "dshRemoteModeButton",
-            title: t("switchTarget"),
-            "aria-label": t("switchTarget"),
-            onClick: () => setOpen(!0)
-          }, React.createElement("span", { "aria-hidden": !0 }, "\u25CE"), props.wide ? React.createElement("span", null, label) : null),
-          open ? renderBodyPortal(portal, React.createElement(
-            "div",
-            { className: "dshRemoteBackdrop", role: "presentation", onMouseDown: (event) => {
-              event.target === event.currentTarget && setOpen(!1);
-            } },
-            React.createElement(
-              "section",
-              {
-                className: "dshRemoteDialog",
-                role: "dialog",
-                "aria-modal": !0,
-                "aria-label": t("harnessTarget")
-              },
-              React.createElement(
-                "div",
-                { className: "dshRemoteHeader" },
-                React.createElement("strong", null, t("harnessTarget")),
-                React.createElement("button", { type: "button", onClick: () => setOpen(!1), "aria-label": t("close") }, "\xD7")
-              ),
-              React.createElement("button", {
-                type: "button",
-                disabled: busy || status?.mode === "local",
-                onClick: () => void switchMode("local")
-              }, t("thisMachineLocal")),
-              React.createElement("div", { className: "dshRemoteDevices" }, devices.length === 0 ? React.createElement("p", null, t("noRemoteHosts")) : devices.map((device) => React.createElement("button", {
-                type: "button",
-                key: device.deviceId,
-                disabled: busy || !device.online || status?.target?.deviceId === device.deviceId,
-                onClick: () => void switchMode("remote", device.deviceId)
-              }, `${device.name} \xB7 ${t(device.online ? "online" : "offline")}`))),
-              React.createElement(RemoteProgressView, { progress, t }),
-              status?.hostAuthorizationAvailable && status.host !== void 0 ? React.createElement(
-                "div",
-                { className: "dshRemoteHostAccount" },
-                React.createElement("strong", null, t("thisMachineHost")),
-                React.createElement("p", null, status.host.online ? status.host.account === void 0 ? t("connected") : t("connectedAs", { account: status.host.account }) : status.host.accountRequired ? t("hostSignInHint") : status.host.error === void 0 ? t("checkingHost") : t("hostUnavailable", { error: connectionErrorMessage(status.host.error, t) })),
-                status.host.accountRequired ? React.createElement(
-                  "div",
-                  { className: "dshRemoteLogin" },
-                  hostVerification.fields(
-                    t,
-                    busy,
-                    React.createElement("input", {
-                      type: "email",
-                      value: email,
-                      disabled: busy,
-                      autoComplete: "username",
-                      placeholder: t("serverAccountEmail"),
-                      "aria-label": t("serverAccountEmail"),
-                      onChange: (event) => setEmail(event.target.value)
-                    }),
-                    React.createElement("input", {
-                      type: "password",
-                      value: password,
-                      disabled: busy,
-                      autoComplete: "current-password",
-                      placeholder: t("password"),
-                      "aria-label": t("serverAccountPassword"),
-                      onChange: (event) => setPassword(event.target.value)
-                    })
-                  ),
-                  React.createElement("button", {
-                    type: "button",
-                    disabled: busy || (hostVerification.pending ? !hostVerification.ready : email.trim() === "" || password === ""),
-                    onClick: () => void loginHost()
-                  }, t(busy ? "signingIn" : "signInRegisterHost")),
-                  React.createElement("input", {
-                    value: hostRegistrationCode,
-                    disabled: busy,
-                    autoComplete: "one-time-code",
-                    placeholder: t("hostRegistrationCode"),
-                    "aria-label": t("hostRegistrationCode"),
-                    onChange: (event) => setHostRegistrationCode(event.target.value)
-                  }),
-                  React.createElement("button", {
-                    type: "button",
-                    disabled: busy || hostRegistrationCode.trim() === "",
-                    onClick: () => void registerHostWithCode()
-                  }, t(busy ? "registering" : "useRegistrationCode"))
-                ) : null
-              ) : null,
-              error === void 0 ? null : React.createElement("p", { className: "dshRemoteError", role: "alert" }, error)
-            )
-          )) : null
-        ) : null;
-      }
       function apply(ctx) {
         if (page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__) return;
         page.__DS_HARNESS_REMOTE_CLIENT_ACTIVE__ = !0, readyPluginSessions(ctx.sessions), ctx.effect(() => () => {

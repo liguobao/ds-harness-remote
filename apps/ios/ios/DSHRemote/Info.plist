@@ -26,6 +26,7 @@
 		<string>ru-RU</string>
 		<string>uk-UA</string>
 		<string>pt-BR</string>
+		<string>vi-VN</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>

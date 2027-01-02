@@ -11,6 +11,7 @@ export interface UseDrawerOverlaysParams {
   reduceMotion: boolean
   containerRef: RefObject<View | null>
   toolbarRef: RefObject<View | null>
+  onBackFromApp?: () => void
   backOverlayRef: RefObject<(() => boolean) | undefined>
 }
 
@@ -21,6 +22,7 @@ export function useDrawerOverlays({
   containerRef,
   toolbarRef,
   backOverlayRef,
+  onBackFromApp,
 }: UseDrawerOverlaysParams) {
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
   const [createWorkspaceEverOpened, setCreateWorkspaceEverOpened] = useState(false)
@@ -176,6 +178,12 @@ export function useDrawerOverlays({
     }
     if (state.botSearchQuery !== '') {
       setBotSearchQuery('')
+      return true
+    }
+    // An app opened inside the drawer sits above the workspace list,
+    // even when the drawer itself cannot be dismissed.
+    if (onBackFromApp) {
+      onBackFromApp()
       return true
     }
     return false

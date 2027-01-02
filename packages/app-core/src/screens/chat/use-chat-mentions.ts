@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TextInput } from 'react-native'
 import { Alert } from '../../ui/alert'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
@@ -85,13 +85,32 @@ export function useChatMentions({
         .catch(() => { if (filesRequestedRef.current === sessionId) setFileListFailed(true) })
     }
   }, [mentionType, session?.sessionId, session?.backend, isHarnessSession, connectionPhase, skillCatalog, workspaceFileRefs])
+  const applyDraft = useCallback((next: string) => {
+    draftRef.current = next
+    setDraft(next)
+  }, [setDraft])
+
+  /** Insert the picked command or reference text at the trigger span, keeping the caret behind it (web composer grammar). */
+  const insertMentionText = useCallback((text: string) => {
+    const start = mentionSpanRef.current
+    const end = selectionRef.current.end
+    const current = draftRef.current
+    const next = current.slice(0, start) + text + current.slice(end)
+    const cursor = start + text.length
+    applyDraft(next)
+    selectionRef.current = { start: cursor, end: cursor }
+    programmaticSelection.push({ start: cursor, end: cursor })
+    setMentionType(null)
+    composerInputRef.current?.focus()
+  }, [applyDraft, programmaticSelection])
+
   const skillItems: MentionItem[] = useMemo(() => (skillCatalog ?? []).map(row => ({
     id: `skill:${row.name}`,
     icon: OfficialMenuIcons.skill,
     title: row.name,
     description: row.modelInvocable ? row.description : `${strings.mention.skillUserOnly} · ${row.description}`,
     onPress: () => insertMentionText(`/${row.name} `),
-  })), [skillCatalog, strings])
+  })), [insertMentionText, skillCatalog])
   // 「@」菜单：对话 / 文件 两组，均支持模糊检索。仅在打开 `@` 菜单时计算，避免切会话空跑全量扫描。
   const sessionItems: MentionItem[] = useMemo(() => {
     if (mentionType !== 'context') return []
@@ -109,7 +128,7 @@ export function useChatMentions({
           onPress: () => insertMentionText(sessionMentionText(item.sessionId, title)),
         }
       })
-  }, [mentionType, session?.sessionId, sessions, workspaces, strings])
+  }, [insertMentionText, mentionType, session?.sessionId, sessions, workspaces])
   const fileItems: MentionItem[] = useMemo(() => (workspaceFileRefs ?? []).map(ref => {
     const isDir = ref.kind === 'directory'
     const Icon = isDir ? OfficialMenuIcons.referenceFolder : OfficialMenuIcons.referenceFile
@@ -119,12 +138,7 @@ export function useChatMentions({
       title: ref.path,
       onPress: () => { const mention = fileMentionText(ref.path, isDir); if (mention !== undefined) insertMentionText(mention) },
     }
-  }), [workspaceFileRefs])
-
-  const applyDraft = (next: string) => {
-    draftRef.current = next
-    setDraft(next)
-  }
+  }), [insertMentionText, workspaceFileRefs])
 
   const closeMention = () => setMentionType(null)
 
@@ -150,20 +164,6 @@ export function useChatMentions({
       programmaticSelection.push({ start, end: start })
     }
     setMentionType(null)
-  }
-
-  /** Insert the picked command or reference text at the trigger span, keeping the caret behind it (web composer grammar). */
-  const insertMentionText = (text: string) => {
-    const start = mentionSpanRef.current
-    const end = selectionRef.current.end
-    const current = draftRef.current
-    const next = current.slice(0, start) + text + current.slice(end)
-    const cursor = start + text.length
-    applyDraft(next)
-    selectionRef.current = { start: cursor, end: cursor }
-    programmaticSelection.push({ start: cursor, end: cursor })
-    setMentionType(null)
-    composerInputRef.current?.focus()
   }
 
   const onChangeText = (next: string) => {
@@ -224,7 +224,7 @@ export function useChatMentions({
           : {}),
       onPress: () => insertMentionText(`/${cmd.name} `),
     }))
-  }, [isAcpSession, session?.availableCommands])
+  }, [insertMentionText, isAcpSession, session?.availableCommands])
   const pickerCommandItems: MentionItem[] = [
     ...(canOpenPermissionPicker
       ? [{ id: 'permission', icon: OfficialMenuIcons.permission, title: strings.mention.permission, description: strings.mention.permissionDescription, onPress: () => { clearMentionTrigger(); setPermissionPickerOpen(true) } }]

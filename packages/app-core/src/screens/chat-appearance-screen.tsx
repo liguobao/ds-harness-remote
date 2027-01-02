@@ -41,7 +41,8 @@ function themeOptions(): Array<{ value: ThemePreference; name: string }> {
   ]
 }
 
-function ThemeTile({ value, paletteId, highContrast, label, selected, onPress }: {
+function ThemeTile({ embedded, value, paletteId, highContrast, label, selected, onPress }: {
+  embedded: boolean
   value: ThemePreference
   paletteId: ThemePaletteId
   highContrast: boolean
@@ -68,7 +69,7 @@ function ThemeTile({ value, paletteId, highContrast, label, selected, onPress }:
       style={({ pressed }) => [styles.themeTile, pressed && { opacity: 0.8 }]}
     >
       <View style={[styles.themeTileFrame, selected && styles.themeTileFrameSelected]}>
-        <View style={[styles.themeTileScreen, { backgroundColor: value === 'dark' ? dark.background : light.background }]}>
+        <View style={[styles.themeTileScreen, embedded && styles.themeTileWide, { backgroundColor: value === 'dark' ? dark.background : light.background }]}>
           {value !== 'system' && page(value === 'dark' ? dark : light)}
           {value === 'system' && <>
             {page(light)}
@@ -79,7 +80,7 @@ function ThemeTile({ value, paletteId, highContrast, label, selected, onPress }:
           </>}
         </View>
       </View>
-      <Text style={[styles.themeTileLabel, selected && styles.themeTileLabelSelected]} numberOfLines={1}>{label}</Text>
+      <Text style={[styles.themeTileLabel, selected && styles.themeTileLabelSelected]} numberOfLines={embedded ? 2 : 1}>{label}</Text>
     </Pressable>
   )
 }
@@ -280,6 +281,7 @@ export function ChatAppearanceScreen({ active = true, onBack, onOpenPicker, embe
                 <View style={styles.themeTiles} accessibilityRole="radiogroup">
                   {themeOptions().map(option => (
                     <ThemeTile
+                      embedded={embedded}
                       key={option.value}
                       value={option.value}
                       paletteId={appearance.accent}
@@ -468,6 +470,7 @@ function createStyles(colors: ThemeColors) {
     themeTileFrameSelected: {
       borderColor: colors.primary,
     },
+    themeTileWide: { aspectRatio: 2.2 },
     themeTileScreen: {
       aspectRatio: 1.55,
       borderRadius: radius.md,

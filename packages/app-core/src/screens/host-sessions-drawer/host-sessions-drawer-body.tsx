@@ -10,7 +10,7 @@ import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { Alert } from '../../ui/alert'
 import { ErrorBanner, GroupCard, GroupRow, SectionTitle } from '../../ui/components'
-import { DEFAULT_BRAND_HEADER_HEIGHT, resolveDrawerHeaderMenuAnchor } from '../../ui/home-menu-geometry'
+import { DEFAULT_BRAND_HEADER_HEIGHT, resolveDrawerHeaderMenuAnchor, type HomeActionsMenuAnchor } from '../../ui/home-menu-geometry'
 import { spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -102,7 +102,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const toolbarRef = useRef<View>(null)
   const containerRef = useRef<View>(null)
   const footerToolbarRef = useRef<View>(null)
-  const [footerAnchor, setFooterAnchor] = useState<{ left: number; top: number; width: number }>()
+  const [footerAnchor, setFooterAnchor] = useState<HomeActionsMenuAnchor>()
   const [brandHeaderHeight, setBrandHeaderHeight] = useState(DEFAULT_BRAND_HEADER_HEIGHT)
 
   const overlays = useDrawerOverlays({
@@ -112,6 +112,10 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     containerRef,
     toolbarRef,
     backOverlayRef,
+    onBackFromApp: drawerMode === 'bot' ? () => {
+      Keyboard.dismiss()
+      handleSwitchMode('agent')
+    } : undefined,
   })
   const {
     clearTransientOverlays,
@@ -557,12 +561,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     </>
   )
 
-  const openUsageQuotaFromDrawer = useCallback(() => {
-    if (onOpenUsageQuota === undefined) return
-    if (!inline) closeDrawer()
-    onOpenUsageQuota()
-  }, [inline, closeDrawer, onOpenUsageQuota])
-
   const listHeaderComponent = useMemo(
     () =>
       store.hostFavorites.length > 0 ? (
@@ -733,7 +731,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const measureMenuAnchor = useCallback((open = false) => {
     footerToolbarRef.current?.measureInWindow((left, top, width) => {
       if (width <= 0) return
-      setFooterAnchor({ left, top, width })
+      setFooterAnchor({ left, top, width, placement: 'above-end' })
       if (open) setAppMenuOpen(true)
     })
   }, [setAppMenuOpen])
@@ -788,7 +786,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           }} />}
         <DrawerBrandHeader
           onGrind={store.connected && workspace ? () => setGrind({ host: store.deviceId, workspaceId: workspace.workspaceId }) : undefined}
-          onOpenUsageQuota={onOpenUsageQuota ? openUsageQuotaFromDrawer : undefined}
+          onOpenUsageQuota={onOpenUsageQuota}
           inline={inline}
           drawerMode={drawerMode}
           membershipLinkHidden={store.membershipLinkHidden}

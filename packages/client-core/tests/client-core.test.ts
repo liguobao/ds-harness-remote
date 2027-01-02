@@ -900,12 +900,10 @@ describe('RemoteTypertGateway', () => {
         {
           name: 'fails with RPC_TIMEOUT when a chunk read times out',
           run: async () => {
-            let transferId = ''
             const rpc = vi.fn(async (method: string, params: unknown) => {
               if (method === 'harness.remote.call')
                 throw Object.assign(new Error('too large'), { code: 'RESPONSE_TOO_LARGE' })
               if (method === 'harness.remote.transfer.open') {
-                transferId = (params as { transferId: string }).transferId
                 return { opened: true }
               }
               if (method === 'harness.remote.transfer.commit') {
@@ -935,12 +933,10 @@ describe('RemoteTypertGateway', () => {
         {
           name: 'fails with TRANSFER_FAILED when a chunk read encounters a network error',
           run: async () => {
-            let transferId = ''
             const rpc = vi.fn(async (method: string, params: unknown) => {
               if (method === 'harness.remote.call')
                 throw Object.assign(new Error('too large'), { code: 'RESPONSE_TOO_LARGE' })
               if (method === 'harness.remote.transfer.open') {
-                transferId = (params as { transferId: string }).transferId
                 return { opened: true }
               }
               if (method === 'harness.remote.transfer.commit') {
