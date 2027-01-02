@@ -76,7 +76,7 @@ describe('PI ACP client isolation and recovery', () => {
           state: isError ? 'failed' : 'finished', resultDetail: { text: 'terminal output' } })
         const refolded = foldAcpHistory(await readAcpBackendHistory('pi', client, 'durable'), 'pi:durable')
         // Upstream has no timestamps; Android may assign a fresh display time.
-        expect(refolded.map(({ createdAt, ...item }) => item)).toEqual(restored.map(({ createdAt, ...item }) => item))
+        expect(refolded.map(({ createdAt: _createdAt, ...item }) => item)).toEqual(restored.map(({ createdAt: _createdAt, ...item }) => item))
       },
     })))
   })

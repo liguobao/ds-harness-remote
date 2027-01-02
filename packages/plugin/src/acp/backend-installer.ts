@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, constants, accessSync, statSync } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve, posix, win32 } from 'node:path'
+import { dirname, join, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutableAsync, WINDOWS_EXECUTABLE_EXTENSIONS } from './windows-spawn.js'
 
@@ -132,7 +132,7 @@ let npmPrefixDiscovered = false
 let npmPrefixPromise: Promise<string | undefined> | undefined
 
 /** Safely discover the global npm prefix once without shell, using node + npm-cli.js. */
-export function discoverSystemNpmPrefix(platform: NodeJS.Platform = process.platform): string | undefined {
+export function discoverSystemNpmPrefix(_platform: NodeJS.Platform = process.platform): string | undefined {
   if (npmPrefixDiscovered) return cachedNpmPrefix
   npmPrefixDiscovered = true
   const npmCli = findNodeNpmCli()

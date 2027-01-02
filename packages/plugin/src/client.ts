@@ -3,12 +3,9 @@ import { renderBodyPortal } from './client/portal.js'
 import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
-import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, coalesceControlReads, unwrapControlResult } from './client/control-result.js'
 import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
-import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
-import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
 import { installHeaderOverlayClearance } from './client/header-clearance.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
@@ -17,8 +14,6 @@ import type {
   ClientReact,
   ControlResult,
   PortalRenderer,
-  RemoteConnectionProgress,
-  RemoteDevice,
   RemoteStatus,
   RemoteToolsPreference,
   RemoteWorkspaceSelection,
@@ -131,206 +126,10 @@ window.__ModuleLoader__.load({
       }, label)
     }
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
-    const RemoteProgressView = createRemoteProgressView(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
     const inject = [
       'connection', 'slots', 'locale', 'workspaces', 'sessions',
     ]
-
-    function RemoteModeAction(props: {
-      wide: boolean
-      control: <T>(endpoint: string, payload?: unknown) => Promise<T>
-      statusFeed: StatusFeed<RemoteStatus>
-      t: Translate
-    }): unknown {
-      const { t } = props
-      const [open, setOpen] = React.useState(false)
-      const [status, setStatus] = React.useState<RemoteStatus | undefined>(undefined)
-      const [devices, setDevices] = React.useState<RemoteDevice[]>([])
-      const [hostRegistrationCode, setHostRegistrationCode] = React.useState('')
-      const [email, setEmail] = React.useState('')
-      const [password, setPassword] = React.useState('')
-      const hostVerification = useAccountVerification(React, status?.serverUrl)
-      const [busy, setBusy] = React.useState(false)
-      const [progress, setProgress] = React.useState<RemoteConnectionProgress | undefined>(undefined)
-      const progressRun = React.useRef(0)
-      const [error, setError] = React.useState<string | undefined>(undefined)
-      const [supported, setSupported] = React.useState(true)
-
-      const refresh = async (): Promise<void> => {
-        const [nextStatus, nextDevices] = await Promise.all([
-          props.control<RemoteStatus>('status'),
-          props.control<RemoteDevice[]>('devices').catch(() => []),
-        ])
-        setStatus(nextStatus)
-        setDevices(nextDevices)
-      }
-
-      const refreshStatus = async (): Promise<void> => {
-        setStatus(await props.control<RemoteStatus>('status'))
-      }
-
-      React.useEffect(() => {
-        void refresh().catch(reason => {
-          setError(messageOf(reason, t))
-          setSupported(false)
-        })
-      }, [])
-
-      React.useEffect(() => {
-        // While the chooser is open the pushed status keeps the Host account
-        // line and the connection progress current; the subscription replays
-        // the latest status immediately, so no initial read is needed.
-        if (!open) return
-        return props.statusFeed.subscribe(setStatus)
-      }, [open])
-
-      const switchMode = async (mode: 'local' | 'remote', targetDeviceId?: string): Promise<void> => {
-        setBusy(true)
-        setError(undefined)
-        try {
-          const action = (): Promise<RemoteStatus> => props.control<RemoteStatus>('mode.set', { mode, ...(targetDeviceId === undefined ? {} : { targetDeviceId }) })
-          if (mode === 'remote' && targetDeviceId !== undefined) {
-            setStatus(await runConnectHostProgress(
-              status?.preferredTransports,
-              targetDeviceId,
-              props.control,
-              { label: 'remoteProgressSwitchingWorkspace', detail: 'remoteProgressSwitchingWorkspaceDetail' },
-              setProgress,
-              progressRun,
-              action,
-              connectedProgress,
-            ))
-          } else {
-            setStatus(await action())
-          }
-          window.location.reload()
-        } catch (reason) {
-          setError(messageOf(reason, t))
-          setBusy(false)
-        }
-      }
-
-      const loginHost = async (): Promise<void> => {
-        if (hostVerification.pending ? !hostVerification.ready : email.trim() === '' || password === '') return
-        setBusy(true)
-        setError(undefined)
-        try {
-          await props.control('host.account.login', { email: email.trim(), password, verification: hostVerification.verification })
-          hostVerification.clear()
-          await refreshStatus()
-        } catch (reason) {
-          if (!hostVerification.handle(reason)) setError(messageOf(reason, t))
-        } finally {
-          setPassword('')
-          setBusy(false)
-        }
-      }
-
-      const registerHostWithCode = async (): Promise<void> => {
-        if (hostRegistrationCode.trim() === '') return
-        setBusy(true)
-        setError(undefined)
-        try {
-          await props.control('host.registration-code.submit', { code: hostRegistrationCode.trim() })
-          setHostRegistrationCode('')
-          await refreshStatus()
-        } catch (reason) {
-          setError(messageOf(reason, t))
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      const label = status?.mode === 'remote'
-        ? t('remoteTarget', { name: status.target?.name ?? t('host') })
-        : t('local')
-      if (!supported) return null
-      return React.createElement(React.Fragment, null,
-        React.createElement('button', {
-          type: 'button',
-          className: 'dshRemoteModeButton',
-          title: t('switchTarget'),
-          'aria-label': t('switchTarget'),
-          onClick: () => setOpen(true),
-        }, React.createElement('span', { 'aria-hidden': true }, '◎'), props.wide
-          ? React.createElement('span', null, label)
-          : null),
-        open ? renderBodyPortal(portal, React.createElement('div', { className: 'dshRemoteBackdrop', role: 'presentation', onMouseDown: (event: MouseEvent) => { if (event.target === event.currentTarget) setOpen(false) } },
-          React.createElement('section', {
-            className: 'dshRemoteDialog',
-            role: 'dialog',
-            'aria-modal': true,
-            'aria-label': t('harnessTarget'),
-          },
-          React.createElement('div', { className: 'dshRemoteHeader' },
-            React.createElement('strong', null, t('harnessTarget')),
-            React.createElement('button', { type: 'button', onClick: () => setOpen(false), 'aria-label': t('close') }, '×')),
-          React.createElement('button', {
-            type: 'button',
-            disabled: busy || status?.mode === 'local',
-            onClick: () => void switchMode('local'),
-          }, t('thisMachineLocal')),
-          React.createElement('div', { className: 'dshRemoteDevices' }, devices.length === 0
-            ? React.createElement('p', null, t('noRemoteHosts'))
-            : devices.map(device => React.createElement('button', {
-              type: 'button',
-              key: device.deviceId,
-              disabled: busy || !device.online || status?.target?.deviceId === device.deviceId,
-              onClick: () => void switchMode('remote', device.deviceId),
-            }, `${device.name} · ${t(device.online ? 'online' : 'offline')}`))),
-          React.createElement(RemoteProgressView, { progress, t }),
-          status?.hostAuthorizationAvailable && status.host !== undefined
-            ? React.createElement('div', { className: 'dshRemoteHostAccount' },
-              React.createElement('strong', null, t('thisMachineHost')),
-              React.createElement('p', null, status.host.online
-                ? status.host.account === undefined ? t('connected') : t('connectedAs', { account: status.host.account })
-                : status.host.accountRequired
-                  ? t('hostSignInHint')
-                  : status.host.error === undefined
-                    ? t('checkingHost')
-                    : t('hostUnavailable', { error: connectionErrorMessage(status.host.error, t) })),
-              status.host.accountRequired ? React.createElement('div', { className: 'dshRemoteLogin' },
-                hostVerification.fields(t, busy, React.createElement('input', {
-                  type: 'email',
-                  value: email,
-                  disabled: busy,
-                  autoComplete: 'username',
-                  placeholder: t('serverAccountEmail'),
-                  'aria-label': t('serverAccountEmail'),
-                  onChange: (event: Event) => setEmail((event.target as HTMLInputElement).value),
-                }),
-                React.createElement('input', {
-                  type: 'password',
-                  value: password,
-                  disabled: busy,
-                  autoComplete: 'current-password',
-                  placeholder: t('password'),
-                  'aria-label': t('serverAccountPassword'),
-                  onChange: (event: Event) => setPassword((event.target as HTMLInputElement).value),
-                })),
-                React.createElement('button', {
-                  type: 'button',
-                  disabled: busy || (hostVerification.pending ? !hostVerification.ready : email.trim() === '' || password === ''),
-                  onClick: () => void loginHost(),
-                }, t(busy ? 'signingIn' : 'signInRegisterHost')),
-                React.createElement('input', {
-                  value: hostRegistrationCode,
-                  disabled: busy,
-                  autoComplete: 'one-time-code',
-                  placeholder: t('hostRegistrationCode'),
-                  'aria-label': t('hostRegistrationCode'),
-                  onChange: (event: Event) => setHostRegistrationCode((event.target as HTMLInputElement).value),
-                }),
-                React.createElement('button', {
-                  type: 'button',
-                  disabled: busy || hostRegistrationCode.trim() === '',
-                  onClick: () => void registerHostWithCode(),
-                }, t(busy ? 'registering' : 'useRegistrationCode'))) : null)
-            : null,
-          error === undefined ? null : React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error))))
-          : null)
-    }
 
     function apply(ctx: {
       connection: { rpc: { call(channel: string, endpoint: string, payload: unknown): Promise<ControlResult> }; reconnect?(): void }

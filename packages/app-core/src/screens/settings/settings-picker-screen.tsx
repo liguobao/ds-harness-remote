@@ -124,7 +124,7 @@ export function AppearanceAccentPickerScreen({
       <BlurHeaderFrame inset={embedded} hasHeaderChip header={<TopBar title={zhCN.settings.accentColor} onBack={onBack} />}>
         <Screen>
           <View style={[styles.column, embedded ? styles.detailColumn : { maxWidth: contentMaxWidth }]}>
-            <View style={[styles.paletteGrid, styles.firstCard]} accessibilityRole="radiogroup">
+            <View style={[styles.paletteGrid, styles.firstCard, embedded && styles.widePaletteGrid]} accessibilityRole="radiogroup">
               {THEME_PALETTE_IDS.map(id => {
                 const def = COLOR_PALETTES[id]
                 const chosen = id === resolveThemePaletteId(appearance.accent)
@@ -144,6 +144,7 @@ export function AppearanceAccentPickerScreen({
                     onPress={() => void setChatAppearance({ accent: id })}
                     style={({ pressed }) => [
                       styles.paletteCard,
+                      embedded && styles.widePaletteCard,
                       chosen && styles.paletteCardSelected,
                       pressed && styles.paletteCardPressed,
                     ]}
@@ -234,7 +235,7 @@ export function AppearanceTypographyPickerScreen({
                         <View style={[styles.typographyCardBar, { width: '74%', backgroundColor: barColor, opacity: 0.72 }]} />
                       </View>
                     </View>
-                    <Text style={[styles.typographyCardMeta, chosen && styles.typographyCardMetaSelected]} numberOfLines={1}>
+                    <Text style={[styles.typographyCardMeta, chosen && styles.typographyCardMetaSelected]} numberOfLines={embedded ? 2 : 1}>
                       {specText}
                     </Text>
                   </Pressable>
@@ -270,6 +271,8 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.surfaceStrong,
       gap: 7,
     },
+    widePaletteGrid: { columnGap: '2%' },
+    widePaletteCard: { width: '32%', flexGrow: 0 },
     paletteCardSelected: {
       borderColor: colors.primary,
       backgroundColor: colors.primarySoft,

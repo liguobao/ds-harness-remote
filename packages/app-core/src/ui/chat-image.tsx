@@ -39,7 +39,15 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
   const saveController = useRef<AbortController | undefined>(undefined)
   const [notice, setNotice] = useState<string>()
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const source = useMemo(() => image, [image.sessionId, image.attachmentId, image.uri, image.name])
+  const imageRef = useRef(image)
+  imageRef.current = image
+  const source = useMemo(() => {
+    void image.sessionId
+    void image.attachmentId
+    void image.uri
+    void image.name
+    return imageRef.current
+  }, [image.sessionId, image.attachmentId, image.uri, image.name])
   const [result, setResult] = useState<{ source: ChatImage; load: typeof load; uri?: string; originalUri?: () => string; error?: string }>()
   const current = result?.source === source && result.load === load ? result : undefined
   const label = image.name || strings.chat.unnamedImage
@@ -52,14 +60,16 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     setNotice(text)
     noticeTimer.current = setTimeout(() => setNotice(undefined), 2500)
   }, [])
+  const currentUri = current?.uri
+  const currentOriginalUri = current?.originalUri
   const exportImage = useCallback(async (destination: IosFileDestination) => {
-    if (current?.uri === undefined || saveController.current !== undefined) return
+    if (currentUri === undefined || saveController.current !== undefined) return
     const controller = new AbortController()
     saveController.current = controller
     setSaving(destination)
     try {
       triggerLightHaptic()
-      const outcome = await saver(current.originalUri?.() ?? current.uri, image.name, destination, controller.signal)
+      const outcome = await saver(currentOriginalUri?.() ?? currentUri, image.name, destination, controller.signal)
       if (controller.signal.aborted) return
       if (outcome === 'downloads') showNotice(strings.tools.savedToDownloads)
       else if (outcome === 'saved' && destination !== 'share') {
@@ -77,7 +87,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
         setSaving(undefined)
       }
     }
-  }, [current?.originalUri, current?.uri, image.name, ios, saver, showNotice])
+  }, [currentOriginalUri, currentUri, image.name, ios, saver, showNotice])
   const saveImage = useCallback(() => void exportImage('photos'), [exportImage])
   const closeImage = () => {
     saveController.current?.abort()
@@ -92,9 +102,9 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     setNotice(undefined)
     const resolve = async () => {
       // Only optimistic picker images can use a device-local URI. Markdown never can.
-      if (!remoteSource && /^(?:file|content):/u.test(image.uri ?? '')) return image.uri!
-      if (load !== undefined) return load(image, controller.signal)
-      if (image.uri?.startsWith('data:')) return validatedImageDataUri(image.uri)
+      if (!remoteSource && /^(?:file|content):/u.test(source.uri ?? '')) return source.uri!
+      if (load !== undefined) return load(source, controller.signal)
+      if (source.uri?.startsWith('data:')) return validatedImageDataUri(source.uri)
       throw new Error('Image unavailable')
     }
     void resolve().then(value => {

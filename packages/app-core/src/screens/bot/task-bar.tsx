@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ThemedTextInput } from '../../ui/themed-text-input'
 import { ArrowDownToLine, ChevronRight, Layers, Send, X } from 'lucide-react-native'
@@ -132,7 +132,7 @@ export function BotTaskDetailModal({
   const title = task ? (text(task.name) || text(task.title) || text(task.label) || taskId) : s.bots.backgroundTasks
   const activeFetchRef = useRef<AbortController | undefined>(undefined)
 
-  const fetchTaskPage = async (signal: AbortSignal) => {
+  const fetchTaskPage = useCallback(async (signal: AbortSignal) => {
     if (!client || !taskId) return
     setLoading(true)
     setLoadError(undefined)
@@ -148,7 +148,7 @@ export function BotTaskDetailModal({
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }
+  }, [botId, client, taskId])
 
   useEffect(() => {
     if (!taskId) {
@@ -164,7 +164,7 @@ export function BotTaskDetailModal({
       controller.abort()
       if (activeFetchRef.current === controller) activeFetchRef.current = undefined
     }
-  }, [botId, taskId, client])
+  }, [taskId, fetchTaskPage])
 
   const sendFollowup = async () => {
     const trimmed = followup.trim()
